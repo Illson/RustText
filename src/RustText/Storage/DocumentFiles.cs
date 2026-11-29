@@ -62,8 +62,10 @@ public static class DocumentFiles
         var after = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
         if (before != after) throw new IOException("Файл изменился во время чтения.");
 
-        var (decoded, detected) = Decode(bytes, encoding);
-        var (normalized, endings, style) = NormalizeNewlines(decoded);
+        var detected = encoding ?? EncodingFromPreamble(bytes);
+        var (normalized, endings, style) = detected is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom
+            ? DecodeUtf8File(bytes, detected)
+            : NormalizeNewlines(Decode(bytes, detected).Text);
         cancellationToken.ThrowIfCancellationRequested();
         return new(normalized, detected, style, endings, before);
     }
@@ -194,16 +196,16 @@ public static class DocumentFiles
         return result;
     }
 
-    private static (string Text, TextEncodingKind Encoding) Decode(byte[] bytes, TextEncodingKind? requested)
+    private static (string Text, TextEncodingKind Encoding) Decode(ReadOnlySpan<byte> bytes, TextEncodingKind? requested)
     {
         var kind = requested ?? EncodingFromPreamble(bytes);
         var skip = 0;
-        if (kind == TextEncodingKind.Utf8Bom && bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) skip = 3;
-        if (kind == TextEncodingKind.Utf16LittleEndian && bytes.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE })) skip = 2;
-        if (kind == TextEncodingKind.Utf16BigEndian && bytes.AsSpan().StartsWith(new byte[] { 0xFE, 0xFF })) skip = 2;
+        if (kind == TextEncodingKind.Utf8Bom && bytes is [0xEF, 0xBB, 0xBF, ..]) skip = 3;
+        if (kind == TextEncodingKind.Utf16LittleEndian && bytes is [0xFF, 0xFE, ..]) skip = 2;
+        if (kind == TextEncodingKind.Utf16BigEndian && bytes is [0xFE, 0xFF, ..]) skip = 2;
         try
         {
-            var decoded = GetEncoding(kind).GetString(bytes, skip, bytes.Length - skip);
+            var decoded = GetEncoding(kind).GetString(bytes[skip..]);
             if (decoded.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
             return (decoded, kind);
         }
@@ -228,6 +230,33 @@ public static class DocumentFiles
         TextEncodingKind.Windows1251 => Encoding.GetEncoding(1251, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
+
+    private static (string Text, ImmutableArray<LineEndingKind> Endings, LineEndingKind Style) DecodeUtf8File(
+        byte[] bytes, TextEncodingKind encoding)
+    {
+        // CR and LF cannot occur inside a UTF-8 sequence; compact the verified file buffer before decoding.
+        var input = bytes.AsSpan();
+        var output = input;
+        var endings = ImmutableArray.CreateBuilder<LineEndingKind>();
+        var style = LineEndingKind.Lf;
+        while (input.IndexOfAny((byte)'\r', (byte)'\n') is var index && index >= 0)
+        {
+            var delimiter = input[index..];
+            var kind = delimiter[0] == (byte)'\n' ? LineEndingKind.Lf
+                : delimiter is [(byte)'\r', (byte)'\n', ..] ? LineEndingKind.CrLf : LineEndingKind.Cr;
+            style = endings.Count == 0 || style == kind ? kind : LineEndingKind.Mixed;
+            endings.Add(kind);
+
+            input[..index].CopyTo(output);
+            output[index] = (byte)'\n';
+            output = output[(index + 1)..];
+            input = delimiter[(kind == LineEndingKind.CrLf ? 2 : 1)..];
+        }
+
+        input.CopyTo(output);
+        var length = bytes.Length - output.Length + input.Length;
+        return (Decode(bytes.AsSpan(0, length), encoding).Text, endings.ToImmutable(), style);
+    }
 
     private static (string Text, ImmutableArray<LineEndingKind> Endings, LineEndingKind Style) NormalizeNewlines(string text)
     {
