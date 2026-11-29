@@ -122,7 +122,8 @@ public sealed class ShellTabTests
                     var shell = Assert.Single(window.GetVisualDescendants().OfType<ShellTab>());
                     var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
                     var output = Assert.Single(shell.GetLogicalDescendants().OfType<TextEditor>());
-                    var elevated = Assert.Single(shell.GetLogicalDescendants().OfType<Button>());
+                    var elevated = Assert.Single(shell.GetLogicalDescendants().OfType<Button>(),
+                        button => Equals(button.Content, "От администратора"));
                     await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
                     shell.FocusInput();
                     if (start == 0)
@@ -162,6 +163,121 @@ public sealed class ShellTabTests
             var other = powerShell ? ShellKind.Cmd : ShellKind.PowerShell;
             Assert.Empty(await StorageService.OpenForTesting(profile).LoadShellHistoryAsync(other, CancellationToken.None));
         });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CmdReceivesPrivateAnswerWithoutSavingIt(bool useButton) => HeadlessTests.RunAsync(async profile =>
+    {
+        const string answer = "synthetic-private-answer";
+        const string prompt = "rusttext-answer:";
+        var storage = StorageService.OpenForTesting(profile);
+        using (var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, []))
+        {
+            var window = new Window { Content = shell };
+            window.Show();
+            try
+            {
+                var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+                var output = Assert.Single(shell.GetLogicalDescendants().OfType<TextEditor>());
+                await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+                shell.FocusInput();
+                Send(window, input, "set /p RUSTTEXT_ANSWER=" + prompt);
+                await HeadlessTests.WaitForAsync(() => output.Text.EndsWith(prompt, StringComparison.Ordinal));
+                if (useButton)
+                {
+                    input.Text = answer;
+                    var button = Assert.Single(shell.GetLogicalDescendants().OfType<Button>(),
+                        item => Equals(item.Content, "Без истории"));
+                    button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                }
+                else Send(window, input, answer, RawInputModifiers.Control);
+
+                Send(window, input, "echo %RUSTTEXT_ANSWER%>answer.txt & exit 0");
+                await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+                Assert.Equal(answer, File.ReadAllText(Path.Combine(profile, "answer.txt")).TrimEnd());
+                Assert.DoesNotContain(answer, output.Text);
+            }
+            finally { window.Close(); }
+        }
+
+        var restarted = StorageService.OpenForTesting(profile);
+        Assert.DoesNotContain(answer, File.ReadAllText(Path.Combine(restarted.RootDirectory, "cmd-history.json")));
+        var history = await restarted.LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None);
+        Assert.Equal(new[] { "echo %RUSTTEXT_ANSWER%>answer.txt & exit 0", "set /p RUSTTEXT_ANSWER=" + prompt }, history);
+        using var reopened = new ShellTab(ShellKind.Cmd, profile, 14, restarted, history);
+        var reopenedWindow = new Window { Content = reopened };
+        reopenedWindow.Show();
+        try
+        {
+            var input = Assert.Single(reopened.GetLogicalDescendants().OfType<TextBox>());
+            reopened.FocusInput();
+            foreach (var command in history)
+            {
+                reopenedWindow.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, "");
+                Assert.Equal(command, input.Text);
+            }
+        }
+        finally { reopenedWindow.Close(); }
+    });
+
+    [Fact]
+    public Task CmdQueuesEnterWhileHistoryIsBlocked() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var gate = (SemaphoreSlim)typeof(StorageService).GetField("_shellHistoryGate", Private)!.GetValue(storage)!;
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            shell.FocusInput();
+            await gate.WaitAsync();
+            try
+            {
+                Send(window, input, "echo first>order.txt");
+                Send(window, input, "echo second>>order.txt & exit 0");
+                Assert.Empty(input.Text ?? "");
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.Equal(new[] { "first", "second" }, File.ReadAllLines(Path.Combine(profile, "order.txt"))
+                .Select(line => line.TrimEnd()));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task CmdReceivesTrailingBlankLineBeforeNextSubmission() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string prompt = "rusttext-empty-answer:";
+        const string batch = "set RUSTTEXT_ANSWER=initial\r\nset /p RUSTTEXT_ANSWER=" + prompt + "\r\n\r\n";
+        var storage = StorageService.OpenForTesting(profile);
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            var output = Assert.Single(shell.GetLogicalDescendants().OfType<TextEditor>());
+            shell.FocusInput();
+            Send(window, input, batch);
+            await HeadlessTests.WaitForAsync(() => output.Text.Split(prompt, StringSplitOptions.None).Length >= 3);
+            Send(window, input, "echo %RUSTTEXT_ANSWER%>next.txt & exit 0");
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.Equal("initial", File.ReadAllText(Path.Combine(profile, "next.txt")).TrimEnd());
+            var history = await storage.LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None);
+            Assert.Equal(batch.Replace("\r\n", "\n"), history[1]);
+        }
+        finally { window.Close(); }
+    });
+
+    private static void Send(Window window, TextBox input, string text, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        input.Text = text;
+        window.KeyPress(Key.Enter, modifiers, PhysicalKey.Enter, "");
+    }
 
     [Fact]
     public Task SessionExitIsReportedAfterTheShellOutput() => HeadlessTests.RunAsync(async profile =>
