@@ -252,8 +252,7 @@ public sealed class LogUiTests
     public Task LeavingFilterEdgeCancelsPendingSelectionRead(bool release) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "cancel-selection.log");
-        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[ERR] match", 101)
-            .Concat(Enumerable.Repeat("[INFO] skipped", 300_000)));
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[ERR] match", 101));
         var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
         try
         {
@@ -274,11 +273,19 @@ public sealed class LogUiTests
             try
             {
                 window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
-                await HeadlessTests.WaitForAsync(() => Field(log, "_filterReading") is CancellationTokenSource);
-                var token = ((CancellationTokenSource)Field(log, "_filterReading")).Token;
-                if (release) window.MouseUp(outside, MouseButton.Left);
-                else window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
-                Assert.True(token.IsCancellationRequested);
+                scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
+                // An unknown source line makes the worker wait for the index while the pointer event is delivered.
+                var cursor = (FilterCursor)Field(log, "_filterNext");
+                typeof(LogView).GetField("_filterNext", Private)!.SetValue(log, cursor with { SourceLine = null });
+                lock (Field(log, "_lineIndexGate"))
+                {
+                    var selection = (SelectionAutoScroll)Field(log, "_filteredSelection");
+                    typeof(SelectionAutoScroll).GetMethod("Scroll", Private)!.Invoke(selection, [null, EventArgs.Empty]);
+                    var token = Assert.IsType<CancellationTokenSource>(Field(log, "_filterReading")).Token;
+                    if (release) window.MouseUp(outside, MouseButton.Left);
+                    else window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
+                    Assert.True(token.IsCancellationRequested);
+                }
                 await HeadlessTests.WaitForAsync(() => next.IsEnabled);
                 Assert.Equal(100, ((FilterPage)Field(log, "_filteredPage")).Rows.Count);
             }
