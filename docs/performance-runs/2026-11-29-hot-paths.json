@@ -1,0 +1,2434 @@
+{
+  "textInput": {
+    "rows": 327680,
+    "bytes": 41943040,
+    "lineEnding": "LF",
+    "sha256": "8aeba1c07ccfd538e8659de99fd8cb28f7eaddec3c6733ba9ca2e23ff2693e90"
+  },
+  "final": {
+    "schema": "rusttext-hot-paths-v1",
+    "revisions": {
+      "baseline": "ae510852d7f90b5bb54dbe521e701ca607f6345e",
+      "candidate": "65fcfeb42180e31d96045075360e303e8806e22e"
+    },
+    "environment": {
+      "os": "Майкрософт Windows 11 Pro",
+      "build": "22621",
+      "cpu": "AMD Ryzen 7 5800X3D 8-Core Processor",
+      "dotnetSdk": "11.0.100",
+      "rid": "win-x64"
+    },
+    "harness": [
+      {
+        "name": "Program.cs",
+        "sha256": "86852c423b377d2d43397c2025c24e8adc8472a84658516c490e2c1663183ca1"
+      },
+      {
+        "name": "HotPathsBench.csproj",
+        "sha256": "a608c70862ddcd65dade33a9bc76a035036896074bf053a3e49fae178e5dc10c"
+      },
+      {
+        "name": "run.ps1",
+        "sha256": "96cafcee30dcb6f6dfb32bdfeeeaea54d9409c0f3dbc91591137e4e14c319f27"
+      }
+    ],
+    "binaries": [
+      {
+        "app": "baseline",
+        "bytes": 51323904,
+        "sha256": "94f816ce68d804116b6de85890e4ac5acdf3089111b93214fea1e236c1a5c3a3"
+      },
+      {
+        "app": "candidate",
+        "bytes": 51326464,
+        "sha256": "5917fc80d668cefbdce3eb55198d69e0ccf342fb533daa73f87e0f4904660264"
+      }
+    ],
+    "fixtures": [
+      {
+        "name": "mixed.log",
+        "bytes": 67108864,
+        "sha256": "92508e1dc2c1a9b1af244f57a51d0057d6b80636cd060a725c9a442ccd551758"
+      },
+      {
+        "name": "structured.log",
+        "bytes": 16777216,
+        "sha256": "48fd3d270f8d18d11f467a0e20ac08238ce22ee7ed9d2cf489fed2ab17f21791"
+      },
+      {
+        "name": "timestamped.log",
+        "bytes": 67108864,
+        "sha256": "38029a9303beb571122111e60a98df22d00e9618e80c216da1cad3683db2bc70"
+      }
+    ],
+    "observations": [
+      {
+        "scenario": "filter-timestamped",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 197.5781,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 503.2242,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 56.2922,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.4641,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 15.5538,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 30.4933,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 203.8634,
+        "managedBytes": 433872
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 850.9535,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 955.9874,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 56.1969,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 7.895588,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.313,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 129.4542,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 124.9234,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 258.7381,
+        "managedBytes": 433672
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 859.012,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 950.5553,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 56.3643,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 7.850944,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.5181,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 125.5522,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 124.1092,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 248.9677,
+        "managedBytes": 454248
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 197.7205,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 503.8365,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 55.3365,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.3608,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 16.4208,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 28.6512,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 159.9538,
+        "managedBytes": 438176
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 197.3473,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 505.5699,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 54.8757,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 5e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.8418,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 15.3316,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 30.3236,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 179.0832,
+        "managedBytes": 437656
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 873.9645,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 970.6967,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 58.6926,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 7.972506,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 3.9562,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 124.6277,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 125.9722,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 247.2889,
+        "managedBytes": 416784
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 853.1793,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 957.4558,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 62.5255,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 8.112819,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.475,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 124.971,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 129.7786,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 253.7718,
+        "managedBytes": 433632
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 203.1467,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 512.0005,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 54.5226,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 9.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.2174,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 16.5826,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 30.051,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 219.6425,
+        "managedBytes": 434048
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 205.7569,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 516.847,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 56.0652,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.2846,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 14.9305,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 30.6267,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 195.0045,
+        "managedBytes": 435632
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 849.1554,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 952.0574,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 56.1547,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 8.121356,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.1245,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 127.0812,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 125.4344,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 230.4191,
+        "managedBytes": 433632
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 859.2706,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 955.5614,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 56.4387,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 8.006081,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.0926,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 126.9111,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 128.4513,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 273.6005,
+        "managedBytes": 438880
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 203.0345,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 508.7812,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 54.0358,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.4184,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 14.524,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 29.0851,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 153.4415,
+        "managedBytes": 460712
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 195.3422,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 512.7771,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 62.055,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 5.6e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.7468,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 17.0026,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 33.4874,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 155.468,
+        "managedBytes": 455064
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 859.2971,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 961.7043,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 56.5634,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 8.039906,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.0017,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 130.085,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 123.5014,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 252.2933,
+        "managedBytes": 486848
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 864.4767,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 962.5168,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 56.4793,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 7.814063,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.5715,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 124.1429,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 125.4267,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 264.2435,
+        "managedBytes": 416784
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 198.2371,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 524.174,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 54.9564,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.6024,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 15.2166,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 39.8106,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 186.5866,
+        "managedBytes": 455624
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 196.9501,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 510.7883,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 58.2035,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.3048,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 16.8618,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 31.6117,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 208.0398,
+        "managedBytes": 464112
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 883.4836,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 979.1962,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 56.2581,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 8.05345,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.657,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 123.3615,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 127.6048,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 278.8751,
+        "managedBytes": 433632
+      }
+    ],
+    "previousMissQuery": "ABSENT_RECORD",
+    "warmupPair": 0
+  },
+  "pilot": {
+    "schema": "rusttext-hot-paths-v1",
+    "revisions": {
+      "baseline": "ae510852d7f90b5bb54dbe521e701ca607f6345e",
+      "candidate": "65fcfeb42180e31d96045075360e303e8806e22e"
+    },
+    "environment": {
+      "os": "Майкрософт Windows 11 Pro",
+      "build": "22621",
+      "cpu": "AMD Ryzen 7 5800X3D 8-Core Processor",
+      "dotnetSdk": "11.0.100",
+      "rid": "win-x64"
+    },
+    "harness": [
+      {
+        "name": "Program.cs",
+        "sha256": "2245efd439807d0a46db98dc290401888a723cc0f5319d72f2e1b827e3b21483"
+      },
+      {
+        "name": "HotPathsBench.csproj",
+        "sha256": "9ea9e73a4af09e4c61236eea11278f44eb489cefca6971ef5000ff71e9d987c7"
+      },
+      {
+        "name": "run.ps1",
+        "sha256": "1bbfd841bcd4207e2c58ae58546d43bf25abdc28b619ff0db75c2e7268fc8114"
+      }
+    ],
+    "binaries": [
+      {
+        "app": "baseline",
+        "bytes": 51323904,
+        "sha256": "deb3b46303129cf3019b398d36e3c7f11198328b3f7db462e8049eb8722561c0"
+      },
+      {
+        "app": "candidate",
+        "bytes": 51326464,
+        "sha256": "489e71b8860f775efb2d2731b0fe0f96892d9aeda16b7b6a397761b06df5ac05"
+      }
+    ],
+    "fixtures": [
+      {
+        "name": "mixed.log",
+        "bytes": 67108864,
+        "sha256": "92508e1dc2c1a9b1af244f57a51d0057d6b80636cd060a725c9a442ccd551758"
+      },
+      {
+        "name": "structured.log",
+        "bytes": 16777216,
+        "sha256": "48fd3d270f8d18d11f467a0e20ac08238ce22ee7ed9d2cf489fed2ab17f21791"
+      },
+      {
+        "name": "timestamped.log",
+        "bytes": 67108864,
+        "sha256": "38029a9303beb571122111e60a98df22d00e9618e80c216da1cad3683db2bc70"
+      }
+    ],
+    "observations": [
+      {
+        "scenario": "filter-timestamped",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 190.846,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 548.9488,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 53.9845,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 5e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.1331,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 15.0627,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 30.8447,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 158.4359,
+        "managedBytes": 444104
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 860.4686,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 949.7036,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 57.1231,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 7.868706,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.3611,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 125.9383,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 147.1625,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 199.9292,
+        "managedBytes": 466560
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 863.001,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 948.9077,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 57.1945,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 8.328556,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.2551,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 131.8258,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 125.0127,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 208.2031,
+        "managedBytes": 428880
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 199.5922,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 525.8209,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 57.6617,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 3.7e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.1157,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 15.7667,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 30.5686,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 169.2188,
+        "managedBytes": 458928
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 192.3829,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 519.8216,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 55.2162,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 8.7e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.0805,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 15.6346,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 29.0408,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 169.5302,
+        "managedBytes": 422832
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 841.7173,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 971.4122,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 56.6777,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 8.231856,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.4327,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 125.5257,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 124.8527,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 241.9821,
+        "managedBytes": 436856
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 839.5167,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 946.0105,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 55.3258,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 7.881269,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.4539,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 124.3051,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 124.9223,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 212.1093,
+        "managedBytes": 445584
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 186.6272,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 514.6421,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 55.0518,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 3.7e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.2658,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 15.0969,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 29.7077,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 171.5007,
+        "managedBytes": 455184
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 190.443,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 523.2481,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 54.8171,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 5.6e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.1619,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 14.6597,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 29.0368,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 161.8023,
+        "managedBytes": 476400
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 835.2261,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 950.0089,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 57.3693,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 7.876988,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.3186,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 125.794,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 126.0859,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 214.8237,
+        "managedBytes": 433208
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 834.0787,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 932.1436,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 56.587,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 8.135981,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.0374,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 124.4115,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 123.7936,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 209.3889,
+        "managedBytes": 466976
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 188.6132,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 525.7085,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 53.6842,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.2418,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 16.5441,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 29.8325,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 167.17,
+        "managedBytes": 437256
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 199.9867,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 510.0229,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 54.3473,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 5.6e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.1709,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 15.3428,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 28.8905,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 164.8048,
+        "managedBytes": 433648
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 838.0035,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 950.4983,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 57.5525,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 7.820613,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.3991,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 125.153,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 123.2638,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 212.6796,
+        "managedBytes": 428696
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 862.8898,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 931.6986,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 56.4161,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 8.011081,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 3.9355,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 126.0853,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 122.6723,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 203.7891,
+        "managedBytes": 445584
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 191.4477,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 519.916,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 54.7302,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 4.1067,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 17.784,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 29.5727,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 155.1542,
+        "managedBytes": 433608
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 192.0541,
+        "managedBytes": 177158336
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 545.4668,
+        "managedBytes": 219101176
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 54.0561,
+        "managedBytes": 91476688
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.4e-05,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 4.1823,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 14.6727,
+        "managedBytes": 41943160
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 30.6253,
+        "managedBytes": 126812304
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 147.5703,
+        "managedBytes": 458512
+      },
+      {
+        "scenario": "filter-timestamped",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 843.74,
+        "managedBytes": 395262144
+      },
+      {
+        "scenario": "filter-mixed",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 936.6811,
+        "managedBytes": 347726840
+      },
+      {
+        "scenario": "filter-structured",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 58.2477,
+        "managedBytes": 104059568
+      },
+      {
+        "scenario": "previous-literal",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 7.779294,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "previous-miss",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.0698,
+        "managedBytes": 0
+      },
+      {
+        "scenario": "encode-LF",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 124.034,
+        "managedBytes": 209717464
+      },
+      {
+        "scenario": "encode-CRLF",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 129.6514,
+        "managedBytes": 211359456
+      },
+      {
+        "scenario": "session-draft",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 194.5516,
+        "managedBytes": 458112
+      }
+    ],
+    "previousMissQuery": "ABSENT_MARKER",
+    "warmupPair": 0
+  }
+}
