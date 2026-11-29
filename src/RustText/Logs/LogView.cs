@@ -236,9 +236,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         _levelBands = new LogLevelBands(_logText) { IsHitTestVisible = false, ClipToBounds = true };
         Content = BuildLayout();
         ScrollViewer.SetVerticalScrollBarVisibility(_logText, ScrollBarVisibility.Hidden);
-        _logSelection = new(_logText, () => _logScrollViewer, ContinueSelectionScroll);
+        _logSelection = new(_logText, () => _logScrollViewer, ContinueSelectionScroll, () => _busy);
         _filteredSelection = new(_filteredLogText, () => _filteredLogScrollViewer,
-            (forward, dragStillAtEdge) => TryContinueFilteredScroll(forward ? -1 : 1, dragStillAtEdge));
+            (forward, dragStillAtEdge) => TryContinueFilteredScroll(forward ? -1 : 1, dragStillAtEdge),
+            () => _filterReading is not null);
         _fileLabel.Text = console?.Title ?? draftName ?? System.IO.Path.GetFileName(_path);
         if (!_isDraft && !IsConsole) ToolTip.SetTip(_fileLabel, _path);
         ConfigureInteractions();

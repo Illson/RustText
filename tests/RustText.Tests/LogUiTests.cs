@@ -230,7 +230,7 @@ public sealed class LogUiTests
             var viewport = scroll.Presenter!;
             Point At(double y) => viewport.TranslatePoint(new Point(55, y), window)!.Value;
             var inside = At(viewport.Bounds.Height / 2);
-            var outside = At(upward ? -8 : viewport.Bounds.Height + 8);
+            var outside = new Point(inside.X, upward ? -8 : window.ClientSize.Height + 8);
             window.MouseDown(inside, MouseButton.Left);
             var anchor = text.Text![text.SelectionStart..].Split(Environment.NewLine)[0];
             var fartherRow = $"row-{firstBlock + (upward ? -8 : 8):D4}";
@@ -247,12 +247,14 @@ public sealed class LogUiTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task LeavingFilterEdgeCancelsPendingSelectionRead(bool release) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task LeavingFilterEdgeCancelsPendingSelectionRead(bool release, bool restart) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "cancel-selection.log");
-        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[ERR] match", 101));
+        const string lastMatch = "[ERR] last match";
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[ERR] match", 100).Append(lastMatch));
         var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
         try
         {
@@ -280,16 +282,29 @@ public sealed class LogUiTests
                 lock (Field(log, "_lineIndexGate"))
                 {
                     var selection = (SelectionAutoScroll)Field(log, "_filteredSelection");
-                    typeof(SelectionAutoScroll).GetMethod("Scroll", Private)!.Invoke(selection, [null, EventArgs.Empty]);
+                    void Tick() => typeof(SelectionAutoScroll).GetMethod("Scroll", Private)!.Invoke(selection, [null, EventArgs.Empty]);
+                    Tick();
                     var token = Assert.IsType<CancellationTokenSource>(Field(log, "_filterReading")).Token;
                     if (release) window.MouseUp(outside, MouseButton.Left);
                     else window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
                     Assert.True(token.IsCancellationRequested);
+                    if (restart)
+                    {
+                        window.MouseDown(inside, MouseButton.Left);
+                        window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                        scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
+                        Tick();
+                    }
                 }
-                await HeadlessTests.WaitForAsync(() => next.IsEnabled);
-                Assert.Equal(100, ((FilterPage)Field(log, "_filteredPage")).Rows.Count);
+                if (restart)
+                    await HeadlessTests.WaitForAsync(() => ((TextBox)Field(log, "_filteredLogText")).Text!.Contains(lastMatch));
+                else
+                {
+                    await HeadlessTests.WaitForAsync(() => next.IsEnabled);
+                    Assert.Equal(100, ((FilterPage)Field(log, "_filteredPage")).Rows.Count);
+                }
             }
-            finally { if (!release) window.MouseUp(inside, MouseButton.Left); }
+            finally { if (!release || restart) window.MouseUp(inside, MouseButton.Left); }
         }
         finally { await CloseLogAsync(window, log); }
     });

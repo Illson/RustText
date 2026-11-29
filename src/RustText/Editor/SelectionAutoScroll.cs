@@ -14,16 +14,19 @@ internal sealed class SelectionAutoScroll
     private readonly Control _surface;
     private readonly Func<ScrollViewer?> _scrollViewer;
     private readonly Action<bool, Func<bool>>? _continueAtEdge;
+    private readonly Func<bool>? _pageIsLoading;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private PointerEventArgs? _drag;
     private int _gesture;
     private bool _replayingMove;
 
-    internal SelectionAutoScroll(Control surface, Func<ScrollViewer?> scrollViewer, Action<bool, Func<bool>>? continueAtEdge = null)
+    internal SelectionAutoScroll(Control surface, Func<ScrollViewer?> scrollViewer,
+        Action<bool, Func<bool>>? continueAtEdge = null, Func<bool>? pageIsLoading = null)
     {
         _surface = surface;
         _scrollViewer = scrollViewer;
         _continueAtEdge = continueAtEdge;
+        _pageIsLoading = pageIsLoading;
         surface.AddHandler(InputElement.PointerPressedEvent, TrackPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
         surface.AddHandler(InputElement.PointerMovedEvent, TrackPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
         surface.AddHandler(InputElement.PointerReleasedEvent, TrackPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -110,6 +113,7 @@ internal sealed class SelectionAutoScroll
         var y = Math.Clamp(offset.Y + direction * Math.Max(1, scroll.SmallChange.Height), 0, scroll.ScrollBarMaximum.Y);
         if (y == offset.Y)
         {
+            if (_pageIsLoading?.Invoke() == true) return;
             // Resume after a page is applied. At EOF or the selection limit there is nothing to retry.
             _timer.Stop();
             var gesture = _gesture;
