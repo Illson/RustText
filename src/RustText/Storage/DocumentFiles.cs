@@ -95,8 +95,8 @@ public static class DocumentFiles
                 if (count == 0 || !buffer.AsSpan(0, count).SequenceEqual(bytes.AsSpan(offset, count))) return false;
                 offset += count;
             }
-            // A writer can append after the length check.
-            return await stream.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) == 0;
+            token.ThrowIfCancellationRequested();
+            return stream.Length == bytes.LongLength && File.GetLastWriteTimeUtc(stream.SafeFileHandle) == modified;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
