@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
@@ -52,6 +53,15 @@ public static class DocumentFiles
     internal static async Task<LoadedDocument?> ReadSnapshotAsync(string path, TextEncodingKind? encoding,
         FileStamp? decodedStamp, CancellationToken cancellationToken)
     {
+        var snapshot = await ReadVerifiedBytesAsync(path, cancellationToken, decodedStamp).ConfigureAwait(false);
+        return snapshot is { } verified
+            ? DecodeLoadedDocument(verified.Bytes, verified.Stamp, encoding, cancellationToken)
+            : null;
+    }
+
+    internal static async Task<(byte[] Bytes, FileStamp Stamp)?> ReadVerifiedBytesAsync(
+        string path, CancellationToken cancellationToken, FileStamp? decodedStamp = null)
+    {
         const string changedDuringRead = "Файл изменился во время чтения.";
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
@@ -77,18 +87,44 @@ public static class DocumentFiles
         var bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
         await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        // Hash the bytes being decoded, not a separate read that might have seen
-        // different contents. Still verify them against the file before publishing the snapshot.
-        var before = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
-        var after = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (before != after) throw new IOException(changedDuringRead);
+        var stamp = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
+        if (!await MatchesSnapshotAsync(stream, bytes, modified, cancellationToken).ConfigureAwait(false))
+            throw new IOException(changedDuringRead);
 
+        return (bytes, stamp);
+    }
+
+    internal static LoadedDocument DecodeLoadedDocument(byte[] bytes, FileStamp stamp, TextEncodingKind? encoding,
+        CancellationToken cancellationToken)
+    {
         var detected = encoding ?? EncodingFromPreamble(bytes);
         var (normalized, endings, style) = detected is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom
             ? DecodeUtf8File(bytes, detected)
             : NormalizeNewlines(Decode(bytes, detected).Text);
         cancellationToken.ThrowIfCancellationRequested();
-        return new(normalized, detected, style, endings, before);
+        return new(normalized, detected, style, endings, stamp);
+    }
+
+    internal static async Task<bool> MatchesSnapshotAsync(FileStream stream, byte[] bytes, DateTime modified, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (stream.Length != bytes.LongLength || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != modified) return false;
+        stream.Position = 0;
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Clamp(bytes.Length, 1, 128 * 1024));
+        try
+        {
+            var offset = 0;
+            while (offset < bytes.Length)
+            {
+                var count = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, bytes.Length - offset)), token)
+                    .ConfigureAwait(false);
+                if (count == 0 || !buffer.AsSpan(0, count).SequenceEqual(bytes.AsSpan(offset, count))) return false;
+                offset += count;
+            }
+            token.ThrowIfCancellationRequested();
+            return stream.Length == bytes.LongLength && File.GetLastWriteTimeUtc(stream.SafeFileHandle) == modified;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     public static async Task<FileStamp> SaveAsync(string path, string text, TextEncodingKind encoding, LineEndingKind lineEnding, FileStamp? expectedStamp, ImmutableArray<LineEndingKind> originalLineEndings = default, CancellationToken cancellationToken = default)
@@ -232,10 +268,7 @@ public static class DocumentFiles
     private static (string Text, TextEncodingKind Encoding) Decode(ReadOnlySpan<byte> bytes, TextEncodingKind? requested)
     {
         var kind = requested ?? EncodingFromPreamble(bytes);
-        var skip = 0;
-        if (kind == TextEncodingKind.Utf8Bom && bytes is [0xEF, 0xBB, 0xBF, ..]) skip = 3;
-        if (kind == TextEncodingKind.Utf16LittleEndian && bytes is [0xFF, 0xFE, ..]) skip = 2;
-        if (kind == TextEncodingKind.Utf16BigEndian && bytes is [0xFE, 0xFF, ..]) skip = 2;
+        var skip = PreambleLength(bytes, kind);
         try
         {
             var decoded = GetEncoding(kind).GetString(bytes[skip..]);
@@ -245,7 +278,15 @@ public static class DocumentFiles
         catch (DecoderFallbackException ex) { throw new InvalidDataException($"Файл не соответствует {kind}.", ex); }
     }
 
-    private static TextEncodingKind EncodingFromPreamble(ReadOnlySpan<byte> bytes) => bytes switch
+    internal static int PreambleLength(ReadOnlySpan<byte> bytes, TextEncodingKind kind) => kind switch
+    {
+        TextEncodingKind.Utf8Bom when bytes is [0xEF, 0xBB, 0xBF, ..] => 3,
+        TextEncodingKind.Utf16LittleEndian when bytes is [0xFF, 0xFE, ..] => 2,
+        TextEncodingKind.Utf16BigEndian when bytes is [0xFE, 0xFF, ..] => 2,
+        _ => 0
+    };
+
+    internal static TextEncodingKind EncodingFromPreamble(ReadOnlySpan<byte> bytes) => bytes switch
     {
         [0xFF, 0xFE, ..] => TextEncodingKind.Utf16LittleEndian,
         [0xFE, 0xFF, ..] => TextEncodingKind.Utf16BigEndian,

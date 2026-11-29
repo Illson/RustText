@@ -203,4 +203,43 @@ public sealed class TextOperationTests
 
         await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadAsync(path));
     }
+
+    [Fact]
+    public async Task SnapshotVerificationFindsADifferentBytePastTheFirstRead()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "snapshot.txt");
+        var bytes = new byte[256 * 1024 + 1];
+        bytes[^1] = 1;
+        await File.WriteAllBytesAsync(path, bytes);
+        await using var stream = File.OpenRead(path);
+        var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+
+        Assert.True(await DocumentFiles.MatchesSnapshotAsync(stream, bytes, modified, default));
+        bytes[^1] = 2;
+        Assert.False(await DocumentFiles.MatchesSnapshotAsync(stream, bytes, modified, default));
+    }
+
+    [Fact]
+    public async Task SnapshotVerificationRejectsTruncationAfterReadingTheExpectedBytes()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "truncated.txt");
+        byte[] bytes = [1, 2, 3];
+        await File.WriteAllBytesAsync(path, bytes);
+        await using var stream = new TruncatingStream(path);
+
+        Assert.False(await DocumentFiles.MatchesSnapshotAsync(stream, bytes,
+            File.GetLastWriteTimeUtc(stream.SafeFileHandle), default));
+    }
+
+    private sealed class TruncatingStream(string path) : FileStream(path, FileMode.Open, FileAccess.ReadWrite)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            var read = await base.ReadAsync(buffer, token);
+            if (read > 0 && Position == Length) SetLength(0);
+            return read;
+        }
+    }
 }

@@ -1722,6 +1722,39 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task LargeStartupTextCanBeEditedAndRestored() => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 32769;
+        var line = new string('x', 127);
+        var path = Path.Combine(profile, "large.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(line + "\n", lines)));
+
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Assert.Equal(lines + 1, editor.Document.LineCount);
+            Assert.Equal((Read<FileStamp>(tab, "Stamp"), (TextEncodingKind?)null), Property(tab, "DecodedSnapshot"));
+            editor.Document.Replace(0, 1, "!");
+            await CallAsync(window, "SaveAsync", false);
+            Assert.StartsWith("!", await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Assert.Equal(lines + 1, editor.Document.LineCount);
+            Assert.Equal('!', editor.Document.GetCharAt(0));
+            Assert.Equal((Read<FileStamp>(tab, "Stamp"), (TextEncodingKind?)null), Property(tab, "DecodedSnapshot"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task ClickingOpenTabReturnsKeyboardFocusToItsSavedCaret() => HeadlessTests.RunAsync(async profile =>
     {
         var first = Path.Combine(profile, "first.txt");
