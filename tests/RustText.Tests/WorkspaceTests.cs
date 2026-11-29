@@ -2333,6 +2333,57 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task StationaryPointerKeepsSelectingAtEditorEdge(bool upward) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "selection-scroll.txt");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(1, 400).Select(n => $"row-{n:D4} text"));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            var scroll = view.FindAncestorOfType<ScrollViewer>()!;
+            scroll.Offset = new Vector(0, 1000);
+            window.UpdateLayout();
+            Point At(double y) => view.TranslatePoint(new Point(35, y), window)!.Value;
+            var inside = At(view.Bounds.Height / 2);
+            var outside = At(upward ? -8 : view.Bounds.Height + 8);
+            window.MouseDown(inside, MouseButton.Left);
+            try
+            {
+                var anchor = editor.CaretOffset;
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                window.UpdateLayout();
+                var offset = scroll.Offset.Y;
+                var length = editor.SelectionLength;
+                await HeadlessTests.WaitForAsync(() => (upward ? offset - scroll.Offset.Y : scroll.Offset.Y - offset) > 64
+                    && editor.SelectionLength > length + 40);
+                var segment = editor.TextArea.Selection.SurroundingSegment;
+                Assert.Equal(anchor, upward ? segment.EndOffset : segment.Offset);
+
+                window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
+                await AssertStopped();
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            }
+            finally { window.MouseUp(outside, MouseButton.Left); }
+            await AssertStopped();
+
+            async Task AssertStopped()
+            {
+                window.UpdateLayout();
+                var offset = scroll.Offset.Y;
+                var length = editor.SelectionLength;
+                await Task.Delay(200);
+                Assert.Equal(offset, scroll.Offset.Y);
+                Assert.Equal(length, editor.SelectionLength);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task CtrlClickTogglesCaretsAndTypingEditsThemInOneUndoStep() => HeadlessTests.RunAsync(async profile =>
     {

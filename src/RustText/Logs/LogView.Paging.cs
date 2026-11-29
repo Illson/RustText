@@ -5,17 +5,20 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using RustText.Demo.Editor;
 
 namespace RustText.Demo.Logs;
 
 internal sealed partial class LogView
 {
     private LogPage? _draggedPage;
-    private PointerEventArgs? _selectionDrag;
+    private readonly SelectionAutoScroll _logSelection;
+    private readonly SelectionAutoScroll _filteredSelection;
 
     private readonly record struct TextScrollAnchor(int First, int Last, double Offset, double ViewportY, double Step);
     private readonly record struct ScrollOverlap(int Index, int Start, int End);
-    private sealed record ScrollAnchor(LogPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep);
+    private sealed record ScrollAnchor(LogPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep,
+        Func<bool>? DragStillAtEdge = null);
     private readonly record struct ScrollSelection(int Caret, int Start, int End)
     {
         public void Restore(TextBox text)
@@ -26,45 +29,20 @@ internal sealed partial class LogView
         }
     }
 
-    private void TrackSelectionPointer(object? sender, PointerEventArgs e)
+    private void StopFollowingOnSelection(object? sender, PointerPressedEventArgs e)
     {
-        if (e.RoutedEvent == PointerPressedEvent && e.Pointer.Type == PointerType.Mouse
-            && e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
-        {
-            _selectionDrag = e;
+        if (e.Pointer.Type == PointerType.Mouse
+            && e.GetCurrentPoint(null).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
             StopFollowingEnd();
-        }
-        else if (ReferenceEquals(e.Pointer, _selectionDrag?.Pointer))
-        {
-            if (e.RoutedEvent == PointerReleasedEvent && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-                _selectionDrag = null;
-            else if (e.RoutedEvent == PointerMovedEvent)
-                _selectionDrag = e;
-        }
     }
 
     private bool IsDraggingSelection(TextBox text) =>
-        _selectionDrag?.Pointer.Captured is TextPresenter presenter && text.IsVisualAncestorOf(presenter);
+        (ReferenceEquals(text, _logText) ? _logSelection : _filteredSelection).IsDragging;
 
-    private void TrackSelectionWheel(TextBox text, PointerWheelEventArgs e, bool loading)
+    private void ContinueSelectionScroll(bool forward, Func<bool> dragStillAtEdge)
     {
-        if (!IsDraggingSelection(text) || !ReferenceEquals(_selectionDrag?.Pointer, e.Pointer)) return;
-        _selectionDrag = e;
-        if (!loading) QueueSelectionAtPointer(text);
-    }
-
-    private void QueueSelectionAtPointer(TextBox text)
-    {
-        if (!IsDraggingSelection(text)) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_selectionDrag is not { Pointer.Captured: TextPresenter presenter } drag
-                || !text.IsVisualAncestorOf(presenter) || VisualRoot is not Visual root) return;
-            var point = drag.GetCurrentPoint(root);
-            // Let TextBox move the live end of the drag to the content now under the pointer.
-            presenter.RaiseEvent(new PointerEventArgs(PointerMovedEvent, presenter, drag.Pointer,
-                root, point.Position, drag.Timestamp, point.Properties, drag.KeyModifiers));
-        }, DispatcherPriority.Loaded);
+        if (PageAtScrollBoundary(forward) is not { } page || GetScrollAnchor(page, forward, 1) is not { } anchor) return;
+        _ = LoadPageAsync(page.StartOffset, saveHistory: false, scrollAnchor: anchor with { DragStillAtEdge = dragStillAtEdge });
     }
 
     private bool TryKeepScrollSelection(TextBox text, ScrollOverlap keep, int shift, out ScrollSelection? selection,
@@ -98,7 +76,7 @@ internal sealed partial class LogView
             if (e.Source is Visual source && (ReferenceEquals(_filteredLogText, source) || _filteredLogText.IsVisualAncestorOf(source)))
             {
                 var loading = TryContinueFilteredScroll(e.Delta.Y);
-                TrackSelectionWheel(_filteredLogText, e, loading);
+                _filteredSelection.TrackWheel(e, loading);
                 if (loading) e.Handled = true;
             }
             return;
@@ -110,10 +88,10 @@ internal sealed partial class LogView
         if (PageAtScrollBoundary(forward) is { } page)
         {
             e.Handled = true;
-            TrackSelectionWheel(_logText, e, loading: true);
+            _logSelection.TrackWheel(e, loading: true);
             _ = ContinueScrollingAsync(page, forward, Math.Abs(e.Delta.Y));
         }
-        else TrackSelectionWheel(_logText, e, loading: false);
+        else _logSelection.TrackWheel(e, loading: false);
     }
 
     private void OnLogScrollbarScrolled(object? sender, ScrollEventArgs e)

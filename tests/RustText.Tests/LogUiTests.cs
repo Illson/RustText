@@ -194,6 +194,59 @@ public sealed class LogUiTests
     });
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public Task StationaryPointerKeepsSelectingAcrossLogBlocks(bool filtered, bool upward) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "selection-scroll.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(1, 320).Select(n => $"[ERR] row-{n:D4} payload"));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            window.Height = 420;
+            if (filtered)
+            {
+                await InvokeTask(log, "ShowLevelFilterAsync");
+                ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+            }
+            var text = (TextBox)Field(log, filtered ? "_filteredLogText" : "_logText");
+            var viewerField = filtered ? "_filteredLogScrollViewer" : "_logScrollViewer";
+            var firstBlock = filtered ? 100 : 80;
+            await HeadlessTests.WaitForAsync(() => FirstRowNumber(text.Text) == 1
+                && Field(log, viewerField) is ScrollViewer { ScrollBarMaximum.Y: > 200 });
+            if (upward)
+            {
+                var next = (Button)Field(log, "_nextButton");
+                await HeadlessTests.WaitForAsync(() => next.IsEnabled);
+                next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => FirstRowNumber(text.Text) == firstBlock + 1);
+            }
+
+            var scroll = (ScrollViewer)Field(log, viewerField);
+            scroll.Offset = new Vector(0, upward ? 80 : scroll.ScrollBarMaximum.Y - 80);
+            window.UpdateLayout();
+            var viewport = scroll.Presenter!;
+            Point At(double y) => viewport.TranslatePoint(new Point(55, y), window)!.Value;
+            var inside = At(viewport.Bounds.Height / 2);
+            var outside = At(upward ? -8 : viewport.Bounds.Height + 8);
+            window.MouseDown(inside, MouseButton.Left);
+            var anchor = text.Text![text.SelectionStart..].Split(Environment.NewLine)[0];
+            var fartherRow = $"row-{firstBlock + (upward ? -8 : 8):D4}";
+            try
+            {
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                await HeadlessTests.WaitForAsync(() => text.SelectedText.Contains(fartherRow, StringComparison.Ordinal));
+            }
+            finally { window.MouseUp(outside, MouseButton.Left); }
+            Assert.StartsWith(anchor, text.Text![text.SelectionStart..]);
+            Assert.Contains(fartherRow, text.SelectedText);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task LiveAppendWaitsForMouseSelectionToFinish(bool filtered) => HeadlessTests.RunAsync(async profile =>
