@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Media;
@@ -15,6 +17,9 @@ internal enum LogLevel
 
 internal static partial class LogLevels
 {
+    private static readonly SearchValues<string> StructuredKeys =
+        SearchValues.Create(["@l", "level", "severity"], StringComparison.OrdinalIgnoreCase);
+
     // Prefer an explicit structured field over severity names in the message.
     [GeneratedRegex("""(?:^|[\s{,|])["']?(?:@l|level|loglevel|log_level|severity|severityText|log\.level)["']?\s*[:=]\s*["']?(?<level>[A-Za-z]+)\b""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -81,16 +86,51 @@ internal static partial class LogLevels
             };
         }
         var end = Math.Min(1024, text.Length);
-        var field = StructuredLevel().Match(text, 0, end);
         var json = text.AsSpan().TrimStart().StartsWith("{");
+        var prefix = text.AsSpan(0, end);
+        if (Ascii.IsValid(prefix)) return ClassifyAscii(prefix, headerOnly, json);
+
+        var field = StructuredLevel().Match(text, 0, end);
         if (!field.Success || (headerOnly && field.Index != 0 && !json))
         {
             if (json) return LogLevel.Other;
             field = HeaderLevel().Match(text, 0, Math.Min(end, 256));
             if (headerOnly && field.Index != 0) return LogLevel.Other;
         }
-        if (!field.Success) return LogLevel.Other;
-        return field.Groups["level"].Value.ToUpperInvariant() switch
+        return field.Success ? ClassifyToken(field.Groups["level"].ValueSpan) : LogLevel.Other;
+    }
+
+    private static LogLevel ClassifyAscii(ReadOnlySpan<char> text, bool headerOnly, bool json)
+    {
+        // Every structured alias contains one of these keys.
+        if (text.ContainsAny(StructuredKeys))
+        {
+            var fields = StructuredLevel().EnumerateMatches(text);
+            if (fields.MoveNext() && (!headerOnly || fields.Current.Index == 0 || json))
+                return ClassifyAsciiMatch(text.Slice(fields.Current.Index, fields.Current.Length));
+        }
+
+        if (json) return LogLevel.Other;
+        var headers = HeaderLevel().EnumerateMatches(text[..Math.Min(text.Length, 256)]);
+        return headers.MoveNext() && (!headerOnly || headers.Current.Index == 0)
+            ? ClassifyAsciiMatch(text.Slice(headers.Current.Index, headers.Current.Length))
+            : LogLevel.Other;
+    }
+
+    private static LogLevel ClassifyAsciiMatch(ReadOnlySpan<char> match)
+    {
+        // Both patterns end at the severity token, which follows a nonletter or starts the match.
+        var start = match.Length;
+        while (start > 0 && char.IsAsciiLetter(match[start - 1])) start--;
+        return ClassifyToken(match[start..]);
+    }
+
+    private static LogLevel ClassifyToken(ReadOnlySpan<char> level)
+    {
+        Span<char> upper = stackalloc char["INFORMATION".Length];
+        if (level.Length > upper.Length) return LogLevel.Other;
+        level.ToUpperInvariant(upper);
+        return upper[..level.Length] switch
         {
             "TRC" or "TRCE" or "TRACE" or "VRB" or "VERBOSE" => LogLevel.Trace,
             "DBG" or "DBUG" or "DEBUG" => LogLevel.Debug,

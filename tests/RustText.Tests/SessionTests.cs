@@ -152,11 +152,12 @@ public sealed class SessionTests
         using var directory = new TempDirectory();
         var storage = StorageService.OpenForTesting(directory.Path);
         const string text = "стриминговый черновик 💡";
-        var state = State(new SessionTab(31, null, TextEncodingKind.Utf8));
+        var state = State(new SessionTab(31, null, TextEncodingKind.Utf8, LineCount: 1));
         var first = await storage.SaveSessionWithDraftReadersAsync(state,
             new Dictionary<long, Func<TextReader>> { [31] = () => new StringReader(text) });
         var firstTab = first.Tabs.Single();
         Assert.Equal(text, await storage.LoadDraftAsync(firstTab));
+        Assert.Equal(1, firstTab.LineCount);
 
         var second = await storage.SaveSessionWithDraftReadersAsync(first,
             new Dictionary<long, Func<TextReader>> { [31] = () => new StringReader(text) });
@@ -164,6 +165,18 @@ public sealed class SessionTests
         Assert.Equal(firstTab.DraftRef, secondTab.DraftRef);
         Assert.Equal(firstTab.DraftSha256, secondTab.DraftSha256);
         Assert.Single(Directory.GetFiles(Path.Combine(storage.RootDirectory, "drafts"), "session-31-*.txt"));
+    }
+
+    [Fact]
+    public async Task ClosedDraftCountsCrLfAcrossReadBuffersOnce()
+    {
+        using var directory = new TempDirectory();
+        var storage = StorageService.OpenForTesting(directory.Path);
+        var text = new string('x', 32 * 1024 - 1) + "\r\nстрока 😀\nпоследняя";
+        var saved = await storage.SaveClosedDraftAsync(new SessionTab(1, null, TextEncodingKind.Utf8), text);
+
+        Assert.Equal(3, saved.LineCount);
+        Assert.Equal(text, await storage.LoadDraftAsync(saved));
     }
 
     [Fact]

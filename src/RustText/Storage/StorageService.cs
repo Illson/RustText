@@ -260,7 +260,7 @@ internal sealed class StorageService
                 foreach (var (tabId, openReader) in drafts)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var (temporary, hash, _) = await WriteDraftStreamAsync(checkpoint, tabId, openReader, cancellationToken).ConfigureAwait(false);
+                    var (temporary, hash, _) = await WriteDraftStreamAsync(checkpoint, tabId, openReader, countLines: false, cancellationToken).ConfigureAwait(false);
                     var previousDraft = fallbackDrafts.GetValueOrDefault(tabId);
                     if (previousDraft is { DraftRef: not null, DraftSha256: not null }
                         && hash.Equals(previousDraft.DraftSha256, StringComparison.OrdinalIgnoreCase))
@@ -390,7 +390,7 @@ internal sealed class StorageService
 
     public async Task<SessionTab> SaveClosedDraftAsync(SessionTab tab, Func<TextReader> openReader, CancellationToken token = default)
     {
-        var (temporary, hash, lineCount) = await Task.Run(() => WriteDraftStreamAsync(_drafts, tab.Id, openReader, token), token).ConfigureAwait(false);
+        var (temporary, hash, lineCount) = await Task.Run(() => WriteDraftStreamAsync(_drafts, tab.Id, openReader, countLines: true, token), token).ConfigureAwait(false);
         var name = $"closed-{tab.Id}-{hash}.txt";
         var file = Path.Combine(_drafts, name);
         try
@@ -775,6 +775,7 @@ internal sealed class StorageService
         string checkpoint,
         long tabId,
         Func<TextReader> openReader,
+        bool countLines,
         CancellationToken token)
     {
         var temporary = Path.Combine(checkpoint, $"draft-{tabId}-{Guid.NewGuid():N}.tmp");
@@ -786,7 +787,6 @@ internal sealed class StorageService
         long lineBreakCount = 0;
         var hasCharacters = false;
         var lastCharacter = '\0';
-        var previousCarriageReturn = false;
         try
         {
             using var reader = openReader();
@@ -796,24 +796,11 @@ internal sealed class StorageService
             {
                 var read = await reader.ReadAsync(chars.AsMemory(), token).ConfigureAwait(false);
                 var flush = read == 0;
-                for (var index = 0; index < read; index++)
+                if (countLines && !flush)
                 {
+                    lineBreakCount += CountDraftBreaks(chars.AsSpan(0, read), lastCharacter == '\r');
                     hasCharacters = true;
-                    lastCharacter = chars[index];
-                    if (chars[index] == '\r')
-                    {
-                        lineBreakCount++;
-                        previousCarriageReturn = true;
-                    }
-                    else if (chars[index] == '\n')
-                    {
-                        if (!previousCarriageReturn) lineBreakCount++;
-                        previousCarriageReturn = false;
-                    }
-                    else
-                    {
-                        previousCarriageReturn = false;
-                    }
+                    lastCharacter = chars[read - 1];
                 }
                 encoder.Convert(chars, 0, read, bytes, 0, bytes.Length, flush,
                     out _, out var bytesUsed, out var completed);
@@ -834,6 +821,20 @@ internal sealed class StorageService
             try { File.Delete(temporary); } catch { }
             throw;
         }
+    }
+
+    private static int CountDraftBreaks(ReadOnlySpan<char> chunk, bool previousCarriageReturn)
+    {
+        if (!chunk.Contains('\r'))
+            return chunk.Count('\n') - (previousCarriageReturn && chunk[0] == '\n' ? 1 : 0);
+
+        var count = 0;
+        foreach (var c in chunk)
+        {
+            if (c == '\r' || (c == '\n' && !previousCarriageReturn)) count++;
+            previousCarriageReturn = c == '\r';
+        }
+        return count;
     }
 
     private Task<(string Reference, string Hash)> MoveToStableDraftAsync(string temporary, long tabId, string hash, CancellationToken token)
