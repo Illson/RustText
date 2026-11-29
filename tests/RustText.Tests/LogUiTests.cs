@@ -249,6 +249,47 @@ public sealed class LogUiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task LeavingFilterEdgeCancelsPendingSelectionRead(bool release) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "cancel-selection.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[ERR] match", 101)
+            .Concat(Enumerable.Repeat("[INFO] skipped", 300_000)));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            window.Height = 420;
+            await InvokeTask(log, "ShowLevelFilterAsync");
+            ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+            var next = (Button)Field(log, "_nextButton");
+            await HeadlessTests.WaitForAsync(() => next.IsEnabled &&
+                Field(log, "_filteredLogScrollViewer") is ScrollViewer { ScrollBarMaximum.Y: > 200 });
+            var scroll = (ScrollViewer)Field(log, "_filteredLogScrollViewer");
+            scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y - 80);
+            window.UpdateLayout();
+            var viewport = scroll.Presenter!;
+            Point At(double y) => viewport.TranslatePoint(new Point(55, y), window)!.Value;
+            var inside = At(viewport.Bounds.Height / 2);
+            var outside = At(viewport.Bounds.Height + 100);
+            window.MouseDown(inside, MouseButton.Left);
+            try
+            {
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                await HeadlessTests.WaitForAsync(() => Field(log, "_filterReading") is CancellationTokenSource);
+                var token = ((CancellationTokenSource)Field(log, "_filterReading")).Token;
+                if (release) window.MouseUp(outside, MouseButton.Left);
+                else window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
+                Assert.True(token.IsCancellationRequested);
+                await HeadlessTests.WaitForAsync(() => next.IsEnabled);
+                Assert.Equal(100, ((FilterPage)Field(log, "_filteredPage")).Rows.Count);
+            }
+            finally { if (!release) window.MouseUp(inside, MouseButton.Left); }
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task LiveAppendWaitsForMouseSelectionToFinish(bool filtered) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "live-selection.log");

@@ -45,11 +45,13 @@ internal sealed class SelectionAutoScroll
     };
 
     internal bool IsDragging => Capture is not null && _surface.IsEffectivelyVisible && _surface.IsEffectivelyEnabled;
+    internal event Action? PointerChanged;
 
     internal void Cancel()
     {
         _timer.Stop();
         _drag = null;
+        PointerChanged?.Invoke();
     }
 
     private void TrackPointer(object? sender, PointerEventArgs e)
@@ -58,7 +60,7 @@ internal sealed class SelectionAutoScroll
         if (e is PointerPressedEventArgs
             && e.GetCurrentPoint(null).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
         {
-            _timer.Stop();
+            Cancel();
             _gesture++;
             _drag = e;
         }
@@ -68,6 +70,7 @@ internal sealed class SelectionAutoScroll
             else if (e.RoutedEvent == InputElement.PointerMovedEvent)
             {
                 _drag = e;
+                PointerChanged?.Invoke();
                 UpdateTimer();
             }
         }
@@ -77,6 +80,7 @@ internal sealed class SelectionAutoScroll
     {
         if (!IsDragging || e.Pointer != _drag?.Pointer) return;
         _drag = e;
+        PointerChanged?.Invoke();
         if (!loading) QueueSelectionUpdate();
     }
 

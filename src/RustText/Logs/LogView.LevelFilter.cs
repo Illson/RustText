@@ -173,6 +173,12 @@ internal sealed partial class LogView
         var encoding = _reader.Encoding;
         var levels = _levelFilter.SelectedLevels;
         var firstOffset = _hiddenOffset;
+        void CancelAbandonedRead()
+        {
+            if (ReferenceEquals(_filterReading, reading) && scroll?.DragStillAtEdge?.Invoke() == false)
+                reading.Cancel();
+        }
+        if (scroll?.DragStillAtEdge is not null) _filteredSelection.PointerChanged += CancelAbandonedRead;
         try
         {
             var (page, scrollIndex) = await Task.Run(() =>
@@ -260,6 +266,7 @@ internal sealed partial class LogView
         }
         finally
         {
+            if (scroll?.DragStillAtEdge is not null) _filteredSelection.PointerChanged -= CancelAbandonedRead;
             if (ReferenceEquals(_filterReading, reading))
             {
                 if ((scroll is not null || readBefore) && generation == _filterGeneration)
