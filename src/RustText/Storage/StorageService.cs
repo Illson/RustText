@@ -9,6 +9,8 @@ internal sealed class StorageService
     private const int MaxRecentFiles = 10_000;
     private const int MaxClosedTabs = 100;
     private const int MaximumCheckpointCount = 2;
+    private const int MaxShellHistoryEntries = 100;
+    internal const int MaxShellHistoryEntryLength = 16_384;
     private readonly string _root;
     private readonly string _profileBaseDirectory;
     private readonly string _checkpoints;
@@ -17,6 +19,7 @@ internal sealed class StorageService
     private readonly bool _hasProfileOverride;
     private readonly SemaphoreSlim _settingsGate = new(1, 1);
     private readonly SemaphoreSlim _recentGate = new(1, 1);
+    private readonly SemaphoreSlim _shellHistoryGate = new(1, 1);
     private readonly Dictionary<string, (long Length, long LastWriteTicks)> _verifiedBackupFiles = new(StringComparer.OrdinalIgnoreCase);
     private SessionState? _cachedSession;
     private SessionState? _blockedCheckpointFallback;
@@ -452,6 +455,38 @@ internal sealed class StorageService
                 StorageJsonContext.Default.UserSettings, cancellationToken).ConfigureAwait(false);
         }
         finally { _settingsGate.Release(); }
+    }
+
+    private string ShellHistoryPath(ShellKind shell) =>
+        Path.Combine(_root, shell == ShellKind.Cmd ? "cmd-history.json" : "powershell-history.json");
+
+    internal async Task<List<string>> LoadShellHistoryAsync(ShellKind shell, CancellationToken token)
+    {
+        List<string> commands;
+        try
+        {
+            await using var stream = new FileStream(ShellHistoryPath(shell), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            commands = await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.ListString, token).ConfigureAwait(false) ?? [];
+        }
+        catch (FileNotFoundException) { return []; }
+        commands.RemoveAll(command => string.IsNullOrWhiteSpace(command) || command.Length > MaxShellHistoryEntryLength);
+        if (commands.Count > MaxShellHistoryEntries) commands.RemoveRange(MaxShellHistoryEntries, commands.Count - MaxShellHistoryEntries);
+        return commands;
+    }
+
+    internal async Task<List<string>> RecordShellCommandAsync(ShellKind shell, string command, CancellationToken token)
+    {
+        await _shellHistoryGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var commands = await LoadShellHistoryAsync(shell, token).ConfigureAwait(false);
+            if (commands.Count > 0 && commands[0] == command) return commands;
+            commands.Insert(0, command);
+            if (commands.Count > MaxShellHistoryEntries) commands.RemoveAt(MaxShellHistoryEntries);
+            await WriteJsonAsync(ShellHistoryPath(shell), commands, StorageJsonContext.Default.ListString, token).ConfigureAwait(false);
+            return commands;
+        }
+        finally { _shellHistoryGate.Release(); }
     }
 
     public async Task<IReadOnlyList<RecentFileEntry>> GetRecentFilesAsync(CancellationToken cancellationToken = default)

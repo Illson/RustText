@@ -68,6 +68,7 @@ public sealed record VersionSnapshot(string Id, string Path, long CapturedMillis
 [JsonSerializable(typeof(DraftArchiveIndex))]
 [JsonSerializable(typeof(LogTabState))]
 [JsonSerializable(typeof(UserSettings))]
+[JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(List<RecentFileEntry>))]
 [JsonSerializable(typeof(List<VersionSnapshot>))]
 internal partial class StorageJsonContext : JsonSerializerContext { }

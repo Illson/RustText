@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
@@ -8,20 +9,30 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private Task OpenShellAsync(ShellKind shell)
+    private async Task OpenShellAsync(ShellKind shell)
     {
-        if (_closing || _closed || _workspaceSwitchPending) return Task.CompletedTask;
+        if (_closing || _closed || _workspaceSwitchPending) return;
         if (!_restoreFinished)
         {
             SetStatus("Дождитесь открытия рабочего пространства.");
-            return Task.CompletedTask;
+            return;
         }
         if (!OperatingSystem.IsWindows())
             throw new InvalidOperationException("Терминал доступен в Windows.");
 
+        var session = SessionStorage;
         var folder = ActiveTab?.Path is { } path ? Path.GetDirectoryName(path) : null;
         if (!Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var terminal = new ShellTab(shell, folder!, _fontSize);
+        List<string> history = [];
+        string? historyError = null;
+        try { history = await _storage.LoadShellHistoryAsync(shell, _lifetime.Token); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            historyError = $"Не удалось прочитать историю терминала. {error.Message}";
+        }
+        if (_closing || _closed || _workspaceSwitchPending || !ReferenceEquals(session, SessionStorage)) return;
+
+        var terminal = new ShellTab(shell, folder!, _fontSize, _storage, history);
         var tab = AddTab(select: false);
         tab.Shell = terminal;
         tab.IsTransient = true;
@@ -29,11 +40,11 @@ public partial class MainWindow
         tab.Item.Content = terminal;
         UpdateTab(tab);
         Select(tab);
+        if (historyError is not null) SetStatus(historyError);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(ActiveTab, tab)) terminal.FocusInput();
         });
-        return Task.CompletedTask;
     }
 
     private async Task OpenConsoleAsync()
