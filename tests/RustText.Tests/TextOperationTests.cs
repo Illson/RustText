@@ -134,4 +134,33 @@ public sealed class TextOperationTests
         Assert.Equal(loaded.Stamp, await DocumentFiles.GetStampAsync(path));
         Assert.Equal(bytes, DocumentFiles.Encode(loaded.Text, loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
     }
+
+    [Theory]
+    [InlineData("😀\r\n\r\nконец", "😀\n\nконец", LineEndingKind.CrLf)]
+    [InlineData("😀\r\rконец\r", "😀\n\nконец\n", LineEndingKind.Cr)]
+    [InlineData("😀\n\nконец", "😀\n\nконец", LineEndingKind.Lf)]
+    public async Task Utf8FileCompactsNewlinesWithoutLosingTextOrDelimiters(string original, string expected, LineEndingKind ending)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "text.txt");
+        var bytes = Encoding.UTF8.GetBytes(original);
+        await File.WriteAllBytesAsync(path, bytes);
+
+        var loaded = await DocumentFiles.ReadAsync(path);
+        Assert.Equal(expected, loaded.Text);
+        Assert.Equal(ending, loaded.LineEnding);
+        Assert.Equal(bytes, DocumentFiles.Encode(loaded.Text, loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
+    }
+
+    [Theory]
+    [InlineData(0xD0, 0xB0)] // A split UTF-8 sequence must remain invalid after CRLF compaction.
+    [InlineData(0x00, 0x41)]
+    public async Task Utf8FileStillRejectsInvalidTextAfterCompactingNewlines(byte before, byte after)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "invalid.txt");
+        await File.WriteAllBytesAsync(path, [before, 0x0D, 0x0A, after]);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadAsync(path));
+    }
 }
