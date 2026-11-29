@@ -134,4 +134,20 @@ public sealed class TextOperationTests
         Assert.Equal(loaded.Stamp, await DocumentFiles.GetStampAsync(path));
         Assert.Equal(bytes, DocumentFiles.Encode(loaded.Text, loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
     }
+
+    [Fact]
+    public async Task SnapshotVerificationFindsADifferentBytePastTheFirstRead()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "snapshot.txt");
+        var bytes = new byte[256 * 1024 + 1];
+        bytes[^1] = 1;
+        await File.WriteAllBytesAsync(path, bytes);
+        await using var stream = File.OpenRead(path);
+        var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+
+        Assert.True(await DocumentFiles.MatchesSnapshotAsync(stream, bytes, modified, default));
+        bytes[^1] = 2;
+        Assert.False(await DocumentFiles.MatchesSnapshotAsync(stream, bytes, modified, default));
+    }
 }

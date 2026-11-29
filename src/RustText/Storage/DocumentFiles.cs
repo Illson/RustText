@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
@@ -56,16 +57,36 @@ public static class DocumentFiles
         var bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
         await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        // Hash the bytes being decoded, not a separate read that might have seen
-        // different contents. Still verify them against the file before publishing the snapshot.
-        var before = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
-        var after = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (before != after) throw new IOException("Файл изменился во время чтения.");
+        var stamp = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
+        if (!await MatchesSnapshotAsync(stream, bytes, modified, cancellationToken).ConfigureAwait(false))
+            throw new IOException("Файл изменился во время чтения.");
 
         var (decoded, detected) = Decode(bytes, encoding);
         var (normalized, endings, style) = NormalizeNewlines(decoded);
         cancellationToken.ThrowIfCancellationRequested();
-        return new(normalized, detected, style, endings, before);
+        return new(normalized, detected, style, endings, stamp);
+    }
+
+    internal static async Task<bool> MatchesSnapshotAsync(FileStream stream, byte[] bytes, DateTime modified, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (stream.Length != bytes.LongLength || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != modified) return false;
+        stream.Position = 0;
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Clamp(bytes.Length, 1, 128 * 1024));
+        try
+        {
+            var offset = 0;
+            while (offset < bytes.Length)
+            {
+                var count = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, bytes.Length - offset)), token)
+                    .ConfigureAwait(false);
+                if (count == 0 || !buffer.AsSpan(0, count).SequenceEqual(bytes.AsSpan(offset, count))) return false;
+                offset += count;
+            }
+            // A writer can append after the length check.
+            return await stream.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) == 0;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     public static async Task<FileStamp> SaveAsync(string path, string text, TextEncodingKind encoding, LineEndingKind lineEnding, FileStamp? expectedStamp, ImmutableArray<LineEndingKind> originalLineEndings = default, CancellationToken cancellationToken = default)

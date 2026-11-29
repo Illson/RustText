@@ -805,7 +805,7 @@ public partial class MainWindow
                     {
                         var loaded = await DocumentFiles.ReadAsync(path, encoding, token);
                         if (!IsCurrentTab()) return;
-                        AttachLoadedEditor(tab, loaded);
+                        await AttachOpenedEditorAsync(tab, loaded, token);
                     }
                 }
             }

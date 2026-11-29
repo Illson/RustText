@@ -24,6 +24,7 @@ namespace RustText.Demo;
 public partial class MainWindow
 {
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
+    private const int BackgroundDocumentLength = 1024 * 1024;
     private const int MaxEditorLineLength = 64 * 1024;
     private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonl", "*.ndjson", "*.xml"] };
     private static readonly FilePickerFileType OpenableFiles = new("Текст, логи и зашифрованные файлы")
@@ -268,14 +269,42 @@ public partial class MainWindow
         try
         {
             var loaded = await DocumentFiles.ReadAsync(path, encoding, source.Token);
-            source.Token.ThrowIfCancellationRequested();
-            AttachLoadedEditor(tab, loaded);
+            await AttachOpenedEditorAsync(tab, loaded, source.Token);
         }
         finally
         {
             tab.Loading = false;
             tab.LoadCancellation = null;
         }
+    }
+
+    private async Task AttachOpenedEditorAsync(WorkTab tab, LoadedDocument loaded, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (loaded.Text.Length < BackgroundDocumentLength)
+        {
+            AttachLoadedEditor(tab, loaded);
+            return;
+        }
+        await _workspace.LargeDocumentGate.WaitAsync(token);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (TryShareFileEditor(tab, loaded.Encoding)) return;
+
+            var owner = Thread.CurrentThread;
+            var document = await Task.Run(() =>
+            {
+                var result = new TextDocument(loaded.Text);
+                result.SetOwnerThread(owner);
+                return result;
+            }, token);
+
+            token.ThrowIfCancellationRequested();
+            // Another window may have opened this file while the model was being built.
+            if (!TryShareFileEditor(tab, loaded.Encoding)) AttachDiskSnapshot(tab, loaded, document);
+        }
+        finally { _workspace.LargeDocumentGate.Release(); }
     }
 
     private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded)
@@ -319,7 +348,6 @@ public partial class MainWindow
         tab.LastWorked = DateTimeOffset.Now;
         var editor = new TextEditor
         {
-            Document = document,
             FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
             FontSize = _fontSize,
             Background = FocusTheme.Editor,
@@ -329,7 +357,9 @@ public partial class MainWindow
             WordWrap = _wordWrap,
             ShowLineNumbers = true,
             HorizontalScrollBarVisibility = _wordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            // Font changes remeasure the height tree for every line of the attached document.
+            Document = document
         };
         GroupedLineNumberMargin.ReplaceExisting(editor);
         EditorCaret.Attach(editor.TextArea);
