@@ -11,6 +11,18 @@ namespace RustText.Tests;
 public sealed class TextOperationTests
 {
     [Fact]
+    public async Task SnapshotVerificationHonorsCancellation()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "unchanged.txt");
+        await File.WriteAllTextAsync(path, "text");
+        var original = await DocumentFiles.ReadAsync(path);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            DocumentFiles.ReadSnapshotAsync(path, null, original.Stamp, new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public void MinimapKeepsSparseMatchesWithinOneOffsetBucket()
     {
         var content = "needle" + new string(' ', 20) + "needle" + new string('x', 200_000);
@@ -68,6 +80,18 @@ public sealed class TextOperationTests
         Assert.Throws<OperationCanceledException>(() => TextOperations.ReplaceAll(text, missing, "", false, new(true)));
     }
 
+    [Fact]
+    public void PreviousLiteralMatchWrapsAndCanContainTheCursor()
+    {
+        const string text = "INFO info INFO";
+        var matcher = new TextMatcher(new("INFO", false, true, false));
+
+        Assert.Equal(new TextMatch(10, 4), TextOperations.FindNext(text, matcher, 0, true));
+        Assert.Equal(new TextMatch(0, 4), TextOperations.FindNext(text, matcher, 10, true));
+        Assert.Equal(new TextMatch(10, 4), TextOperations.FindNext(text, matcher, 11, true));
+        Assert.Null(TextOperations.FindNext("info", matcher, 2, true));
+    }
+
     [Theory]
     [InlineData(" { \"a\" : [ -0, 1e+05, 0.00100, {}, [], null ], \"a\": \"текст <>\" } ")]
     [InlineData("[true, false, 3, {\"items\":[{\"a\": \"x\"}]}]")]
@@ -112,6 +136,20 @@ public sealed class TextOperationTests
     }
 
     [Theory]
+    [InlineData(LineEndingKind.CrLf, "\r\n")]
+    [InlineData(LineEndingKind.Cr, "\r")]
+    [InlineData(LineEndingKind.Lf, "\n")]
+    public void SaveWithUniformEndingsPreservesTextAndBom(LineEndingKind ending, string delimiter)
+    {
+        const string input = "Ёж\r\n\nстрока 😀\rпоследняя";
+        var expected = $"Ёж{delimiter}{delimiter}строка 😀{delimiter}последняя";
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(expected)];
+
+        Assert.Equal(bytes, DocumentFiles.Encode(input, TextEncodingKind.Utf8Bom, ending));
+        Assert.Equal(bytes, DocumentFiles.Encode(input, TextEncodingKind.Utf8Bom, ending, []));
+    }
+
+    [Theory]
     [InlineData(TextEncodingKind.Utf8)]
     [InlineData(TextEncodingKind.Utf8Bom)]
     [InlineData(TextEncodingKind.Utf16LittleEndian)]
@@ -125,7 +163,8 @@ public sealed class TextOperationTests
             [LineEndingKind.CrLf, LineEndingKind.Cr, LineEndingKind.Lf, LineEndingKind.CrLf]);
         await File.WriteAllBytesAsync(path, bytes);
 
-        var loaded = await DocumentFiles.ReadAsync(path, kind == TextEncodingKind.Windows1251 ? kind : null);
+        TextEncodingKind? requested = kind == TextEncodingKind.Windows1251 ? kind : null;
+        var loaded = await DocumentFiles.ReadAsync(path, requested);
         Assert.Equal("ЁЖ\nстрока\n\nхвост\n", loaded.Text);
         Assert.Equal(kind, loaded.Encoding);
         Assert.Equal(LineEndingKind.Mixed, loaded.LineEnding);
@@ -133,5 +172,74 @@ public sealed class TextOperationTests
         Assert.Equal(bytes.LongLength, loaded.Stamp.Length);
         Assert.Equal(loaded.Stamp, await DocumentFiles.GetStampAsync(path));
         Assert.Equal(bytes, DocumentFiles.Encode(loaded.Text, loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
+        Assert.Null(await DocumentFiles.ReadSnapshotAsync(path, requested, loaded.Stamp, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("😀\r\n\r\nконец", "😀\n\nконец", LineEndingKind.CrLf)]
+    [InlineData("😀\r\rконец\r", "😀\n\nконец\n", LineEndingKind.Cr)]
+    [InlineData("😀\n\nконец", "😀\n\nконец", LineEndingKind.Lf)]
+    public async Task Utf8FileCompactsNewlinesWithoutLosingTextOrDelimiters(string original, string expected, LineEndingKind ending)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "text.txt");
+        var bytes = Encoding.UTF8.GetBytes(original);
+        await File.WriteAllBytesAsync(path, bytes);
+
+        var loaded = await DocumentFiles.ReadAsync(path);
+        Assert.Equal(expected, loaded.Text);
+        Assert.Equal(ending, loaded.LineEnding);
+        Assert.Equal(bytes, DocumentFiles.Encode(loaded.Text, loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
+    }
+
+    [Theory]
+    [InlineData(0xD0, 0xB0)] // A split UTF-8 sequence must remain invalid after CRLF compaction.
+    [InlineData(0x00, 0x41)]
+    public async Task Utf8FileStillRejectsInvalidTextAfterCompactingNewlines(byte before, byte after)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "invalid.txt");
+        await File.WriteAllBytesAsync(path, [before, 0x0D, 0x0A, after]);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadAsync(path));
+    }
+
+    [Fact]
+    public async Task SnapshotVerificationFindsADifferentBytePastTheFirstRead()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "snapshot.txt");
+        var bytes = new byte[256 * 1024 + 1];
+        bytes[^1] = 1;
+        await File.WriteAllBytesAsync(path, bytes);
+        await using var stream = File.OpenRead(path);
+        var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+
+        Assert.True(await DocumentFiles.MatchesSnapshotAsync(stream, bytes, modified, default));
+        bytes[^1] = 2;
+        Assert.False(await DocumentFiles.MatchesSnapshotAsync(stream, bytes, modified, default));
+    }
+
+    [Fact]
+    public async Task SnapshotVerificationRejectsTruncationAfterReadingTheExpectedBytes()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "truncated.txt");
+        byte[] bytes = [1, 2, 3];
+        await File.WriteAllBytesAsync(path, bytes);
+        await using var stream = new TruncatingStream(path);
+
+        Assert.False(await DocumentFiles.MatchesSnapshotAsync(stream, bytes,
+            File.GetLastWriteTimeUtc(stream.SafeFileHandle), default));
+    }
+
+    private sealed class TruncatingStream(string path) : FileStream(path, FileMode.Open, FileAccess.ReadWrite)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            var read = await base.ReadAsync(buffer, token);
+            if (read > 0 && Position == Length) SetLength(0);
+            return read;
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
@@ -45,27 +46,85 @@ public static class DocumentFiles
     public static Task<FileStamp> GetStampAsync(string path, CancellationToken cancellationToken = default) =>
         FileStamp.CaptureAsync(Path.GetFullPath(path), cancellationToken);
 
-    public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default)
+    public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default) =>
+        (await ReadSnapshotAsync(path, encoding, decodedStamp: null, cancellationToken).ConfigureAwait(false))!;
+
+    // Null means the bytes of a previously decoded snapshot were verified again.
+    internal static async Task<LoadedDocument?> ReadSnapshotAsync(string path, TextEncodingKind? encoding,
+        FileStamp? decodedStamp, CancellationToken cancellationToken)
     {
+        var snapshot = await ReadVerifiedBytesAsync(path, cancellationToken, decodedStamp).ConfigureAwait(false);
+        return snapshot is { } verified
+            ? DecodeLoadedDocument(verified.Bytes, verified.Stamp, encoding, cancellationToken)
+            : null;
+    }
+
+    internal static async Task<(byte[] Bytes, FileStamp Stamp)?> ReadVerifiedBytesAsync(
+        string path, CancellationToken cancellationToken, FileStamp? decodedStamp = null)
+    {
+        const string changedDuringRead = "Файл изменился во время чтения.";
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var length = stream.Length;
         if (length > MaximumDocumentBytes) throw new IOException("Файл больше лимита редактора (50 МиБ).");
         var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+        if (decodedStamp is not null && decodedStamp.Length == length && decodedStamp.LastWriteUtc == modified)
+        {
+            if (await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false) == decodedStamp)
+            {
+                var verified = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
+                if (verified != decodedStamp || stream.Length != length
+                    || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != modified)
+                    throw new IOException(changedDuringRead);
+                cancellationToken.ThrowIfCancellationRequested();
+                return null;
+            }
+
+            stream.Position = 0;
+        }
+
         var bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
         await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        // Hash the bytes being decoded, not a separate read that might have seen
-        // different contents. Still verify them against the file before publishing the snapshot.
-        var before = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
-        var after = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (before != after) throw new IOException("Файл изменился во время чтения.");
+        var stamp = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
+        if (!await MatchesSnapshotAsync(stream, bytes, modified, cancellationToken).ConfigureAwait(false))
+            throw new IOException(changedDuringRead);
 
-        var (decoded, detected) = Decode(bytes, encoding);
-        var (normalized, endings, style) = NormalizeNewlines(decoded);
+        return (bytes, stamp);
+    }
+
+    internal static LoadedDocument DecodeLoadedDocument(byte[] bytes, FileStamp stamp, TextEncodingKind? encoding,
+        CancellationToken cancellationToken)
+    {
+        var detected = encoding ?? EncodingFromPreamble(bytes);
+        var (normalized, endings, style) = detected is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom
+            ? DecodeUtf8File(bytes, detected)
+            : NormalizeNewlines(Decode(bytes, detected).Text);
         cancellationToken.ThrowIfCancellationRequested();
-        return new(normalized, detected, style, endings, before);
+        return new(normalized, detected, style, endings, stamp);
+    }
+
+    internal static async Task<bool> MatchesSnapshotAsync(FileStream stream, byte[] bytes, DateTime modified, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (stream.Length != bytes.LongLength || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != modified) return false;
+        stream.Position = 0;
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Clamp(bytes.Length, 1, 128 * 1024));
+        try
+        {
+            var offset = 0;
+            while (offset < bytes.Length)
+            {
+                var count = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, bytes.Length - offset)), token)
+                    .ConfigureAwait(false);
+                if (count == 0 || !buffer.AsSpan(0, count).SequenceEqual(bytes.AsSpan(offset, count))) return false;
+                offset += count;
+            }
+            token.ThrowIfCancellationRequested();
+            return stream.Length == bytes.LongLength && File.GetLastWriteTimeUtc(stream.SafeFileHandle) == modified;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     public static async Task<FileStamp> SaveAsync(string path, string text, TextEncodingKind encoding, LineEndingKind lineEnding, FileStamp? expectedStamp, ImmutableArray<LineEndingKind> originalLineEndings = default, CancellationToken cancellationToken = default)
@@ -157,16 +216,15 @@ public static class DocumentFiles
         }
     }
 
-    internal static byte[] Encode(string text, TextEncodingKind encoding, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings = default)
+    private static string RestoreLineEndingMap(string normalized, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings)
     {
-        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         var builder = new StringBuilder(normalized.Length + Math.Min(normalized.Length, 1024));
         var map = 0;
         for (var i = 0; i < normalized.Length; i++)
         {
             var c = normalized[i];
             if (c != '\n') { builder.Append(c); continue; }
-            var ending = !originalEndings.IsDefault && map < originalEndings.Length ? originalEndings[map] : lineEnding == LineEndingKind.Mixed ? LineEndingKind.Lf : lineEnding;
+            var ending = map < originalEndings.Length ? originalEndings[map] : lineEnding;
             map++;
             // A bare CR and the next logical LF would be read back as a single CRLF.
             builder.Append(ending switch
@@ -177,7 +235,20 @@ public static class DocumentFiles
                 _ => "\n"
             });
         }
-        var textToWrite = builder.ToString();
+        return builder.ToString();
+    }
+
+    internal static byte[] Encode(string text, TextEncodingKind encoding, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings = default)
+    {
+        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var textToWrite = originalEndings.IsDefaultOrEmpty
+            ? lineEnding switch
+            {
+                LineEndingKind.CrLf => normalized.Replace("\n", "\r\n", StringComparison.Ordinal),
+                LineEndingKind.Cr => normalized.Replace('\n', '\r'),
+                _ => normalized
+            }
+            : RestoreLineEndingMap(normalized, lineEnding, originalEndings);
         var selected = GetEncoding(encoding);
         var preamble = encoding switch
         {
@@ -194,23 +265,28 @@ public static class DocumentFiles
         return result;
     }
 
-    private static (string Text, TextEncodingKind Encoding) Decode(byte[] bytes, TextEncodingKind? requested)
+    private static (string Text, TextEncodingKind Encoding) Decode(ReadOnlySpan<byte> bytes, TextEncodingKind? requested)
     {
         var kind = requested ?? EncodingFromPreamble(bytes);
-        var skip = 0;
-        if (kind == TextEncodingKind.Utf8Bom && bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) skip = 3;
-        if (kind == TextEncodingKind.Utf16LittleEndian && bytes.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE })) skip = 2;
-        if (kind == TextEncodingKind.Utf16BigEndian && bytes.AsSpan().StartsWith(new byte[] { 0xFE, 0xFF })) skip = 2;
+        var skip = PreambleLength(bytes, kind);
         try
         {
-            var decoded = GetEncoding(kind).GetString(bytes, skip, bytes.Length - skip);
+            var decoded = GetEncoding(kind).GetString(bytes[skip..]);
             if (decoded.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
             return (decoded, kind);
         }
         catch (DecoderFallbackException ex) { throw new InvalidDataException($"Файл не соответствует {kind}.", ex); }
     }
 
-    private static TextEncodingKind EncodingFromPreamble(ReadOnlySpan<byte> bytes) => bytes switch
+    internal static int PreambleLength(ReadOnlySpan<byte> bytes, TextEncodingKind kind) => kind switch
+    {
+        TextEncodingKind.Utf8Bom when bytes is [0xEF, 0xBB, 0xBF, ..] => 3,
+        TextEncodingKind.Utf16LittleEndian when bytes is [0xFF, 0xFE, ..] => 2,
+        TextEncodingKind.Utf16BigEndian when bytes is [0xFE, 0xFF, ..] => 2,
+        _ => 0
+    };
+
+    internal static TextEncodingKind EncodingFromPreamble(ReadOnlySpan<byte> bytes) => bytes switch
     {
         [0xFF, 0xFE, ..] => TextEncodingKind.Utf16LittleEndian,
         [0xFE, 0xFF, ..] => TextEncodingKind.Utf16BigEndian,
@@ -228,6 +304,33 @@ public static class DocumentFiles
         TextEncodingKind.Windows1251 => Encoding.GetEncoding(1251, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
+
+    private static (string Text, ImmutableArray<LineEndingKind> Endings, LineEndingKind Style) DecodeUtf8File(
+        byte[] bytes, TextEncodingKind encoding)
+    {
+        // CR and LF cannot occur inside a UTF-8 sequence; compact the verified file buffer before decoding.
+        var input = bytes.AsSpan();
+        var output = input;
+        var endings = ImmutableArray.CreateBuilder<LineEndingKind>();
+        var style = LineEndingKind.Lf;
+        while (input.IndexOfAny((byte)'\r', (byte)'\n') is var index && index >= 0)
+        {
+            var delimiter = input[index..];
+            var kind = delimiter[0] == (byte)'\n' ? LineEndingKind.Lf
+                : delimiter is [(byte)'\r', (byte)'\n', ..] ? LineEndingKind.CrLf : LineEndingKind.Cr;
+            style = endings.Count == 0 || style == kind ? kind : LineEndingKind.Mixed;
+            endings.Add(kind);
+
+            input[..index].CopyTo(output);
+            output[index] = (byte)'\n';
+            output = output[(index + 1)..];
+            input = delimiter[(kind == LineEndingKind.CrLf ? 2 : 1)..];
+        }
+
+        input.CopyTo(output);
+        var length = bytes.Length - output.Length + input.Length;
+        return (Decode(bytes.AsSpan(0, length), encoding).Text, endings.ToImmutable(), style);
+    }
 
     private static (string Text, ImmutableArray<LineEndingKind> Endings, LineEndingKind Style) NormalizeNewlines(string text)
     {

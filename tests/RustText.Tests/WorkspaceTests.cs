@@ -1631,10 +1631,14 @@ public sealed class WorkspaceTests
         {
             var watched = Tabs(window).Single(tab => Equals(Property(tab, "Path"), path));
             var original = Read<TextEditor>(watched, "Editor");
+            var stamp = Read<FileStamp>(watched, "Stamp");
             original.Select(8, 8);
             var temporary = Path.Combine(profile, "replacement.tmp");
             await File.WriteAllTextAsync(temporary, "after:  retained selection");
+            File.SetLastWriteTimeUtc(temporary, stamp.LastWriteUtc);
             File.Move(temporary, path, overwrite: true);
+            Assert.Equal(stamp.Length, new FileInfo(path).Length);
+            Assert.Equal(stamp.LastWriteUtc, File.GetLastWriteTimeUtc(path));
             await HeadlessTests.WaitForAsync(() => Read<TextEditor>(watched, "Editor").Text == "after:  retained selection");
             Assert.Equal(other, Property(ActiveTab(window), "Path"));
             Assert.Equal(8, Read<TextEditor>(watched, "Editor").SelectionStart);
@@ -1713,6 +1717,39 @@ public sealed class WorkspaceTests
             window.KeyTextInput("!");
             Assert.Equal("!last", editor.Text);
             Assert.Equal("first", other.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task LargeStartupTextCanBeEditedAndRestored() => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 32769;
+        var line = new string('x', 127);
+        var path = Path.Combine(profile, "large.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(line + "\n", lines)));
+
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Assert.Equal(lines + 1, editor.Document.LineCount);
+            Assert.Equal((Read<FileStamp>(tab, "Stamp"), (TextEncodingKind?)null), Property(tab, "DecodedSnapshot"));
+            editor.Document.Replace(0, 1, "!");
+            await CallAsync(window, "SaveAsync", false);
+            Assert.StartsWith("!", await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Assert.Equal(lines + 1, editor.Document.LineCount);
+            Assert.Equal('!', editor.Document.GetCharAt(0));
+            Assert.Equal((Read<FileStamp>(tab, "Stamp"), (TextEncodingKind?)null), Property(tab, "DecodedSnapshot"));
         }
         finally { await CloseAsync(window); }
     });
@@ -2329,6 +2366,57 @@ public sealed class WorkspaceTests
             window.MouseUp(end, MouseButton.Left);
 
             Assert.Equal("first", editor.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task StationaryPointerKeepsSelectingAtEditorEdge(bool upward) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "selection-scroll.txt");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(1, 400).Select(n => $"row-{n:D4} text"));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            var scroll = view.FindAncestorOfType<ScrollViewer>()!;
+            scroll.Offset = new Vector(0, 1000);
+            window.UpdateLayout();
+            Point At(double y) => view.TranslatePoint(new Point(35, y), window)!.Value;
+            var inside = At(view.Bounds.Height / 2);
+            var outside = At(upward ? -8 : view.Bounds.Height + 8);
+            window.MouseDown(inside, MouseButton.Left);
+            try
+            {
+                var anchor = editor.CaretOffset;
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                window.UpdateLayout();
+                var offset = scroll.Offset.Y;
+                var length = editor.SelectionLength;
+                await HeadlessTests.WaitForAsync(() => (upward ? offset - scroll.Offset.Y : scroll.Offset.Y - offset) > 64
+                    && editor.SelectionLength > length + 40);
+                var segment = editor.TextArea.Selection.SurroundingSegment;
+                Assert.Equal(anchor, upward ? segment.EndOffset : segment.Offset);
+
+                window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
+                await AssertStopped();
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            }
+            finally { window.MouseUp(outside, MouseButton.Left); }
+            await AssertStopped();
+
+            async Task AssertStopped()
+            {
+                window.UpdateLayout();
+                var offset = scroll.Offset.Y;
+                var length = editor.SelectionLength;
+                await Task.Delay(200);
+                Assert.Equal(offset, scroll.Offset.Y);
+                Assert.Equal(length, editor.SelectionLength);
+            }
         }
         finally { await CloseAsync(window); }
     });

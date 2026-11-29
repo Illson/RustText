@@ -35,6 +35,19 @@ public sealed class LogLevelTests
         Assert.Equal(expected, LogLevels.Classify(row).ToString());
 
     [Theory]
+    [InlineData("[INFO] opened, log.level=eRrOr", "Error", "Info")]
+    [InlineData("[worker]WARN item", "Warning", "Warning")]
+    [InlineData("[INFO] Файл level=critical", "Fatal", "Info")]
+    [InlineData("""{"message":"[ERR]","severityText":"Information"}""", "Info", "Info")]
+    [InlineData("time=t1 log_level=notice", "Info", "Other")]
+    [InlineData("[WARN] severity=UnrecognisedLevel", "Other", "Warning")]
+    public void StructuredSeverityTakesPrecedenceExceptInPlainHeaders(string row, string general, string header)
+    {
+        Assert.Equal(general, LogLevels.Classify(row).ToString());
+        Assert.Equal(header, LogLevels.Classify(row, headerOnly: true).ToString());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void HasLogRecordsRecognizesTimestampedSeverityRowsWithUtf16Bom(bool bigEndian)

@@ -24,6 +24,7 @@ namespace RustText.Demo;
 public partial class MainWindow
 {
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
+    private const int BackgroundDocumentLength = 1024 * 1024;
     private const int MaxEditorLineLength = 64 * 1024;
     private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonl", "*.ndjson", "*.xml"] };
     private static readonly FilePickerFileType OpenableFiles = new("Текст, логи и зашифрованные файлы")
@@ -267,9 +268,8 @@ public partial class MainWindow
         UpdateTab(tab);
         try
         {
-            var loaded = await DocumentFiles.ReadAsync(path, encoding, source.Token);
-            source.Token.ThrowIfCancellationRequested();
-            AttachLoadedEditor(tab, loaded);
+            var loaded = await OpenedFileText.ReadAsync(path, encoding, source.Token);
+            await AttachOpenedEditorAsync(tab, loaded, encoding, source.Token);
         }
         finally
         {
@@ -278,22 +278,60 @@ public partial class MainWindow
         }
     }
 
-    private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded)
+    private async Task AttachOpenedEditorAsync(WorkTab tab, OpenedFileText loaded,
+        TextEncodingKind? readEncoding, CancellationToken token)
     {
-        if (TryShareFileEditor(tab, loaded.Encoding)) return;
-        AttachDiskSnapshot(tab, loaded, new TextDocument(loaded.Text));
+        token.ThrowIfCancellationRequested();
+        if (loaded.Length < BackgroundDocumentLength)
+        {
+            if (!TryShareFileEditor(tab, loaded.Format.Encoding))
+                AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp, loaded.Format, readEncoding);
+            return;
+        }
+        await _workspace.LargeDocumentGate.WaitAsync(token);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
+
+            var owner = Thread.CurrentThread;
+            var document = await Task.Run(() =>
+            {
+                var result = new TextDocument(loaded.Text);
+                result.SetOwnerThread(owner);
+                return result;
+            }, token);
+
+            token.ThrowIfCancellationRequested();
+            // Another window may have opened this file while the model was being built.
+            if (!TryShareFileEditor(tab, loaded.Format.Encoding))
+                AttachDiskSnapshot(tab, document, loaded.Stamp, loaded.Format, readEncoding);
+        }
+        finally { _workspace.LargeDocumentGate.Release(); }
     }
 
-    private void AttachDiskSnapshot(WorkTab tab, LoadedDocument loaded, TextDocument document)
+    private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded, TextEncodingKind? readEncoding)
     {
-        tab.Stamp = loaded.Stamp;
+        if (TryShareFileEditor(tab, loaded.Encoding)) return;
+        AttachDiskSnapshot(tab, loaded, new TextDocument(loaded.Text), readEncoding);
+    }
+
+    private void AttachDiskSnapshot(WorkTab tab, LoadedDocument loaded, TextDocument document, TextEncodingKind? readEncoding) =>
+        AttachDiskSnapshot(tab, document, loaded.Stamp,
+            EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), readEncoding);
+
+    private void AttachDiskSnapshot(WorkTab tab, TextDocument document, FileStamp stamp, EditorFileFormat format,
+        TextEncodingKind? readEncoding)
+    {
+        tab.Stamp = stamp;
         tab.DiskStatus = null;
-        tab.DiskEncoding = loaded.Encoding;
-        tab.Format = EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings);
+        tab.DiskEncoding = format.Encoding;
+        tab.Format = format;
         var history = DocumentFormatHistory.For(document, tab.Format);
         if (history.IsSaved is null) history.MarkSaved(history.Current);
         document.UndoStack.MarkAsOriginalFile();
         AttachEditor(tab, document, resetDirtyState: true);
+        tab.DecodedSnapshot = (stamp, readEncoding);
     }
 
     private void AttachEditor(WorkTab tab, string text)
@@ -319,7 +357,6 @@ public partial class MainWindow
         tab.LastWorked = DateTimeOffset.Now;
         var editor = new TextEditor
         {
-            Document = document,
             FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
             FontSize = _fontSize,
             Background = FocusTheme.Editor,
@@ -329,9 +366,12 @@ public partial class MainWindow
             WordWrap = _wordWrap,
             ShowLineNumbers = true,
             HorizontalScrollBarVisibility = _wordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            // Font changes remeasure the height tree for every line of the attached document.
+            Document = document
         };
         GroupedLineNumberMargin.ReplaceExisting(editor);
+        SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
         editor.Options.ShowBoxForControlCharacters = true;
         var jsonColorizer = new JsonColorizer();
@@ -631,6 +671,7 @@ public partial class MainWindow
     {
         tab.FileWatch?.Dispose();
         tab.FileWatch = null;
+        tab.DecodedSnapshot = null;
         CloseEditorLevelFilter(tab);
         if (tab.Editor is not { } editor)
         {
@@ -779,13 +820,13 @@ public partial class MainWindow
             return;
         }
 
-        ReplaceEditorFromDisk(tab, editor, loaded);
+        ReplaceEditorFromDisk(tab, editor, loaded, autoDetectEncoding ? null : loaded.Encoding);
         foreach (var (_, view) in DocumentViews(tab))
             view.AutoDetectEncoding = autoDetectEncoding;
     }
 
-    private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, LoadedDocument loaded, string? diskStatus = null,
-        bool preserveEditorChanges = false)
+    private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, LoadedDocument loaded, TextEncodingKind? readEncoding,
+        string? diskStatus = null, bool preserveEditorChanges = false)
     {
         if (preserveEditorChanges)
         {
@@ -808,7 +849,7 @@ public partial class MainWindow
             var view = owner.CaptureTab(viewTab);
             var hadFocus = viewTab.Editor?.IsKeyboardFocusWithin == true;
             viewTab.Revision++;
-            owner.AttachDiskSnapshot(viewTab, loaded, snapshot);
+            owner.AttachDiskSnapshot(viewTab, loaded, snapshot, readEncoding);
             viewTab.DiskStatus = diskStatus;
             RestoreEditorView(viewTab, view);
             if (!ReferenceEquals(viewTab, owner.ActiveTab)) continue;
@@ -1029,7 +1070,7 @@ public partial class MainWindow
                             var encoding = tab.ReadEncoding;
                             var loaded = await DocumentFiles.ReadAsync(path, encoding, source.Token);
                             if (!IsCurrent() || !ReferenceEquals(tab.Log, log)) return;
-                            AttachLoadedEditor(tab, loaded);
+                            AttachLoadedEditor(tab, loaded, encoding);
                         }
                         finally
                         {
@@ -1376,7 +1417,7 @@ public partial class MainWindow
             }
 
             var text = sharedTextTask is null
-                ? await ReadDocumentTextAsync(editor.Document, source.Token)
+                ? await JsonFolding.ReadDocumentTextAsync(editor.Document, source.Token)
                 : await sharedTextTask;
             var problem = text is null
                 ? null
@@ -1407,16 +1448,6 @@ public partial class MainWindow
 
             source.Dispose();
         }
-    }
-
-    private static async Task<string> ReadDocumentTextAsync(TextDocument document, CancellationToken token)
-    {
-        var snapshot = document.CreateSnapshot();
-        return await Task.Run(() =>
-        {
-            using var reader = snapshot.CreateReader();
-            return reader.ReadToEnd();
-        }, token);
     }
 
     private static bool ShouldCheckJson(TextDocument document, string? path)
@@ -1489,7 +1520,17 @@ public partial class MainWindow
         public bool AutoDetectEncoding { get; set; } = true;
         public TextEncodingKind? DiskEncoding { get; set; }
         public TextEncodingKind? ReadEncoding => AutoDetectEncoding ? null : DiskEncoding ?? Encoding;
-        public FileStamp? Stamp { get; set; }
+        public FileStamp? Stamp
+        {
+            get;
+            set
+            {
+                field = value;
+                // Saves and restored checkpoints can provide a stamp without decoding the file.
+                DecodedSnapshot = null;
+            }
+        }
+        public (FileStamp Stamp, TextEncodingKind? Encoding)? DecodedSnapshot { get; set; }
         public string? DiskStatus { get; set; }
         public bool Dirty { get; set; }
         public bool RestoredDirty { get; set; }

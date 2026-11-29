@@ -24,6 +24,7 @@ public partial class MainWindow
         public SemaphoreSlim WorkspaceSwitchGate { get; } = new(1, 1);
         public SemaphoreSlim CloseGate { get; } = new(1, 1);
         public SemaphoreSlim SettingsGate { get; } = new(1, 1);
+        public SemaphoreSlim LargeDocumentGate { get; } = new(1, 1);
         public DispatcherTimer? AutomaticUpdateTimer;
         public bool AutomaticUpdateStartupCheckAttempted;
         public bool UpdateCheckInProgress;
@@ -249,6 +250,7 @@ public partial class MainWindow
             if (tab.Editor is { } editor)
             {
                 destination.AttachEditor(copy, editor.Document);
+                copy.DecodedSnapshot = tab.DecodedSnapshot;
                 copy.Deferred = null;
                 copy.Dirty = tab.Dirty;
                 copy.RestoredDirty = tab.RestoredDirty;

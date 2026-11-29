@@ -194,6 +194,122 @@ public sealed class LogUiTests
     });
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public Task StationaryPointerKeepsSelectingAcrossLogBlocks(bool filtered, bool upward) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "selection-scroll.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(1, 320).Select(n => $"[ERR] row-{n:D4} payload"));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            window.Height = 420;
+            if (filtered)
+            {
+                await InvokeTask(log, "ShowLevelFilterAsync");
+                ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+            }
+            var text = (TextBox)Field(log, filtered ? "_filteredLogText" : "_logText");
+            var viewerField = filtered ? "_filteredLogScrollViewer" : "_logScrollViewer";
+            var firstBlock = filtered ? 100 : 80;
+            await HeadlessTests.WaitForAsync(() => FirstRowNumber(text.Text) == 1
+                && Field(log, viewerField) is ScrollViewer { ScrollBarMaximum.Y: > 200 });
+            if (upward)
+            {
+                var next = (Button)Field(log, "_nextButton");
+                await HeadlessTests.WaitForAsync(() => next.IsEnabled);
+                next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => FirstRowNumber(text.Text) == firstBlock + 1);
+            }
+
+            var scroll = (ScrollViewer)Field(log, viewerField);
+            scroll.Offset = new Vector(0, upward ? 80 : scroll.ScrollBarMaximum.Y - 80);
+            window.UpdateLayout();
+            var viewport = scroll.Presenter!;
+            Point At(double y) => viewport.TranslatePoint(new Point(55, y), window)!.Value;
+            var inside = At(viewport.Bounds.Height / 2);
+            var outside = new Point(inside.X, upward ? -8 : window.ClientSize.Height + 8);
+            window.MouseDown(inside, MouseButton.Left);
+            var anchor = text.Text![text.SelectionStart..].Split(Environment.NewLine)[0];
+            var fartherRow = $"row-{firstBlock + (upward ? -8 : 8):D4}";
+            try
+            {
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                await HeadlessTests.WaitForAsync(() => text.SelectedText.Contains(fartherRow, StringComparison.Ordinal));
+            }
+            finally { window.MouseUp(outside, MouseButton.Left); }
+            Assert.StartsWith(anchor, text.Text![text.SelectionStart..]);
+            Assert.Contains(fartherRow, text.SelectedText);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task LeavingFilterEdgeCancelsPendingSelectionRead(bool release, bool restart) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "cancel-selection.log");
+        const string lastMatch = "[ERR] last match";
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[ERR] match", 100).Append(lastMatch));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            window.Height = 420;
+            await InvokeTask(log, "ShowLevelFilterAsync");
+            ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+            var next = (Button)Field(log, "_nextButton");
+            await HeadlessTests.WaitForAsync(() => next.IsEnabled &&
+                Field(log, "_filteredLogScrollViewer") is ScrollViewer { ScrollBarMaximum.Y: > 200 });
+            var scroll = (ScrollViewer)Field(log, "_filteredLogScrollViewer");
+            scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y - 80);
+            window.UpdateLayout();
+            var viewport = scroll.Presenter!;
+            Point At(double y) => viewport.TranslatePoint(new Point(55, y), window)!.Value;
+            var inside = At(viewport.Bounds.Height / 2);
+            var outside = At(viewport.Bounds.Height + 100);
+            window.MouseDown(inside, MouseButton.Left);
+            try
+            {
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
+                // An unknown source line makes the worker wait for the index while the pointer event is delivered.
+                var cursor = (FilterCursor)Field(log, "_filterNext");
+                typeof(LogView).GetField("_filterNext", Private)!.SetValue(log, cursor with { SourceLine = null });
+                lock (Field(log, "_lineIndexGate"))
+                {
+                    var selection = (SelectionAutoScroll)Field(log, "_filteredSelection");
+                    void Tick() => typeof(SelectionAutoScroll).GetMethod("Scroll", Private)!.Invoke(selection, [null, EventArgs.Empty]);
+                    Tick();
+                    var token = Assert.IsType<CancellationTokenSource>(Field(log, "_filterReading")).Token;
+                    if (release) window.MouseUp(outside, MouseButton.Left);
+                    else window.MouseMove(inside, RawInputModifiers.LeftMouseButton);
+                    Assert.True(token.IsCancellationRequested);
+                    if (restart)
+                    {
+                        window.MouseDown(inside, MouseButton.Left);
+                        window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                        scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
+                        Tick();
+                    }
+                }
+                if (restart)
+                    await HeadlessTests.WaitForAsync(() => ((TextBox)Field(log, "_filteredLogText")).Text!.Contains(lastMatch));
+                else
+                {
+                    await HeadlessTests.WaitForAsync(() => next.IsEnabled);
+                    Assert.Equal(100, ((FilterPage)Field(log, "_filteredPage")).Rows.Count);
+                }
+            }
+            finally { if (!release || restart) window.MouseUp(inside, MouseButton.Left); }
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task LiveAppendWaitsForMouseSelectionToFinish(bool filtered) => HeadlessTests.RunAsync(async profile =>

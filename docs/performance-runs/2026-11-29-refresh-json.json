@@ -1,0 +1,1070 @@
+{
+  "environment": {
+    "os": "Windows 11 Pro x64 22621",
+    "cpu": "AMD Ryzen 7 5800X3D",
+    "physicalMemoryBytes": 68627623936,
+    "fileSystem": "NTFS",
+    "sdk": "11.0.100",
+    "gcGen0MaxBudget": 4194304,
+    "gcRegionSize": 1048576
+  },
+  "revisions": {
+    "baseline": "ae510852d7f90b5bb54dbe521e701ca607f6345e",
+    "candidate": "67c6af1a79df99dd63e7977a590ff250a7660371"
+  },
+  "fixtures": {
+    "changed-metadata.txt": {
+      "bytes": 41943168,
+      "sha256": "46abf037d2e6048204a9fb93ddaf71dca9cf2e03c4b0a89dd45efbeb654915e5"
+    },
+    "records.json": {
+      "bytes": 9371527,
+      "sha256": "b914393e42725f797c9105dd2b90a01927473c1db1e93ae44afcedb9296dcc1c",
+      "utf16Units": 8388502,
+      "repeatedRecords": 65535
+    },
+    "same-metadata.txt": {
+      "bytes": 41943040,
+      "sha256": "83a1af227c29bff9dfa80b8e32c59283827b576c26df77f05db6b6459968520a"
+    },
+    "unchanged.txt": {
+      "bytes": 41943040,
+      "sha256": "ad70104487b23c7ad368a204de4ef413b16a1a994cbb5d316f496f1c4428d24a"
+    }
+  },
+  "driver": {
+    "Program.cs": {
+      "bytes": 4316,
+      "sha256": "047d7d55c9394cf05e5cb0bf06ca4983a44fcb3c4bdbc6df3d9bd77d34208a55"
+    },
+    "RefreshProbe.csproj": {
+      "bytes": 725,
+      "sha256": "4c31fa7b5af772ccdc54fd94a4b78485748fa449a072967c683a1dedd59946b6"
+    }
+  },
+  "nativeAot": {
+    "utc": "2026-11-29T14:27:57.028692+00:00",
+    "runtime": "Release Native AOT win-x64",
+    "binaries": {
+      "baseline": {
+        "bytes": 51305984,
+        "sha256": "0fde090de17b29a0a87d1934f711e31bc1f23a00d2c6380083c4eb45f9555ff6"
+      },
+      "candidate": {
+        "bytes": 51309056,
+        "sha256": "264a5be17b51be36b096029415eec1ca27ed7c1a9dc845394ce082e0fe9d1d25"
+      }
+    },
+    "pairs": 8,
+    "warmupPair": 0,
+    "observations": [
+      {
+        "scenario": "unchanged",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 74.6214,
+        "managedBytes": 69920,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 88.1825,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 111.7493,
+        "managedBytes": 210506080,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 90.1893,
+        "managedBytes": 210506576,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 133.7888,
+        "managedBytes": 210516024,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 87.5856,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 0,
+        "app": "candidate",
+        "order": 1,
+        "ms": 1.8172,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 0,
+        "app": "baseline",
+        "order": 2,
+        "ms": 5.0139,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 88.6074,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 71.6169,
+        "managedBytes": 78696,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 89.7772,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 88.1027,
+        "managedBytes": 210506584,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 88.3725,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 122.5959,
+        "managedBytes": 210507200,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 1,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.8761,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 1,
+        "app": "candidate",
+        "order": 2,
+        "ms": 1.6164,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 73.453,
+        "managedBytes": 69232,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 88.5963,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 89.8756,
+        "managedBytes": 210506584,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 90.0386,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 131.6948,
+        "managedBytes": 210510984,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 90.6139,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 2,
+        "app": "candidate",
+        "order": 1,
+        "ms": 2.0567,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 2,
+        "app": "baseline",
+        "order": 2,
+        "ms": 5.375,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 92.6551,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 70.8863,
+        "managedBytes": 79200,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 92.8503,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 91.9741,
+        "managedBytes": 210506584,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 88.1514,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 126.4219,
+        "managedBytes": 210515872,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 3,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.865,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 3,
+        "app": "candidate",
+        "order": 2,
+        "ms": 1.7732,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 72.0895,
+        "managedBytes": 69920,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 92.0018,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 89.6082,
+        "managedBytes": 210506080,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 89.895,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 126.1569,
+        "managedBytes": 210515872,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 90.2557,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 4,
+        "app": "candidate",
+        "order": 1,
+        "ms": 1.6162,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 4,
+        "app": "baseline",
+        "order": 2,
+        "ms": 4.994,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 89.127,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 71.5866,
+        "managedBytes": 79200,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 93.0732,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 87.1802,
+        "managedBytes": 210506080,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 88.358,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 124.6493,
+        "managedBytes": 210507200,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 5,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.9243,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 5,
+        "app": "candidate",
+        "order": 2,
+        "ms": 1.8921,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 70.6486,
+        "managedBytes": 78512,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 88.624,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 88.5641,
+        "managedBytes": 210506432,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 89.0036,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 134.675,
+        "managedBytes": 210516024,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 89.4127,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 6,
+        "app": "candidate",
+        "order": 1,
+        "ms": 1.6462,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 6,
+        "app": "baseline",
+        "order": 2,
+        "ms": 5.0731,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 89.1854,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 70.7199,
+        "managedBytes": 78696,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 89.4458,
+        "managedBytes": 210506072,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 96.5071,
+        "managedBytes": 210506584,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 88.9572,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 127.0868,
+        "managedBytes": 210506696,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 7,
+        "app": "baseline",
+        "order": 1,
+        "ms": 4.8082,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 7,
+        "app": "candidate",
+        "order": 2,
+        "ms": 1.7439,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 69.947,
+        "managedBytes": 69416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "unchanged",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 88.5191,
+        "managedBytes": 210505424,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 94.4002,
+        "managedBytes": 210506584,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "changed-metadata",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 88.4691,
+        "managedBytes": 210506576,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 125.361,
+        "managedBytes": 210507048,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "same-metadata",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 88.4827,
+        "managedBytes": 210505928,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 8,
+        "app": "candidate",
+        "order": 1,
+        "ms": 1.6217,
+        "managedBytes": 16777416,
+        "gcCollections": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "scenario": "json",
+        "pair": 8,
+        "app": "baseline",
+        "order": 2,
+        "ms": 5.3552,
+        "managedBytes": 33646088,
+        "gcCollections": [
+          4,
+          2,
+          0
+        ]
+      }
+    ]
+  },
+  "eventPipe": {
+    "utc": "2026-11-29T14:29:01.222721+00:00",
+    "runtime": "Release JIT",
+    "dotnetTrace": "10.0.750501",
+    "traceEvent": "4.0.2",
+    "provider": "Microsoft-Windows-DotNETRuntime:0x1:5",
+    "largeObjectMinimumBytes": 1048576,
+    "binaries": {
+      "baseline": {
+        "bytes": 11264,
+        "sha256": "cc8357243aca6af799bc78e7af61dbc1566c72f60255a5c62d968a6f199e8ca4"
+      },
+      "candidate": {
+        "bytes": 11264,
+        "sha256": "ac01bb6a4422e03dc8cb6b5113aa1cf7f66a13b760c91d6680531c40cc9a9284"
+      }
+    },
+    "observations": {
+      "baseline-json": {
+        "largeObjects": [
+          {
+            "type": "System.String",
+            "bytes": 16777040
+          }
+        ],
+        "allocationTicksByType": {
+          "System.Char[]": 80,
+          "System.Text.StringBuilder": 82,
+          "System.String": 1
+        }
+      },
+      "baseline-unchanged": {
+        "largeObjects": [
+          {
+            "type": "System.Byte[]",
+            "bytes": 41943072
+          },
+          {
+            "type": "System.String",
+            "bytes": 83886112
+          },
+          {
+            "type": "System.String",
+            "bytes": 83230752
+          }
+        ],
+        "allocationTicksByType": {
+          "System.Byte[]": 2,
+          "System.String": 2,
+          "RustText.Demo.LineEndingKind[]": 5
+        }
+      },
+      "candidate-json": {
+        "largeObjects": [
+          {
+            "type": "System.String",
+            "bytes": 16777040
+          }
+        ],
+        "allocationTicksByType": {
+          "System.String": 1
+        }
+      },
+      "candidate-unchanged": {
+        "largeObjects": [],
+        "allocationTicksByType": {
+          "System.Byte[]": 1
+        }
+      }
+    }
+  }
+}

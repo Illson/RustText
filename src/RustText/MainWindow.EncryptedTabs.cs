@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using AvaloniaEdit;
+using RustText.Demo.Editor;
 
 namespace RustText.Demo;
 
@@ -357,6 +358,7 @@ public partial class MainWindow
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
+        SelectionAutoScroll.Attach(editor.TextArea);
         editor.Options.EnableHyperlinks = false;
         editor.Options.EnableEmailHyperlinks = false;
         var body = new DockPanel { Margin = new Thickness(10) };

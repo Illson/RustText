@@ -42,7 +42,8 @@ internal sealed partial class LogView
     private ScrollViewer? _filteredLogScrollViewer;
     private long _noFilteredMatchesBefore;
 
-    private sealed record FilterScroll(FilterPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep);
+    private sealed record FilterScroll(FilterPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep,
+        Func<bool>? DragStillAtEdge);
 
     private Grid BuildLevelFilterViewport()
     {
@@ -172,6 +173,12 @@ internal sealed partial class LogView
         var encoding = _reader.Encoding;
         var levels = _levelFilter.SelectedLevels;
         var firstOffset = _hiddenOffset;
+        void CancelAbandonedRead()
+        {
+            if (ReferenceEquals(_filterReading, reading) && scroll?.DragStillAtEdge?.Invoke() == false)
+                reading.Cancel();
+        }
+        if (scroll?.DragStillAtEdge is not null) _filteredSelection.PointerChanged += CancelAbandonedRead;
         try
         {
             var (page, scrollIndex) = await Task.Run(() =>
@@ -202,7 +209,7 @@ internal sealed partial class LogView
                 return (result, Math.Max(0, forward.Text.First - forward.Keep.Start));
             }, token);
             if (reading.IsCancellationRequested || generation != _filterGeneration || dataGeneration != _dataGeneration || _closed
-                || !_levelFilterOpen || _levelFilterViewport?.IsVisible != true) return;
+                || !_levelFilterOpen || _levelFilterViewport?.IsVisible != true || scroll?.DragStillAtEdge?.Invoke() == false) return;
             ScrollSelection? selection = null;
             if (readBefore && page.Rows.Count == 0)
             {
@@ -247,7 +254,7 @@ internal sealed partial class LogView
                     if (_filterGeneration != generation || _filteredLogScrollViewer is not { } view) return;
                     var y = ResolveScrollAnchor(_filteredLogText, view, moved.Text, scrollIndex);
                     view.Offset = new Vector(view.Offset.X, y);
-                    QueueSelectionAtPointer(_filteredLogText);
+                    _filteredSelection.QueueSelectionUpdate();
                 }, DispatcherPriority.Loaded);
             }
         }
@@ -259,6 +266,7 @@ internal sealed partial class LogView
         }
         finally
         {
+            if (scroll?.DragStillAtEdge is not null) _filteredSelection.PointerChanged -= CancelAbandonedRead;
             if (ReferenceEquals(_filterReading, reading))
             {
                 if ((scroll is not null || readBefore) && generation == _filterGeneration)
@@ -290,7 +298,7 @@ internal sealed partial class LogView
         return (page with { Rows = earlier, Next = next }, prefixLength + scroll.Text.First);
     }
 
-    private bool TryContinueFilteredScroll(double wheel)
+    private bool TryContinueFilteredScroll(double wheel, Func<bool>? dragStillAtEdge = null)
     {
         if (_filterReading is not null || _filteredPage is not { } page || _filteredLogScrollViewer is not { } view) return false;
         var forward = wheel < 0;
@@ -308,7 +316,7 @@ internal sealed partial class LogView
             (i, position) => forward
                 ? page.Rows.Count - i <= overlapRows && length - position <= overlapCharacters
                 : i < overlapRows && position <= overlapCharacters);
-        _ = LoadFilteredPageAsync(forward ? _filterNext!.Value : start, scroll: new FilterScroll(page, forward, text, keep));
+        _ = LoadFilteredPageAsync(forward ? _filterNext!.Value : start, scroll: new FilterScroll(page, forward, text, keep, dragStillAtEdge));
         return true;
     }
 

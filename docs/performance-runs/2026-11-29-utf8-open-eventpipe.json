@@ -1,0 +1,830 @@
+{
+  "setup": {
+    "environment": {
+      "os": {
+        "Caption": "Майкрософт Windows 11 Pro",
+        "Version": "10.0.22621",
+        "BuildNumber": "22621",
+        "OSArchitecture": "64-разрядная"
+      },
+      "cpu": [
+        {
+          "Name": "AMD Ryzen 7 5800X3D 8-Core Processor           ",
+          "NumberOfCores": 8,
+          "NumberOfLogicalProcessors": 16
+        }
+      ],
+      "physicalMemoryBytes": 68627623936,
+      "volume": {
+        "format": "NTFS"
+      },
+      "powershell": "7.6.0",
+      "dotnetSdk": "11.0.100"
+    },
+    "dotnetTrace": "10.0.750501",
+    "traceEvent": "4.0.2",
+    "runtime": "CoreCLR 11.0.0 x64, Release, default runtime options",
+    "providers": [
+      "Microsoft-Windows-DotNETRuntime:0x100003801D:5",
+      "dotnet-sampled-thread-time"
+    ],
+    "durationSeconds": 10,
+    "verifiedMode": "editor",
+    "editorLineCount": 327681,
+    "largeObjectMinimumBytes": 1048576,
+    "fixture": {
+      "bytes": 41943040,
+      "sha256": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+      "records": 327680,
+      "bytesPerRecord": 128,
+      "lineEnding": "CRLF",
+      "encoding": "UTF-8 (ASCII subset, no BOM)"
+    }
+  },
+  "revisions": {
+    "baseline": "ae510852d7f90b5bb54dbe521e701ca607f6345e",
+    "candidate": "217c537abf8f20e7183fbd5a3afadad7bc37d442"
+  },
+  "traces": [
+    {
+      "app": "baseline",
+      "observations": {
+        "allocationTicks": 1660,
+        "largeObjects": [
+          {
+            "ms": 1730.0977,
+            "type": "System.Byte[]",
+            "bytes": 41943072,
+            "stack": [
+              "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1[System.__Canon].Start",
+              "RustText.Demo.DocumentFiles.ReadAsync",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+            ]
+          },
+          {
+            "ms": 1816.4442,
+            "type": "System.String",
+            "bytes": 83886104,
+            "stack": [
+              "System.String.CreateStringFromEncoding",
+              "System.Text.UTF8Encoding.GetString",
+              "RustText.Demo.DocumentFiles.Decode",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext"
+            ]
+          },
+          {
+            "ms": 1861.2521,
+            "type": "System.String",
+            "bytes": 83230752,
+            "stack": [
+              "RustText.Demo.DocumentFiles.NormalizeNewlines",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext"
+            ]
+          },
+          {
+            "ms": 2203.4355,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 1048608,
+            "stack": [
+              "System.Collections.Generic.List`1[System.__Canon].set_Capacity",
+              "System.Collections.Generic.List`1[System.__Canon].AddWithResize",
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext"
+            ]
+          },
+          {
+            "ms": 2255.5306,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 2097184,
+            "stack": [
+              "System.Collections.Generic.List`1[System.__Canon].set_Capacity",
+              "System.Collections.Generic.List`1[System.__Canon].AddWithResize",
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext"
+            ]
+          },
+          {
+            "ms": 2304.4254,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 4194328,
+            "stack": [
+              "System.Collections.Generic.List`1[System.__Canon].set_Capacity",
+              "System.Collections.Generic.List`1[System.__Canon].AddWithResize",
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext"
+            ]
+          },
+          {
+            "ms": 2345.5777,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 2621480,
+            "stack": [
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,RustText.Demo.MainWindow+<LoadFileAsync>d__123].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal"
+            ]
+          },
+          {
+            "ms": 2434.9554,
+            "type": "AvaloniaEdit.Rendering.HeightTreeNode[]",
+            "bytes": 2621480,
+            "stack": [
+              "AvaloniaEdit.Rendering.HeightTree.RebuildDocument",
+              "AvaloniaEdit.Rendering.HeightTree..ctor",
+              "AvaloniaEdit.Rendering.TextView.OnDocumentChanged",
+              "AvaloniaEdit.Rendering.TextView.OnDocumentChanged",
+              "Avalonia.Reactive.AnonymousObserver`1[System.__Canon].OnNext",
+              "Avalonia.Reactive.LightweightObservableBase`1[System.__Canon].PublishNext",
+              "Avalonia.Reactive.LightweightSubject`1[System.__Canon].OnNext"
+            ]
+          },
+          {
+            "ms": 2880.063,
+            "type": "System.Byte[]",
+            "bytes": 41943072,
+            "stack": [
+              "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1[System.__Canon].Start",
+              "RustText.Demo.DocumentFiles.ReadAsync",
+              "RustText.Demo.MainWindow+<RefreshEditorFileAsync>d__24.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+            ]
+          },
+          {
+            "ms": 2958.4634,
+            "type": "System.String",
+            "bytes": 83886112,
+            "stack": [
+              "System.String.CreateStringFromEncoding",
+              "System.Text.UTF8Encoding.GetString",
+              "RustText.Demo.DocumentFiles.Decode",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext"
+            ]
+          },
+          {
+            "ms": 2992.3287,
+            "type": "System.String",
+            "bytes": 83230752,
+            "stack": [
+              "RustText.Demo.DocumentFiles.NormalizeNewlines",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].MoveNext"
+            ]
+          }
+        ],
+        "collections": [
+          {
+            "ms": 1100.5958,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1815.9782,
+            "generation": 2,
+            "reason": "AllocLarge"
+          },
+          {
+            "ms": 1902.0612,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1909.806,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1914.2831,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1914.2944,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1921.8405,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1924.8502,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1928.881,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1932.3775,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1932.3908,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1942.3704,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1945.2087,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1952.2786,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1954.4203,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1958.0954,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1960.8249,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1964.7293,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1967.4253,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1967.4359,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1979.0011,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1991.165,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1997.605,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2000.0663,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2003.7492,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2006.5655,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2010.3722,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2013.3417,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2017.1626,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2020.1071,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2117.8956,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2221.8776,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2249.6911,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2261.1687,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2271.6009,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2271.6285,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2293.7168,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2336.5536,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2435.8457,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2450.5088,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2455.1108,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2461.4297,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2466.5725,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2471.9313,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2475.8976,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2741.0209,
+            "generation": 0,
+            "reason": "AllocSmall"
+          }
+        ],
+        "totalThreadSamples": 50013,
+        "managedThreadSamples": 794,
+        "inclusiveManagedSamples": {
+          "AvaloniaEdit.Document.LineManager.Rebuild": 144,
+          "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext": 86,
+          "RustText.Demo.DocumentFiles.NormalizeNewlines": 49,
+          "RustText.Demo.DocumentFiles+<>c.<NormalizeNewlines>b__14_0": 43,
+          "RustText.Demo.DocumentFiles.Decode": 36,
+          "AvaloniaEdit.Rendering.HeightTree.RebuildDocument": 15
+        }
+      }
+    },
+    {
+      "app": "candidate",
+      "observations": {
+        "allocationTicks": 1657,
+        "largeObjects": [
+          {
+            "ms": 1702.9976,
+            "type": "System.Byte[]",
+            "bytes": 41943072,
+            "stack": [
+              "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1[System.__Canon].Start",
+              "RustText.Demo.DocumentFiles.ReadAsync",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+            ]
+          },
+          {
+            "ms": 1798.1771,
+            "type": "System.String",
+            "bytes": 83230752,
+            "stack": [
+              "System.String.CreateStringFromEncoding",
+              "System.Text.Encoding.GetString",
+              "RustText.Demo.DocumentFiles.Decode",
+              "RustText.Demo.DocumentFiles.DecodeUtf8File",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal"
+            ]
+          },
+          {
+            "ms": 2105.1862,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 1048608,
+            "stack": [
+              "System.Collections.Generic.List`1[System.__Canon].set_Capacity",
+              "System.Collections.Generic.List`1[System.__Canon].AddWithResize",
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext"
+            ]
+          },
+          {
+            "ms": 2155.3986,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 2097184,
+            "stack": [
+              "System.Collections.Generic.List`1[System.__Canon].set_Capacity",
+              "System.Collections.Generic.List`1[System.__Canon].AddWithResize",
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext"
+            ]
+          },
+          {
+            "ms": 2204.1354,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 4194336,
+            "stack": [
+              "System.Collections.Generic.List`1[System.__Canon].set_Capacity",
+              "System.Collections.Generic.List`1[System.__Canon].AddWithResize",
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext"
+            ]
+          },
+          {
+            "ms": 2242.1079,
+            "type": "AvaloniaEdit.Document.DocumentLine[]",
+            "bytes": 2621480,
+            "stack": [
+              "AvaloniaEdit.Document.LineManager.Rebuild",
+              "AvaloniaEdit.Document.LineManager..ctor",
+              "AvaloniaEdit.Document.TextDocument..ctor",
+              "RustText.Demo.MainWindow.AttachLoadedEditor",
+              "RustText.Demo.MainWindow+<LoadFileAsync>d__123.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,RustText.Demo.MainWindow+<LoadFileAsync>d__123].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal"
+            ]
+          },
+          {
+            "ms": 2343.2104,
+            "type": "AvaloniaEdit.Rendering.HeightTreeNode[]",
+            "bytes": 2621480,
+            "stack": [
+              "AvaloniaEdit.Rendering.HeightTree.RebuildDocument",
+              "AvaloniaEdit.Rendering.HeightTree..ctor",
+              "AvaloniaEdit.Rendering.TextView.OnDocumentChanged",
+              "AvaloniaEdit.Rendering.TextView.OnDocumentChanged",
+              "Avalonia.Reactive.AnonymousObserver`1[System.__Canon].OnNext",
+              "Avalonia.Reactive.LightweightObservableBase`1[System.__Canon].PublishNext",
+              "Avalonia.Reactive.LightweightSubject`1[System.__Canon].OnNext"
+            ]
+          },
+          {
+            "ms": 2793.725,
+            "type": "System.Byte[]",
+            "bytes": 41943072,
+            "stack": [
+              "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1[System.__Canon].Start",
+              "RustText.Demo.DocumentFiles.ReadAsync",
+              "RustText.Demo.MainWindow+<RefreshEditorFileAsync>d__24.MoveNext",
+              "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+            ]
+          },
+          {
+            "ms": 2873.1648,
+            "type": "System.String",
+            "bytes": 83230752,
+            "stack": [
+              "System.String.CreateStringFromEncoding",
+              "System.Text.Encoding.GetString",
+              "RustText.Demo.DocumentFiles.Decode",
+              "RustText.Demo.DocumentFiles.DecodeUtf8File",
+              "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext",
+              "System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1+AsyncStateMachineBox`1[System.__Canon,RustText.Demo.DocumentFiles+<ReadAsync>d__5].ExecutionContextCallback",
+              "System.Threading.ExecutionContext.RunInternal"
+            ]
+          }
+        ],
+        "collections": [
+          {
+            "ms": 1082.5008,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1792.3147,
+            "generation": 2,
+            "reason": "AllocLarge"
+          },
+          {
+            "ms": 1832.151,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1837.6043,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1840.2501,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1840.2602,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1847.4195,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1850.0853,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1853.6635,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1856.2565,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1856.2691,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1864.6351,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1867.035,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1872.6575,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1874.4881,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1878.0751,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1880.3811,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1883.6418,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1885.9171,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1885.927,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1896.5693,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1905.8961,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1911.126,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1913.0718,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1916.4624,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1918.9226,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1922.2043,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1924.5701,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1927.9348,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 1930.2559,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2019.0548,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2131.2736,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2148.945,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2161.0789,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2171.3699,
+            "generation": 2,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2171.387,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2193.9241,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2232.3576,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2343.978,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2359.6987,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2364.9334,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2371.801,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2376.2635,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2382.0946,
+            "generation": 0,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2386.7812,
+            "generation": 1,
+            "reason": "AllocSmall"
+          },
+          {
+            "ms": 2662.5774,
+            "generation": 0,
+            "reason": "AllocSmall"
+          }
+        ],
+        "totalThreadSamples": 49597,
+        "managedThreadSamples": 742,
+        "inclusiveManagedSamples": {
+          "AvaloniaEdit.Document.LineManager.Rebuild": 142,
+          "RustText.Demo.DocumentFiles+<ReadAsync>d__5.MoveNext": 40,
+          "RustText.Demo.DocumentFiles.DecodeUtf8File": 35,
+          "RustText.Demo.DocumentFiles.Decode": 30,
+          "AvaloniaEdit.Rendering.HeightTree.RebuildDocument": 17,
+          "RustText.Demo.DocumentFiles.ReadAsync": 1
+        }
+      }
+    }
+  ]
+}
