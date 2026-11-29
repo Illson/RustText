@@ -1631,10 +1631,14 @@ public sealed class WorkspaceTests
         {
             var watched = Tabs(window).Single(tab => Equals(Property(tab, "Path"), path));
             var original = Read<TextEditor>(watched, "Editor");
+            var stamp = Read<FileStamp>(watched, "Stamp");
             original.Select(8, 8);
             var temporary = Path.Combine(profile, "replacement.tmp");
             await File.WriteAllTextAsync(temporary, "after:  retained selection");
+            File.SetLastWriteTimeUtc(temporary, stamp.LastWriteUtc);
             File.Move(temporary, path, overwrite: true);
+            Assert.Equal(stamp.Length, new FileInfo(path).Length);
+            Assert.Equal(stamp.LastWriteUtc, File.GetLastWriteTimeUtc(path));
             await HeadlessTests.WaitForAsync(() => Read<TextEditor>(watched, "Editor").Text == "after:  retained selection");
             Assert.Equal(other, Property(ActiveTab(window), "Path"));
             Assert.Equal(8, Read<TextEditor>(watched, "Editor").SelectionStart);

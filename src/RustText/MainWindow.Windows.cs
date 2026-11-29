@@ -249,6 +249,7 @@ public partial class MainWindow
             if (tab.Editor is { } editor)
             {
                 destination.AttachEditor(copy, editor.Document);
+                copy.DecodedSnapshot = tab.DecodedSnapshot;
                 copy.Deferred = null;
                 copy.Dirty = tab.Dirty;
                 copy.RestoredDirty = tab.RestoredDirty;

@@ -47,16 +47,23 @@ public partial class MainWindow
         {
             var file = new FileInfo(watch.Path);
             if (!file.Exists) throw new FileNotFoundException("Файл отсутствует на диске.", watch.Path);
+            var readEncoding = tab.ReadEncoding;
             LoadedDocument? loaded = null;
             if (file.Length <= DocumentFiles.MaximumDocumentBytes)
             {
                 // Keep accepting edits until the disk snapshot is ready.
-                loaded = await DocumentFiles.ReadAsync(watch.Path, tab.ReadEncoding, watch.Token);
+                var decodedStamp = tab.DecodedSnapshot is { } decoded && decoded.Stamp == stamp
+                    && decoded.Encoding == readEncoding ? stamp : null;
+                loaded = await DocumentFiles.ReadSnapshotAsync(watch.Path, readEncoding, decodedStamp, watch.Token);
                 if (!IsCurrent() || tab.Stamp != stamp || !ReferenceEquals(tab.Editor, editor)) return false;
-                if (tab.Loading || DocumentViews(tab).Any(view => view.Tab.Saving)) return true;
-                if (loaded.Stamp.Sha256 == stamp.Sha256)
+                if (tab.Loading || tab.ReadEncoding != readEncoding || DocumentViews(tab).Any(view => view.Tab.Saving)) return true;
+                if (loaded is null || loaded.Stamp.Sha256 == stamp.Sha256)
                 {
-                    tab.Stamp = loaded.Stamp;
+                    if (loaded is not null)
+                    {
+                        tab.Stamp = loaded.Stamp;
+                        tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
+                    }
                     if (tab.DiskStatus != ExternalDraftStatus) ReportDiskState(null);
                     return false;
                 }
@@ -67,8 +74,7 @@ public partial class MainWindow
             {
                 // Open the paged editor before moving the draft: opening the replacement can fail.
                 var views = DocumentViews(tab);
-                var encoding = tab.ReadEncoding;
-                AttachLog(tab, watch.Path, encoding, new LogTabState(encoding, WordWrap: _wordWrap,
+                AttachLog(tab, watch.Path, readEncoding, new LogTabState(readEncoding, WordWrap: _wordWrap,
                     AutoRefresh: tab.AutoRefresh, EditPages: true), preserveEditorChanges: dirty);
                 if (dirty) tab.Log?.ReportPreservedExternalEdit();
                 foreach (var (owner, peer) in views)
@@ -83,7 +89,7 @@ public partial class MainWindow
             }
             else
             {
-                ReplaceEditorFromDisk(tab, editor, loaded, dirty ? ExternalDraftStatus : null, preserveEditorChanges: dirty);
+                ReplaceEditorFromDisk(tab, editor, loaded, readEncoding, dirty ? ExternalDraftStatus : null, preserveEditorChanges: dirty);
             }
 
             if (dirty) Run(SaveSessionAsync);
