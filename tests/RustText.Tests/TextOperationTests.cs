@@ -68,6 +68,18 @@ public sealed class TextOperationTests
         Assert.Throws<OperationCanceledException>(() => TextOperations.ReplaceAll(text, missing, "", false, new(true)));
     }
 
+    [Fact]
+    public void PreviousLiteralMatchWrapsAndCanContainTheCursor()
+    {
+        const string text = "INFO info INFO";
+        var matcher = new TextMatcher(new("INFO", false, true, false));
+
+        Assert.Equal(new TextMatch(10, 4), TextOperations.FindNext(text, matcher, 0, true));
+        Assert.Equal(new TextMatch(0, 4), TextOperations.FindNext(text, matcher, 10, true));
+        Assert.Equal(new TextMatch(10, 4), TextOperations.FindNext(text, matcher, 11, true));
+        Assert.Null(TextOperations.FindNext("info", matcher, 2, true));
+    }
+
     [Theory]
     [InlineData(" { \"a\" : [ -0, 1e+05, 0.00100, {}, [], null ], \"a\": \"текст <>\" } ")]
     [InlineData("[true, false, 3, {\"items\":[{\"a\": \"x\"}]}]")]
@@ -109,6 +121,20 @@ public sealed class TextOperationTests
         var invalid = input.Replace('a', '\uD800');
         Assert.ThrowsAny<ArgumentException>(() => TextOperations.ValidateJson(invalid, "data.json"));
         Assert.ThrowsAny<ArgumentException>(() => TextOperations.FormatJson(invalid, "data.json"));
+    }
+
+    [Theory]
+    [InlineData(LineEndingKind.CrLf, "\r\n")]
+    [InlineData(LineEndingKind.Cr, "\r")]
+    [InlineData(LineEndingKind.Lf, "\n")]
+    public void SaveWithUniformEndingsPreservesTextAndBom(LineEndingKind ending, string delimiter)
+    {
+        const string input = "Ёж\r\n\nстрока 😀\rпоследняя";
+        var expected = $"Ёж{delimiter}{delimiter}строка 😀{delimiter}последняя";
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(expected)];
+
+        Assert.Equal(bytes, DocumentFiles.Encode(input, TextEncodingKind.Utf8Bom, ending));
+        Assert.Equal(bytes, DocumentFiles.Encode(input, TextEncodingKind.Utf8Bom, ending, []));
     }
 
     [Theory]

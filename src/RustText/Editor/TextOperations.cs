@@ -137,6 +137,17 @@ internal static class TextOperations
             return next.MoveNext() ? next.Current : null;
         }
 
+        // A unique first character rules out overlapping matches.
+        if (matcher.Literal is { } literal && !literal.AsSpan(1).Contains(literal[0]))
+        {
+            var start = Math.Clamp(offset, 0, text.Length);
+            var end = (int)Math.Min(text.Length, (long)start + literal.Length - 1);
+            var previousIndex = start > 0 ? text.AsSpan(0, end).LastIndexOf(literal, StringComparison.Ordinal) : -1;
+            if (previousIndex >= 0) return new(previousIndex, literal.Length);
+            var wrapIndex = text.AsSpan(start).LastIndexOf(literal, StringComparison.Ordinal);
+            return wrapIndex >= 0 ? new(start + wrapIndex, literal.Length) : null;
+        }
+
         var started = Stopwatch.GetTimestamp();
         TextMatch? previous = null;
         TextMatch? last = null;

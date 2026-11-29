@@ -157,16 +157,15 @@ public static class DocumentFiles
         }
     }
 
-    internal static byte[] Encode(string text, TextEncodingKind encoding, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings = default)
+    private static string RestoreLineEndingMap(string normalized, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings)
     {
-        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         var builder = new StringBuilder(normalized.Length + Math.Min(normalized.Length, 1024));
         var map = 0;
         for (var i = 0; i < normalized.Length; i++)
         {
             var c = normalized[i];
             if (c != '\n') { builder.Append(c); continue; }
-            var ending = !originalEndings.IsDefault && map < originalEndings.Length ? originalEndings[map] : lineEnding == LineEndingKind.Mixed ? LineEndingKind.Lf : lineEnding;
+            var ending = map < originalEndings.Length ? originalEndings[map] : lineEnding;
             map++;
             // A bare CR and the next logical LF would be read back as a single CRLF.
             builder.Append(ending switch
@@ -177,7 +176,20 @@ public static class DocumentFiles
                 _ => "\n"
             });
         }
-        var textToWrite = builder.ToString();
+        return builder.ToString();
+    }
+
+    internal static byte[] Encode(string text, TextEncodingKind encoding, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings = default)
+    {
+        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var textToWrite = originalEndings.IsDefaultOrEmpty
+            ? lineEnding switch
+            {
+                LineEndingKind.CrLf => normalized.Replace("\n", "\r\n", StringComparison.Ordinal),
+                LineEndingKind.Cr => normalized.Replace('\n', '\r'),
+                _ => normalized
+            }
+            : RestoreLineEndingMap(normalized, lineEnding, originalEndings);
         var selected = GetEncoding(encoding);
         var preamble = encoding switch
         {
