@@ -11,6 +11,18 @@ namespace RustText.Tests;
 public sealed class TextOperationTests
 {
     [Fact]
+    public async Task SnapshotVerificationHonorsCancellation()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "unchanged.txt");
+        await File.WriteAllTextAsync(path, "text");
+        var original = await DocumentFiles.ReadAsync(path);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            DocumentFiles.ReadSnapshotAsync(path, null, original.Stamp, new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public void MinimapKeepsSparseMatchesWithinOneOffsetBucket()
     {
         var content = "needle" + new string(' ', 20) + "needle" + new string('x', 200_000);
@@ -125,7 +137,8 @@ public sealed class TextOperationTests
             [LineEndingKind.CrLf, LineEndingKind.Cr, LineEndingKind.Lf, LineEndingKind.CrLf]);
         await File.WriteAllBytesAsync(path, bytes);
 
-        var loaded = await DocumentFiles.ReadAsync(path, kind == TextEncodingKind.Windows1251 ? kind : null);
+        TextEncodingKind? requested = kind == TextEncodingKind.Windows1251 ? kind : null;
+        var loaded = await DocumentFiles.ReadAsync(path, requested);
         Assert.Equal("ЁЖ\nстрока\n\nхвост\n", loaded.Text);
         Assert.Equal(kind, loaded.Encoding);
         Assert.Equal(LineEndingKind.Mixed, loaded.LineEnding);
@@ -133,5 +146,6 @@ public sealed class TextOperationTests
         Assert.Equal(bytes.LongLength, loaded.Stamp.Length);
         Assert.Equal(loaded.Stamp, await DocumentFiles.GetStampAsync(path));
         Assert.Equal(bytes, DocumentFiles.Encode(loaded.Text, loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
+        Assert.Null(await DocumentFiles.ReadSnapshotAsync(path, requested, loaded.Stamp, CancellationToken.None));
     }
 }

@@ -14,6 +14,74 @@ public sealed class ExternalEncodingRefreshTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task AutoRefreshRevalidatesWhenExplicitEncodingChangesToAutomatic() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "encoding-mode.txt");
+        await File.WriteAllBytesAsync(path, [0xC6]); // "Ж" in Windows-1251; invalid UTF-8.
+        var window = await OpenEditorWindowAsync(path, TextEncodingKind.Windows1251);
+        try
+        {
+            var tab = Property(window, "ActiveTab")!;
+            var editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            var stamp = Assert.IsType<FileStamp>(Property(tab, "Stamp"));
+            var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Private)!;
+            refresh.Invoke(window, [tab, false]);
+            tab.GetType().GetProperty("AutoDetectEncoding")!.SetValue(tab, true);
+            refresh.Invoke(window, [tab, true]);
+
+            await HeadlessTests.WaitForAsync(() => Property(tab, "DiskStatus") is string status
+                && status.Contains("не соответствует Utf8", StringComparison.Ordinal));
+            Assert.Same(editor, Property(tab, "Editor"));
+            Assert.Equal("Ж", editor.Text);
+            Assert.Equal(stamp, Property(tab, "Stamp"));
+        }
+        finally
+        {
+            await CloseWindowAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SavedStampDoesNotBypassValidationOfNulBytes(bool restoreDraft) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "saved-nul.txt");
+        await File.WriteAllTextAsync(path, "initial");
+        var window = await OpenEditorWindowAsync(path, null);
+        try
+        {
+            var tab = Property(window, "ActiveTab")!;
+            var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Private)!;
+            refresh.Invoke(window, [tab, false]);
+            var editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            editor.Text = "saved\0text";
+            await InvokeTask(window, "SaveAsync", false);
+            var stamp = Assert.IsType<FileStamp>(Property(tab, "Stamp"));
+            Assert.Equal("saved\0text", await File.ReadAllTextAsync(path));
+            if (restoreDraft)
+            {
+                editor.Text = "local draft";
+                await CloseWindowAsync(window);
+                window = await OpenEditorWindowAsync(null, null);
+                tab = Property(window, "ActiveTab")!;
+                editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            }
+
+            Assert.Equal(stamp, Property(tab, "Stamp"));
+            refresh.Invoke(window, [tab, true]);
+            await HeadlessTests.WaitForAsync(() => Property(tab, "DiskStatus") is string status
+                && status.Contains("нулевые символы", StringComparison.Ordinal));
+            Assert.Same(editor, Property(tab, "Editor"));
+            Assert.Equal(restoreDraft ? "local draft" : "saved\0text", editor.Text);
+        }
+        finally
+        {
+            await CloseWindowAsync(window);
+        }
+    });
+
+    [Fact]
     public Task AutoDetectedEditorRefreshesToUtf16AndSavesTheNewBom() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "external-auto-encoding.txt");

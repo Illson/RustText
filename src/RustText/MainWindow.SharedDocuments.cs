@@ -43,6 +43,7 @@ public partial class MainWindow
         tab.RestoredDirty = other.RestoredDirty;
         tab.DiskStatus = status;
         AttachEditor(tab, editor.Document);
+        tab.DecodedSnapshot = other.DecodedSnapshot;
         return true;
     }
 }

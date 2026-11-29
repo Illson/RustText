@@ -29,11 +29,17 @@ internal sealed class JsonFolding(TextEditor editor, JsonColorizer colorizer) : 
     private static async Task<string?> ReadTextAsync(TextDocument document, CancellationToken token)
     {
         await Task.Delay(200, token);
+        return await ReadDocumentTextAsync(document, token);
+    }
+
+    internal static Task<string> ReadDocumentTextAsync(TextDocument document, CancellationToken token)
+    {
         var snapshot = document.CreateSnapshot();
-        return await Task.Run(() =>
+        return Task.Run(() =>
         {
-            using var reader = snapshot.CreateReader();
-            return reader.ReadToEnd();
+            var text = snapshot.Text;
+            token.ThrowIfCancellationRequested();
+            return text;
         }, token);
     }
 
@@ -47,6 +53,7 @@ internal sealed class JsonFolding(TextEditor editor, JsonColorizer colorizer) : 
             if (text is null) return;
 
             var ranges = await Task.Run(() => JsonFoldRanges.Create(text, token), token);
+            token.ThrowIfCancellationRequested();
 
             if (ranges.Count == 0)
             {

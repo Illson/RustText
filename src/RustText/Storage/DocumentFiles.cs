@@ -45,14 +45,35 @@ public static class DocumentFiles
     public static Task<FileStamp> GetStampAsync(string path, CancellationToken cancellationToken = default) =>
         FileStamp.CaptureAsync(Path.GetFullPath(path), cancellationToken);
 
-    public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default)
+    public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default) =>
+        (await ReadSnapshotAsync(path, encoding, decodedStamp: null, cancellationToken).ConfigureAwait(false))!;
+
+    // Null means the bytes of a previously decoded snapshot were verified again.
+    internal static async Task<LoadedDocument?> ReadSnapshotAsync(string path, TextEncodingKind? encoding,
+        FileStamp? decodedStamp, CancellationToken cancellationToken)
     {
+        const string changedDuringRead = "Файл изменился во время чтения.";
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var length = stream.Length;
         if (length > MaximumDocumentBytes) throw new IOException("Файл больше лимита редактора (50 МиБ).");
         var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+        if (decodedStamp is not null && decodedStamp.Length == length && decodedStamp.LastWriteUtc == modified)
+        {
+            if (await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false) == decodedStamp)
+            {
+                var verified = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
+                if (verified != decodedStamp || stream.Length != length
+                    || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != modified)
+                    throw new IOException(changedDuringRead);
+                cancellationToken.ThrowIfCancellationRequested();
+                return null;
+            }
+
+            stream.Position = 0;
+        }
+
         var bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
         await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -60,7 +81,7 @@ public static class DocumentFiles
         // different contents. Still verify them against the file before publishing the snapshot.
         var before = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
         var after = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (before != after) throw new IOException("Файл изменился во время чтения.");
+        if (before != after) throw new IOException(changedDuringRead);
 
         var (decoded, detected) = Decode(bytes, encoding);
         var (normalized, endings, style) = NormalizeNewlines(decoded);

@@ -805,7 +805,7 @@ public partial class MainWindow
                     {
                         var loaded = await DocumentFiles.ReadAsync(path, encoding, token);
                         if (!IsCurrentTab()) return;
-                        AttachLoadedEditor(tab, loaded);
+                        AttachLoadedEditor(tab, loaded, encoding);
                     }
                 }
             }
@@ -1100,13 +1100,14 @@ public partial class MainWindow
         if (tab.AutoDetectEncoding || tab.Encoding != saved.Encoding)
         {
             var revision = tab.Revision;
-            var loaded = await DocumentFiles.ReadAsync(path, SavedReadEncoding(saved), _lifetime.Token);
+            var encoding = SavedReadEncoding(saved);
+            var loaded = await DocumentFiles.ReadAsync(path, encoding, _lifetime.Token);
             if (tab.Dirty || tab.Revision != revision || !_tabs.ContainsKey(tab.Id))
             {
                 return;
             }
 
-            AttachLoadedEditor(tab, loaded);
+            AttachLoadedEditor(tab, loaded, encoding);
         }
 
         tab.JsonDisabled = saved.JsonValidationDisabled;

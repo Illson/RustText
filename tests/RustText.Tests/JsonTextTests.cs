@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Folding;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -17,6 +18,20 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class JsonTextTests
 {
+    [Fact]
+    public async Task JsonMaterializationKeepsTheCapturedTextAndHonorsCancellation()
+    {
+        var padding = new string(' ', 4096);
+        var document = new TextDocument("{\r\n" + padding + "\"имя\": \"📦\"\r\n}");
+        document.Insert(3, padding);
+        var read = JsonFolding.ReadDocumentTextAsync(document, CancellationToken.None);
+        document.Remove(3, padding.Length);
+        var canceled = JsonFolding.ReadDocumentTextAsync(document, new CancellationToken(canceled: true));
+
+        Assert.Equal("{\r\n" + padding + padding + "\"имя\": \"📦\"\r\n}", await read);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled);
+    }
+
     [Theory]
     [InlineData("\uFEFFnull\r\n[1, 2]\r\ntrue", "events.JSONL", null)]
     [InlineData("{}\n\n{}", "events.ndjson", 2)]
