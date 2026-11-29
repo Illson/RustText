@@ -35,6 +35,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
     internal ConsoleTextView(string path, double fontSize, bool wordWrap)
     {
         RowDefinitions = new RowDefinitions("*,Auto");
+        SelectionAutoScroll.Attach(Editor.TextArea);
         Editor.Document.UndoStack.SizeLimit = 0;
         Highlights = new SearchHighlights(Editor);
         Editor.TextArea.TextView.BackgroundRenderers.Add(Highlights);

@@ -236,6 +236,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         _levelBands = new LogLevelBands(_logText) { IsHitTestVisible = false, ClipToBounds = true };
         Content = BuildLayout();
         ScrollViewer.SetVerticalScrollBarVisibility(_logText, ScrollBarVisibility.Hidden);
+        _logSelection = new(_logText, () => _logScrollViewer, ContinueSelectionScroll, () => _busy);
+        _filteredSelection = new(_filteredLogText, () => _filteredLogScrollViewer,
+            (forward, dragStillAtEdge) => TryContinueFilteredScroll(forward ? -1 : 1, dragStillAtEdge),
+            () => _filterReading is not null);
         _fileLabel.Text = console?.Title ?? draftName ?? System.IO.Path.GetFileName(_path);
         if (!_isDraft && !IsConsole) ToolTip.SetTip(_fileLabel, _path);
         ConfigureInteractions();
@@ -567,6 +571,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _indexCancellation?.Cancel();
         _trimCancellation?.Cancel();
         _refreshTimer.Stop();
+        _logSelection.Cancel();
+        _filteredSelection.Cancel();
         if (_pageEditor is { } editor)
         {
             _unbindPagePaste?.Invoke();
@@ -916,11 +922,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         _logText.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
         foreach (var text in new[] { _logText, _filteredLogText })
-        {
-            text.AddHandler(PointerPressedEvent, TrackSelectionPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
-            text.AddHandler(PointerMovedEvent, TrackSelectionPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
-            text.AddHandler(PointerReleasedEvent, TrackSelectionPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
-        }
+            text.AddHandler(PointerPressedEvent, StopFollowingOnSelection, RoutingStrategies.Tunnel, handledEventsToo: true);
         _logText.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBox.CaretIndexProperty || e.Property == TextBox.SelectionStartProperty
@@ -1076,6 +1078,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
             if (scrollAnchor is { } pending && (ReferenceEquals(page, pending.Page)
                 || !ReferenceEquals(_page, pending.Page) || _levelFilterViewport?.IsVisible == true
+                || pending.DragStillAtEdge?.Invoke() == false
                 || Math.Abs((_logScrollViewer?.Offset.Y ?? 0) - pending.Text.Offset) > 1)) return;
             ScrollSelection? selection = null;
             if (scrollAnchor is { } scrolled && !TryKeepScrollSelection(_logText,
@@ -1133,7 +1136,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                     _ => 0
                 };
                 scroll.Offset = new Vector(scroll.Offset.X, y);
-                if (scrollAnchor is not null) QueueSelectionAtPointer(_logText);
+                if (scrollAnchor is not null) _logSelection.QueueSelectionUpdate();
             }, DispatcherPriority.Loaded);
             var rows = page.Rows.Count == 0 ? 0 : 1 + page.Rows.Skip(1).Count(row => !row.StartsWithinLine);
             _countLabel.Text = $"Строк на странице · {LineNumbers.Format(rows)}";

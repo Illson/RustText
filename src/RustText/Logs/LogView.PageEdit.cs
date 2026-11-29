@@ -198,6 +198,7 @@ internal sealed partial class LogView
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         };
         _pageLineNumbers = GroupedLineNumberMargin.ReplaceExisting(editor);
+        SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
         var levels = new LogLevelColorizer { Enabled = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) };
         editor.TextArea.TextView.LineTransformers.Add(levels);

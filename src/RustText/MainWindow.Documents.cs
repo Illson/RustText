@@ -333,6 +333,7 @@ public partial class MainWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         };
         GroupedLineNumberMargin.ReplaceExisting(editor);
+        SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
         editor.Options.ShowBoxForControlCharacters = true;
         var jsonColorizer = new JsonColorizer();
