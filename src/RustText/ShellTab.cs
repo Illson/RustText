@@ -3,9 +3,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using AvaloniaEdit;
@@ -19,19 +22,33 @@ internal sealed class ShellTab : Grid, IDisposable
 {
     private const int OutputLimit = 250_000;
     private readonly ShellKind _shell;
+    private readonly StorageService _storage;
     private readonly Process _process;
     private readonly Button _runElevated = new() { Content = "От администратора", IsEnabled = false };
+    private readonly Button _sendWithoutHistory = new() { Content = "Без истории" };
     private readonly TextEditor _output = new() { IsReadOnly = true, Document = new() };
-    private readonly TextBox _input = new() { PlaceholderText = "Введите команду и нажмите Enter" };
+    private readonly TextBox _input = new()
+    {
+        PlaceholderText = "Введите команды и нажмите Enter",
+        AcceptsReturn = true,
+        MaxHeight = 120,
+        [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto
+    };
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly Queue<(string Text, bool Record)> _pendingInput = new();
+    private List<string> _history;
+    private int _historyIndex = -1;
+    private string? _historyDraft;
     private bool _sending;
     private bool _elevating;
     private bool _sessionEnded;
     private bool _disposed;
 
-    public ShellTab(ShellKind shell, string workingDirectory, double fontSize)
+    public ShellTab(ShellKind shell, string workingDirectory, double fontSize, StorageService storage, List<string> history)
     {
         _shell = shell;
+        _storage = storage;
+        _history = history;
         RowDefinitions = new RowDefinitions("*,Auto");
         Margin = new Thickness(8);
         RowSpacing = 6;
@@ -39,17 +56,25 @@ internal sealed class ShellTab : Grid, IDisposable
         _output.FontSize = _input.FontSize = fontSize;
         _output.Document.UndoStack.SizeLimit = 0;
         Children.Add(_output);
-        var commandRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+        var commandRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 6 };
         commandRow.Children.Add(_input);
+        commandRow.Children.Add(_sendWithoutHistory);
         commandRow.Children.Add(_runElevated);
-        SetColumn(_runElevated, 1);
+        SetColumn(_sendWithoutHistory, 1);
+        SetColumn(_runElevated, 2);
         SetRow(commandRow, 1);
         Children.Add(commandRow);
+        ToolTip.SetTip(_sendWithoutHistory, "Отправить ответ или команду без записи в историю (Ctrl+Enter)");
         ToolTip.SetTip(_runElevated, "Выполнить одну команду в отдельном процессе с подтверждением UAC");
 
         _process = Start(shell, workingDirectory);
-        _input.KeyDown += SendOnEnter;
-        _input.TextChanged += (_, _) => UpdateElevatedButton();
+        _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
+        _input.TextChanged += (_, _) => UpdateInputButtons();
+        _sendWithoutHistory.Click += (_, _) =>
+        {
+            SubmitInput(record: false);
+            _input.Focus();
+        };
         _runElevated.Click += RunElevated;
         _ = ObserveAsync();
     }
@@ -113,35 +138,95 @@ internal sealed class ShellTab : Grid, IDisposable
 
     public void FocusInput() => _input.Focus();
 
-    private async void SendOnEnter(object? sender, KeyEventArgs e)
+    private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter) return;
+        if (e.Key is Key.Up or Key.Down
+            && (e.KeyModifiers == KeyModifiers.Control
+                || e.KeyModifiers == KeyModifiers.None && IsSingleLine(_input.Text)))
+        {
+            if (_sending || _history.Count == 0) return;
+            e.Handled = true;
+            RecallCommand(e.Key == Key.Up ? 1 : -1);
+            return;
+        }
+        if (e.Key != Key.Enter || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Control)) return;
         e.Handled = true;
-        if (_sending || _elevating || _disposed || !_input.IsEnabled) return;
+        SubmitInput(record: e.KeyModifiers == KeyModifiers.None);
+    }
 
-        var command = _input.Text ?? "";
+    private void SubmitInput(bool record)
+    {
+        if (_elevating || _disposed || _sessionEnded) return;
+        var text = (_input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        _pendingInput.Enqueue((text, record));
+        _input.Text = "";
+        _historyIndex = -1;
+        _historyDraft = null;
+        if (!_sending) _ = SendPendingInputAsync();
+    }
+
+    private async Task SendPendingInputAsync()
+    {
         _sending = true;
+        UpdateInputButtons();
+        var token = _lifetime.Token;
         try
         {
-            _input.Text = "";
-            Append(command + Environment.NewLine);
-            await _process.StandardInput.WriteLineAsync(command.AsMemory(), _lifetime.Token);
+            while (!_disposed && !_sessionEnded && _pendingInput.TryDequeue(out var input))
+            {
+                if (input.Record && input.Text.Length <= StorageService.MaxShellHistoryEntryLength
+                    && !string.IsNullOrWhiteSpace(input.Text))
+                {
+                    try { _history = await _storage.RecordShellCommandAsync(_shell, input.Text, token); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                    {
+                        if (!_disposed) AppendNotice($"Не удалось сохранить историю терминала. {error.Message}");
+                    }
+                }
+                if (_disposed) return;
+                if (_sessionEnded)
+                {
+                    AppendNotice("Сеанс завершился до отправки ввода.");
+                    return;
+                }
+                var payload = input.Text.EndsWith('\n') ? input.Text : input.Text + Environment.NewLine;
+                Append(input.Record ? payload : Environment.NewLine);
+                await _process.StandardInput.WriteAsync(payload.AsMemory(), token);
+            }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
         {
             if (!_disposed) AppendNotice($"Не удалось отправить команду. {error.Message}");
         }
-        finally { _sending = false; }
+        finally
+        {
+            if (!_disposed && _pendingInput.Count > 0) AppendNotice("Не удалось отправить оставшийся ввод.");
+            _pendingInput.Clear();
+            _sending = false;
+            if (!_disposed) UpdateInputButtons();
+        }
     }
 
-    private async void RunElevated(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void RecallCommand(int step)
+    {
+        var index = Math.Clamp(_historyIndex + step, -1, _history.Count - 1);
+        if (index == _historyIndex) return;
+        if (_historyIndex == -1) _historyDraft = _input.Text;
+        _historyIndex = index;
+        _input.Text = index == -1 ? _historyDraft : _history[index];
+        _input.CaretIndex = _input.Text?.Length ?? 0;
+    }
+
+    private static bool IsSingleLine(string? text) => text.AsSpan().IndexOfAny('\r', '\n') < 0;
+
+    private async void RunElevated(object? sender, RoutedEventArgs e)
     {
         if (_disposed || _sending || _elevating || _sessionEnded
-            || _input.Text is not { } command || string.IsNullOrWhiteSpace(command)) return;
+            || _input.Text is not { } command || string.IsNullOrWhiteSpace(command) || !IsSingleLine(command)) return;
 
         _elevating = true;
         _input.IsEnabled = false;
-        UpdateElevatedButton();
+        UpdateInputButtons();
         var token = _lifetime.Token;
         try
         {
@@ -170,13 +255,17 @@ internal sealed class ShellTab : Grid, IDisposable
             if (!_disposed)
             {
                 _input.IsEnabled = !_sessionEnded;
-                UpdateElevatedButton();
+                UpdateInputButtons();
             }
         }
     }
 
-    private void UpdateElevatedButton() =>
-        _runElevated.IsEnabled = !_sessionEnded && !_elevating && !string.IsNullOrWhiteSpace(_input.Text);
+    private void UpdateInputButtons()
+    {
+        _sendWithoutHistory.IsEnabled = !_sessionEnded && !_elevating;
+        _runElevated.IsEnabled = _sendWithoutHistory.IsEnabled && !_sending
+            && !string.IsNullOrWhiteSpace(_input.Text) && IsSingleLine(_input.Text);
+    }
 
     private async Task ObserveAsync()
     {
@@ -197,7 +286,7 @@ internal sealed class ShellTab : Grid, IDisposable
             if (!_disposed)
             {
                 _input.IsEnabled = false;
-                UpdateElevatedButton();
+                UpdateInputButtons();
             }
         }
     }
@@ -246,6 +335,7 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _pendingInput.Clear();
         _lifetime.Cancel();
         try
         {
