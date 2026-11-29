@@ -33,11 +33,13 @@ public sealed class OpenedFileTextTests
     }
 
     [Theory]
-    [InlineData(0xD0, 0x0A)]
-    [InlineData(0x00, 0x41)]
-    public void BlockDecoderRejectsInvalidAndNulText(byte before, byte after)
+    [InlineData(new byte[] { 0xD0, 0x0A })]
+    [InlineData(new byte[] { 0x00, 0x41 })]
+    [InlineData(new byte[] { 0x41, 0xD0 })]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0x41, 0x00, 0x00, 0xD8 })]
+    [InlineData(new byte[] { 0xFE, 0xFF, 0x00, 0x41, 0x00 })]
+    public void BlockDecoderRejectsInvalidAndNulText(byte[] bytes)
     {
-        byte[] bytes = [before, after];
         var stamp = new FileStamp(bytes.Length, DateTime.UnixEpoch, "");
         Assert.Throws<InvalidDataException>(() => OpenedFileText.DecodeInBlocks(bytes, stamp, null, default));
     }
