@@ -268,7 +268,7 @@ public partial class MainWindow
         UpdateTab(tab);
         try
         {
-            var loaded = await DocumentFiles.ReadAsync(path, encoding, source.Token);
+            var loaded = await OpenedFileText.ReadAsync(path, encoding, source.Token);
             await AttachOpenedEditorAsync(tab, loaded, source.Token);
         }
         finally
@@ -278,19 +278,20 @@ public partial class MainWindow
         }
     }
 
-    private async Task AttachOpenedEditorAsync(WorkTab tab, LoadedDocument loaded, CancellationToken token)
+    private async Task AttachOpenedEditorAsync(WorkTab tab, OpenedFileText loaded, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (loaded.Text.Length < BackgroundDocumentLength)
+        if (loaded.Length < BackgroundDocumentLength)
         {
-            AttachLoadedEditor(tab, loaded);
+            if (!TryShareFileEditor(tab, loaded.Format.Encoding))
+                AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp, loaded.Format);
             return;
         }
         await _workspace.LargeDocumentGate.WaitAsync(token);
         try
         {
             token.ThrowIfCancellationRequested();
-            if (TryShareFileEditor(tab, loaded.Encoding)) return;
+            if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
 
             var owner = Thread.CurrentThread;
             var document = await Task.Run(() =>
@@ -302,7 +303,8 @@ public partial class MainWindow
 
             token.ThrowIfCancellationRequested();
             // Another window may have opened this file while the model was being built.
-            if (!TryShareFileEditor(tab, loaded.Encoding)) AttachDiskSnapshot(tab, loaded, document);
+            if (!TryShareFileEditor(tab, loaded.Format.Encoding))
+                AttachDiskSnapshot(tab, document, loaded.Stamp, loaded.Format);
         }
         finally { _workspace.LargeDocumentGate.Release(); }
     }
@@ -313,12 +315,15 @@ public partial class MainWindow
         AttachDiskSnapshot(tab, loaded, new TextDocument(loaded.Text));
     }
 
-    private void AttachDiskSnapshot(WorkTab tab, LoadedDocument loaded, TextDocument document)
+    private void AttachDiskSnapshot(WorkTab tab, LoadedDocument loaded, TextDocument document) =>
+        AttachDiskSnapshot(tab, document, loaded.Stamp, EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings));
+
+    private void AttachDiskSnapshot(WorkTab tab, TextDocument document, FileStamp stamp, EditorFileFormat format)
     {
-        tab.Stamp = loaded.Stamp;
+        tab.Stamp = stamp;
         tab.DiskStatus = null;
-        tab.DiskEncoding = loaded.Encoding;
-        tab.Format = EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings);
+        tab.DiskEncoding = format.Encoding;
+        tab.Format = format;
         var history = DocumentFormatHistory.For(document, tab.Format);
         if (history.IsSaved is null) history.MarkSaved(history.Current);
         document.UndoStack.MarkAsOriginalFile();

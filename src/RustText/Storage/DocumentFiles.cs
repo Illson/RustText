@@ -48,6 +48,12 @@ public static class DocumentFiles
 
     public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default)
     {
+        var (bytes, stamp) = await ReadVerifiedBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        return DecodeLoadedDocument(bytes, stamp, encoding, cancellationToken);
+    }
+
+    internal static async Task<(byte[] Bytes, FileStamp Stamp)> ReadVerifiedBytesAsync(string path, CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -61,6 +67,12 @@ public static class DocumentFiles
         if (!await MatchesSnapshotAsync(stream, bytes, modified, cancellationToken).ConfigureAwait(false))
             throw new IOException("Файл изменился во время чтения.");
 
+        return (bytes, stamp);
+    }
+
+    internal static LoadedDocument DecodeLoadedDocument(byte[] bytes, FileStamp stamp, TextEncodingKind? encoding,
+        CancellationToken cancellationToken)
+    {
         var (decoded, detected) = Decode(bytes, encoding);
         var (normalized, endings, style) = NormalizeNewlines(decoded);
         cancellationToken.ThrowIfCancellationRequested();
@@ -218,10 +230,7 @@ public static class DocumentFiles
     private static (string Text, TextEncodingKind Encoding) Decode(byte[] bytes, TextEncodingKind? requested)
     {
         var kind = requested ?? EncodingFromPreamble(bytes);
-        var skip = 0;
-        if (kind == TextEncodingKind.Utf8Bom && bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) skip = 3;
-        if (kind == TextEncodingKind.Utf16LittleEndian && bytes.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE })) skip = 2;
-        if (kind == TextEncodingKind.Utf16BigEndian && bytes.AsSpan().StartsWith(new byte[] { 0xFE, 0xFF })) skip = 2;
+        var skip = PreambleLength(bytes, kind);
         try
         {
             var decoded = GetEncoding(kind).GetString(bytes, skip, bytes.Length - skip);
@@ -231,7 +240,15 @@ public static class DocumentFiles
         catch (DecoderFallbackException ex) { throw new InvalidDataException($"Файл не соответствует {kind}.", ex); }
     }
 
-    private static TextEncodingKind EncodingFromPreamble(ReadOnlySpan<byte> bytes) => bytes switch
+    internal static int PreambleLength(ReadOnlySpan<byte> bytes, TextEncodingKind kind) => kind switch
+    {
+        TextEncodingKind.Utf8Bom when bytes is [0xEF, 0xBB, 0xBF, ..] => 3,
+        TextEncodingKind.Utf16LittleEndian when bytes is [0xFF, 0xFE, ..] => 2,
+        TextEncodingKind.Utf16BigEndian when bytes is [0xFE, 0xFF, ..] => 2,
+        _ => 0
+    };
+
+    internal static TextEncodingKind EncodingFromPreamble(ReadOnlySpan<byte> bytes) => bytes switch
     {
         [0xFF, 0xFE, ..] => TextEncodingKind.Utf16LittleEndian,
         [0xFE, 0xFF, ..] => TextEncodingKind.Utf16BigEndian,

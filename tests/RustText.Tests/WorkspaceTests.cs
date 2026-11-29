@@ -1720,7 +1720,7 @@ public sealed class WorkspaceTests
     [Fact]
     public Task LargeStartupTextCanBeEditedAndRestored() => HeadlessTests.RunAsync(async profile =>
     {
-        const int lines = 8193;
+        const int lines = 32769;
         var line = new string('x', 127);
         var path = Path.Combine(profile, "large.txt");
         await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(line + "\n", lines)));

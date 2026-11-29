@@ -803,7 +803,7 @@ public partial class MainWindow
                             new LogTabState(encoding, WordWrap: _wordWrap, AutoRefresh: tab.AutoRefresh, EditPages: true));
                     else
                     {
-                        var loaded = await DocumentFiles.ReadAsync(path, encoding, token);
+                        var loaded = await OpenedFileText.ReadAsync(path, encoding, token);
                         if (!IsCurrentTab()) return;
                         await AttachOpenedEditorAsync(tab, loaded, token);
                     }
