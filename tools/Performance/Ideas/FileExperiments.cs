@@ -69,8 +69,17 @@ internal static class FileExperiments
         ExpectFailure(() => Save(path, new TextDocument("new").CreateSnapshot(), TextEncodingKind.Utf8,
             LineEndingKind.Lf, stamp, default, default));
         Require(File.ReadAllText(path) == "external", "version conflict changed destination");
+        File.WriteAllText(path, "initial");
+        long observed = -1;
+        ExpectFailure(() => Read(path, null, default, afterFirstRead: () => File.AppendAllText(path, new string('x', 65536)),
+            observeBytes: count => observed = count));
+        Require(observed == 7, "read followed growth beyond the captured length");
+        using (var duringRead = new CancellationTokenSource())
+        {
+            ExpectFailure(() => Read(path, null, duringRead.Token, afterFirstRead: duringRead.Cancel));
+        }
         Require(!Directory.EnumerateFiles(directory, ".rusttext-lab-*").Any(), "temporary files leaked");
-        Console.WriteLine($"verified\tfile-stream={checks + 5}\tall-encodings/eol/boundaries/cancel/partial-write/conflict");
+        Console.WriteLine($"verified\tfile-stream={checks + 7}\tall-encodings/eol/boundaries/cancel/partial-write/conflict/growth-bound");
     }
 
     internal static void MeasureOne(string[] args)
@@ -116,7 +125,8 @@ internal static class FileExperiments
         GC.KeepAlive(opened);
     }
 
-    private static Decoded Read(string path, TextEncodingKind? requested, CancellationToken token, int block = 32768, Action? beforeVerify = null)
+    private static Decoded Read(string path, TextEncodingKind? requested, CancellationToken token, int block = 32768,
+        Action? beforeVerify = null, Action? afterFirstRead = null, Action<long>? observeBytes = null)
     {
         token.ThrowIfCancellationRequested();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
@@ -130,7 +140,7 @@ internal static class FileExperiments
         var skip = DocumentFiles.PreambleLength(prefix[..prefixCount], encoding);
         file.Position = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var input = new HashInput(file, hash, Math.Max(1, block));
+        using var input = new HashInput(file, hash, Math.Max(1, block), afterFirstRead);
         if (skip > 0) input.ReadExactly(prefix[..skip]);
         using var reader = new StreamReader(input, DocumentFiles.GetEncoding(encoding), false, 16384, leaveOpen: true);
         var rope = new Rope<char>();
@@ -142,22 +152,34 @@ internal static class FileExperiments
             while (reader.ReadBlock(buffer, 0, block) is var count && count > 0)
             {
                 token.ThrowIfCancellationRequested();
-                var write = 0;
-                for (var index = 0; index < count; index++)
+                var data = buffer.AsSpan(0, count);
+                var remaining = data;
+                if (previousCr && remaining[0] == '\n')
                 {
-                    var ch = buffer[index];
-                    if (ch == '\0') throw new InvalidDataException("NUL");
-                    if (previousCr && ch == '\n') { endings[^1] = LineEndingKind.CrLf; previousCr = false; continue; }
-                    previousCr = ch == '\r';
-                    if (ch is '\r' or '\n') endings.Add(ch == '\r' ? LineEndingKind.Cr : LineEndingKind.Lf);
-                    buffer[write++] = ch == '\r' ? '\n' : ch;
+                    endings[^1] = LineEndingKind.CrLf;
+                    remaining = remaining[1..];
                 }
-                rope.AddRange(buffer, 0, write);
+                previousCr = data[^1] == '\r';
+                var output = data;
+                while (remaining.IndexOfAny('\r', '\n', '\0') is var index && index >= 0)
+                {
+                    var delimiter = remaining[index..];
+                    if (delimiter[0] == '\0') throw new InvalidDataException("NUL");
+                    var kind = delimiter[0] == '\n' ? LineEndingKind.Lf
+                        : delimiter is ['\r', '\n', ..] ? LineEndingKind.CrLf : LineEndingKind.Cr;
+                    endings.Add(kind);
+                    remaining[..index].CopyTo(output); output[index] = '\n';
+                    output = output[(index + 1)..];
+                    remaining = delimiter[(kind == LineEndingKind.CrLf ? 2 : 1)..];
+                }
+                remaining.CopyTo(output);
+                rope.AddRange(buffer, 0, data.Length - output.Length + remaining.Length);
             }
         }
         catch (DecoderFallbackException ex) { throw new InvalidDataException("encoding", ex); }
         finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
         var stamp = new FileStamp(length, modified, Convert.ToHexString(hash.GetHashAndReset()));
+        observeBytes?.Invoke(input.BytesRead);
         beforeVerify?.Invoke();
         var verified = FileStamp.CaptureAsync(file, token).GetAwaiter().GetResult();
         if (verified != stamp || file.Length != length || File.GetLastWriteTimeUtc(file.SafeFileHandle) != modified)
@@ -228,6 +250,15 @@ internal static class FileExperiments
             {
                 var count = reader.ReadBlock(input, 0, block);
                 token.ThrowIfCancellationRequested();
+                if (!previousInputCr && map.IsDefaultOrEmpty && ending is LineEndingKind.Lf or LineEndingKind.Mixed
+                    && input.AsSpan(0, count).IndexOf('\r') < 0)
+                {
+                    encoder.Convert(input.AsSpan(0, count), bytes, flush: count == 0, out var consumed, out var encoded, out var finished);
+                    if (consumed != count || count == 0 && !finished) throw new InvalidOperationException("encoder buffer");
+                    output.Write(bytes.AsSpan(0, encoded));
+                    if (count == 0) break;
+                    continue;
+                }
                 var written = 0;
                 for (var index = 0; index < count; index++)
                 {
@@ -256,13 +287,20 @@ internal static class FileExperiments
         }
     }
 
-    private sealed class HashInput(Stream stream, IncrementalHash hash, int maximumRead) : Stream
+    private sealed class HashInput(Stream stream, IncrementalHash hash, int maximumRead, Action? afterFirstRead) : Stream
     {
+        private long _remaining = stream.Length;
+        private bool _first = true;
+        public long BytesRead { get; private set; }
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override int Read(Span<byte> buffer)
         {
-            var count = stream.Read(buffer[..Math.Min(buffer.Length, maximumRead)]);
-            hash.AppendData(buffer[..count]); return count;
+            if (_remaining == 0) return 0;
+            var count = stream.Read(buffer[..(int)Math.Min(_remaining, Math.Min(buffer.Length, maximumRead))]);
+            _remaining -= count; BytesRead += count;
+            hash.AppendData(buffer[..count]);
+            if (_first && count > 0) { _first = false; afterFirstRead?.Invoke(); }
+            return count;
         }
         public override bool CanRead => true;
         public override bool CanSeek => false;

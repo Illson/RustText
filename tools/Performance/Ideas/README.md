@@ -38,3 +38,38 @@ GPU-кадры, VRAM, ввод/IME или отзывчивость окна. Н�
 APPDATA для NuGet, явный packages path, `-p:UsedAvaloniaProducts=` для отключения
 недоступной telemetry task и `-p:TargetPlatformMoniker=Windows%2cVersion=7.0`
 для тестового проекта. Эти параметры не меняют код/пакеты приложения.
+
+## Продолжение: snapshot, I/O, Nucleo и JSON-контроль
+
+`BuildNative.ps1 -Fetch` скачивает закреплённые в `NativeSources.json` исходники
+Tree-sitter/JSON/Nucleo и проверяет Git blob SHA-1 каждого файла. Для Nucleo
+затем выполнить `BuildRust.ps1`: Rust shim использует nucleo-matcher 0.3.1,
+commit `8c16d47cdfa9607d3e44df5f81c635c6f43c65ee`, MPL-2.0. Лицензия включена
+в закреплённые входы; upstream не переносится в приложение. Cargo.lock закрепляет
+memchr 2.8.3 и unicode-segmentation 1.13.3 с SHA-256 опубликованных crate-архивов.
+Для offline-сборки нужен подготовленный Cargo cache; глобальную конфигурацию
+Cargo стенд не меняет. Полученные две DLL скопировать рядом с лабораторным EXE.
+
+Опубликовать `Ideas.csproj` в Release Native AOT для win-x64, отдельно стандартный
+и `-p:IlcInstructionSet=native` варианты, затем выполнить:
+
+```powershell
+./tools/Performance/Ideas/RunMore.ps1 `
+  -Executable target/validation/root-final-native/RustText.Tests.exe `
+  -HardwareExecutable target/validation/root-final-hardware/RustText.Tests.exe `
+  -OutputDirectory target/validation/root-final-series
+```
+
+Скрипт проверяет AMD64 PE без CLR header, сохраняет hashes EXE/DLL/исходников,
+две независимые серии snapshot/F3, Nucleo top-K, текущего JSON и короткого SIMD,
+а также две серии `RunIo.ps1`. Параллельные сборки и тесты на время серий остановить.
+Функциональные отдельные входы: `--files <new-temp-path>`, `--snapshot-search`,
+`--fuzzy`, `--json-control`, `--simd-boundaries`, `--tree-sitter`.
+
+Snapshot-прототип поддерживает быстрый case-sensitive literal-путь; regex,
+whole-word и ignore-case используют прежний matcher и одну кэшированную строку.
+Это лабораторное ядро, без публикации результатов в UI и без изменения Ctrl+F.
+Nucleo full-sort и bounded heap имеют один score; небольшой C# greedy matcher
+служит только качественным контрпримером, его throughput с Nucleo не сравнивается.
+JSON-контроль измеряет нынешние folding/validation на тех же ASCII JSON, что CST,
+но эти алгоритмы выполняют разную работу. Микротайминги не заменяют input-to-frame.
