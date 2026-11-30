@@ -145,10 +145,12 @@ public sealed class ViceCityThemeTests
         });
 
     [Theory]
-    [InlineData(true, 1)]
-    [InlineData(true, 1.25)]
-    [InlineData(false, 1.25)]
-    public Task SelectionFillContinuesAcrossAdjacentRows(bool wrap, double scaling) => HeadlessTests.RunAsync(_ =>
+    [InlineData(true, 1, false)]
+    [InlineData(true, 1.25, false)]
+    [InlineData(false, 1.25, false)]
+    [InlineData(true, 1.75, true)]
+    [InlineData(false, 1.5, true)]
+    public Task SelectionFillContinuesAcrossAdjacentRows(bool wrap, double scaling, bool backward) => HeadlessTests.RunAsync(_ =>
     {
         var editor = new TextEditor
         {
@@ -166,7 +168,8 @@ public sealed class ViceCityThemeTests
         {
             var area = editor.TextArea;
             area.Focus();
-            editor.Select(0, editor.Document.TextLength);
+            area.Selection = backward ? Selection.Create(area, editor.Document.TextLength, 0)
+                : Selection.Create(area, 0, editor.Document.TextLength);
             window.UpdateLayout();
             using var frame = window.CaptureRenderedFrame();
             Assert.NotNull(frame);
