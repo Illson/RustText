@@ -12,14 +12,19 @@ from types import SimpleNamespace
 import run
 
 
+CACHE_SCENARIOS = ("empty", "text1", "text40", "log256")
+
+
 def execute(args):
+    if args.pairs < 1:
+        raise SystemExit("Use at least one pair")
     output = args.output.resolve()
     if output.exists():
         raise SystemExit("Use a new matrix directory")
     output.mkdir(parents=True)
     # Max one 256 MiB fixture per sequential launch. Retained profiles/captures are
     # budgeted conservatively for all launches before any fixture is generated.
-    cases = 4 * args.pairs * 2 + args.pairs * 2
+    cases = (len(CACHE_SCENARIOS) + 1) * args.pairs * 2
     budget = cases * 128 * 1024**2 + 1024**3
     free = shutil.disk_usage(output).free
     if free < budget:
@@ -30,7 +35,7 @@ def execute(args):
         "comparison": "cache/profile budgets of one diagnostic EXE; no production speedup or Sublime comparison",
         "results": []}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    for scenario in ["empty", "text1", "text40", "log256"]:
+    for scenario in CACHE_SCENARIOS:
         for pair in range(args.pairs):
             for condition in (["absent", "valid"] if pair % 2 == 0 else ["valid", "absent"]):
                 case = output / (scenario + "-p" + str(pair + 1) + "-" + condition)

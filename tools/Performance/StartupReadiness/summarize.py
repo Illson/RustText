@@ -5,16 +5,38 @@ import json
 from pathlib import Path
 import statistics as s
 
+from matrix import CACHE_SCENARIOS
 from run import passed_readiness
 
 
+def paired_conditions(group):
+    return ("absent", "valid") if group == "cache" else ("new", "initialized")
+
+
+def expected_cases(pairs):
+    groups = [("cache", scenario) for scenario in CACHE_SCENARIOS] + [("profile", "empty")]
+    return {(group, scenario, pair, condition)
+            for group, scenario in groups
+            for pair in range(1, pairs + 1)
+            for condition in paired_conditions(group)}
+
+
 def process(root, repeat):
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    pairs = manifest.get("pairs")
+    if type(pairs) is not int or pairs < 1:
+        raise ValueError(f"{manifest_path}: expected a positive pair count")
+    missing = expected_cases(pairs)
     for item in manifest["results"]:
         path = root / item["result"]
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not passed_readiness(raw):
             raise ValueError(f"{path}: observation failed the startup readiness gate")
+        case = (item["group"], item["scenario"], item["pair"], item["condition"])
+        if case not in missing:
+            raise ValueError(f"{path}: unexpected or repeated matrix case {case}")
+        missing.remove(case)
         phases = {phase["name"]: phase for phase in raw["phases"]}
         frequency = raw["qpcFrequency"]
         def elapsed(begin, end):
@@ -65,17 +87,28 @@ def process(root, repeat):
             "maximumWorkingSetBytes": max(sample["workingSetBytes"] for sample in raw["resourceSamples"]),
             "periodicSamplesRetained": False}
         yield row, clean
+    if missing:
+        raise ValueError(f"{manifest_path}: missing {len(missing)} matrix cases")
+
+
+def paired_ratios(rows):
+    by_group = {}
+    for row in rows:
+        key = (row["repeat"], row["group"], row["scenario"])
+        by_group.setdefault(key, {}).setdefault(row["pair"], {})[row["condition"]] = row
+
+    for (repeat, group, scenario), pairs in sorted(by_group.items()):
+        a, b = paired_conditions(group)
+        for column in ("nativeTotalMs", "inputAcceptedMs", "cpuReadyDrawMs", "rasterObservedMs"):
+            values = [pair[a][column] / pair[b][column] for _, pair in sorted(pairs.items())]
+            yield {"repeat": repeat, "group": group, "scenario": scenario, "metric": column,
+                "ratio": a + "/" + b, "pairs": values, "median": s.median(values), "min": min(values), "max": max(values)}
 
 
 def main(args):
     observations = [record for index, root in enumerate(args.input, 1) for record in process(root, index)]
-    args.output.mkdir(parents=True, exist_ok=False)
     rows = [record[0] for record in observations]
-    with (args.output / "observations.csv").open("w", newline="", encoding="utf-8") as destination:
-        writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-    (args.output / "raw.jsonl").write_text("".join(json.dumps(record[1], ensure_ascii=False, separators=(",", ":")) + "\n" for record in observations), encoding="utf-8")
+    ratios = list(paired_ratios(rows))
     summary = []
     keys = sorted(set((row["repeat"], row["group"], row["scenario"], row["condition"]) for row in rows))
     for repeat, group, scenario, condition in keys:
@@ -86,18 +119,12 @@ def main(args):
             if values and column not in ["repeat", "pair"]:
                 record[column] = {"median": s.median(values), "min": min(values), "max": max(values)}
         summary.append(record)
-    ratios = []
-    for repeat in [1, 2]:
-        for group, scenario in sorted(set((row["group"], row["scenario"]) for row in rows)):
-            a, b = ("absent", "valid") if group == "cache" else ("new", "initialized")
-            for column in ["nativeTotalMs", "inputAcceptedMs", "cpuReadyDrawMs", "rasterObservedMs"]:
-                values = []
-                for pair in range(1, 7):
-                    left = next(row for row in rows if (row["repeat"], row["group"], row["scenario"], row["pair"], row["condition"]) == (repeat, group, scenario, pair, a))
-                    right = next(row for row in rows if (row["repeat"], row["group"], row["scenario"], row["pair"], row["condition"]) == (repeat, group, scenario, pair, b))
-                    values.append(left[column] / right[column])
-                ratios.append({"repeat": repeat, "group": group, "scenario": scenario, "metric": column,
-                    "ratio": a + "/" + b, "pairs": values, "median": s.median(values), "min": min(values), "max": max(values)})
+    args.output.mkdir(parents=True, exist_ok=False)
+    with (args.output / "observations.csv").open("w", newline="", encoding="utf-8") as destination:
+        writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    (args.output / "raw.jsonl").write_text("".join(json.dumps(record[1], ensure_ascii=False, separators=(",", ":")) + "\n" for record in observations), encoding="utf-8")
     (args.output / "summary.json").write_text(json.dumps({"groups": summary, "pairedRatios": ratios}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"observations": len(rows), "allRasterConfirmed": all(row["status"] == "raster-confirmed" for row in rows),
         "exeSha256": observations[0][1]["exeSha256"], "rawBytes": (args.output / "raw.jsonl").stat().st_size}))
