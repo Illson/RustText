@@ -17,10 +17,18 @@ public partial class MainWindow
     private static Task<string> ReadClosedPreviewAsync(StorageService storage, SessionTab tab, CancellationToken token)
     {
         if (storage.GetDraftPath(tab) is { } draft)
-            return DocumentFiles.ReadPreviewAsync(draft, TextEncodingKind.Utf8, token);
+            return ReadHistoryFilePreviewAsync(draft, TextEncodingKind.Utf8, token);
 
-        return tab.Path is { } path ? DocumentFiles.ReadPreviewAsync(path, SavedReadEncoding(tab), token)
+        return tab.Path is { } path ? ReadHistoryFilePreviewAsync(path, SavedReadEncoding(tab), token)
             : throw new FileNotFoundException();
+    }
+
+    private static async Task<string> ReadHistoryFilePreviewAsync(string path, TextEncodingKind? encoding, CancellationToken token)
+    {
+        if (EncryptedTabFile.HasExtension(path)) throw new InvalidDataException("Файл зашифрован.");
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await DocumentFiles.ReadPreviewAsync(stream, encoding, token).ConfigureAwait(false);
     }
 
     private static void AttachHistoryPreview(Control control, string title, string? path,

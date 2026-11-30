@@ -1213,7 +1213,7 @@ public partial class MainWindow
             {
                 var name = Path.GetFileName(item.Path);
                 recent.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,
-                    () => Run(() => OpenRecentAsync(item)), token => DocumentFiles.ReadPreviewAsync(item.Path, RecentReadEncoding(item), token)));
+                    () => Run(() => OpenRecentAsync(item)), token => ReadHistoryFilePreviewAsync(item.Path, RecentReadEncoding(item), token)));
             }
 
             recent.Items.Add(Command("Вся история", () => Run(ShowHomeAsync)));

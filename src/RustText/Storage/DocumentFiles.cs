@@ -49,14 +49,6 @@ public static class DocumentFiles
     public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default) =>
         (await ReadSnapshotAsync(path, encoding, decodedStamp: null, cancellationToken).ConfigureAwait(false))!;
 
-    internal static async Task<string> ReadPreviewAsync(string path, TextEncodingKind? encoding, CancellationToken token)
-    {
-        if (EncryptedTabFile.HasExtension(path)) throw new InvalidDataException("Файл зашифрован.");
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-            1, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return await ReadPreviewAsync(stream, encoding, token).ConfigureAwait(false);
-    }
-
     internal static async Task<string> ReadPreviewAsync(Stream stream, TextEncodingKind? encoding, CancellationToken token)
     {
         const int byteLimit = 4096;
