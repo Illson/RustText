@@ -9,6 +9,8 @@
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Independent executable probes link these files explicitly. -->
+    <Compile Remove="ShapingWrapExperiments.cs;MinimapRendererExperiments.cs" />
     <ProjectReference Include="../../../src/RustText/RustText.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="12.1.6" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" />

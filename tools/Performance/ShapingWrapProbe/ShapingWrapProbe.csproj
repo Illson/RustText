@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>RustText.Tests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+    <DefineConstants Condition="'$(InstrumentedAvaloniaBase)' != ''">$(DefineConstants);SHAPING_WRAP_INSTRUMENTED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../Ideas/Platform.cs" Link="Platform.cs" />
+    <Compile Include="../Ideas/ShapingWrapExperiments.cs" Link="ShapingWrapExperiments.cs" />
+    <ProjectReference Include="../../../src/RustText/RustText.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="12.1.6" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" />
+  </ItemGroup>
+  <Target Name="UseScratchInstrumentedAvalonia" AfterTargets="ResolveReferences" Condition="'$(InstrumentedAvaloniaBase)' != ''">
+    <ItemGroup>
+      <ReferencePath Remove="@(ReferencePath)" Condition="'%(Filename)' == 'Avalonia.Base'" />
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Avalonia.Base'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'Avalonia.Base'" />
+      <ReferencePath Include="$(InstrumentedAvaloniaBase)" />
+      <ReferencePathWithRefAssemblies Include="$(InstrumentedAvaloniaBase)" />
+      <ReferenceCopyLocalPaths Include="$(InstrumentedAvaloniaBase)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="UseScratchInstrumentedAvaloniaForNativeAot" BeforeTargets="WriteIlcRspFileForCompilation" Condition="'$(InstrumentedAvaloniaBase)' != ''">
+    <ItemGroup>
+      <IlcReference Remove="@(IlcReference)" Condition="'%(Filename)' == 'Avalonia.Base'" />
+      <IlcReference Include="$(InstrumentedAvaloniaBase)" />
+    </ItemGroup>
+  </Target>
+</Project>
