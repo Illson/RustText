@@ -1,0 +1,147 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.VisualTree;
+using AvaloniaEdit;
+using AvaloniaEdit.Document;
+using AvaloniaEdit.Folding;
+using RustText.Demo;
+using RustText.Demo.Editor;
+using Xunit;
+
+namespace RustText.Tests;
+
+[Collection(HeadlessCollection.Name)]
+public sealed class DocumentMinimapReplayTests
+{
+    [Fact]
+    public Task MarkerReplayMatchesFreshRenderingAndReleasesOldState() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string match = "needle ";
+        var offsets = Enumerable.Range(0, 600).Select(i => i * match.Length).ToArray();
+        var text = string.Concat(Enumerable.Repeat(match, offsets.Length)) + "\n"
+            + string.Concat(Enumerable.Repeat("second row\n", 120));
+        var editor = new TextEditor { Document = new TextDocument(text), WordWrap = true, FontSize = 13 };
+        using var minimap = new DocumentMinimap(editor);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 900, Height = 600 };
+        var view = editor.TextArea.TextView;
+        var replayField = typeof(DocumentMinimap).GetField("_searchMarkerReplay",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var markerOpacity = FocusTheme.MatchMarker.Opacity;
+        window.Show();
+        try
+        {
+            await Ready();
+            minimap.SetSearchOffsets(offsets);
+            minimap.ShowSearch(true, false, (0, match.Length - 1));
+            var initial = AssertReplayMatchesFreshFrame();
+
+            var replay = replayField.GetValue(minimap);
+            Assert.NotNull(replay);
+            minimap.ShowSearch(true, false, (offsets[^1], match.Length - 1));
+            var activeChanged = Capture();
+            Assert.Same(replay, replayField.GetValue(minimap));
+            Assert.False(initial.AsSpan().SequenceEqual(activeChanged));
+            Assert.Equal(activeChanged, AssertReplayMatchesFreshFrame());
+
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            scroll.Offset = new Vector(0, view.DocumentHeight * .3);
+            await Ready();
+            Assert.True(view.ScrollOffset.Y > 0);
+            AssertReplayMatchesFreshFrame();
+
+            var oldWidth = view.Bounds.Width;
+            window.Width = 650;
+            window.Height = 510;
+            await HeadlessTests.WaitForAsync(() => view.Bounds.Width < oldWidth);
+            await Ready();
+            AssertReplayMatchesFreshFrame();
+
+            editor.FontSize = 17;
+            editor.FontFamily = new FontFamily("Courier New");
+            await Ready();
+            AssertReplayMatchesFreshFrame();
+
+            window.SetRenderScaling(1.5);
+            await Ready();
+            Assert.Equal(1.5, window.RenderScaling);
+            AssertReplayMatchesFreshFrame();
+
+            var folding = FoldingManager.Install(editor.TextArea);
+            try
+            {
+                folding.CreateFolding(editor.Document.GetLineByNumber(2).Offset,
+                    editor.Document.GetLineByNumber(62).EndOffset).IsFolded = true;
+                await Ready();
+                AssertReplayMatchesFreshFrame();
+            }
+            finally { FoldingManager.Uninstall(folding); }
+
+            editor.WordWrap = false;
+            FocusTheme.Apply(AppTheme.Neon);
+            FocusTheme.MatchMarker.Opacity = .38;
+            await Ready();
+            AssertReplayMatchesFreshFrame();
+
+            editor.Document = new TextDocument(text);
+            Assert.Null(replayField.GetValue(minimap));
+            await Ready();
+            minimap.SetSearchOffsets(offsets);
+            minimap.ShowSearch(true, false, (0, match.Length - 1));
+            AssertReplayMatchesFreshFrame();
+            grid.Children.Remove(minimap);
+            Assert.Null(replayField.GetValue(minimap));
+        }
+        finally
+        {
+            FocusTheme.MatchMarker.Opacity = markerOpacity;
+            FocusTheme.Apply(AppTheme.Focus);
+            window.Close();
+        }
+
+        async Task Ready()
+        {
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            await HeadlessTests.WaitForAsync(() => view.IsMeasureValid && view.VisualLinesValid
+                && minimap.Bounds.Height > 0);
+        }
+
+        byte[] AssertReplayMatchesFreshFrame()
+        {
+            Capture();
+            var prepared = replayField.GetValue(minimap);
+            Assert.NotNull(prepared);
+            var cached = Capture();
+            Assert.Same(prepared, replayField.GetValue(minimap));
+            replayField.SetValue(minimap, null);
+            Assert.Equal(cached, Capture());
+            return cached;
+        }
+
+        byte[] Capture()
+        {
+            var scale = window.RenderScaling;
+            var size = new PixelSize((int)Math.Ceiling(minimap.Bounds.Width * scale),
+                (int)Math.Ceiling(minimap.Bounds.Height * scale));
+            var dpi = new Vector(scale * 96, scale * 96);
+            using var bitmap = new RenderTargetBitmap(size, dpi);
+            using var pixels = new WriteableBitmap(size, dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+            using var frame = pixels.Lock();
+            bitmap.Render(minimap);
+            bitmap.CopyPixels(frame);
+            var buffer = new byte[frame.RowBytes * size.Height];
+            Marshal.Copy(frame.Address, buffer, 0, buffer.Length);
+            return buffer;
+        }
+    });
+}
