@@ -231,6 +231,34 @@ public sealed class ViceCityThemeTests
     });
 
     [Fact]
+    public Task BidiFragmentsMeetTheFullRowBelowWithoutInternalBorders() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "abc אבג 123 דהו xyz\n" + new string(' ', 48), FontSize = 18 };
+        var window = new Window { Content = editor, Width = 600, Height = 180 };
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            editor.Select(5, editor.Document.TextLength - 5);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var rects = BackgroundGeometryBuilder.GetRectsForSegment(view, Assert.Single(area.Selection.Segments)).ToArray();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = Assert.IsAssignableFrom<Geometry>(typeof(EditorSelection).GetMethod("CreateGeometry", Private)!.Invoke(layer, null));
+            // Both fragments on the first row overlap the selected row below.
+            foreach (var rect in rects.Where(r => r.Top == rects[0].Top))
+            {
+                var middleOfSeam = new Point(rect.Center.X, rect.Bottom);
+                Assert.True(geometry.FillContains(middleOfSeam));
+                Assert.False(geometry.StrokeContains(area.SelectionBorder, middleOfSeam));
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task RectangularSelectionIncludesVirtualColumnsOnAnEmptyRow() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = "abcdefghij\n\nabcdefghij", FontFamily = new FontFamily("Consolas, monospace") };
