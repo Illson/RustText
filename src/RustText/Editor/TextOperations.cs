@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -310,8 +311,8 @@ internal static class TextOperations
 
         var input = JsonInput(text);
         if (!UsesJsonLines(input, path)) return false;
-        var consumed = ReadJsonLine(input, out _);
-        _ = ReadJsonLine(input[consumed..], out var nextRecord);
+        var consumed = ReadLine(input, out _);
+        _ = ReadLine(input[consumed..], out var nextRecord);
         return IsJsonContainerPrefix(nextRecord.Span);
     }
 
@@ -343,7 +344,7 @@ internal static class TextOperations
         for (var line = 1; !input.IsEmpty; line++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var consumed = ReadJsonLine(input, out var record);
+            var consumed = ReadLine(input, out var record);
             if (ValidateJsonValue(record, start, line, cancellationToken) is { } problem)
             {
                 return problem;
@@ -420,7 +421,7 @@ internal static class TextOperations
             while (!input.IsEmpty)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var consumed = ReadJsonLine(input, out var record);
+                var consumed = ReadLine(input, out var record);
                 using var document = ParseJson(record);
                 document.WriteTo(writer);
                 writer.Flush();
@@ -464,24 +465,24 @@ internal static class TextOperations
             return false;
         }
 
-        var consumed = ReadJsonLine(input, out var first);
+        var consumed = ReadLine(input, out var first);
         return first.Span.Trim() is ['{' or '[', .., '}' or ']']
             && !input.Span[consumed..].IsWhiteSpace()
             && Encoding.UTF8.GetByteCount(first.Span) <= JsonByteLimit
             && ValidateJsonValue(first, 0, 1) is null;
     }
 
-    private static int ReadJsonLine(ReadOnlyMemory<char> input, out ReadOnlyMemory<char> record)
+    private static int ReadLine(ReadOnlyMemory<char> input, out ReadOnlyMemory<char> line)
     {
         var span = input.Span;
         var separator = span.IndexOfAny('\r', '\n');
         if (separator < 0)
         {
-            record = input;
+            line = input;
             return input.Length;
         }
 
-        record = input[..separator];
+        line = input[..separator];
         return separator + (span[separator..] is ['\r', '\n', ..] ? 2 : 1);
     }
 
@@ -507,6 +508,89 @@ internal static class TextOperations
         {
             throw new InvalidDataException("Форматированный JSON превышает 64 МиБ.");
         }
+    }
+
+    public static string? TryShuffleLines(string text, CancellationToken token)
+    {
+        var lines = new List<Range>();
+        var input = text.AsMemory();
+        while (!input.IsEmpty)
+        {
+            token.ThrowIfCancellationRequested();
+            var consumed = ReadLine(input, out var line);
+            var offset = text.Length - input.Length;
+            if (!line.IsEmpty) lines.Add(offset..(offset + line.Length));
+            input = input[consumed..];
+        }
+        if (lines.Count < 2 || lines.All(line => text.AsSpan(line).SequenceEqual(text.AsSpan(lines[0])))) return null;
+
+        return string.Create(text.Length, (text, lines, token), static (destination, state) =>
+        {
+            do
+            {
+                Random.Shared.Shuffle(CollectionsMarshal.AsSpan(state.lines));
+                var input = state.text.AsMemory();
+                var output = destination;
+                var index = 0;
+                while (!input.IsEmpty)
+                {
+                    state.token.ThrowIfCancellationRequested();
+                    var consumed = ReadLine(input, out var line);
+                    var content = line.IsEmpty ? line.Span : state.text.AsSpan(state.lines[index++]);
+                    var delimiter = input.Span[line.Length..consumed];
+                    content.CopyTo(output);
+                    delimiter.CopyTo(output[content.Length..]);
+                    output = output[(content.Length + delimiter.Length)..];
+                    input = input[consumed..];
+                }
+            } while (destination.SequenceEqual(state.text));
+        });
+    }
+
+    public static (string? Text, ImmutableList<LineEndingKind>? MixedEndings) TryRemoveDuplicateLines(
+        string text, ImmutableList<LineEndingKind>? originalEndings, int firstLineIndex, bool followedByLf, CancellationToken token)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+        StringBuilder? result = null;
+        ImmutableList<LineEndingKind>.Builder? endings = null;
+        var lineIndex = firstLineIndex;
+        var lastEndingLength = 0;
+        for (var offset = 0; offset < text.Length;)
+        {
+            token.ThrowIfCancellationRequested();
+            var input = text.AsMemory(offset);
+            var consumed = ReadLine(input, out var line);
+            var endingLength = consumed - line.Length;
+            if (seen.Add(line.Span))
+            {
+                if (result is not null)
+                {
+                    // A removed row can bring a bare CR and LF together; keep the two breaks.
+                    if (result[^1] == '\r' && input.Span[0] == '\n') result.Append('\n');
+                    result.Append(input.Span[..consumed]);
+                    if (endingLength != 0) endings?.Add(originalEndings![lineIndex]);
+                }
+                lastEndingLength = endingLength;
+            }
+            else if (result is null)
+            {
+                result = new StringBuilder().Append(text.AsSpan(0, offset));
+                endings = originalEndings?.GetRange(0, lineIndex).ToBuilder();
+            }
+            if (endingLength != 0) lineIndex++;
+            offset += consumed;
+        }
+
+        if (result is null) return (null, null);
+        if (lastEndingLength != 0 && text[^1] is not ('\r' or '\n'))
+        {
+            result.Length -= lastEndingLength;
+            endings?.RemoveAt(endings.Count - 1);
+        }
+        if (followedByLf && result[^1] == '\r') result.Append('\n');
+        if (originalEndings is not null)
+            endings!.AddRange(originalEndings.GetRange(lineIndex, originalEndings.Count - lineIndex));
+        return (result.ToString(), endings?.ToImmutable());
     }
 
     public static ListComparison CompareLists(string left, string right)

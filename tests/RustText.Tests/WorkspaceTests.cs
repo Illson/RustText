@@ -224,6 +224,111 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ShuffleLinesMenuPreservesTheLineScopeAndFileEndings(bool useSelection) => HeadlessTests.RunAsync(async profile =>
+    {
+        string[] lines = ["prefix", "  строка 🙂", "повтор", "", "\tстрока", "повтор", "suffix"];
+        string[] endings = ["\r\n", "\r", "\n", "\r\n", "\r", "\n", useSelection ? "" : "\r\n"];
+        var path = Path.Combine(profile, "shuffle.txt");
+        var original = WithEndings(lines);
+        await File.WriteAllTextAsync(path, original);
+
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var normalized = editor.Text;
+            var start = editor.Document.GetLineByNumber(2).Offset;
+            var end = editor.Document.GetLineByNumber(lines.Length).Offset;
+            if (useSelection) editor.Select(start + 1, end - start - 1);
+            else editor.CaretOffset = 2;
+
+            var shuffle = FormattingCommand(window, "Перемешать строки");
+            editor.IsReadOnly = true;
+            shuffle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Перемешивание строк доступно в обычном редакторе.", window.FindControl<TextBlock>("StatusText")!.Text);
+            Assert.Equal(normalized, editor.Text);
+            editor.IsReadOnly = false;
+
+            shuffle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => editor.Text != normalized);
+            var shuffled = editor.Text;
+            var resultLines = shuffled.Split('\n');
+            Assert.Equal(lines.Length + (useSelection ? 0 : 1), resultLines.Length);
+            Assert.Equal("", resultLines[3]);
+            if (useSelection)
+            {
+                Assert.Equal(lines[0], resultLines[0]);
+                Assert.Equal(lines[^1], resultLines[^1]);
+                Assert.Equal(start, editor.SelectionStart);
+                Assert.Equal(end - start, editor.SelectionLength);
+            }
+            else
+            {
+                Assert.Equal("", resultLines[^1]);
+                Assert.Equal(0, editor.SelectionLength);
+                Assert.Equal(2, editor.CaretOffset);
+            }
+
+            Assert.Equal(lines.Order(StringComparer.Ordinal), resultLines.Take(lines.Length).Order(StringComparer.Ordinal));
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+            Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
+            Assert.Equal(normalized, editor.Text);
+            editor.Redo();
+            Assert.Equal(shuffled, editor.Text);
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(WithEndings(resultLines.Take(lines.Length)), await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+
+        string WithEndings(IEnumerable<string> rows) =>
+            string.Concat(rows.Select((line, index) => line + endings[index]));
+    });
+
+    [Theory]
+    [InlineData(false, "alpha\r\nALPHA\ralpha\n\nalpha\r\n\n alpha \nalpha", "alpha\r\nALPHA\r\r\n alpha ")]
+    [InlineData(true, "same\r\nfirst\r\nsame\rfirst\nSAME\r\nsame\nfirst", "same\r\nfirst\r\nsame\rSAME\r\nfirst")]
+    public Task RemoveDuplicatesMenuKeepsTheFirstOccurrenceAndCanBeUndone(bool useSelection, string original, string expected) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "duplicates.txt");
+            await File.WriteAllTextAsync(path, original);
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+                var normalized = editor.Text;
+                var start = editor.Document.GetLineByNumber(2).Offset;
+                if (useSelection)
+                    editor.Select(start + 1, editor.Document.GetLineByNumber(editor.Document.LineCount).Offset - start - 1);
+
+                var remove = FormattingCommand(window, "Удалить дубликаты");
+                remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => editor.Text != normalized);
+                Assert.Equal(expected.ReplaceLineEndings("\n"), editor.Text);
+                if (useSelection)
+                {
+                    Assert.Equal(start, editor.SelectionStart);
+                    Assert.Equal("first\nsame\nSAME\n", editor.SelectedText);
+                }
+
+                remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var status = window.FindControl<TextBlock>("StatusText")!;
+                await HeadlessTests.WaitForAsync(() => status.Text == "Дубликаты строк не найдены.");
+                Assert.Equal(original, await File.ReadAllTextAsync(path));
+                await CallAsync(window, "SaveAsync", false);
+                Assert.Equal(expected, await File.ReadAllTextAsync(path));
+
+                Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
+                Assert.Equal(normalized, editor.Text);
+                await CallAsync(window, "SaveAsync", false);
+                Assert.Equal(original, await File.ReadAllTextAsync(path));
+            }
+            finally { await CloseAsync(window); }
+        });
+
     [Fact]
     public Task SavedWorkspaceCopiesTabsAndLayoutAndReusesTheLiveViewAfterSwitching() => HeadlessTests.RunAsync(async profile =>
     {
@@ -1666,8 +1771,10 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task UpdateChecksAllWindowsAndSavesTheirTabsBeforeStartingHelper() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task UpdateChecksAllWindowsAndSavesTheirTabsBeforeStartingHelper(bool automatic) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "page.log");
         await File.WriteAllTextAsync(path, "original");
@@ -1685,24 +1792,45 @@ public sealed class WorkspaceTests
             await EditLogPageAsync(log, "pending edit");
             var starts = 0;
             Func<Task> start = () => { starts++; return Task.CompletedTask; };
-            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "RestartForUpdateAsync", start));
+            await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(start, automatic));
             Assert.Equal(0, starts);
             Assert.Equal("pending edit", PageEditor(log).Text);
             Assert.True(window.IsVisible && detached.IsVisible);
 
             await log.SavePageEditAsync();
+            var closedTabRestoreOperations = typeof(MainWindow).GetField("_closedTabRestoreOperations", Private)!;
+            closedTabRestoreOperations.SetValue(detached, 1);
+            try
+            {
+                await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(start, automatic));
+                Assert.Equal(0, starts);
+                Assert.True(window.IsVisible && detached.IsVisible);
+            }
+            finally { closedTabRestoreOperations.SetValue(detached, 0); }
+
+            if (automatic)
+            {
+                Invoke(detached, "ShowProcessFinder");
+                var transient = ActiveTab(detached);
+                Assert.True(Read<bool>(transient, "IsTransient"));
+                await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(start, automatic));
+                Assert.Equal(0, starts);
+                Assert.True(window.IsVisible && detached.IsVisible);
+                await CallAsync(detached, "CloseTabAsync", transient);
+            }
+
             Func<Task> failed = () => Task.FromException(new IOException("helper unavailable"));
-            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "RestartForUpdateAsync", failed));
+            await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(failed, automatic));
             Assert.True(window.IsEnabled && detached.IsEnabled);
             var storage = StorageService.OpenForTesting(profile);
-            await CallAsync(window, "RestartForUpdateAsync", (Func<Task>)(async () =>
+            await window.RestartForUpdateAsync(async () =>
             {
                 starts++;
                 var saved = Assert.IsType<SessionState>(await storage.LoadSessionAsync());
                 Assert.Equal(2, saved.Tabs.Count);
                 Assert.Equal("unsaved draft", await storage.LoadDraftAsync(saved.Tabs.Single(tab => tab.Path is null)));
                 Assert.Contains(saved.Tabs, tab => tab.Path == path);
-            }));
+            }, automatic);
             Assert.Equal(1, starts);
             Assert.False(window.IsVisible);
             Assert.False(detached.IsVisible);
@@ -5130,6 +5258,14 @@ public sealed class WorkspaceTests
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static MenuItem FormattingCommand(MainWindow window, string label)
+    {
+        var tools = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>()
+            .Single(item => Equals(item.Header, "_Инструменты"));
+        return tools.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Форматирование и данные"))
+            .Items.OfType<MenuItem>().Single(item => Equals(item.Header, label));
+    }
 
     private static async Task SelectSettingsSectionAsync(Window dialog, string id)
     {
