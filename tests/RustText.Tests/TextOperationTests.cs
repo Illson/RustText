@@ -10,6 +10,15 @@ namespace RustText.Tests;
 
 public sealed class TextOperationTests
 {
+    [Theory]
+    [InlineData("A\rA\n\nB", false, "A\r\n\nB")]
+    [InlineData("A\rA\n", true, "A\r\n")]
+    public void RemovingDuplicatesKeepsSeparateBreaksWhenJoiningRawCrAndLf(string text, bool followedByLf, string expected)
+    {
+        var (result, _) = TextOperations.TryRemoveDuplicateLines(text, null, 0, followedByLf, default);
+        Assert.Equal(expected, result);
+    }
+
     [Fact]
     public async Task SnapshotVerificationHonorsCancellation()
     {

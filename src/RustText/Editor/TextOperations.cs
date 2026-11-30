@@ -547,6 +547,52 @@ internal static class TextOperations
         });
     }
 
+    public static (string? Text, ImmutableList<LineEndingKind>? MixedEndings) TryRemoveDuplicateLines(
+        string text, ImmutableList<LineEndingKind>? originalEndings, int firstLineIndex, bool followedByLf, CancellationToken token)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+        StringBuilder? result = null;
+        ImmutableList<LineEndingKind>.Builder? endings = null;
+        var lineIndex = firstLineIndex;
+        var lastEndingLength = 0;
+        for (var offset = 0; offset < text.Length;)
+        {
+            token.ThrowIfCancellationRequested();
+            var input = text.AsMemory(offset);
+            var consumed = ReadLine(input, out var line);
+            var endingLength = consumed - line.Length;
+            if (seen.Add(line.Span))
+            {
+                if (result is not null)
+                {
+                    // A removed row can bring a bare CR and LF together; keep the two breaks.
+                    if (result[^1] == '\r' && input.Span[0] == '\n') result.Append('\n');
+                    result.Append(input.Span[..consumed]);
+                    if (endingLength != 0) endings?.Add(originalEndings![lineIndex]);
+                }
+                lastEndingLength = endingLength;
+            }
+            else if (result is null)
+            {
+                result = new StringBuilder().Append(text.AsSpan(0, offset));
+                endings = originalEndings?.GetRange(0, lineIndex).ToBuilder();
+            }
+            if (endingLength != 0) lineIndex++;
+            offset += consumed;
+        }
+
+        if (result is null) return (null, null);
+        if (lastEndingLength != 0 && text[^1] is not ('\r' or '\n'))
+        {
+            result.Length -= lastEndingLength;
+            endings?.RemoveAt(endings.Count - 1);
+        }
+        if (followedByLf && result[^1] == '\r') result.Append('\n');
+        if (originalEndings is not null)
+            endings!.AddRange(originalEndings.GetRange(lineIndex, originalEndings.Count - lineIndex));
+        return (result.ToString(), endings?.ToImmutable());
+    }
+
     public static ListComparison CompareLists(string left, string right)
     {
         var a = Lines(left);

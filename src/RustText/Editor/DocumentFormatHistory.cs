@@ -77,13 +77,16 @@ internal sealed class DocumentFormatHistory
         SetUndoable(Current with { MixedEndings = map });
     }
 
-    public void Restore(string text, EditorFileFormat format)
+    public void Restore(string text, EditorFileFormat format) =>
+        Replace(0, _document.TextLength, text, format);
+
+    public void Replace(int offset, int length, string text, EditorFileFormat format)
     {
         using var update = _document.RunUpdate();
         _restoringFormat = true;
         try
         {
-            _document.Replace(0, _document.TextLength, text);
+            _document.Replace(offset, length, text);
             SetUndoable(format);
         }
         finally { _restoringFormat = false; }

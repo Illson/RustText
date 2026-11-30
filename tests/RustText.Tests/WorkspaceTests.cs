@@ -245,10 +245,7 @@ public sealed class WorkspaceTests
             if (useSelection) editor.Select(start + 1, end - start - 1);
             else editor.CaretOffset = 2;
 
-            var tools = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>()
-                .Single(item => Equals(item.Header, "_Инструменты"));
-            var shuffle = tools.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Форматирование и данные"))
-                .Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Перемешать строки"));
+            var shuffle = FormattingCommand(window, "Перемешать строки");
             editor.IsReadOnly = true;
             shuffle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Assert.Equal("Перемешивание строк доступно в обычном редакторе.", window.FindControl<TextBlock>("StatusText")!.Text);
@@ -289,6 +286,48 @@ public sealed class WorkspaceTests
         string WithEndings(IEnumerable<string> rows) =>
             string.Concat(rows.Select((line, index) => line + endings[index]));
     });
+
+    [Theory]
+    [InlineData(false, "alpha\r\nALPHA\ralpha\n\nalpha\r\n\n alpha \nalpha", "alpha\r\nALPHA\r\r\n alpha ")]
+    [InlineData(true, "same\r\nfirst\r\nsame\rfirst\nSAME\r\nsame\nfirst", "same\r\nfirst\r\nsame\rSAME\r\nfirst")]
+    public Task RemoveDuplicatesMenuKeepsTheFirstOccurrenceAndCanBeUndone(bool useSelection, string original, string expected) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "duplicates.txt");
+            await File.WriteAllTextAsync(path, original);
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+                var normalized = editor.Text;
+                var start = editor.Document.GetLineByNumber(2).Offset;
+                if (useSelection)
+                    editor.Select(start + 1, editor.Document.GetLineByNumber(editor.Document.LineCount).Offset - start - 1);
+
+                var remove = FormattingCommand(window, "Удалить дубликаты");
+                remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => editor.Text != normalized);
+                Assert.Equal(expected.ReplaceLineEndings("\n"), editor.Text);
+                if (useSelection)
+                {
+                    Assert.Equal(start, editor.SelectionStart);
+                    Assert.Equal("first\nsame\nSAME\n", editor.SelectedText);
+                }
+
+                remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var status = window.FindControl<TextBlock>("StatusText")!;
+                await HeadlessTests.WaitForAsync(() => status.Text == "Дубликаты строк не найдены.");
+                Assert.Equal(original, await File.ReadAllTextAsync(path));
+                await CallAsync(window, "SaveAsync", false);
+                Assert.Equal(expected, await File.ReadAllTextAsync(path));
+
+                Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
+                Assert.Equal(normalized, editor.Text);
+                await CallAsync(window, "SaveAsync", false);
+                Assert.Equal(original, await File.ReadAllTextAsync(path));
+            }
+            finally { await CloseAsync(window); }
+        });
 
     [Fact]
     public Task SavedWorkspaceCopiesTabsAndLayoutAndReusesTheLiveViewAfterSwitching() => HeadlessTests.RunAsync(async profile =>
@@ -5196,6 +5235,14 @@ public sealed class WorkspaceTests
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static MenuItem FormattingCommand(MainWindow window, string label)
+    {
+        var tools = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>()
+            .Single(item => Equals(item.Header, "_Инструменты"));
+        return tools.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Форматирование и данные"))
+            .Items.OfType<MenuItem>().Single(item => Equals(item.Header, label));
+    }
 
     private static async Task SelectSettingsSectionAsync(Window dialog, string id)
     {

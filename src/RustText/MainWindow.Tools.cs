@@ -78,7 +78,8 @@ public partial class MainWindow
             MenuGroup("Форматирование и данные",
                 Command("Форматировать JSON   Ctrl+Shift+J", () => Run(FormatJsonAsync)),
                 Command("Включить проверку JSON", EnableJson),
-                Command("Перемешать строки", () => Run(ShuffleLinesAsync)),
+                Command("Перемешать строки", () => Run(() => FormatLinesAsync(removeDuplicates: false))),
+                Command("Удалить дубликаты", () => Run(() => FormatLinesAsync(removeDuplicates: true))),
                 new Separator(),
                 Command("Генератор строк…", () => Run(ShowGeneratorAsync)),
                 Command("Сравнить списки…", () => Run(ShowListComparisonAsync))),
@@ -312,18 +313,20 @@ public partial class MainWindow
         SelectText(tab, start, 0);
     }
 
-    private async Task ShuffleLinesAsync()
+    private async Task FormatLinesAsync(bool removeDuplicates)
     {
         if (_closing || ActiveTab is not { Closing: false, Loading: false, Editor: { IsReadOnly: false, IsEnabled: true } editor } tab)
         {
-            SetStatus("Перемешивание строк доступно в обычном редакторе.");
+            SetStatus(removeDuplicates
+                ? "Удаление дубликатов доступно в обычном редакторе."
+                : "Перемешивание строк доступно в обычном редакторе.");
             return;
         }
 
         var selection = editor.TextArea.Selection;
         if (tab.MultiCaret?.IsActive == true || selection is RectangleSelection)
         {
-            SetStatus("Для перемешивания строк оставьте одно выделение или снимите его.");
+            SetStatus("Оставьте одно выделение или снимите его.");
             return;
         }
 
@@ -337,27 +340,33 @@ public partial class MainWindow
         var last = document.GetLineByOffset(end - 1);
         if (first == last) return;
         start = first.Offset;
-        var length = last.EndOffset - start;
-        var selectionLength = hasSelection ? length + last.DelimiterLength : 0;
+        end = last.Offset + last.TotalLength;
+        var length = end - start;
         var snapshot = document.CreateSnapshot(start, length);
+        var firstLineIndex = first.LineNumber - 1;
+        var followedByLf = end < document.TextLength && document.GetCharAt(end) == '\n';
         var revision = tab.Revision;
+        var format = tab.Format;
         var token = _lifetime.Token;
-        var shuffled = await Task.Run(() => TextOperations.TryShuffleLines(snapshot.Text, token), token);
+        var (formatted, endings) = await Task.Run(() => removeDuplicates
+            ? TextOperations.TryRemoveDuplicateLines(snapshot.Text, format.MixedEndings, firstLineIndex, followedByLf, token)
+            : (TextOperations.TryShuffleLines(snapshot.Text, token), null), token);
         token.ThrowIfCancellationRequested();
         if (_closing || tab.Closing || tab.Loading || !ReferenceEquals(tab, ActiveTab)
             || !ReferenceEquals(editor, tab.Editor) || !ReferenceEquals(document, editor.Document)
             || editor.IsReadOnly || !editor.IsEnabled) return;
-        if (tab.Revision != revision || !Equals(selection, editor.TextArea.Selection))
-            throw new InvalidOperationException("Текст или выделение изменились во время перемешивания строк.");
-        if (shuffled is null)
+        if (tab.Revision != revision || tab.Format != format || !Equals(selection, editor.TextArea.Selection))
+            throw new InvalidOperationException("Текст, формат файла или выделение изменились во время обработки строк.");
+        if (formatted is null)
         {
-            SetStatus("Для перемешивания нужны хотя бы две разные непустые строки.");
+            SetStatus(removeDuplicates ? "Дубликаты строк не найдены." : "Для перемешивания нужны хотя бы две разные непустые строки.");
             return;
         }
 
         var caret = editor.CaretOffset;
-        document.Replace(start, length, shuffled);
-        SelectText(tab, hasSelection ? start : caret, selectionLength);
+        if (endings is null) document.Replace(start, length, formatted);
+        else DocumentFormatHistory.For(document, format).Replace(start, length, formatted, format with { MixedEndings = endings });
+        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0);
     }
 
     private async Task GoToLineAsync()
