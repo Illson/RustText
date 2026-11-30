@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using AvaloniaEdit.Editing;
+using RustText.Demo.Editor;
 using RustText.Demo.Platform;
 
 namespace RustText.Demo;
@@ -13,6 +15,8 @@ internal sealed class App : Application
     private static readonly ConcurrentQueue<LaunchRequest> Pending = new();
     private static MainWindow? _window;
     private static bool _drainingRequests;
+
+    static App() => TextArea.LoadedEvent.AddClassHandler<TextArea>(static (area, _) => EditorSelection.Attach(area));
 
     public override void Initialize()
     {

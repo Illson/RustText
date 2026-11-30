@@ -144,6 +144,55 @@ public sealed class ViceCityThemeTests
             }
         });
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 1.25)]
+    [InlineData(false, 1.25)]
+    public Task SelectionFillContinuesAcrossAdjacentRows(bool wrap, double scaling) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor
+        {
+            Text = wrap ? "first line\r\n" + string.Concat(Enumerable.Repeat("before   deliberately-long-word ", 8)) + "\r\nlast line"
+                : "left                 right\r\nleft                 right",
+            WordWrap = wrap,
+            FontFamily = new FontFamily("Consolas, monospace"),
+            FontSize = 16,
+            Background = FocusTheme.Editor
+        };
+        var window = new Window { Content = editor, Width = 300, Height = 500 };
+        window.SetRenderScaling(scaling);
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            area.Focus();
+            editor.Select(0, editor.Document.TextLength);
+            window.UpdateLayout();
+            using var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            var view = area.TextView;
+            var line = view.VisualLines[1];
+            // Sample the wrap padding or the spaces between words, away from the outer outline.
+            var x = wrap ? view.Bounds.Width - 10 : view.GetVisualPosition(new TextViewPosition(1, 10), VisualYPosition.LineTop).X;
+            var y = wrap ? line.GetTextLineVisualYPosition(line.TextLines[1], VisualYPosition.LineTop) : line.VisualTop;
+            var origin = view.TranslatePoint(default, window)!.Value - view.ScrollOffset;
+            var column = (int)Math.Round((origin.X + x) * scaling);
+            var seam = (int)Math.Round((origin.Y + y) * scaling);
+            var fill = Assert.IsAssignableFrom<ISolidColorBrush>(area.SelectionBrush).Color;
+            const int rows = 5, stride = 4;
+            var buffer = Marshal.AllocHGlobal(rows * stride);
+            try
+            {
+                frame.CopyPixels(new PixelRect(column, seam - 2, 1, rows), buffer, rows * stride, stride);
+                for (var row = 0; row < rows; row++)
+                    Assert.True(PixelMatches(buffer, row * stride, fill), $"Selection fill breaks at row {seam - 2 + row}.");
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task RoutedTypingMovesThePaintedCaretButPasteSnaps() => HeadlessTests.RunAsync(_ =>
     {
