@@ -144,6 +144,221 @@ public sealed class ViceCityThemeTests
             }
         });
 
+    [Theory]
+    [InlineData(true, 1, false)]
+    [InlineData(true, 1.25, false)]
+    [InlineData(false, 1.25, false)]
+    [InlineData(true, 1.75, true)]
+    [InlineData(false, 1.5, true)]
+    public Task SelectionFillContinuesAcrossAdjacentRows(bool wrap, double scaling, bool backward) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor
+        {
+            Text = wrap ? "first line\r\n" + string.Concat(Enumerable.Repeat("before   deliberately-long-word ", 8)) + "\r\nlast line"
+                : "left                 right\r\nleft                 right",
+            WordWrap = wrap,
+            FontFamily = new FontFamily("Consolas, monospace"),
+            FontSize = 16,
+            Background = FocusTheme.Editor
+        };
+        var window = new Window { Content = editor, Width = 300, Height = 500 };
+        window.SetRenderScaling(scaling);
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            area.Focus();
+            area.Selection = backward ? Selection.Create(area, editor.Document.TextLength, 0)
+                : Selection.Create(area, 0, editor.Document.TextLength);
+            window.UpdateLayout();
+            using var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            var view = area.TextView;
+            var line = view.VisualLines[1];
+            // Sample the wrap padding or the spaces between words, away from the outer outline.
+            var x = wrap ? view.Bounds.Width - 10 : view.GetVisualPosition(new TextViewPosition(1, 10), VisualYPosition.LineTop).X;
+            var y = wrap ? line.GetTextLineVisualYPosition(line.TextLines[1], VisualYPosition.LineTop) : line.VisualTop;
+            var origin = view.TranslatePoint(default, window)!.Value - view.ScrollOffset;
+            var column = (int)Math.Round((origin.X + x) * scaling);
+            var seam = (int)Math.Round((origin.Y + y) * scaling);
+            var fill = Assert.IsAssignableFrom<ISolidColorBrush>(area.SelectionBrush).Color;
+            const int rows = 5, stride = 4;
+            var buffer = Marshal.AllocHGlobal(rows * stride);
+            try
+            {
+                frame.CopyPixels(new PixelRect(column, seam - 2, 1, rows), buffer, rows * stride, stride);
+                for (var row = 0; row < rows; row++)
+                    Assert.True(PixelMatches(buffer, row * stride, fill), $"Selection fill breaks at row {seam - 2 + row}.");
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(0, 19, 1)]
+    [InlineData(1, 5, 2)]
+    public Task BidirectionalSelectionKeepsVisualGaps(int start, int length, int expectedFigures) => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "abc אבג 123 דהו xyz", FontSize = 18 };
+        var window = new Window { Content = editor, Width = 480, Height = 180 };
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            editor.Select(start, length);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = Assert.IsType<PathGeometry>(typeof(EditorSelection).GetMethod("CreateGeometry", Private)!.Invoke(layer, null));
+            Assert.Equal(expectedFigures, geometry.Figures!.Count);
+            var rects = BackgroundGeometryBuilder.GetRectsForSegment(view, Assert.Single(area.Selection.Segments))
+                .OrderBy(rect => rect.Left).ToArray();
+            foreach (var rect in rects)
+                Assert.True(geometry.FillContains(rect.Center));
+            for (var index = 1; index < rects.Length; index++)
+            {
+                var left = rects[index - 1].Right;
+                var right = rects[index].Left;
+                if (right - left > 1)
+                    Assert.False(geometry.FillContains(new Point((left + right) / 2, rects[index].Center.Y)));
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(1, 48)]
+    [InlineData(1.25, 16)]
+    [InlineData(1.75, 16)]
+    public Task BidiFragmentsMeetTheSelectedRowBelowWithoutInternalBorders(double scale, int spaces) => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "abc אבג 123 דהו xyz\n" + new string(' ', spaces), FontSize = 18 };
+        var window = new Window { Content = editor, Width = 600, Height = 180 };
+        window.SetRenderScaling(scale);
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            editor.Select(5, editor.Document.TextLength - 5);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var rects = BackgroundGeometryBuilder.GetRectsForSegment(view, Assert.Single(area.Selection.Segments)).ToArray();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = Assert.IsAssignableFrom<Geometry>(typeof(EditorSelection).GetMethod("CreateGeometry", Private)!.Invoke(layer, null));
+            var lower = rects[^1];
+            var upper = rects.Where(r => r.Top == rects[0].Top).ToArray();
+            if (spaces == 16) Assert.True(lower.Right < upper[^1].Left);
+            foreach (var rect in upper)
+            {
+                var middleOfSeam = new Point(rect.Center.X, rect.Bottom);
+                if (rect.Center.X + 2 < lower.Right)
+                {
+                    Assert.True(geometry.FillContains(middleOfSeam));
+                    Assert.False(geometry.StrokeContains(area.SelectionBorder, middleOfSeam));
+                }
+                else if (rect.Left > lower.Right)
+                {
+                    Assert.False(geometry.FillContains(middleOfSeam + new Vector(0, 3)));
+                    Assert.True(geometry.StrokeContains(new Pen(Brushes.Black, 2), middleOfSeam));
+                }
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task RectangularSelectionIncludesVirtualColumnsOnAnEmptyRow() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "abcdefghij\n\nabcdefghij", FontFamily = new FontFamily("Consolas, monospace") };
+        var window = new Window { Content = editor, Width = 420, Height = 200 };
+        window.SetRenderScaling(1.5);
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            area.Selection = new RectangleSelection(area, new TextViewPosition(1, 3), new TextViewPosition(3, 8));
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = Assert.IsAssignableFrom<Geometry>(typeof(EditorSelection)
+                .GetMethod("CreateGeometry", Private)!.Invoke(layer, null));
+            var middleY = view.GetVisualPosition(new TextViewPosition(2, 1), VisualYPosition.LineMiddle).Y;
+            double X(int column) => view.GetVisualPosition(new TextViewPosition(1, column), VisualYPosition.LineMiddle).X;
+            Assert.True(geometry.FillContains(new Point(X(5), middleY)));
+            Assert.False(geometry.FillContains(new Point(X(1), middleY)));
+            Assert.False(geometry.FillContains(new Point(X(10), middleY)));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task CollapsedSecondaryCaretsHaveNoSelectionFill() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "0123456789 abcdef" };
+        var window = new Window { Content = editor, Width = 480, Height = 160 };
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            using var multi = new MultiCaretEditing(area, _ => true, _ => { });
+            multi.SelectMatches([new(1, 1), new(8, 8)]);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var createGeometry = typeof(EditorSelection).GetMethod("CreateGeometry", Private)!;
+            Assert.Equal(2, MultiCaretEditing.Count(area));
+            Assert.Null(createGeometry.Invoke(layer, null));
+
+            multi.SelectMatches([new(1, 1), new(8, 10)]);
+            view.EnsureVisualLines();
+            var mixed = Assert.IsAssignableFrom<Geometry>(createGeometry.Invoke(layer, null));
+            editor.Select(8, 2);
+            view.EnsureVisualLines();
+            var selected = Assert.IsAssignableFrom<Geometry>(createGeometry.Invoke(layer, null));
+            Assert.Equal(selected.Bounds, mixed.Bounds);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task SingleRowSelectionKeepsItsOuterBorderAtFractionalScale() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "one selected line" };
+        var window = new Window { Content = editor, Width = 400, Height = 180 };
+        window.SetRenderScaling(1.25);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.TextView.Layers.OfType<EditorSelection>().Any());
+            editor.TextArea.SelectionBorder = new Pen(Brushes.Black, 1);
+            editor.Select(1, 7);
+            window.UpdateLayout();
+            var area = editor.TextArea;
+            var view = area.TextView;
+            view.EnsureVisualLines();
+            var reference = new BackgroundGeometryBuilder
+            {
+                AlignToWholePixels = true, BorderThickness = area.SelectionBorder!.Thickness,
+                CornerRadius = area.SelectionCornerRadius
+            };
+            reference.AddSegment(view, Assert.Single(area.Selection.Segments));
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = (Geometry)typeof(EditorSelection).GetMethod("CreateGeometry", Private)!.Invoke(layer, null)!;
+            Assert.Equal(reference.CreateGeometry()!.Bounds.Bottom, geometry.Bounds.Bottom, 6);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task RoutedTypingMovesThePaintedCaretButPasteSnaps() => HeadlessTests.RunAsync(_ =>
     {

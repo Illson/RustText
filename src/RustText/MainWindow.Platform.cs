@@ -419,7 +419,7 @@ public partial class MainWindow
 
     private string? UpdateRestartBlocker(bool automatic)
     {
-        if (!_restoreFinished || _closing || _workspaceSwitchPending || OwnedWindows.Count != 0
+        if (!_restoreFinished || _closing || _workspaceSwitchPending || _closedTabRestoreOperations > 0 || OwnedWindows.Count != 0
             || _tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
             return "Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.";
 

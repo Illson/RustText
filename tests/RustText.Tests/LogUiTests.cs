@@ -1320,6 +1320,162 @@ public sealed class LogUiTests
     });
 
     [Fact]
+    public Task LogSearchKeepsLevelFilterAcrossResultBatchesAndPageJumps() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "level-search.log");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("INFO needle-hidden\n", 40)
+            .Concat(Enumerable.Repeat("ERROR needle-first\n", 32))
+            .Concat(Enumerable.Repeat("ERROR filler\n", 120))));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await log.ShowLevelFilterAsync();
+            var panel = (LogLevelFilterPanel)Field(log, "_levelFilter");
+            panel.SetLevels(LogLevel.Error);
+            var text = (TextBox)Field(log, "_filteredLogText");
+            await HeadlessTests.WaitForAsync(() => text.Text?.StartsWith("ERROR needle-first", StringComparison.Ordinal) == true);
+
+            var longLine = "ERROR " + new string('x', LogDataReader.DefaultPageBytes + 1) + " needle-last";
+            await File.AppendAllTextAsync(path, longLine + "\n");
+            text.SelectionStart = "ERROR ".Length;
+            text.SelectionEnd = text.SelectionStart + "needle".Length;
+            var openSearch = (Button)Field(log, "_openSearchButton");
+            Assert.True(openSearch.IsEnabled);
+            openSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var input = (TextBox)Field(log, "_searchBox");
+            Assert.Equal("needle", input.Text);
+            Assert.True(input.IsFocused);
+
+            var hits = (IReadOnlyList<LogSearchHit>)Field(log, "_searchResults");
+            var more = (Button)Field(log, "_moreButton");
+            await HeadlessTests.WaitForAsync(() => more.IsEnabled);
+            Assert.Equal(Enumerable.Range(41, 32).Select(line => (long?)line), hits.Select(hit => hit.LineNumber));
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => hits.Count == 33);
+            var results = (StackPanel)Field(log, "_searchResultButtons");
+            ((Button)results.Children[^1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => text.SelectedText == "needle" && text.SelectionStart > LogDataReader.DefaultPageBytes);
+            Assert.Equal(longLine, text.Text);
+            Assert.Equal("193", ((TextBlock)Field(log, "_lineGutterText")).Text);
+
+            await log.NavigateMatchAsync(backward: true);
+            Assert.Equal("needle", text.SelectedText);
+            Assert.Equal((long?)72, hits[(int)Field(log, "_activeSearchResult")].LineNumber);
+            Assert.Equal(LogLevel.Error, panel.SelectedLevels);
+            Assert.True(text.IsEffectivelyVisible);
+            Assert.False(log.AutoRefresh);
+
+            panel.SetLevels(0);
+            await HeadlessTests.WaitForAsync(() => ((TextBlock)Field(log, "_searchStatusText")).Text == "Совпадений не найдено.");
+            Assert.Empty(hits);
+            Assert.False(more.IsEnabled);
+            Assert.True(log.CloseSearch());
+            Assert.True(text.IsFocused);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task AbandonedManualLogSearchJumpKeepsTheFilteredPage(bool click, bool closePanel) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "abandoned-local-hit.log");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("Error first page\n", 160)) + "Error needle\n");
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await log.ShowLevelFilterAsync();
+            var levels = (LogLevelFilterPanel)Field(log, "_levelFilter");
+            levels.SetLevels(LogLevel.Error);
+            var text = (TextBox)Field(log, "_filteredLogText");
+            await HeadlessTests.WaitForAsync(() => text.Text?.StartsWith("Error first page") == true);
+            var firstPage = text.Text;
+            Assert.DoesNotContain("needle", firstPage);
+            log.FocusSearch();
+            var input = (TextBox)Field(log, "_searchBox");
+            input.Text = "needle";
+            await InvokeTask(log, "SearchAsync", false, false);
+            var buttons = (StackPanel)Field(log, "_searchResultButtons");
+            var hit = Assert.IsType<Button>(Assert.Single(buttons.Children));
+            var jump = Task.CompletedTask;
+            if (click) hit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else jump = log.NavigateMatchAsync(false);
+            var reading = typeof(LogView).GetField("_filterReading", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.NotNull(reading.GetValue(log));
+            if (closePanel) Assert.True(log.CloseSearch());
+            else input.Text = "unrelated";
+            await jump;
+            await HeadlessTests.WaitForAsync(() => reading.GetValue(log) is null);
+            Assert.Equal(firstPage, text.Text);
+            Assert.Empty(text.SelectedText);
+
+            if (!closePanel)
+            {
+                input.Text = "needle";
+                await InvokeTask(log, "SearchAsync", false, false);
+            }
+            await log.NavigateMatchAsync(false);
+            Assert.Equal("needle", text.SelectedText);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task LatestManualLogSearchClickWinsDuringPageLoad() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "two-hits.log");
+        var other = string.Concat(Enumerable.Repeat("Info other row\n", 180));
+        await File.WriteAllTextAsync(path, other + "Error needle first\n" + other + "Error needle last\n");
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            log.FocusSearch();
+            ((TextBox)Field(log, "_searchBox")).Text = "needle";
+            await InvokeTask(log, "SearchAsync", false, false);
+            var results = (StackPanel)Field(log, "_searchResultButtons");
+            Assert.Equal(2, results.Children.Count);
+            foreach (var button in results.Children.Cast<Button>())
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var text = (TextBox)Field(log, "_logText");
+            await HeadlessTests.WaitForAsync(() => text.Text?.StartsWith("Error needle last") == true && text.SelectedText == "needle");
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task CancelledSearchJumpDoesNotLeaveTheFilterWithoutItsFirstPage() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "cancel-filtered-jump.log");
+        await File.WriteAllTextAsync(path, "Info hidden\nError needle\n");
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            var snapshot = log.CaptureSearchSnapshot();
+            var result = await log.SearchSnapshotAsync(snapshot, new SearchOptions("needle", false, true, false), null, 1, default);
+            var hit = Assert.Single(result.Hits);
+            await log.ShowLevelFilterAsync();
+            var panel = (LogLevelFilterPanel)Field(log, "_levelFilter");
+            using var cancellation = new CancellationTokenSource();
+            Task jump;
+            lock (Field(log, "_lineIndexGate"))
+            {
+                panel.SetLevels(LogLevel.Error);
+                jump = InvokeTask(log, "OpenSearchHitAsync", hit, log.CaptureSearchSnapshot(), cancellation.Token, false);
+                cancellation.Cancel();
+            }
+            await jump;
+            var text = (TextBox)Field(log, "_filteredLogText");
+            await HeadlessTests.WaitForAsync(() => text.Text == "Error needle");
+            Assert.Equal(LogLevel.Error, panel.SelectedLevels);
+            Assert.Empty(text.SelectedText);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
     public Task TypingInLogSearchOpensTheFirstMatchingPageAndKeepsFocus() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "search-scroll.log");

@@ -21,14 +21,22 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private const int RowPitch = 2;
     private const int MaxRows = 512;
     private const int MinMarkerHeight = 8;
+    private const int MinReplayMarkers = 64;
+    private const int MaxReplayMarkers = 2048;
+    private const int MaxReplayLines = 128;
+    private const int MaxReplayFoldings = 128;
     private readonly TextEditor _editor;
     private readonly Pen _viewportBorder = new(FocusTheme.Accent, 1);
     private readonly ConditionalWeakTable<VisualLine, Dictionary<int, double>> _searchRowPositions = new();
+    private SearchMarkerReplay? _searchMarkerReplay;
     private WriteableBitmap? _preview;
+    private (int Offset, int Length)[] _previewSamples = [];
     private (double Height, double Width, double LineHeight) _previewLayout;
     private bool _previewDirty = true;
+    private bool _verifyPreviewSamples;
     private bool _dragging;
     private bool _disposed;
+    private bool _attached;
     private IReadOnlyList<int> _searchOffsets = [];
     private bool _showAllMatches;
     private int? _currentMatchOffset;
@@ -36,6 +44,8 @@ internal sealed class DocumentMinimap : Control, IDisposable
     public DocumentMinimap(TextEditor editor)
     {
         _editor = editor;
+        // Search results belong to the document even while its tab is hidden.
+        _editor.TextChanged += OnTextChanged;
         Width = PreviewColumns + Padding * 2;
         Cursor = new Cursor(StandardCursorType.Arrow);
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
@@ -46,8 +56,8 @@ internal sealed class DocumentMinimap : Control, IDisposable
     {
         base.OnAttachedToVisualTree(e);
         if (_disposed) return;
+        _attached = true;
         FocusTheme.ThemeChanged += OnThemeChanged;
-        _editor.TextChanged += OnTextChanged;
         _editor.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         _editor.TextArea.TextView.VisualLinesChanged += OnVisualLinesChanged;
         InvalidateVisual();
@@ -62,18 +72,22 @@ internal sealed class DocumentMinimap : Control, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _editor.TextChanged -= OnTextChanged;
         ReleasePreview();
+        _searchOffsets = [];
+        _currentMatchOffset = null;
     }
 
     private void ReleasePreview()
     {
         FocusTheme.ThemeChanged -= OnThemeChanged;
-        _editor.TextChanged -= OnTextChanged;
         _editor.RemoveHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         _editor.TextArea.TextView.VisualLinesChanged -= OnVisualLinesChanged;
-        _searchRowPositions.Clear();
+        _attached = false;
+        ClearSearchPositions();
         _preview?.Dispose();
         _preview = null;
+        _previewSamples = [];
         _previewDirty = true;
     }
 
@@ -106,11 +120,15 @@ internal sealed class DocumentMinimap : Control, IDisposable
         }
 
         var layout = layoutHeight > 0 ? (layoutHeight, view.Bounds.Width, view.DefaultLineHeight) : default;
-        if (_previewDirty || _previewLayout != layout)
+        var repaint = _previewDirty || _previewLayout != layout;
+        if (repaint || _verifyPreviewSamples)
         {
-            PaintPreview(_preview, document, rows, lineCount, layoutHeight);
+            var samplesChanged = UpdatePreviewSamples(document, rows, lineCount, layoutHeight);
+            if (repaint || samplesChanged)
+                PaintPreview(_preview, document);
             _previewLayout = layout;
             _previewDirty = false;
+            _verifyPreviewSamples = false;
         }
         // Leave room for the visible empty area below the end of the document.
         var previewHeight = layoutHeight > 0 ? height * layoutHeight / trackHeight : height;
@@ -120,34 +138,98 @@ internal sealed class DocumentMinimap : Control, IDisposable
 
         var folding = view.GetService(typeof(FoldingManager)) as FoldingManager;
         if (_showAllMatches)
-        {
-            foreach (var offset in _searchOffsets)
-                DrawSearchMarker(offset, current: false);
-        }
+            DrawSearchResults();
         if (_currentMatchOffset is { } current)
-            DrawSearchMarker(current, current: true);
-
-        void DrawSearchMarker(int offset, bool current)
         {
-            if (offset >= document.TextLength) return;
+            if (SearchMarkerFraction(current, cachePosition: false, capturePosition: false, out _, out _) is { } fraction)
+                DrawSearchMarker(fraction, current: true);
+        }
+
+        void DrawSearchResults()
+        {
+            SearchMarkerReplay? capture = null;
+            SearchMarkerReplay? decision = null;
+            if (_attached && !expandedViewport && layoutHeight > 0 && view.VisualLinesValid
+                && view.IsMeasureValid && _searchOffsets.Count is >= MinReplayMarkers and <= MaxReplayMarkers)
+            {
+                var layout = new SearchMarkerLayout(document.Version, lineCount, layoutHeight, trackHeight,
+                    Bounds.Size, view.Bounds.Size, view.DefaultLineHeight, _editor.WordWrap, _editor.FontFamily,
+                    _editor.FontSize, _editor.FontStyle, _editor.FontWeight, _editor.FontStretch,
+                    TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+                if (_searchMarkerReplay is { } replay && replay.Matches(layout, view, folding))
+                {
+                    if (replay.Positions is { } positions)
+                    {
+                        foreach (var value in positions)
+                            DrawSearchMarker(value, current: false);
+                        return;
+                    }
+                    decision = replay;
+                }
+                else
+                {
+                    decision = SearchMarkerReplay.Create(layout, folding, _searchOffsets.Count);
+                    if (decision.Positions is not null) capture = decision;
+                }
+            }
+
+            foreach (var offset in _searchOffsets)
+            {
+                if (SearchMarkerFraction(offset, cachePosition: true, capture is not null,
+                    out var replayFraction, out var line) is not { } fraction)
+                {
+                    // A skipped marker can become drawable once its line is formatted.
+                    if (offset < document.TextLength)
+                    {
+                        capture?.Reject();
+                        capture = null;
+                    }
+                    continue;
+                }
+                if (capture is not null && !capture.TryAdd(replayFraction, line))
+                {
+                    capture.Reject();
+                    capture = null;
+                }
+                DrawSearchMarker(fraction, current: false);
+            }
+            _searchMarkerReplay = decision;
+        }
+
+        void DrawSearchMarker(double fraction, bool current)
+        {
+            if (expandedViewport)
+                fraction = ProjectMarkerThroughViewport(fraction, viewportStart, viewportEnd, marker, height);
+            MinimapSearchMarkers.Draw(context, Bounds.Width, Padding, height, fraction, current);
+        }
+
+        double? SearchMarkerFraction(int offset, bool cachePosition, bool capturePosition,
+            out double replayFraction, out SearchMarkerLine markerLine)
+        {
+            replayFraction = 0;
+            markerLine = default;
+            if (offset >= document.TextLength) return null;
             offset = JsonFolding.FindCollapsed(folding, offset)?.StartOffset ?? offset;
             var line = document.GetLineByOffset(offset);
             var fraction = (line.LineNumber - 0.5) / lineCount;
             if (layoutHeight > 0)
             {
-                var y = SearchMarkerDocumentY(view, document, folding, line, offset, layoutHeight, cachePosition: !current);
-                if (y is null) return;
-                fraction = y.Value / trackHeight;
+                var y = SearchMarkerDocumentY(view, document, folding, line, offset, layoutHeight, cachePosition, capturePosition,
+                    out var replayY, out markerLine);
+                if (y is null) return null;
+                if (capturePosition) replayFraction = replayY / trackHeight;
+                return y.Value / trackHeight;
             }
-            if (expandedViewport)
-                fraction = ProjectMarkerThroughViewport(fraction, viewportStart, viewportEnd, marker, height);
-            MinimapSearchMarkers.Draw(context, Bounds.Width, Padding, height, fraction, current);
+            return fraction;
         }
     }
 
     private double? SearchMarkerDocumentY(TextView view, TextDocument document, FoldingManager? folding,
-        DocumentLine line, int offset, double layoutHeight, bool cachePosition)
+        DocumentLine line, int offset, double layoutHeight, bool cachePosition, bool capturePosition,
+        out double replayY, out SearchMarkerLine markerLine)
     {
+        replayY = 0;
+        markerLine = default;
         double LineBottom(DocumentLine row) => row.NextLine is { } next
             ? view.GetVisualTopByDocumentLine(next.LineNumber) : layoutHeight;
 
@@ -167,26 +249,35 @@ internal sealed class DocumentMinimap : Control, IDisposable
         }
 
         var rowCount = Math.Max(1, (int)Math.Round((bottom - top) / view.DefaultLineHeight));
-        if ((anchor != line || rowCount > 1) && view.VisualLinesValid
-            && view.GetVisualLine(anchor.LineNumber) is { } visibleLine
-            && visibleLine.LastDocumentLine.LineNumber >= line.LineNumber)
+        var usesVisualLine = anchor != line || rowCount > 1;
+        var visibleLine = usesVisualLine && view.VisualLinesValid ? view.GetVisualLine(anchor.LineNumber) : null;
+        // The fallback through a hidden closing line depends on more than one row.
+        // Draw it normally instead of retaining an incomplete layout dependency.
+        if (capturePosition && anchor == line)
+            markerLine = new(anchor.LineNumber, anchor.NextLine?.LineNumber ?? 0, top, bottom, usesVisualLine, visibleLine);
+        if (visibleLine is not null && visibleLine.LastDocumentLine.LineNumber >= line.LineNumber)
         {
             // The same formatted line can move when preceding lines change height.
             if (_searchRowPositions.TryGetValue(visibleLine, out var positions)
                 && positions.TryGetValue(offset, out var relativeY))
-                return visibleLine.VisualTop + relativeY;
+                return replayY = visibleLine.VisualTop + relativeY;
 
             var column = visibleLine.GetVisualColumn(offset - visibleLine.FirstDocumentLine.Offset);
             var textLine = visibleLine.GetTextLine(column, false);
             var y = visibleLine.GetTextLineVisualYPosition(textLine, VisualYPosition.LineMiddle);
+            replayY = y;
             if (cachePosition)
-                (positions ?? _searchRowPositions.GetOrCreateValue(visibleLine))[offset] = y - visibleLine.VisualTop;
+            {
+                relativeY = y - visibleLine.VisualTop;
+                (positions ?? _searchRowPositions.GetOrCreateValue(visibleLine))[offset] = relativeY;
+                if (capturePosition) replayY = visibleLine.VisualTop + relativeY;
+            }
             return y;
         }
 
         var row = (int)((long)(anchorOffset - anchor.Offset) * rowCount / Math.Max(1, anchor.Length));
         var position = (Math.Min(row, rowCount - 1) + 0.5) / rowCount;
-        return top + (bottom - top) * position;
+        return replayY = top + (bottom - top) * position;
     }
 
     private static double ProjectMarkerThroughViewport(double fraction, double viewportStart, double viewportEnd,
@@ -204,7 +295,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
     public void SetSearchOffsets(IReadOnlyList<int> offsets)
     {
         _searchOffsets = offsets;
-        _searchRowPositions.Clear();
+        ClearSearchPositions();
         InvalidateVisual();
     }
 
@@ -213,7 +304,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         if (!hasPattern)
         {
             _searchOffsets = [];
-            _searchRowPositions.Clear();
+            ClearSearchPositions();
         }
         _showAllMatches = hasPattern && !onlyCurrent;
         _currentMatchOffset = current is { Length: > 0 } match ? match.Offset : null;
@@ -241,15 +332,10 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private static double GetPreviewHeight(int lineCount, double height) =>
         Math.Clamp(height - Padding * 2, 0, lineCount * (double)RowPitch);
 
-    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document, int rows, int lineCount, double layoutHeight)
+    private bool UpdatePreviewSamples(TextDocument document, int rows, int lineCount, double layoutHeight)
     {
-        using var pixels = preview.Lock();
-        new Span<byte>((void*)pixels.Address, pixels.RowBytes * pixels.Size.Height).Clear();
-
-        var color = FocusTheme.DocumentMinimapInk.Color;
-        var letter = PremultipliedPixel(color, 65);
-        var punctuation = PremultipliedPixel(color, 40);
-        var tabWidth = Math.Max(1, _editor.Options.IndentationSize);
+        var changed = _previewSamples.Length != rows;
+        if (changed) _previewSamples = new (int, int)[rows];
         var view = _editor.TextArea.TextView;
         var lineHeight = view.DefaultLineHeight;
         var sampleHeight = layoutHeight / lineCount;
@@ -273,8 +359,29 @@ internal sealed class DocumentMinimap : Control, IDisposable
                     length = (int)((long)(part + 1) * length / wrappedRows) - start;
                 }
             }
+            var sample = (line.Offset + start, Math.Min(length, PreviewColumns));
+            if (_previewSamples[row] != sample)
+            {
+                _previewSamples[row] = sample;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document)
+    {
+        using var pixels = preview.Lock();
+        new Span<byte>((void*)pixels.Address, pixels.RowBytes * pixels.Size.Height).Clear();
+        var color = FocusTheme.DocumentMinimapInk.Color;
+        var letter = PremultipliedPixel(color, 65);
+        var punctuation = PremultipliedPixel(color, 40);
+        var tabWidth = Math.Max(1, _editor.Options.IndentationSize);
+        for (var row = 0; row < _previewSamples.Length; row++)
+        {
+            var (offset, length) = _previewSamples[row];
             var scanline = (uint*)(pixels.Address + row * RowPitch * pixels.RowBytes);
-            var text = document.GetTextAsMemory(line.Offset + start, Math.Min(length, PreviewColumns)).Span;
+            var text = document.GetTextAsMemory(offset, length).Span;
             var column = 0;
             foreach (var character in text)
             {
@@ -370,7 +477,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private void OnTextChanged(object? sender, EventArgs e)
     {
         _searchOffsets = [];
-        _searchRowPositions.Clear();
+        ClearSearchPositions();
         _currentMatchOffset = null;
         InvalidatePreview();
     }
@@ -379,13 +486,133 @@ internal sealed class DocumentMinimap : Control, IDisposable
         if (e.OffsetDelta.Y != 0 || e.ViewportDelta != default || e.ExtentDelta != default)
             InvalidateVisual();
     }
-    private void OnVisualLinesChanged(object? sender, EventArgs e) => InvalidateVisual();
-    private void OnThemeChanged() => InvalidatePreview();
+    private void OnVisualLinesChanged(object? sender, EventArgs e)
+    {
+        _searchMarkerReplay = null;
+        // Fold changes and scrolling can both rebuild visual lines at the same document height.
+        if (_editor.TextArea.TextView.GetService(typeof(FoldingManager)) is FoldingManager)
+            _verifyPreviewSamples = true;
+        InvalidateVisual();
+    }
+    private void OnThemeChanged()
+    {
+        _searchMarkerReplay = null;
+        InvalidatePreview();
+    }
 
     private void InvalidatePreview()
     {
         _previewDirty = true;
         InvalidateVisual();
+    }
+
+    private void ClearSearchPositions()
+    {
+        _searchMarkerReplay = null;
+        _searchRowPositions.Clear();
+    }
+
+    private readonly record struct SearchMarkerLayout(ITextSourceVersion Version, int RowCount, double DocumentHeight,
+        double TrackHeight, Size Bounds, Size TextBounds, double LineHeight, bool WordWrap,
+        FontFamily Font, double FontSize, FontStyle FontStyle, FontWeight FontWeight, FontStretch FontStretch, double DpiScale);
+
+    private readonly record struct SearchMarkerLine(int Number, int NextNumber, double Top, double Bottom,
+        bool UsesVisualLine, VisualLine? VisualLine);
+
+    private readonly record struct SearchMarkerLineKey(int Number, int NextNumber, double Top, double Bottom,
+        bool UsesVisualLine, WeakReference<VisualLine>? VisualLine, double VisualTop)
+    {
+        public bool Matches(TextView view, double layoutHeight)
+        {
+            if (Top != view.GetVisualTopByDocumentLine(Number)
+                || Bottom != (NextNumber == 0 ? layoutHeight : view.GetVisualTopByDocumentLine(NextNumber)))
+                return false;
+            if (!UsesVisualLine) return true;
+
+            // AvaloniaEdit can construct an off-screen VisualLine without a measure pass.
+            var line = view.GetVisualLine(Number);
+            return VisualLine is null
+                ? line is null
+                : VisualLine.TryGetTarget(out var cached) && ReferenceEquals(cached, line) && VisualTop == cached.VisualTop;
+        }
+    }
+
+    private sealed class SearchMarkerReplay
+    {
+        private readonly SearchMarkerLayout _layout;
+        private readonly List<(int Start, int End)>? _foldings;
+        private List<SearchMarkerLineKey>? _lines;
+        public List<double>? Positions { get; private set; }
+
+        private SearchMarkerReplay(SearchMarkerLayout layout, List<(int Start, int End)>? foldings, int offsetCount)
+        {
+            _layout = layout;
+            _foldings = foldings;
+            if (foldings is null) return;
+            _lines = [];
+            Positions = new(offsetCount);
+        }
+
+        public static SearchMarkerReplay Create(SearchMarkerLayout layout, FoldingManager? manager, int offsetCount)
+        {
+            var foldings = new List<(int Start, int End)>();
+            if (manager is not null)
+            {
+                var count = 0;
+                foreach (var section in manager.AllFoldings)
+                {
+                    if (++count > MaxReplayFoldings) return new SearchMarkerReplay(layout, null, offsetCount);
+                    if (section.IsFolded) foldings.Add((section.StartOffset, section.EndOffset));
+                }
+            }
+            return new SearchMarkerReplay(layout, foldings, offsetCount);
+        }
+
+        public bool TryAdd(double position, SearchMarkerLine line)
+        {
+            if (line.Number == 0) return false;
+            var lines = _lines!;
+            if (lines.Count == 0 || lines[^1].Number != line.Number)
+            {
+                if (lines.Count == MaxReplayLines) return false;
+                lines.Add(new SearchMarkerLineKey(line.Number, line.NextNumber, line.Top, line.Bottom,
+                    line.UsesVisualLine, line.VisualLine is { } visual ? new WeakReference<VisualLine>(visual) : null,
+                    line.VisualLine?.VisualTop ?? 0));
+            }
+            Positions!.Add(position);
+            return true;
+        }
+
+        public void Reject()
+        {
+            // Keep only the admission decision until the inputs change.
+            _lines = null;
+            Positions = null;
+        }
+
+        public bool Matches(SearchMarkerLayout currentLayout, TextView view, FoldingManager? manager)
+        {
+            if (_layout != currentLayout || !FoldingsMatch(manager)) return false;
+            if (_lines is not null)
+                foreach (var line in _lines)
+                    if (!line.Matches(view, _layout.DocumentHeight)) return false;
+            return true;
+        }
+
+        private bool FoldingsMatch(FoldingManager? manager)
+        {
+            if (manager is null) return _foldings?.Count == 0;
+
+            var count = 0;
+            var folded = 0;
+            foreach (var section in manager.AllFoldings)
+            {
+                if (++count > MaxReplayFoldings) return _foldings is null;
+                if (_foldings is null || !section.IsFolded) continue;
+                if (folded == _foldings.Count || _foldings[folded++] != (section.StartOffset, section.EndOffset)) return false;
+            }
+            return folded == _foldings?.Count;
+        }
     }
 
     private static void ScrollTo(ScrollViewer scroll, double y) => scroll.SetCurrentValue(

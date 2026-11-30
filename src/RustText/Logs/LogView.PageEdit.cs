@@ -242,8 +242,8 @@ internal sealed partial class LogView
 
     internal void FocusPageEditor()
     {
-        if (_pageEdit is not null) _pageEditor!.TextArea.Focus();
-        else _logText.Focus();
+        if (_pageEdit is not null && SearchLevels == LogLevel.All) _pageEditor!.TextArea.Focus();
+        else VisibleLogText.Focus();
     }
 
     private async void RunPageClipboard(Func<Task> action)

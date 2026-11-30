@@ -5,7 +5,7 @@ public sealed record UpdateRelease(
     string TagName,
     Uri ReleasePageUri,
     Uri ArchiveUri,
-    Uri ChecksumUri,
+    Uri? ChecksumUri,
     long ArchiveSize,
     string? ApiSha256,
     string? Notes = null);

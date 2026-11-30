@@ -115,7 +115,8 @@ public static class UpdateService
 
         var expectedArchive = new Uri($"{AssetPrefix}{tag}/{ArchiveName}");
         var expectedChecksum = new Uri($"{expectedArchive.AbsoluteUri}.sha256");
-        var archive = TryFindAsset(root.GetProperty("assets"), ArchiveName);
+        var assets = root.GetProperty("assets");
+        var archive = TryFindAsset(assets, ArchiveName);
         // Rust releases do not contain a .NET bundle. Ignore them instead of treating
         // their payload as an update for this application.
         if (archive is null)
@@ -124,20 +125,24 @@ public static class UpdateService
         }
 
         var archiveInfo = archive.Value;
-        var checksum = FindAsset(root.GetProperty("assets"), ChecksumName);
+        var checksum = TryFindAsset(assets, ChecksumName);
         if (archiveInfo.Uri != expectedArchive || archiveInfo.Size is <= 0 or > MaximumArchiveBytes)
         {
             throw new InvalidDataException("The .NET update archive has an invalid URL or size.");
         }
 
-        if (checksum.Uri != expectedChecksum || checksum.Size is <= 0 or > MaximumChecksumBytes)
+        if (checksum is { } sidecar && (sidecar.Uri != expectedChecksum || sidecar.Size is <= 0 or > MaximumChecksumBytes))
         {
             throw new InvalidDataException("The .NET update checksum has an invalid URL or size.");
         }
 
         var apiDigest = archiveInfo.Digest is null ? null : ParseApiDigest(archiveInfo.Digest);
+        if (checksum is null && apiDigest is null)
+        {
+            throw new InvalidDataException("The update archive has no SHA-256 digest.");
+        }
         var notes = GetOptionalString(root, "body");
-        return new UpdateRelease(version, tag, pageUri, archiveInfo.Uri, checksum.Uri, archiveInfo.Size, apiDigest, notes);
+        return new UpdateRelease(version, tag, pageUri, archiveInfo.Uri, checksum?.Uri, archiveInfo.Size, apiDigest, notes);
     }
 
     /// <summary>Loads stable release notes from GitHub, newest first.</summary>
@@ -286,13 +291,15 @@ public static class UpdateService
                 throw new InvalidDataException("The .NET archive hash differs from the GitHub release digest.");
             }
 
-            var checksumBytes = await GetLimitedBytesAsync(client, release.ChecksumUri, MaximumChecksumBytes, cancellationToken)
-                .ConfigureAwait(false);
-            var checksumText = Encoding.UTF8.GetString(checksumBytes);
-            var checksumMatch = ChecksumPattern.Match(checksumText);
-            if (!checksumMatch.Success || !archiveHash.Equals(checksumMatch.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
+            if (release.ChecksumUri is { } checksumUri)
             {
-                throw new InvalidDataException("The .NET archive SHA-256 does not match its checksum file.");
+                var checksumBytes = await GetLimitedBytesAsync(client, checksumUri, MaximumChecksumBytes, cancellationToken)
+                    .ConfigureAwait(false);
+                var checksumMatch = ChecksumPattern.Match(Encoding.UTF8.GetString(checksumBytes));
+                if (!checksumMatch.Success || !archiveHash.Equals(checksumMatch.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("The .NET archive SHA-256 does not match its checksum file.");
+                }
             }
 
             var bundleDirectory = Path.Combine(stagingDirectory, "bundle");
@@ -841,9 +848,6 @@ public static class UpdateService
         return (url, size, digest);
     }
 
-    private static (Uri Uri, long Size, string? Digest) FindAsset(JsonElement assets, string expectedName) =>
-        TryFindAsset(assets, expectedName) ?? throw new InvalidDataException($"The release does not contain {expectedName}.");
-
     private static bool IsBundleFileName(string name) =>
         SupportedBundleNames.Contains(name, StringComparer.OrdinalIgnoreCase);
 
@@ -864,7 +868,8 @@ public static class UpdateService
         var expectedTag = "v" + version;
         if (release.TagName != expectedTag || release.ReleasePageUri.AbsoluteUri != ReleasePagePrefix + expectedTag ||
             release.ArchiveUri.AbsoluteUri != $"{AssetPrefix}{expectedTag}/{ArchiveName}" ||
-            release.ChecksumUri.AbsoluteUri != $"{AssetPrefix}{expectedTag}/{ChecksumName}" ||
+            (release.ChecksumUri is { } checksum
+                ? checksum.AbsoluteUri != $"{AssetPrefix}{expectedTag}/{ChecksumName}" : release.ApiSha256 is null) ||
             release.ArchiveSize is <= 0 or > MaximumArchiveBytes ||
             release.ApiSha256 is not null && !IsSha256(release.ApiSha256))
         {

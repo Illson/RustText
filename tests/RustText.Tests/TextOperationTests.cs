@@ -38,9 +38,14 @@ public sealed class TextOperationTests
     [InlineData(true, false)]
     public void ReplaceAllRejectsOutputThatExceedsTheEditorLimit(bool regex, bool mixedEndings)
     {
-        var input = new string('x', 4096);
+        // One expansion fits exactly. The second exceeds the limit by a single character.
+        var input = string.Create(TextOperations.MaximumEditorCharacters - 1, 'x', static (text, match) =>
+        {
+            text.Fill('a');
+            text[0] = text[^1] = match;
+        });
         var matcher = new TextMatcher(new("x", regex, true, false));
-        var replacement = regex ? "$_" : new string('y', 4096);
+        var replacement = regex ? "$&$&" : "yy";
         Assert.Throws<InvalidDataException>(() => TextOperations.ReplaceAll(input, matcher, replacement, regex,
             originalEndings: mixedEndings ? System.Collections.Immutable.ImmutableList<LineEndingKind>.Empty : null));
     }
