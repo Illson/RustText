@@ -1,0 +1,1782 @@
+{
+  "search1": [
+    {
+      "scenario": "snapshot-full-1-ABSENT_QUERY",
+      "baseline": 0.64325,
+      "candidate": 0.30994999999999995,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 784,
+      "ratio": 0.482925497580696,
+      "min": 0.3864576802507837,
+      "max": 0.524931693989071,
+      "baselineRange": [
+        0.5856,
+        0.7975
+      ],
+      "candidateRange": [
+        0.3071,
+        0.314
+      ]
+    },
+    {
+      "scenario": "snapshot-first-1-ABSENT_QUERY",
+      "baseline": 0.78095,
+      "candidate": 0.31845,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 688,
+      "ratio": 0.39674088963363807,
+      "min": 0.2919747520288548,
+      "max": 0.6846186380938953,
+      "baselineRange": [
+        0.7093,
+        1.109
+      ],
+      "candidateRange": [
+        0.3078,
+        0.4856
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-ABSENT_QUERY-False",
+      "baseline": 18.7507,
+      "candidate": 0.00145,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.00007311796398448236,
+      "min": 0.00006467956664690345,
+      "max": 0.00009086293059675566,
+      "baselineRange": [
+        18.3484,
+        20.7638
+      ],
+      "candidateRange": [
+        0.0012,
+        0.0017
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-ABSENT_QUERY-True",
+      "baseline": 9.2103,
+      "candidate": 0.0014,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.00015390790123847583,
+      "min": 0.0001493604173556805,
+      "max": 0.00021725176517059202,
+      "baselineRange": [
+        9.0935,
+        10.1265
+      ],
+      "candidateRange": [
+        0.0014,
+        0.0022
+      ]
+    },
+    {
+      "scenario": "snapshot-full-1-KONETS",
+      "baseline": 0.6043000000000001,
+      "candidate": 0.3167,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 1000,
+      "ratio": 0.5136535229392047,
+      "min": 0.5001655081098975,
+      "max": 0.6321915530428999,
+      "baselineRange": [
+        0.6002,
+        0.6249
+      ],
+      "candidateRange": [
+        0.3022,
+        0.3802
+      ]
+    },
+    {
+      "scenario": "snapshot-first-1-KONETS",
+      "baseline": 0.6275999999999999,
+      "candidate": 0.30315000000000003,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 688,
+      "ratio": 0.4851706806083288,
+      "min": 0.3406408094435076,
+      "max": 0.5296668979875087,
+      "baselineRange": [
+        0.5764,
+        0.8895
+      ],
+      "candidateRange": [
+        0.3021,
+        0.3055
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-KONETS-False",
+      "baseline": 9.4443,
+      "candidate": 0.0030499999999999998,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.00032693547492360846,
+      "min": 0.00022458638673775798,
+      "max": 0.00034294978383771197,
+      "baselineRange": [
+        9.207,
+        12.0221
+      ],
+      "candidateRange": [
+        0.0027,
+        0.0033
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-KONETS-True",
+      "baseline": 9.31335,
+      "candidate": 0.00285,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.0003091780133068331,
+      "min": 0.00023954161316903973,
+      "max": 0.0004306813168343873,
+      "baselineRange": [
+        8.9282,
+        10.4366
+      ],
+      "candidateRange": [
+        0.0025,
+        0.0041
+      ]
+    },
+    {
+      "scenario": "snapshot-full-1-status=INFO",
+      "baseline": 0.9489000000000001,
+      "candidate": 0.8041499999999999,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 394888,
+      "ratio": 0.86301937388313,
+      "min": 0.7023186889818689,
+      "max": 0.9323768212657102,
+      "baselineRange": [
+        0.8639,
+        1.1472
+      ],
+      "candidateRange": [
+        0.7933,
+        0.8666
+      ]
+    },
+    {
+      "scenario": "snapshot-first-1-status=INFO",
+      "baseline": 0.5215,
+      "candidate": 0.00445,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 688,
+      "ratio": 0.008092684301700223,
+      "min": 0.006519654841802493,
+      "max": 0.01002161524857536,
+      "baselineRange": [
+        0.4899,
+        0.6021
+      ],
+      "candidateRange": [
+        0.0034,
+        0.0051
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-status=INFO-False",
+      "baseline": 0.0032,
+      "candidate": 0.15575,
+      "baselineAlloc": 0,
+      "candidateAlloc": 169112,
+      "ratio": 49.531754032258064,
+      "min": 38.42424242424242,
+      "max": 127.36666666666666,
+      "baselineRange": [
+        0.003,
+        0.0033
+      ],
+      "candidateRange": [
+        0.1255,
+        0.3821
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-status=INFO-True",
+      "baseline": 38.002700000000004,
+      "candidate": 4.0728,
+      "baselineAlloc": 0,
+      "candidateAlloc": 150528,
+      "ratio": 0.1085565741104561,
+      "min": 0.10090468165872492,
+      "max": 0.11866424426487338,
+      "baselineRange": [
+        36.878,
+        39.9367
+      ],
+      "candidateRange": [
+        4.0298,
+        4.3761
+      ]
+    },
+    {
+      "scenario": "snapshot-full-40-ABSENT_QUERY",
+      "baseline": 24.51625,
+      "candidate": 16.82465,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 1064,
+      "ratio": 0.7314302961560065,
+      "min": 0.4692294310002683,
+      "max": 1.0800750288937029,
+      "baselineRange": [
+        15.66,
+        33.9139
+      ],
+      "candidateRange": [
+        15.9134,
+        17.3604
+      ]
+    },
+    {
+      "scenario": "snapshot-first-40-ABSENT_QUERY",
+      "baseline": 29.6026,
+      "candidate": 17.359099999999998,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 968,
+      "ratio": 0.6569738443584665,
+      "min": 0.38861418901032413,
+      "max": 0.8631197000080933,
+      "baselineRange": [
+        20.7055,
+        42.3088
+      ],
+      "candidateRange": [
+        16.4418,
+        19.1963
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-ABSENT_QUERY-False",
+      "baseline": 954.3514,
+      "candidate": 0.00355,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.000003793255186296059,
+      "min": 0.0000031922204675143683,
+      "max": 0.000004978397462330744,
+      "baselineRange": [
+        882.0891,
+        1096.4155
+      ],
+      "candidateRange": [
+        0.0031,
+        0.0047
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-ABSENT_QUERY-True",
+      "baseline": 472.3268,
+      "candidate": 0.0036,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.000007517841550287463,
+      "min": 0.0000070007584154950115,
+      "max": 0.000010353364558235668,
+      "baselineRange": [
+        463.8579,
+        494.8954
+      ],
+      "candidateRange": [
+        0.0033,
+        0.0049
+      ]
+    },
+    {
+      "scenario": "snapshot-full-40-KONETS",
+      "baseline": 26.89315,
+      "candidate": 17.1593,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 1280,
+      "ratio": 0.7017262541329226,
+      "min": 0.44503281272863304,
+      "max": 1.0699509410733272,
+      "baselineRange": [
+        16.0827,
+        38.4413
+      ],
+      "candidateRange": [
+        16.1194,
+        18.17
+      ]
+    },
+    {
+      "scenario": "snapshot-first-40-KONETS",
+      "baseline": 28.0054,
+      "candidate": 17.1646,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 968,
+      "ratio": 0.6725540871786877,
+      "min": 0.41487109876793615,
+      "max": 1.0548761310301447,
+      "baselineRange": [
+        16.5336,
+        38.5599
+      ],
+      "candidateRange": [
+        15.9542,
+        21.7566
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-KONETS-False",
+      "baseline": 490.90965,
+      "candidate": 0.006,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.000012241461117394936,
+      "min": 0.00001103563030937735,
+      "max": 0.000013565397634152913,
+      "baselineRange": [
+        472.847,
+        534.6319
+      ],
+      "candidateRange": [
+        0.0058,
+        0.0065
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-KONETS-True",
+      "baseline": 415.6741,
+      "candidate": 0.005350000000000001,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.000013027904600439449,
+      "min": 0.000011888682766585062,
+      "max": 0.000014306216456393103,
+      "baselineRange": [
+        409.4979,
+        429.2602
+      ],
+      "candidateRange": [
+        0.0051,
+        0.006
+      ]
+    },
+    {
+      "scenario": "snapshot-full-40-status=INFO",
+      "baseline": 29.6145,
+      "candidate": 34.91485,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 405872,
+      "ratio": 1.211419364497281,
+      "min": 0.7688701627883132,
+      "max": 1.5001355888944718,
+      "baselineRange": [
+        25.0758,
+        41.9379
+      ],
+      "candidateRange": [
+        32.2448,
+        37.6171
+      ]
+    },
+    {
+      "scenario": "snapshot-first-40-status=INFO",
+      "baseline": 19.225749999999998,
+      "candidate": 0.0135,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 968,
+      "ratio": 0.0008069361916409531,
+      "min": 0.0004997596575692607,
+      "max": 0.001317941317941318,
+      "baselineRange": [
+        10.395,
+        27.6451
+      ],
+      "candidateRange": [
+        0.0131,
+        0.015
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-status=INFO-False",
+      "baseline": 0.0045,
+      "candidate": 0.17185,
+      "baselineAlloc": 0,
+      "candidateAlloc": 214632,
+      "ratio": 39.2468253968254,
+      "min": 25.984375,
+      "max": 51.42857142857143,
+      "baselineRange": [
+        0.0042,
+        0.0064
+      ],
+      "candidateRange": [
+        0.1663,
+        0.216
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-status=INFO-True",
+      "baseline": 1498.3445000000002,
+      "candidate": 2.78355,
+      "baselineAlloc": 0,
+      "candidateAlloc": 193296,
+      "ratio": 0.0018600833804115972,
+      "min": 0.0018027581338007556,
+      "max": 0.0022216550362564183,
+      "baselineRange": [
+        1487.7379,
+        1532.3187
+      ],
+      "candidateRange": [
+        2.7601,
+        3.3068
+      ]
+    }
+  ],
+  "fuzzy1": [
+    {
+      "scenario": "10000-mwd",
+      "baseline": 1.07985,
+      "candidate": 1.02652,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.947368007850554,
+      "min": 0.9278447799041455,
+      "max": 0.9576703081592685,
+      "baselineRange": [
+        1.076917,
+        1.123617
+      ],
+      "candidateRange": [
+        1.012097,
+        1.066333
+      ]
+    },
+    {
+      "scenario": "10000-mwd9",
+      "baseline": 0.773345,
+      "candidate": 0.735225,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9485031523894345,
+      "min": 0.9194478939002583,
+      "max": 1.0375972444141761,
+      "baselineRange": [
+        0.76354,
+        0.80528
+      ],
+      "candidateRange": [
+        0.729417,
+        0.792247
+      ]
+    },
+    {
+      "scenario": "10000-ABSENT_QUERY",
+      "baseline": 0.1536165,
+      "candidate": 0.14873350000000002,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9750134628606021,
+      "min": 0.924782911833682,
+      "max": 0.9904197498526618,
+      "baselineRange": [
+        0.149203,
+        0.16169
+      ],
+      "candidateRange": [
+        0.145903,
+        0.153377
+      ]
+    },
+    {
+      "scenario": "100000-mwd",
+      "baseline": 11.311582999999999,
+      "candidate": 10.335383,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9136970967463646,
+      "min": 0.8859020090415537,
+      "max": 1.1089037879376098,
+      "baselineRange": [
+        10.960133,
+        11.545833
+      ],
+      "candidateRange": [
+        10.069133,
+        12.153733
+      ]
+    },
+    {
+      "scenario": "100000-mwd9",
+      "baseline": 9.2531335,
+      "candidate": 8.498033,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9251052791351569,
+      "min": 0.8819247967479673,
+      "max": 0.9656125512832201,
+      "baselineRange": [
+        8.852067,
+        9.424933
+      ],
+      "candidateRange": [
+        8.244233,
+        8.765933
+      ]
+    },
+    {
+      "scenario": "100000-ABSENT_QUERY",
+      "baseline": 1.5257165,
+      "candidate": 1.524833,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.0020725560951111,
+      "min": 0.9517051903714738,
+      "max": 1.019420049159636,
+      "baselineRange": [
+        1.486867,
+        1.590233
+      ],
+      "candidateRange": [
+        1.486333,
+        1.5753
+      ]
+    }
+  ],
+  "simd1": [
+    {
+      "scenario": "1",
+      "baseline": 0.000003154,
+      "candidate": 0.000005864,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.856825770707649,
+      "min": 1.4418945312499998,
+      "max": 1.8633481293595433,
+      "baselineRange": [
+        0.000003153,
+        0.000004096
+      ],
+      "candidateRange": [
+        0.000005855,
+        0.000005906
+      ]
+    },
+    {
+      "scenario": "16",
+      "baseline": 0.000011712,
+      "candidate": 0.000015182,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.2693194452221959,
+      "min": 1.141405214317278,
+      "max": 1.3996584116140052,
+      "baselineRange": [
+        0.00001171,
+        0.000013578
+      ],
+      "candidateRange": [
+        0.000014862,
+        0.00001639
+      ]
+    },
+    {
+      "scenario": "31",
+      "baseline": 0.0000126525,
+      "candidate": 0.0000153965,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.2154489533904105,
+      "min": 1.1705937064021081,
+      "max": 1.429274193548387,
+      "baselineRange": [
+        0.0000124,
+        0.000013377
+      ],
+      "candidateRange": [
+        0.000015103,
+        0.000017723
+      ]
+    },
+    {
+      "scenario": "32",
+      "baseline": 0.000013526,
+      "candidate": 0.000016885,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.2139196940726578,
+      "min": 1.051707376351926,
+      "max": 1.4480807462914818,
+      "baselineRange": [
+        0.000013075,
+        0.000016458
+      ],
+      "candidateRange": [
+        0.000015789,
+        0.000018938
+      ]
+    },
+    {
+      "scenario": "33",
+      "baseline": 0.0000051895,
+      "candidate": 0.000006765,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.3038828657392465,
+      "min": 1.2576687116564418,
+      "max": 1.3045489591364687,
+      "baselineRange": [
+        0.000005188,
+        0.000005379
+      ],
+      "candidateRange": [
+        0.000006765,
+        0.000006768
+      ]
+    },
+    {
+      "scenario": "64",
+      "baseline": 0.000014221,
+      "candidate": 0.000029712,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 2.0771394416707682,
+      "min": 1.0745828538550057,
+      "max": 2.2963275643731533,
+      "baselineRange": [
+        0.000014214,
+        0.000027808
+      ],
+      "candidateRange": [
+        0.000029536,
+        0.00003264
+      ]
+    },
+    {
+      "scenario": "256",
+      "baseline": 0.000019688,
+      "candidate": 0.000032526999999999995,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.6532158978405098,
+      "min": 1.6514628199918733,
+      "max": 3.2259929995434486,
+      "baselineRange": [
+        0.000019662,
+        0.000019713
+      ],
+      "candidateRange": [
+        0.000032514,
+        0.000063594
+      ]
+    },
+    {
+      "scenario": "4096",
+      "baseline": 0.000144672,
+      "candidate": 0.000092623,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.6406272189807715,
+      "min": 0.6355922857418564,
+      "max": 0.7316650516372906,
+      "baselineRange": [
+        0.000143852,
+        0.000229098
+      ],
+      "candidateRange": [
+        0.000092213,
+        0.000167623
+      ]
+    },
+    {
+      "scenario": "4194304",
+      "baseline": 0.132955,
+      "candidate": 0.06748,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.5087070826243661,
+      "min": 0.4348360390660371,
+      "max": 0.5234591997597778,
+      "baselineRange": [
+        0.13235,
+        0.15461
+      ],
+      "candidateRange": [
+        0.06713,
+        0.06973
+      ]
+    }
+  ],
+  "io1": [
+    {
+      "scenario": "1-open",
+      "baseline": 4.6736,
+      "candidate": 4.91605,
+      "baselineAlloc": 3413192,
+      "candidateAlloc": 2961488,
+      "ratio": 1.0659758941966109,
+      "min": 1.0194618998230736,
+      "max": 1.1107028645301762,
+      "baselineRange": [
+        4.4091,
+        4.9173
+      ],
+      "candidateRange": [
+        4.8014,
+        5.0629
+      ],
+      "baselinePrivate": 11192320,
+      "baselineWS": 16750592,
+      "candidatePrivate": 10500096,
+      "candidateWS": 15884288
+    },
+    {
+      "scenario": "1-save",
+      "baseline": 15.1386,
+      "candidate": 16.4307,
+      "baselineAlloc": 3223736,
+      "candidateAlloc": 939972,
+      "ratio": 1.0941710982280195,
+      "min": 0.9231460122382253,
+      "max": 1.1479773147697403,
+      "baselineRange": [
+        14.3611,
+        16.4336
+      ],
+      "candidateRange": [
+        14.2867,
+        18.8654
+      ],
+      "baselinePrivate": 21213184,
+      "baselineWS": 26204160,
+      "candidatePrivate": 18604032,
+      "candidateWS": 23658496
+    },
+    {
+      "scenario": "8-open",
+      "baseline": 23.08855,
+      "candidate": 22.9315,
+      "baselineAlloc": 29604872,
+      "candidateAlloc": 21254296,
+      "ratio": 1.0165718675683777,
+      "min": 0.8867548582189265,
+      "max": 1.1472955342818356,
+      "baselineRange": [
+        21.3378,
+        25.5958
+      ],
+      "candidateRange": [
+        22.1146,
+        26.0303
+      ],
+      "baselinePrivate": 38363136,
+      "baselineWS": 43405312,
+      "candidatePrivate": 28880896,
+      "candidateWS": 34238464
+    },
+    {
+      "scenario": "8-save",
+      "baseline": 65.27325,
+      "candidate": 60.11545,
+      "baselineAlloc": 25244496,
+      "candidateAlloc": 940760,
+      "ratio": 0.9209453741117481,
+      "min": 0.810919258341716,
+      "max": 0.963605141473846,
+      "baselineRange": [
+        63.4571,
+        72.1734
+      ],
+      "candidateRange": [
+        57.8915,
+        62.4552
+      ],
+      "baselinePrivate": 85231616,
+      "baselineWS": 90986496,
+      "candidatePrivate": 61190144,
+      "candidateWS": 73074688
+    },
+    {
+      "scenario": "40-open",
+      "baseline": 205.50349999999997,
+      "candidate": 163.6026,
+      "baselineAlloc": 146915152,
+      "candidateAlloc": 105271520,
+      "ratio": 0.8181797510348761,
+      "min": 0.5631762309500656,
+      "max": 0.9552235021410438,
+      "baselineRange": [
+        169.1418,
+        257.187
+      ],
+      "candidateRange": [
+        124.86,
+        186.1764
+      ],
+      "baselinePrivate": 161306624,
+      "baselineWS": 165625856,
+      "candidatePrivate": 117395456,
+      "candidateWS": 123213824
+    },
+    {
+      "scenario": "40-save",
+      "baseline": 335.21355,
+      "candidate": 306.22884999999997,
+      "baselineAlloc": 125909412,
+      "candidateAlloc": 939872,
+      "ratio": 0.945220355178781,
+      "min": 0.8523714442854068,
+      "max": 0.9975738561098991,
+      "baselineRange": [
+        287.4018,
+        368.7745
+      ],
+      "candidateRange": [
+        263.2904,
+        367.8798
+      ],
+      "baselinePrivate": 273244160,
+      "baselineWS": 277504000,
+      "candidatePrivate": 231362560,
+      "candidateWS": 242634752
+    }
+  ],
+  "json1": [
+    {
+      "key": "1-fold",
+      "ms": 2.0757000000000003,
+      "alloc": 216
+    },
+    {
+      "key": "1-validate",
+      "ms": 2.7230999999999996,
+      "alloc": 32
+    },
+    {
+      "key": "10-fold",
+      "ms": 20.685200000000002,
+      "alloc": 216
+    },
+    {
+      "key": "10-validate",
+      "ms": 28.9893,
+      "alloc": 10485816
+    },
+    {
+      "key": "40-fold",
+      "ms": 79.5747,
+      "alloc": 216
+    },
+    {
+      "key": "40-validate",
+      "ms": 108.28685,
+      "alloc": 41943056
+    }
+  ],
+  "preprocess1": [
+    [
+      "fuzzy-preprocess",
+      "10000",
+      "1.415500",
+      "720016",
+      "788650"
+    ],
+    [
+      "fuzzy-preprocess",
+      "100000",
+      "13.976600",
+      "7200016",
+      "6675708"
+    ]
+  ],
+  "search2": [
+    {
+      "scenario": "snapshot-full-1-ABSENT_QUERY",
+      "baseline": 0.6247499999999999,
+      "candidate": 0.31045,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 784,
+      "ratio": 0.4887874807330084,
+      "min": 0.43801418439716316,
+      "max": 0.539333682190825,
+      "baselineRange": [
+        0.5733,
+        0.705
+      ],
+      "candidateRange": [
+        0.291,
+        0.3198
+      ]
+    },
+    {
+      "scenario": "snapshot-first-1-ABSENT_QUERY",
+      "baseline": 0.70125,
+      "candidate": 0.30805,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 688,
+      "ratio": 0.4505354526819245,
+      "min": 0.26633209310374667,
+      "max": 0.6864346082223177,
+      "baselineRange": [
+        0.6615,
+        1.1557
+      ],
+      "candidateRange": [
+        0.3076,
+        0.4792
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-ABSENT_QUERY-False",
+      "baseline": 18.3497,
+      "candidate": 0.0013,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.00007181007005933846,
+      "min": 0.000059513826143882794,
+      "max": 0.00009220038941105645,
+      "baselineRange": [
+        17.9064,
+        18.4831
+      ],
+      "candidateRange": [
+        0.0011,
+        0.0017
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-ABSENT_QUERY-True",
+      "baseline": 9.071,
+      "candidate": 0.0012,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.00013385770942186544,
+      "min": 0.0001235677375870591,
+      "max": 0.00032725725692967243,
+      "baselineRange": [
+        8.902,
+        9.2679
+      ],
+      "candidateRange": [
+        0.0011,
+        0.003
+      ]
+    },
+    {
+      "scenario": "snapshot-full-1-KONETS",
+      "baseline": 0.64205,
+      "candidate": 0.30765,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 1000,
+      "ratio": 0.47934382376616447,
+      "min": 0.4036406806489909,
+      "max": 0.5714521452145215,
+      "baselineRange": [
+        0.6042,
+        0.7581
+      ],
+      "candidateRange": [
+        0.304,
+        0.3463
+      ]
+    },
+    {
+      "scenario": "snapshot-first-1-KONETS",
+      "baseline": 0.5844499999999999,
+      "candidate": 0.39045,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 688,
+      "ratio": 0.6165238296494854,
+      "min": 0.5299458704382748,
+      "max": 0.7914057063326375,
+      "baselineRange": [
+        0.5727,
+        0.8278
+      ],
+      "candidateRange": [
+        0.3035,
+        0.5509
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-KONETS-False",
+      "baseline": 9.1332,
+      "candidate": 0.0029,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.0003158610454146857,
+      "min": 0.0002954895628865109,
+      "max": 0.0003383540711635014,
+      "baselineRange": [
+        8.9504,
+        9.4758
+      ],
+      "candidateRange": [
+        0.0027,
+        0.0031
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-KONETS-True",
+      "baseline": 9.1005,
+      "candidate": 0.0028,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.0002896560338954129,
+      "min": 0.00027079429382264057,
+      "max": 0.000323732976110739,
+      "baselineRange": [
+        8.944,
+        10.0908
+      ],
+      "candidateRange": [
+        0.0025,
+        0.0029
+      ]
+    },
+    {
+      "scenario": "snapshot-full-1-status=INFO",
+      "baseline": 0.88565,
+      "candidate": 0.81155,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 394888,
+      "ratio": 0.9123441305707594,
+      "min": 0.834504132231405,
+      "max": 0.9801822323462415,
+      "baselineRange": [
+        0.8211,
+        0.968
+      ],
+      "candidateRange": [
+        0.8007,
+        0.8606
+      ]
+    },
+    {
+      "scenario": "snapshot-first-1-status=INFO",
+      "baseline": 0.5055499999999999,
+      "candidate": 0.004200000000000001,
+      "baselineAlloc": 2097184,
+      "candidateAlloc": 688,
+      "ratio": 0.00808370570617305,
+      "min": 0.006445993031358886,
+      "max": 0.009029819403611928,
+      "baselineRange": [
+        0.4762,
+        0.574
+      ],
+      "candidateRange": [
+        0.0035,
+        0.0045
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-status=INFO-False",
+      "baseline": 0.0032,
+      "candidate": 0.12485,
+      "baselineAlloc": 0,
+      "candidateAlloc": 169112,
+      "ratio": 40.145161290322584,
+      "min": 38.96875,
+      "max": 46.75,
+      "baselineRange": [
+        0.0031,
+        0.004
+      ],
+      "candidateRange": [
+        0.1244,
+        0.187
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-1-status=INFO-True",
+      "baseline": 36.47195,
+      "candidate": 4.087,
+      "baselineAlloc": 0,
+      "candidateAlloc": 150528,
+      "ratio": 0.11176847550495497,
+      "min": 0.10936000551399441,
+      "max": 0.11686320754716982,
+      "baselineRange": [
+        36.2244,
+        37.7222
+      ],
+      "candidateRange": [
+        4.0426,
+        4.2613
+      ]
+    },
+    {
+      "scenario": "snapshot-full-40-ABSENT_QUERY",
+      "baseline": 24.03875,
+      "candidate": 16.81655,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 1064,
+      "ratio": 0.7596818056512804,
+      "min": 0.5029862463103687,
+      "max": 1.1280117711973514,
+      "baselineRange": [
+        16.6165,
+        31.9001
+      ],
+      "candidateRange": [
+        16.0181,
+        19.0123
+      ]
+    },
+    {
+      "scenario": "snapshot-first-40-ABSENT_QUERY",
+      "baseline": 30.471899999999998,
+      "candidate": 16.76065,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 968,
+      "ratio": 0.5810717253818489,
+      "min": 0.4484716964983338,
+      "max": 0.8550700868718448,
+      "baselineRange": [
+        19.5115,
+        36.2199
+      ],
+      "candidateRange": [
+        16.2436,
+        18.3369
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-ABSENT_QUERY-False",
+      "baseline": 867.5281,
+      "candidate": 0.0033499999999999997,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.0000038309458528482255,
+      "min": 0.000003358919808453544,
+      "max": 0.000004002055109380493,
+      "baselineRange": [
+        820.5313,
+        930.376
+      ],
+      "candidateRange": [
+        0.0028,
+        0.0037
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-ABSENT_QUERY-True",
+      "baseline": 411.55690000000004,
+      "candidate": 0.00345,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.000008478600523708393,
+      "min": 0.00000770216127459216,
+      "max": 0.000014468395568781093,
+      "baselineRange": [
+        405.5863,
+        421.6086
+      ],
+      "candidateRange": [
+        0.0032,
+        0.0061
+      ]
+    },
+    {
+      "scenario": "snapshot-full-40-KONETS",
+      "baseline": 24.427950000000003,
+      "candidate": 15.931999999999999,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 1280,
+      "ratio": 0.7156248872365987,
+      "min": 0.48422266583515355,
+      "max": 1.1066345493003797,
+      "baselineRange": [
+        14.8442,
+        31.9097
+      ],
+      "candidateRange": [
+        15.2232,
+        16.5848
+      ]
+    },
+    {
+      "scenario": "snapshot-first-40-KONETS",
+      "baseline": 25.02275,
+      "candidate": 17.67725,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 968,
+      "ratio": 0.7443950246539363,
+      "min": 0.4704021883147412,
+      "max": 1.343638277691498,
+      "baselineRange": [
+        14.9977,
+        37.4352
+      ],
+      "candidateRange": [
+        15.9871,
+        25.782
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-KONETS-False",
+      "baseline": 432.7989,
+      "candidate": 0.0056500000000000005,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.000012639139910267957,
+      "min": 0.000011673457476063799,
+      "max": 0.000015079218186315414,
+      "baselineRange": [
+        411.1619,
+        458.7338
+      ],
+      "candidateRange": [
+        0.0052,
+        0.0062
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-KONETS-True",
+      "baseline": 410.2469,
+      "candidate": 0.0055,
+      "baselineAlloc": 0,
+      "candidateAlloc": 48,
+      "ratio": 0.00001355984369969573,
+      "min": 0.000012256829135176638,
+      "max": 0.000014095778873198017,
+      "baselineRange": [
+        402.2522,
+        432.412
+      ],
+      "candidateRange": [
+        0.0052,
+        0.0058
+      ]
+    },
+    {
+      "scenario": "snapshot-full-40-status=INFO",
+      "baseline": 33.3588,
+      "candidate": 33.797250000000005,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 405872,
+      "ratio": 1.0770077206536057,
+      "min": 0.7585840086062704,
+      "max": 1.355736069321476,
+      "baselineRange": [
+        25.4582,
+        41.5511
+      ],
+      "candidateRange": [
+        31.52,
+        36.3387
+      ]
+    },
+    {
+      "scenario": "snapshot-first-40-status=INFO",
+      "baseline": 19.9388,
+      "candidate": 0.014450000000000001,
+      "baselineAlloc": 83886112,
+      "candidateAlloc": 968,
+      "ratio": 0.0008578268755238271,
+      "min": 0.000487120667735338,
+      "max": 0.001467441728362335,
+      "baselineRange": [
+        10.5626,
+        28.9456
+      ],
+      "candidateRange": [
+        0.0136,
+        0.0156
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-status=INFO-False",
+      "baseline": 0.00435,
+      "candidate": 0.16975,
+      "baselineAlloc": 0,
+      "candidateAlloc": 214632,
+      "ratio": 38.93174603174603,
+      "min": 25.045454545454547,
+      "max": 52.07142857142858,
+      "baselineRange": [
+        0.0041,
+        0.0066
+      ],
+      "candidateRange": [
+        0.1653,
+        0.2187
+      ]
+    },
+    {
+      "scenario": "snapshot-nav100-40-status=INFO-True",
+      "baseline": 1516.6992500000001,
+      "candidate": 2.77395,
+      "baselineAlloc": 0,
+      "candidateAlloc": 193296,
+      "ratio": 0.0018262617915204512,
+      "min": 0.001788582041653111,
+      "max": 0.0018959536371913077,
+      "baselineRange": [
+        1502.4629,
+        1554.834
+      ],
+      "candidateRange": [
+        2.762,
+        2.8486
+      ]
+    }
+  ],
+  "fuzzy2": [
+    {
+      "scenario": "10000-mwd",
+      "baseline": 1.08859,
+      "candidate": 1.02911,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9383169332650099,
+      "min": 0.8919613190654805,
+      "max": 1.0499430765267541,
+      "baselineRange": [
+        1.080653,
+        1.148783
+      ],
+      "candidateRange": [
+        1.018453,
+        1.137123
+      ]
+    },
+    {
+      "scenario": "10000-mwd9",
+      "baseline": 0.783865,
+      "candidate": 0.7426170000000001,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9513978646328085,
+      "min": 0.8563175512534763,
+      "max": 0.9708531145112441,
+      "baselineRange": [
+        0.774937,
+        0.851113
+      ],
+      "candidateRange": [
+        0.728823,
+        0.755583
+      ]
+    },
+    {
+      "scenario": "10000-ABSENT_QUERY",
+      "baseline": 0.153887,
+      "candidate": 0.15174500000000002,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9803497657496607,
+      "min": 0.9011701030620579,
+      "max": 1.011973275120725,
+      "baselineRange": [
+        0.149373,
+        0.167763
+      ],
+      "candidateRange": [
+        0.148963,
+        0.15298
+      ]
+    },
+    {
+      "scenario": "100000-mwd",
+      "baseline": 11.4530165,
+      "candidate": 11.080516500000002,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9367642257576339,
+      "min": 0.8819709537102391,
+      "max": 1.0417461063554763,
+      "baselineRange": [
+        11.0629,
+        12.293467
+      ],
+      "candidateRange": [
+        10.272433,
+        11.524733
+      ]
+    },
+    {
+      "scenario": "100000-mwd9",
+      "baseline": 9.057933,
+      "candidate": 8.3137665,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9232485007893195,
+      "min": 0.8728182865196104,
+      "max": 0.9726521380273464,
+      "baselineRange": [
+        8.799467,
+        9.405967
+      ],
+      "candidateRange": [
+        8.150433,
+        8.6698
+      ]
+    },
+    {
+      "scenario": "100000-ABSENT_QUERY",
+      "baseline": 1.5591165,
+      "candidate": 1.5424335,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.9901555220343348,
+      "min": 0.889671173994134,
+      "max": 1.0197206999009574,
+      "baselineRange": [
+        1.500633,
+        1.865333
+      ],
+      "candidateRange": [
+        1.478767,
+        1.659533
+      ]
+    }
+  ],
+  "simd2": [
+    {
+      "scenario": "1",
+      "baseline": 0.000003506,
+      "candidate": 0.000005856500000000001,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.7080355676833703,
+      "min": 1.511793050976414,
+      "max": 1.8569616238503013,
+      "baselineRange": [
+        0.000003153,
+        0.000003943
+      ],
+      "candidateRange": [
+        0.000005855,
+        0.000006099
+      ]
+    },
+    {
+      "scenario": "16",
+      "baseline": 0.0000120555,
+      "candidate": 0.000015368,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.278444799648918,
+      "min": 0.9528025328330206,
+      "max": 1.2912013938385998,
+      "baselineRange": [
+        0.000011776,
+        0.000017056
+      ],
+      "candidateRange": [
+        0.000014923,
+        0.000016304
+      ]
+    },
+    {
+      "scenario": "31",
+      "baseline": 0.0000124725,
+      "candidate": 0.000015269,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.2226538989159983,
+      "min": 1.1852985016082216,
+      "max": 1.2816935289872506,
+      "baselineRange": [
+        0.0000124,
+        0.000012747
+      ],
+      "candidateRange": [
+        0.000015109,
+        0.000015984
+      ]
+    },
+    {
+      "scenario": "32",
+      "baseline": 0.000013725,
+      "candidate": 0.0000160465,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.1658223082112797,
+      "min": 0.9093317972350231,
+      "max": 1.2386709245742091,
+      "baselineRange": [
+        0.000013082,
+        0.00001736
+      ],
+      "candidateRange": [
+        0.000015786,
+        0.000016291
+      ]
+    },
+    {
+      "scenario": "33",
+      "baseline": 0.0000051895,
+      "candidate": 0.000006768,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.3041719944979204,
+      "min": 0.7885283893395133,
+      "max": 1.3109097918272936,
+      "baselineRange": [
+        0.000005188,
+        0.00000863
+      ],
+      "candidateRange": [
+        0.000006765,
+        0.000006805
+      ]
+    },
+    {
+      "scenario": "64",
+      "baseline": 0.0000144865,
+      "candidate": 0.0000324765,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 2.210721526897185,
+      "min": 2.009009009009009,
+      "max": 3.059029234858022,
+      "baselineRange": [
+        0.000014214,
+        0.000016851
+      ],
+      "candidateRange": [
+        0.000029542,
+        0.000043738
+      ]
+    },
+    {
+      "scenario": "256",
+      "baseline": 0.000019905,
+      "candidate": 0.0000328855,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 1.6518339060790983,
+      "min": 0.6841193294503246,
+      "max": 1.7787771601819102,
+      "baselineRange": [
+        0.00001979,
+        0.000047901
+      ],
+      "candidateRange": [
+        0.000032693,
+        0.0000468
+      ]
+    },
+    {
+      "scenario": "4096",
+      "baseline": 0.000145287,
+      "candidate": 0.000093238,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.6408473506008481,
+      "min": 0.5217422863460228,
+      "max": 0.6507024441206389,
+      "baselineRange": [
+        0.000144672,
+        0.000179098
+      ],
+      "candidateRange": [
+        0.000092623,
+        0.000094672
+      ]
+    },
+    {
+      "scenario": "4194304",
+      "baseline": 0.135015,
+      "candidate": 0.06934,
+      "baselineAlloc": 0,
+      "candidateAlloc": 0,
+      "ratio": 0.5135738624551169,
+      "min": 0.42364779874213837,
+      "max": 0.975717604736566,
+      "baselineRange": [
+        0.13343,
+        0.159
+      ],
+      "candidateRange": [
+        0.06736,
+        0.13019
+      ]
+    }
+  ],
+  "io2": [
+    {
+      "scenario": "1-open",
+      "baseline": 4.69025,
+      "candidate": 5.02815,
+      "baselineAlloc": 3413192,
+      "candidateAlloc": 2961488,
+      "ratio": 1.0701396717795757,
+      "min": 1.0079392405063292,
+      "max": 1.1558062177491577,
+      "baselineRange": [
+        4.6378,
+        4.9375
+      ],
+      "candidateRange": [
+        4.8972,
+        5.4205
+      ],
+      "baselinePrivate": 11175936,
+      "baselineWS": 16742400,
+      "candidatePrivate": 10631168,
+      "candidateWS": 15998976
+    },
+    {
+      "scenario": "1-save",
+      "baseline": 14.89985,
+      "candidate": 14.68515,
+      "baselineAlloc": 3221952,
+      "candidateAlloc": 939992,
+      "ratio": 0.996427695053301,
+      "min": 0.9381169551045878,
+      "max": 1.0710762961922158,
+      "baselineRange": [
+        14.1865,
+        15.3041
+      ],
+      "candidateRange": [
+        14.0461,
+        15.3061
+      ],
+      "baselinePrivate": 21233664,
+      "baselineWS": 26208256,
+      "candidatePrivate": 18853888,
+      "candidateWS": 23912448
+    },
+    {
+      "scenario": "8-open",
+      "baseline": 22.3697,
+      "candidate": 23.98115,
+      "baselineAlloc": 29601644,
+      "candidateAlloc": 21254296,
+      "ratio": 1.1142609675377455,
+      "min": 0.9481304475890593,
+      "max": 1.1535943859384357,
+      "baselineRange": [
+        21.1165,
+        24.1047
+      ],
+      "candidateRange": [
+        22.8544,
+        26.3304
+      ],
+      "baselinePrivate": 38234112,
+      "baselineWS": 43251712,
+      "candidatePrivate": 29014016,
+      "candidateWS": 34359296
+    },
+    {
+      "scenario": "8-save",
+      "baseline": 69.36449999999999,
+      "candidate": 63.80685,
+      "baselineAlloc": 25244496,
+      "candidateAlloc": 939576,
+      "ratio": 0.9374070203239199,
+      "min": 0.857055346389288,
+      "max": 0.9946775134817311,
+      "baselineRange": [
+        63.5554,
+        70.8872
+      ],
+      "candidateRange": [
+        60.3013,
+        68.0064
+      ],
+      "baselinePrivate": 85436416,
+      "baselineWS": 91197440,
+      "candidatePrivate": 61257728,
+      "candidateWS": 73158656
+    },
+    {
+      "scenario": "40-open",
+      "baseline": 161.3564,
+      "candidate": 153.7836,
+      "baselineAlloc": 146915152,
+      "candidateAlloc": 105271520,
+      "ratio": 0.9672582801402372,
+      "min": 0.7978325488939059,
+      "max": 1.249015874128986,
+      "baselineRange": [
+        147.0043,
+        173.4572
+      ],
+      "candidateRange": [
+        138.3898,
+        185.2343
+      ],
+      "baselinePrivate": 161198080,
+      "baselineWS": 165496832,
+      "candidatePrivate": 117381120,
+      "candidateWS": 119375872
+    },
+    {
+      "scenario": "40-save",
+      "baseline": 346.78085,
+      "candidate": 300.37940000000003,
+      "baselineAlloc": 125911756,
+      "candidateAlloc": 940076,
+      "ratio": 0.8515262414550122,
+      "min": 0.7904579058614094,
+      "max": 0.9810039535304856,
+      "baselineRange": [
+        302.6156,
+        384.4502
+      ],
+      "candidateRange": [
+        282.9984,
+        334.2143
+      ],
+      "baselinePrivate": 273174528,
+      "baselineWS": 277432320,
+      "candidatePrivate": 231385088,
+      "candidateWS": 242685952
+    }
+  ],
+  "json2": [
+    {
+      "key": "1-fold",
+      "ms": 2.0062,
+      "alloc": 216
+    },
+    {
+      "key": "1-validate",
+      "ms": 2.63735,
+      "alloc": 32
+    },
+    {
+      "key": "10-fold",
+      "ms": 20.12015,
+      "alloc": 216
+    },
+    {
+      "key": "10-validate",
+      "ms": 29.66835,
+      "alloc": 10485816
+    },
+    {
+      "key": "40-fold",
+      "ms": 81.07215,
+      "alloc": 216
+    },
+    {
+      "key": "40-validate",
+      "ms": 112.34225,
+      "alloc": 41943056
+    }
+  ],
+  "preprocess2": [
+    [
+      "fuzzy-preprocess",
+      "10000",
+      "1.578200",
+      "720016",
+      "788650"
+    ],
+    [
+      "fuzzy-preprocess",
+      "100000",
+      "13.514900",
+      "7200016",
+      "6675708"
+    ]
+  ]
+}

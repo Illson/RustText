@@ -1,0 +1,125 @@
+{
+  "status": "complete",
+  "startedUtc": "2026-11-30T13:50:39.3238504Z",
+  "os": "Microsoft Windows 10.0.22621",
+  "processor": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+  "logicalProcessors": 16,
+  "portableExeSha256": "1D0E192A9DBEBE7858AEB75FB005F778DA8A51F763B0ADB30F5E2A42D9DF9FE8",
+  "hardwareExeSha256": "8DE9518AFA8920AD7F4BEF78D1AE8645B12395D762DCE359902CACD671932B19",
+  "nativeDllSha256": "9034AD030D61CED92FD42FFB22482C068FDCE2981F64D5C7F2AF4210AD5FDAFE",
+  "sources": [
+    {
+      "file": "BuildNative.ps1",
+      "sha256": "1962DBB0B738863E88A32E9852F7D3E3D67A50B10AF40250F268DDAFF9ACF74C"
+    },
+    {
+      "file": "BuildRust.ps1",
+      "sha256": "C3D616288DAC64B7B23679BC8F4D152CF1176649F0BE442F1AFFDA13A2820F25"
+    },
+    {
+      "file": "FileExperiments.cs",
+      "sha256": "5D5841134C9476BB9506C2C0EE85D1E68EBB89A52CB10595222D818D5B95D006"
+    },
+    {
+      "file": "FuzzyExperiments.cs",
+      "sha256": "A54EE92783F0BEECF400D3ED8963F4296188F39D7D43C0F2A5869AFA40A2BB53"
+    },
+    {
+      "file": "JsonControlExperiments.cs",
+      "sha256": "28940D269FD462215B898103F0EEDBAFB2FF022D6F432A44D02C1F9D6E96BB04"
+    },
+    {
+      "file": "Platform.cs",
+      "sha256": "4C398CF8DE67D14603EE2883FAF72E9D09EFA956159EBABEE50791A850107A03"
+    },
+    {
+      "file": "Program.cs",
+      "sha256": "25EE9F3231087EA76FEC3040A0B31BD96A25681B5933306C16B189FB1B45B68E"
+    },
+    {
+      "file": "Run.ps1",
+      "sha256": "A557EDE399C77A502FA31855190FA18CFEA578028D9EA697897669E50BD1B745"
+    },
+    {
+      "file": "RunIo.ps1",
+      "sha256": "ED54E60D06F2AEEAD61E153DC4DD0357B3747B9B1AA03C0A8F37BA7385FE05DE"
+    },
+    {
+      "file": "RunMore.ps1",
+      "sha256": "B6F583FDA4C078547FC06E1872EDC9FF9B0EE8A850988AA92CD1822F1CBA89BA"
+    },
+    {
+      "file": "SimdBoundaryExperiments.cs",
+      "sha256": "EDE612F321CB298A27BAFBD4D5661D142431112A51F7EE3307824036A580B0C6"
+    },
+    {
+      "file": "SnapshotSearchExperiments.cs",
+      "sha256": "CE0FD9A9D1CE0585BE1DD1A024E18CE3C7A5B2835A2673D3889D00D398F9A261"
+    },
+    {
+      "file": "TreeSitterExperiments.cs",
+      "sha256": "5C75C00D345C8AB59B0A32C60D9D6F094F0A86AE6A903EE4B923A93C38C77C30"
+    }
+  ],
+  "rustSources": [
+    {
+      "file": ".gitignore",
+      "sha256": "306FD52E74FCA6746E12ACC750F232DE15E71DA917756A1270D74C91F5EB7368"
+    },
+    {
+      "file": "Cargo.lock",
+      "sha256": "9764AE1CBB04FAE53BFA83872BAFDAF3123EFF3B49F6F1BC3FFD4F8FE5AD2440"
+    },
+    {
+      "file": "Cargo.toml",
+      "sha256": "DD8DAA0EF7CDC8FD46FBB2AE9AA452FFDE78C9572ABD9B52730CBA23E493EB1F"
+    },
+    {
+      "file": "lib.rs",
+      "sha256": "422772EE3828108435F2BEE6EC6106FA99D7A6FAFF5C2712292179573DEEE181"
+    }
+  ],
+  "observations": [
+    {
+      "mode": "snapshot-search",
+      "series": 1,
+      "sha256": "F4DAE651F4F1C57A447AE3E94E98D625B054FF61930E8620664A133FFF9E234E"
+    },
+    {
+      "mode": "fuzzy",
+      "series": 1,
+      "sha256": "DBA865A190CC09032720F6BCA6E344AB59C6DB56F0B4CD7B3A7721714BF48D1F"
+    },
+    {
+      "mode": "json-control",
+      "series": 1,
+      "sha256": "1B88101A49CF0EB228044CA7C95C7A78B7C92A4CD697261671D854A9C15B101D"
+    },
+    {
+      "mode": "simd-boundaries",
+      "series": 1,
+      "sha256": "627FBB8FDE5CDCE9D543BBDA5A135B7437EC1971D948FE7198A72634ED6E576A"
+    },
+    {
+      "mode": "snapshot-search",
+      "series": 2,
+      "sha256": "41C898E9D01392277C7C9DB91BCFB2E5535546DDCBA7CB762D27D4E97AB2E356"
+    },
+    {
+      "mode": "fuzzy",
+      "series": 2,
+      "sha256": "A05CD4C57E4825ABC66BAC4785F16DA993B2EB5C4B670D4A7AA9AD495D8A4489"
+    },
+    {
+      "mode": "json-control",
+      "series": 2,
+      "sha256": "715BDDF1B59AB8EC04E930B99BAABA013798C609A093AE97EC2BE6EE116DFF46"
+    },
+    {
+      "mode": "simd-boundaries",
+      "series": 2,
+      "sha256": "4A5F688B14E9FDC85605BF9EA4114D1FE4831E42F8B8384119C81842FF7B6906"
+    }
+  ],
+  "finishedUtc": "2026-11-30T13:52:56.5203545Z"
+}
