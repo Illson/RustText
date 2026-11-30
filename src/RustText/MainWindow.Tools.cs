@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
 using RustText.Demo.Editor;
 using RustText.Demo.Platform;
@@ -77,6 +78,8 @@ public partial class MainWindow
             MenuGroup("Форматирование и данные",
                 Command("Форматировать JSON   Ctrl+Shift+J", () => Run(FormatJsonAsync)),
                 Command("Включить проверку JSON", EnableJson),
+                Command("Перемешать строки", () => Run(() => FormatLinesAsync(removeDuplicates: false))),
+                Command("Удалить дубликаты", () => Run(() => FormatLinesAsync(removeDuplicates: true))),
                 new Separator(),
                 Command("Генератор строк…", () => Run(ShowGeneratorAsync)),
                 Command("Сравнить списки…", () => Run(ShowListComparisonAsync))),
@@ -308,6 +311,62 @@ public partial class MainWindow
         if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
         editor.Document.Replace(start, length, formatted);
         SelectText(tab, start, 0);
+    }
+
+    private async Task FormatLinesAsync(bool removeDuplicates)
+    {
+        if (_closing || ActiveTab is not { Closing: false, Loading: false, Editor: { IsReadOnly: false, IsEnabled: true } editor } tab)
+        {
+            SetStatus(removeDuplicates
+                ? "Удаление дубликатов доступно в обычном редакторе."
+                : "Перемешивание строк доступно в обычном редакторе.");
+            return;
+        }
+
+        var selection = editor.TextArea.Selection;
+        if (tab.MultiCaret?.IsActive == true || selection is RectangleSelection)
+        {
+            SetStatus("Оставьте одно выделение или снимите его.");
+            return;
+        }
+
+        var document = editor.Document;
+        var hasSelection = editor.SelectionLength > 0;
+        var start = hasSelection ? editor.SelectionStart : 0;
+        var end = hasSelection ? start + editor.SelectionLength : document.TextLength;
+        if (start == end) return;
+
+        var first = document.GetLineByOffset(start);
+        var last = document.GetLineByOffset(end - 1);
+        if (first == last) return;
+        start = first.Offset;
+        end = last.Offset + last.TotalLength;
+        var length = end - start;
+        var snapshot = document.CreateSnapshot(start, length);
+        var firstLineIndex = first.LineNumber - 1;
+        var followedByLf = end < document.TextLength && document.GetCharAt(end) == '\n';
+        var revision = tab.Revision;
+        var format = tab.Format;
+        var token = _lifetime.Token;
+        var (formatted, endings) = await Task.Run(() => removeDuplicates
+            ? TextOperations.TryRemoveDuplicateLines(snapshot.Text, format.MixedEndings, firstLineIndex, followedByLf, token)
+            : (TextOperations.TryShuffleLines(snapshot.Text, token), null), token);
+        token.ThrowIfCancellationRequested();
+        if (_closing || tab.Closing || tab.Loading || !ReferenceEquals(tab, ActiveTab)
+            || !ReferenceEquals(editor, tab.Editor) || !ReferenceEquals(document, editor.Document)
+            || editor.IsReadOnly || !editor.IsEnabled) return;
+        if (tab.Revision != revision || tab.Format != format || !Equals(selection, editor.TextArea.Selection))
+            throw new InvalidOperationException("Текст, формат файла или выделение изменились во время обработки строк.");
+        if (formatted is null)
+        {
+            SetStatus(removeDuplicates ? "Дубликаты строк не найдены." : "Для перемешивания нужны хотя бы две разные непустые строки.");
+            return;
+        }
+
+        var caret = editor.CaretOffset;
+        if (endings is null) document.Replace(start, length, formatted);
+        else DocumentFormatHistory.For(document, format).Replace(start, length, formatted, format with { MixedEndings = endings });
+        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0);
     }
 
     private async Task GoToLineAsync()

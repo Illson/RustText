@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace RustText.Demo.Platform;
 
@@ -25,6 +26,7 @@ public static class UpdateService
     private const string StageDirectoryPrefix = ".rusttext-dotnet-update-";
     private const string CleanupPidVariable = "RUSTTEXT_DOTNET_UPDATE_HELPER_PID";
     private const string CleanupDirectoryVariable = "RUSTTEXT_DOTNET_UPDATE_STAGE_DIRECTORY";
+    private const string RolledBackVersionVariable = "RUSTTEXT_DOTNET_UPDATE_ROLLED_BACK_VERSION";
     private const string LegacyRustCleanupPidVariable = "RUSTTEXT_UPDATE_HELPER_PID";
     private const string LegacyRustCleanupDirectoryVariable = "RUSTTEXT_UPDATE_STAGING_DIRECTORY";
     private const string LegacyRustStagingDirectoryPrefix = ".rusttext-update-";
@@ -54,7 +56,24 @@ public static class UpdateService
         @"^\s*([0-9a-fA-F]{64})\s+\*?RustText\.NET-win-x64\.zip\s*$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    /// <summary>Checks the latest stable .NET bundle release. This method is never called automatically.</summary>
+    internal static bool IsWindowsServer { get; } = DetectWindowsServer();
+    internal static string? RolledBackUpdateVersion { get; private set; }
+
+    private static bool DetectWindowsServer()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            return Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ProductOptions", "ProductType", null)
+                is "ServerNT" or "LanmanNT";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Checks the latest stable .NET bundle release.</summary>
     public static async Task<UpdateRelease?> CheckLatestAsync(
         string currentVersion,
         CancellationToken cancellationToken = default)
@@ -1024,6 +1043,9 @@ public static class UpdateService
             throw new InvalidDataException("The update parent process identity does not match the installed RustText process.");
         }
 
+        // Acquire the install-wide lock before telling the parent it can close its windows.
+        var lockPath = Path.Combine(installDirectory, ".rusttext-dotnet.update.lock");
+        using var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         using (var ready = new FileStream(readyPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         {
             var bytes = Encoding.UTF8.GetBytes("ready");
@@ -1036,11 +1058,9 @@ public static class UpdateService
             throw new TimeoutException("The running RustText window did not close before the update timeout.");
         }
 
-        var lockPath = Path.Combine(installDirectory, ".rusttext-dotnet.update.lock");
-        using var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         ApplyBundleTransactionCore(installDirectory, stageDirectory, manifest,
             StartAndVerifyInstalledApplication,
-            (executable, stage) => StartApplicationWithCleanup(executable, stage).Dispose());
+            (executable, stage) => StartApplicationWithCleanup(executable, stage, manifest.Version).Dispose());
     }
 
     private static BundleManifest ReadManifest(string stageDirectory, string expectedHash)
@@ -1163,9 +1183,9 @@ public static class UpdateService
         throw new IOException($"The updated RustText process exited during startup with code {exitCode}.");
     }
 
-    private static Process StartApplicationWithCleanup(string executablePath, string stageDirectory)
+    private static Process StartApplicationWithCleanup(string executablePath, string stageDirectory, string? rolledBackVersion = null)
     {
-        return Process.Start(new ProcessStartInfo(executablePath)
+        var startInfo = new ProcessStartInfo(executablePath)
         {
             WorkingDirectory = Path.GetDirectoryName(executablePath)!,
             UseShellExecute = false,
@@ -1174,7 +1194,9 @@ public static class UpdateService
                 [CleanupPidVariable] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 [CleanupDirectoryVariable] = stageDirectory
             }
-        }) ?? throw new IOException("Could not start RustText after applying the .NET bundle.");
+        };
+        if (rolledBackVersion is not null) startInfo.Environment[RolledBackVersionVariable] = rolledBackVersion;
+        return Process.Start(startInfo) ?? throw new IOException("Could not start RustText after applying the .NET bundle.");
     }
 
     private static void RollBackBundle(string installDirectory, string backupDirectory, List<(string Name, bool HadOriginal)> changed)
@@ -1206,10 +1228,12 @@ public static class UpdateService
     {
         var processText = Environment.GetEnvironmentVariable(CleanupPidVariable);
         var stageDirectory = Environment.GetEnvironmentVariable(CleanupDirectoryVariable);
+        var rolledBackVersion = Environment.GetEnvironmentVariable(RolledBackVersionVariable);
         var legacyProcessText = Environment.GetEnvironmentVariable(LegacyRustCleanupPidVariable);
         var legacyStageDirectory = Environment.GetEnvironmentVariable(LegacyRustCleanupDirectoryVariable);
         Environment.SetEnvironmentVariable(CleanupPidVariable, null);
         Environment.SetEnvironmentVariable(CleanupDirectoryVariable, null);
+        Environment.SetEnvironmentVariable(RolledBackVersionVariable, null);
         Environment.SetEnvironmentVariable(LegacyRustCleanupPidVariable, null);
         Environment.SetEnvironmentVariable(LegacyRustCleanupDirectoryVariable, null);
         if (!int.TryParse(processText, out var processId) || processId <= 0 || string.IsNullOrWhiteSpace(stageDirectory))
@@ -1226,6 +1250,7 @@ public static class UpdateService
             return;
         }
 
+        RolledBackUpdateVersion = rolledBackVersion;
         _ = Task.Run(async () =>
         {
             try

@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using RustText.Demo.Platform;
 
 namespace RustText.Demo;
 
@@ -25,7 +26,9 @@ public partial class MainWindow
         }, "SettingsShowDraftLines");
         var autoUpdate = SettingsControl(new CheckBox
         {
-            Content = "Проверять обновления при запуске и каждый час",
+            Content = UpdateService.IsWindowsServer
+                ? "Устанавливать обновления автоматически"
+                : "Проверять обновления при запуске и каждый час",
             IsChecked = initial.AutoCheckUpdates
         }, "SettingsAutoUpdates");
         var wordWrap = SettingsControl(new CheckBox
