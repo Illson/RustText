@@ -69,7 +69,8 @@ var report = new Report("99cf1ddbdbfa47b7f17abed308733ca0f5de5c44", sourceSha, s
     RuntimeInformation.OSDescription, RuntimeInformation.FrameworkDescription,
     Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "unknown", Environment.ProcessorCount,
     RuntimeFeature.IsDynamicCodeSupported, observations.ToArray());
-File.WriteAllText(output, JsonSerializer.Serialize(report, BenchJsonContext.Default.Report));
+using (var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+    JsonSerializer.Serialize(stream, report, BenchJsonContext.Default.Report);
 Console.WriteLine($"Verified {observations.Count} observations; DynamicCode={RuntimeFeature.IsDynamicCodeSupported}");
 
 // Unchanged Normalize from 99cf1dd. The candidate delegate calls the actual application method.
