@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 from run import passed_readiness
-from summarize import paired_ratios, process
+from summarize import expected_cases, main, paired_ratios, process
 
 
 class ReadinessGateTests(unittest.TestCase):
@@ -25,6 +26,44 @@ class ReadinessGateTests(unittest.TestCase):
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, r"result\.json: observation failed"):
                 list(process(root, 1))
+
+    def test_summary_rejects_different_executables_within_and_between_repeats(self):
+        for changed_repeat in (1, 2):
+            with self.subTest(changed_repeat=changed_repeat), TemporaryDirectory() as directory:
+                root = Path(directory)
+                first = self.write_ready_matrix(root / "first", "a" * 64, change_last=changed_repeat == 1)
+                second = self.write_ready_matrix(root / "second", "a" * 64 if changed_repeat == 1 else "b" * 64)
+                output = root / "summary"
+                with self.assertRaisesRegex(ValueError, r"diagnostic EXE SHA-256 differs"):
+                    main(SimpleNamespace(input=[first, second], output=output))
+                self.assertFalse(output.exists())
+
+    @staticmethod
+    def write_ready_matrix(root, exe_sha256, change_last=False):
+        root.mkdir()
+        results = []
+        resources = dict(qpc=6, workingSetBytes=1, privateBytes=1, peakWorkingSetBytes=1, peakCommitBytes=1,
+                         userCpuMs=1, kernelCpuMs=1)
+        cases = sorted(expected_cases(1))
+        for index, (group, scenario, pair, condition) in enumerate(cases, 1):
+            filename = f"result-{index}.json"
+            phases = [
+                dict(name="native-payload-start", qpc=1),
+                dict(name="native-payload-ready", qpc=2),
+                dict(name="input-probe-accepted", qpc=3),
+                dict(name="ready-draw-submitted", qpc=4),
+                dict(name="input-probe-restored", qpc=6),
+                dict(name="ui-heartbeat-max-gap-ticks", qpc=6, value=1),
+            ]
+            raw = dict(exeSha256="b" * 64 if change_last and index == len(cases) else exe_sha256,
+                       status="raster-confirmed", probeRestored=True, sourceUnchanged=True,
+                       normalClose=True, desktopClosed=True, exitCode=0, phases=phases,
+                       qpcFrequency=1000, launchQpc=0, rasterObservedQpc=5,
+                       resourceSamples=[resources], resourcesAtObservationEnd=resources, profileSeed=None)
+            (root / filename).write_text(json.dumps(raw), encoding="utf-8")
+            results.append(dict(result=filename, group=group, scenario=scenario, pair=pair, condition=condition))
+        (root / "manifest.json").write_text(json.dumps(dict(pairs=1, results=results)), encoding="utf-8")
+        return root
 
     def test_summary_rejects_an_incomplete_matrix(self):
         with TemporaryDirectory() as directory:

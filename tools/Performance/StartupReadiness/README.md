@@ -67,6 +67,7 @@ No OS cache is flushed. The SHA read of the fixture warms its OS cache.
 directory. It requires an externally coordinated exclusive CPU slot. It compares
 conditions of this same diagnostic build; marker timings must not be presented
 as a final production-build optimization or a same-signal Sublime comparison.
+`summarize.py` requires one diagnostic EXE SHA-256 across all supplied observations.
 
 The harness removes each synthetic source after shutdown, including failed probes.
 Profiles, captured raster and raw results are retained for validation until task

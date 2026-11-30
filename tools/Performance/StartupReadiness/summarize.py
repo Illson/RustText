@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import re
 import statistics as s
 
 from matrix import CACHE_SCENARIOS
@@ -21,7 +22,7 @@ def expected_cases(pairs):
             for condition in paired_conditions(group)}
 
 
-def process(root, repeat):
+def process(root, repeat, exe_sha256=None):
     manifest_path = root / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     pairs = manifest.get("pairs")
@@ -33,6 +34,13 @@ def process(root, repeat):
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not passed_readiness(raw):
             raise ValueError(f"{path}: observation failed the startup readiness gate")
+        observed_sha256 = raw.get("exeSha256")
+        if not isinstance(observed_sha256, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", observed_sha256):
+            raise ValueError(f"{path}: missing or invalid diagnostic EXE SHA-256")
+        observed_sha256 = observed_sha256.lower()
+        if exe_sha256 is not None and observed_sha256 != exe_sha256:
+            raise ValueError(f"{path}: diagnostic EXE SHA-256 differs ({observed_sha256}, expected {exe_sha256})")
+        exe_sha256 = observed_sha256
         case = (item["group"], item["scenario"], item["pair"], item["condition"])
         if case not in missing:
             raise ValueError(f"{path}: unexpected or repeated matrix case {case}")
@@ -106,7 +114,12 @@ def paired_ratios(rows):
 
 
 def main(args):
-    observations = [record for index, root in enumerate(args.input, 1) for record in process(root, index)]
+    observations = []
+    exe_sha256 = None
+    for repeat, root in enumerate(args.input, 1):
+        series = list(process(root, repeat, exe_sha256))
+        exe_sha256 = series[0][1]["exeSha256"].lower()
+        observations.extend(series)
     rows = [record[0] for record in observations]
     ratios = list(paired_ratios(rows))
     summary = []
@@ -127,7 +140,7 @@ def main(args):
     (args.output / "raw.jsonl").write_text("".join(json.dumps(record[1], ensure_ascii=False, separators=(",", ":")) + "\n" for record in observations), encoding="utf-8")
     (args.output / "summary.json").write_text(json.dumps({"groups": summary, "pairedRatios": ratios}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"observations": len(rows), "allRasterConfirmed": all(row["status"] == "raster-confirmed" for row in rows),
-        "exeSha256": observations[0][1]["exeSha256"], "rawBytes": (args.output / "raw.jsonl").stat().st_size}))
+        "exeSha256": exe_sha256, "rawBytes": (args.output / "raw.jsonl").stat().st_size}))
 
 
 if __name__ == "__main__":
