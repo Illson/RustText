@@ -268,4 +268,65 @@ public sealed class DocumentMinimapReplayTests
             return buffer;
         }
     });
+
+    [Fact]
+    public Task MarkerReplayResumesWhenFoldingCountReturnsToItsBudget() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string row = "abc def\n";
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat(row, 150)) };
+        using var minimap = new DocumentMinimap(editor);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 600, Height = 400 };
+        window.Show();
+        var folding = FoldingManager.Install(editor.TextArea);
+        try
+        {
+            for (var i = 0; i < 128; i++) folding.CreateFolding(i * row.Length, i * row.Length + 3);
+            minimap.SetSearchOffsets(Enumerable.Range(0, 64).Select(i => i * row.Length + 4).ToArray());
+            minimap.ShowSearch(true, false, null);
+            var view = editor.TextArea.TextView;
+            var field = typeof(DocumentMinimap).GetField("_searchMarkerReplay", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            await HeadlessTests.WaitForAsync(() => view.IsMeasureValid && view.VisualLinesValid);
+            using var bitmap = new RenderTargetBitmap(new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height));
+            Assert.NotNull(Positions());
+            var extra = folding.CreateFolding(128 * row.Length, 128 * row.Length + 3);
+            Assert.Null(Positions());
+            var rejected = field.GetValue(minimap);
+            Assert.Null(Positions());
+            Assert.Same(rejected, field.GetValue(minimap));
+            folding.RemoveFolding(extra);
+            Assert.NotNull(Positions());
+
+            var preview = Assert.IsType<WriteableBitmap>(typeof(DocumentMinimap)
+                .GetField("_preview", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(minimap));
+            // A rewritten preview replaces this pixel even when the resulting image looks identical.
+            const int sentinel = unchecked((int)0xffff00ff);
+            using (var pixels = preview.Lock()) Marshal.WriteInt32(pixels.Address, sentinel);
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            scroll.Offset = new Vector(0, 100);
+            await HeadlessTests.WaitForAsync(() => view.ScrollOffset.Y > 0);
+            Assert.NotNull(Positions());
+            using (var pixels = preview.Lock()) Assert.Equal(sentinel, Marshal.ReadInt32(pixels.Address));
+
+            object? Positions()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                bitmap.Render(minimap);
+                var decision = field.GetValue(minimap);
+                Assert.NotNull(decision);
+                return decision.GetType().GetProperty("Positions")!.GetValue(decision);
+            }
+        }
+        finally
+        {
+            FoldingManager.Uninstall(folding);
+            window.Close();
+        }
+    });
 }

@@ -30,8 +30,10 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private readonly ConditionalWeakTable<VisualLine, Dictionary<int, double>> _searchRowPositions = new();
     private SearchMarkerReplay? _searchMarkerReplay;
     private WriteableBitmap? _preview;
+    private (int Offset, int Length)[] _previewSamples = [];
     private (double Height, double Width, double LineHeight) _previewLayout;
     private bool _previewDirty = true;
+    private bool _verifyPreviewSamples;
     private bool _dragging;
     private bool _disposed;
     private bool _attached;
@@ -85,6 +87,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         ClearSearchPositions();
         _preview?.Dispose();
         _preview = null;
+        _previewSamples = [];
         _previewDirty = true;
     }
 
@@ -117,11 +120,15 @@ internal sealed class DocumentMinimap : Control, IDisposable
         }
 
         var layout = layoutHeight > 0 ? (layoutHeight, view.Bounds.Width, view.DefaultLineHeight) : default;
-        if (_previewDirty || _previewLayout != layout)
+        var repaint = _previewDirty || _previewLayout != layout;
+        if (repaint || _verifyPreviewSamples)
         {
-            PaintPreview(_preview, document, rows, lineCount, layoutHeight);
+            var samplesChanged = UpdatePreviewSamples(document, rows, lineCount, layoutHeight);
+            if (repaint || samplesChanged)
+                PaintPreview(_preview, document);
             _previewLayout = layout;
             _previewDirty = false;
+            _verifyPreviewSamples = false;
         }
         // Leave room for the visible empty area below the end of the document.
         var previewHeight = layoutHeight > 0 ? height * layoutHeight / trackHeight : height;
@@ -325,15 +332,10 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private static double GetPreviewHeight(int lineCount, double height) =>
         Math.Clamp(height - Padding * 2, 0, lineCount * (double)RowPitch);
 
-    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document, int rows, int lineCount, double layoutHeight)
+    private bool UpdatePreviewSamples(TextDocument document, int rows, int lineCount, double layoutHeight)
     {
-        using var pixels = preview.Lock();
-        new Span<byte>((void*)pixels.Address, pixels.RowBytes * pixels.Size.Height).Clear();
-
-        var color = FocusTheme.DocumentMinimapInk.Color;
-        var letter = PremultipliedPixel(color, 65);
-        var punctuation = PremultipliedPixel(color, 40);
-        var tabWidth = Math.Max(1, _editor.Options.IndentationSize);
+        var changed = _previewSamples.Length != rows;
+        if (changed) _previewSamples = new (int, int)[rows];
         var view = _editor.TextArea.TextView;
         var lineHeight = view.DefaultLineHeight;
         var sampleHeight = layoutHeight / lineCount;
@@ -357,8 +359,29 @@ internal sealed class DocumentMinimap : Control, IDisposable
                     length = (int)((long)(part + 1) * length / wrappedRows) - start;
                 }
             }
+            var sample = (line.Offset + start, Math.Min(length, PreviewColumns));
+            if (_previewSamples[row] != sample)
+            {
+                _previewSamples[row] = sample;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document)
+    {
+        using var pixels = preview.Lock();
+        new Span<byte>((void*)pixels.Address, pixels.RowBytes * pixels.Size.Height).Clear();
+        var color = FocusTheme.DocumentMinimapInk.Color;
+        var letter = PremultipliedPixel(color, 65);
+        var punctuation = PremultipliedPixel(color, 40);
+        var tabWidth = Math.Max(1, _editor.Options.IndentationSize);
+        for (var row = 0; row < _previewSamples.Length; row++)
+        {
+            var (offset, length) = _previewSamples[row];
             var scanline = (uint*)(pixels.Address + row * RowPitch * pixels.RowBytes);
-            var text = document.GetTextAsMemory(line.Offset + start, Math.Min(length, PreviewColumns)).Span;
+            var text = document.GetTextAsMemory(offset, length).Span;
             var column = 0;
             foreach (var character in text)
             {
@@ -466,9 +489,9 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private void OnVisualLinesChanged(object? sender, EventArgs e)
     {
         _searchMarkerReplay = null;
-        // Two fold toggles can change the visible rows without changing the document height.
+        // Fold changes and scrolling can both rebuild visual lines at the same document height.
         if (_editor.TextArea.TextView.GetService(typeof(FoldingManager)) is FoldingManager)
-            _previewDirty = true;
+            _verifyPreviewSamples = true;
         InvalidateVisual();
     }
     private void OnThemeChanged()
