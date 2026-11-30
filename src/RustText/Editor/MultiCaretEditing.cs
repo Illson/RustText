@@ -510,8 +510,22 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
     private static (CaretRange[] Ranges, int PrimaryIndex) Normalize(IReadOnlyList<CaretRange> ranges, int primaryIndex)
     {
         var primary = ranges[primaryIndex];
-        var normalized = new List<CaretRange>(ranges.Count);
-        foreach (var range in ranges.OrderBy(range => range.Start).ThenBy(range => range.End))
+        IEnumerable<CaretRange> orderedRanges = ranges;
+        var rangeCount = ranges.Count;
+        var previousRange = ranges[0];
+        for (var index = 1; index < rangeCount; index++)
+        {
+            var current = ranges[index];
+            if (current.Start < previousRange.Start || current.Start == previousRange.Start && current.End < previousRange.End)
+            {
+                // Keep stable sorting for arbitrary input; edits and movement usually preserve order.
+                orderedRanges = ranges.OrderBy(range => range.Start).ThenBy(range => range.End);
+                break;
+            }
+            previousRange = current;
+        }
+        var normalized = new List<CaretRange>(rangeCount);
+        foreach (var range in orderedRanges)
         {
             if (normalized.Count == 0)
             {
