@@ -18,6 +18,7 @@ public partial class MainWindow
     {
 #if RUSTTEXT_STARTUP_AUDIT
         if (Environment.GetEnvironmentVariable("RUSTTEXT_STARTUP_AUDIT") != "1") return;
+        var expectLog = Environment.GetEnvironmentVariable("RUSTTEXT_STARTUP_AUDIT_EXPECT") == "log";
         StartupAudit.Mark("window-opened");
         StartupAudit.Detail("platform-graphics", AvaloniaLocator.Current.GetService<IPlatformGraphics>()?.GetType().FullName);
         StartupAudit.Detail("platform-render-interface", AvaloniaLocator.Current.GetService<IPlatformRenderInterface>()?.GetType().FullName);
@@ -50,6 +51,8 @@ public partial class MainWindow
                 if (tab is null || tab.Loading) return;
                 if (tab.Editor is { IsEnabled: true, IsVisible: true } editor)
                 {
+                    if (expectLog)
+                        throw new InvalidOperationException("fixture unexpectedly opened in an editor instead of the log viewer");
                     var view = editor.TextArea.TextView;
                     if (!view.VisualLinesValid || view.VisualLines.Count == 0 || view.Bounds.Width <= 0 || view.Bounds.Height <= 0) return;
                     if (editor.IsReadOnly) throw new InvalidOperationException("expected editable document");
@@ -60,7 +63,7 @@ public partial class MainWindow
                 }
                 else if (tab.Log is { } log && log.InitialPageLoad.IsCompletedSuccessfully)
                 {
-                    if (Environment.GetEnvironmentVariable("RUSTTEXT_STARTUP_AUDIT_EXPECT") != "log")
+                    if (!expectLog)
                         throw new InvalidOperationException("fixture unexpectedly opened as a log instead of an editor");
                     if (!log.AuditFirstPageReady()) return;
                     timer.Stop();
@@ -118,10 +121,20 @@ public partial class MainWindow
         var begun = Stopwatch.GetTimestamp();
         timer.Tick += (_, _) =>
         {
-            if (!File.Exists(acknowledgement) && Stopwatch.GetElapsedTime(begun) < TimeSpan.FromSeconds(7)) return;
+            var acknowledged = File.Exists(acknowledgement);
+            if (!acknowledged && Stopwatch.GetElapsedTime(begun) < TimeSpan.FromSeconds(7)) return;
             timer.Stop();
-            restore();
-            StartupAudit.Mark("input-probe-restored");
+            try
+            {
+                restore();
+                if (!acknowledged) throw new TimeoutException("raster acknowledgement timed out");
+                StartupAudit.Mark("input-probe-restored");
+            }
+            catch (Exception error)
+            {
+                StartupAudit.Detail("readiness-error", error.GetType().Name + ": " + error.Message);
+                StartupAudit.Mark("readiness-failed");
+            }
         };
         timer.Start();
     }

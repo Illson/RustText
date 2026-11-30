@@ -51,6 +51,12 @@ def native_inventory(profile):
             for path in sorted((profile / "native").glob("*/*.dll"))] if (profile / "native").exists() else []
 
 
+def passed_readiness(result):
+    return (result.get("status") == "raster-confirmed" and result.get("exitCode") == 0
+            and all(result.get(key) is True for key in
+                    ("probeRestored", "sourceUnchanged", "normalClose", "desktopClosed")))
+
+
 def fixture(path, size, as_log):
     # Short ASCII lines; decoding width equals byte count. Both sentinels checked.
     head = b"BEGIN_SENTINEL startup audit\r\n"
@@ -305,8 +311,8 @@ def run(args):
                 result["terminatedOwnChild"] = bool(win.k.TerminateProcess(info.hProcess, 7))
                 win.k.WaitForSingleObject(info.hProcess, 5000)
             exit_code = w.DWORD()
-            win.k.GetExitCodeProcess(info.hProcess, c.byref(exit_code))
-            result["exitCode"] = exit_code.value
+            exit_code_read = win.k.GetExitCodeProcess(info.hProcess, c.byref(exit_code))
+            result["exitCode"] = exit_code.value if exit_code_read else None
             win.k.CloseHandle(info.hProcess)
         result["desktopClosed"] = bool(win.u.CloseDesktop(desktop))
         text = (output / "stdout.txt").read_text(encoding="utf-8", errors="replace") if (output / "stdout.txt").exists() else ""
@@ -341,5 +347,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     value = run(args)
     print(json.dumps({key: value.get(key) for key in ["scenario", "phase", "status", "details", "capture", "error", "normalClose", "desktopClosed", "sourceUnchanged"]}, ensure_ascii=False))
-    raise SystemExit(0 if value.get("status") == "raster-confirmed" and all(value.get(key) for key in
-        ["probeRestored", "sourceUnchanged", "normalClose", "desktopClosed"]) else 1)
+    raise SystemExit(0 if passed_readiness(value) else 1)

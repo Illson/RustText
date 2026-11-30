@@ -41,7 +41,7 @@ def execute(args):
                     "condition": condition, "result": str(case.relative_to(output) / "result.json"), "status": record["status"]})
                 (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
                 print(json.dumps(manifest["results"][-1]), flush=True)
-                if record["status"] != "raster-confirmed" or not all(record.get(key) for key in ["probeRestored", "sourceUnchanged", "normalClose", "desktopClosed"]):
+                if not run.passed_readiness(record):
                     raise SystemExit("Failed functional gate; remaining matrix cancelled")
     for pair in range(args.pairs):
         for condition in (["new", "initialized"] if pair % 2 == 0 else ["initialized", "new"]):
@@ -54,7 +54,7 @@ def execute(args):
                 "condition": condition, "result": str(case.relative_to(output) / "result.json"), "status": record["status"]})
             (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(manifest["results"][-1]), flush=True)
-            if record["status"] != "raster-confirmed" or not all(record.get(key) for key in ["probeRestored", "sourceUnchanged", "normalClose", "desktopClosed"]):
+            if not run.passed_readiness(record):
                 raise SystemExit("Failed functional gate; remaining matrix cancelled")
 
 
