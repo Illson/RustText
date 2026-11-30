@@ -304,11 +304,7 @@ public partial class MainWindow : Window
         tab.HeaderMarks = marks;
         tab.Item.Classes.Add("focus-tab");
         tab.Item.Header = header;
-        var filter = Command("Уровни…", () =>
-        {
-            if (tab.Log is { } log) Run(() => log.ShowLevelFilterAsync());
-            else ShowEditorLevelFilter(tab);
-        });
+        var filter = Command("Уровни…", () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
         autoRefresh.ToggleType = MenuItemToggleType.CheckBox;
@@ -338,8 +334,10 @@ public partial class MainWindow : Window
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
-            logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
-            filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true };
+            filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
+            filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
+                || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved
+                    && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));
             saveCopy.IsVisible = tab.Recovery is not null;
             saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
             autoRefresh.IsVisible = tab.Path is not null && tab.Recovery is null;
@@ -377,6 +375,20 @@ public partial class MainWindow : Window
         }
 
         return tab;
+    }
+
+    private async Task OpenTabLevelFilterAsync(WorkTab tab)
+    {
+        if (_closing || _closed || _workspaceSwitchPending || tab.Loading || tab.Closing || tab.Saving || tab.CheckingSession)
+            return;
+        if (tab.Deferred is not null) await ActivateDeferredAsync(tab);
+        if (_closing || _closed || _workspaceSwitchPending || tab.Closing || tab.Deferred is not null
+            || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(current, tab)) return;
+
+        if (!ReferenceEquals(tab, ActiveTab)) Select(tab);
+        if (tab.Log is { CanFilterLevels: true } log) log.OpenInlineLevelFilter();
+        else if (tab.Editor is not null) ShowEditorLevelFilter(tab);
+        else SetStatus("Фильтр уровней недоступен для этой вкладки.");
     }
 
     private void MoveTab(WorkTab tab, Group target, WorkTab? before)
