@@ -11,6 +11,40 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class MultiCaretCommandTests
 {
+    [Fact]
+    public Task BackspaceMergesAdjacentCaretsAndUndoRestoresThePrimaryCaret() => HeadlessTests.RunAsync(_ =>
+    {
+        const string original = "A🙂BC--D";
+        var editor = new TextEditor { Text = original };
+        var area = editor.TextArea;
+        using var editing = new MultiCaretEditing(area, _ => true, _ => { });
+        var window = new Window { Content = editor };
+        window.Show();
+        try
+        {
+            area.Focus();
+            editor.CaretOffset = 4;
+            editing.SelectMatches([new(3, 3), new(4, 4), new(8, 8)]);
+            window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            window.KeyRelease(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            Assert.Equal("AC--", editor.Text);
+            Assert.Equal(new[] { 1, 4 }, Offsets());
+            Assert.Equal(new CaretRange(1, 1), MultiCaretEditing.Primary(area));
+            editor.Undo();
+            Assert.Equal(original, editor.Text);
+            Assert.Equal(new[] { 3, 4, 8 }, Offsets());
+            Assert.Equal(new CaretRange(4, 4), MultiCaretEditing.Primary(area));
+            editor.Redo();
+            Assert.Equal("AC--", editor.Text);
+            Assert.Equal(new[] { 1, 4 }, Offsets());
+            Assert.Equal(new CaretRange(1, 1), MultiCaretEditing.Primary(area));
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+
+        int[] Offsets() => area.Selection.Segments.Select(segment => segment.StartOffset).ToArray();
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
