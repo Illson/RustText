@@ -19,6 +19,17 @@ public sealed class MultiCaretNormalizationTests
     }
 
     [Fact]
+    public void EqualSortKeysPreserveDirectionOnBothNormalizationPaths()
+    {
+        CaretRange backward = new(6, 2), forward = new(2, 6), separate = new(9, 9);
+        // The first of two tied ranges supplies the direction unless the other is primary.
+        AssertResult([backward, forward, separate], 2, [backward, separate], 1);
+        AssertResult([separate, backward, forward], 0, [backward, separate], 1);
+        AssertResult([backward, forward, separate], 1, [forward, separate], 0);
+        AssertResult([separate, backward, forward], 2, [forward, separate], 0);
+    }
+
+    [Fact]
     public void OverlapKeepsThePrimaryDirectionAndPrimaryPositionAfterSorting()
     {
         AssertResult([new(0, 5), new(7, 3), new(7, 7), new(9, 10)], 1,
