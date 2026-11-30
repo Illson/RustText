@@ -103,3 +103,60 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 9
+
+  release:
+    name: Publish stable Windows release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
+    needs: avalonia
+    runs-on: windows-2025
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish verified archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $title = ($env:COMMIT_MESSAGE -split '\r?\n', 2)[0]
+          if ($title -cnotmatch '^Release (v\d+\.\d+\.\d+)( \(with checksum\))?$') {
+            throw 'Invalid release commit title.'
+          }
+          $tag = $Matches[1]
+          $withChecksum = $Matches.ContainsKey(2)
+          $project = [xml](Get-Content 'src/RustText/RustText.csproj' -Raw)
+          if ("v$($project.Project.PropertyGroup.Version)" -cne $tag) { throw 'Release version mismatch.' }
+          $notes = "docs/releases/$tag.md"
+          if (!(Test-Path -LiteralPath $notes -PathType Leaf)) { throw "Missing release notes: $notes" }
+          $binary = Join-Path $env:RUNNER_TEMP 'release-binary'
+          $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
+          gh run download $env:GITHUB_RUN_ID --name "RustText-win-x64-$env:GITHUB_SHA" --dir $binary
+          ./tools/Package-RustText.ps1 -Executable (Join-Path $binary 'rusttext.exe') -OutputDirectory $assets -IncludeChecksum:$withChecksum
+          $files = @(Get-ChildItem -LiteralPath $assets -File | ForEach-Object FullName)
+          $releaseApi = "repos/$env:GITHUB_REPOSITORY/releases"
+          $release = gh api "${releaseApi}?per_page=100" | ConvertFrom-Json | Where-Object tag_name -CEQ $tag
+          if (!$release) {
+            $release = gh api $releaseApi -f tag_name=$tag -f target_commitish=$env:GITHUB_SHA `
+              -f name="RustText $($tag.Substring(1))" -F body="@$notes" -F draft=true | ConvertFrom-Json
+          }
+          if ($release.target_commitish -cne $env:GITHUB_SHA) { throw 'Release points to another commit.' }
+          if ($release.draft) {
+            foreach ($asset in $files) {
+              $name = [IO.Path]::GetFileName($asset)
+              if ($release.assets.name -cnotcontains $name) { gh release upload $tag $asset }
+            }
+          }
+          $uploaded = gh api "$releaseApi/$($release.id)" | ConvertFrom-Json
+          if ($uploaded.assets.Count -ne $files.Count) { throw 'Release contains unexpected assets.' }
+          foreach ($file in $files) {
+            $name = [IO.Path]::GetFileName($file)
+            $sha256 = 'sha256:' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            $asset = @($uploaded.assets | Where-Object name -CEQ $name)
+            if ($asset.Count -ne 1 -or $asset[0].digest -cne $sha256) { throw "Asset verification failed: $name" }
+          }
+          if ($release.draft) { gh api "$releaseApi/$($release.id)" --method PATCH -F draft=false -f make_latest=true --silent }
