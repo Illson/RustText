@@ -3,11 +3,16 @@
 Из корня worktree, Windows x64 и установленный Native AOT toolchain:
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 dotnet publish tools/Performance/MultiCaret/MultiCaret.csproj -c Release -r win-x64 -o target/multicaret/publish
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE" }
 $source = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw "Не удалось получить SHA исходников" }
 $hash = (Get-FileHash src/RustText/Editor/MultiCaretEditing.cs -Algorithm SHA256).Hash
-./target/multicaret/publish/RustText.Tests.exe target/multicaret/run-1.json $source $hash
-./target/multicaret/publish/RustText.Tests.exe target/multicaret/run-2.json $source $hash
+foreach ($run in 1, 2) {
+    ./target/multicaret/publish/RustText.Tests.exe "target/multicaret/run-$run.json" $source $hash
+    if ($LASTEXITCODE -ne 0) { throw "Серия $run завершилась с кодом $LASTEXITCODE" }
+}
 ```
 
 Каталог результата должен существовать, каждый JSON — новый. Исходник приложения
