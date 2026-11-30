@@ -20,6 +20,52 @@ namespace RustText.Tests;
 public sealed class DocumentMinimapReplayTests
 {
     [Fact]
+    public Task TallPreviewBoundsItsSamplesAndReleasesThemWhileDetached() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("row\n", 3000)) + "last" };
+        using var minimap = new DocumentMinimap(editor) { Height = 1400 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 600, Height = 450 };
+        window.Show();
+        try
+        {
+            var field = typeof(DocumentMinimap).GetField("_previewSamples", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await RenderAtHeight(1400);
+            AssertSamples(512);
+            grid.Children.Remove(minimap);
+            Assert.Empty(Samples());
+            minimap.Height = 64;
+            grid.Children.Add(minimap);
+            await RenderAtHeight(64);
+            AssertSamples(29);
+
+            async Task RenderAtHeight(int height)
+            {
+                var view = editor.TextArea.TextView;
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                await HeadlessTests.WaitForAsync(() => minimap.Bounds.Height == height && view.VisualLinesValid);
+                using var bitmap = new RenderTargetBitmap(new PixelSize((int)minimap.Bounds.Width, height));
+                bitmap.Render(minimap);
+            }
+
+            (int Offset, int Length)[] Samples() => Assert.IsType<(int, int)[]>(field.GetValue(minimap));
+
+            void AssertSamples(int expected)
+            {
+                var samples = Samples();
+                Assert.Equal(expected, samples.Length);
+                Assert.Equal((0, 3), samples[0]);
+                Assert.Equal((editor.Document.TextLength - 4, 4), samples[^1]);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task SwitchingBetweenEqualHeightFoldsRepaintsThePreview() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor

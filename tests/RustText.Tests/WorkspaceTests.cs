@@ -3547,7 +3547,14 @@ public sealed class WorkspaceTests
             await HeadlessTests.WaitForAsync(() => scroll.Extent.Width <= scroll.Viewport.Width + 1 && LineWraps());
             Assert.InRange(scroll.Offset.X, 0, 1);
         }
-        finally { await CloseAsync(window); }
+        finally
+        {
+            // Both ToggleWrap commands update layout before their settings writes finish.
+            var settingsGate = Read<SemaphoreSlim>(Field(window, "_workspace"), "SettingsGate");
+            await settingsGate.WaitAsync();
+            settingsGate.Release();
+            await CloseAsync(window);
+        }
     });
 
     [Fact]
