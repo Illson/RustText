@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Logs;
 using Xunit;
 
 namespace RustText.Tests;
@@ -18,18 +19,24 @@ namespace RustText.Tests;
 public sealed class HomeHistoryTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task FileHistoryPreviewsTheCurrentTextOnHomeAndInTheFileMenu(bool closed) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task FileHistoryPreviewsTheCurrentTextOnHomeAndInTheFileMenu(bool closed, bool log) => HeadlessTests.RunAsync(async profile =>
     {
-        const string name = "preview.txt";
+        var name = log ? "preview.log" : "preview.txt";
         const string original = "Первый текст\nВторая строка";
         const string updated = "Текст на диске изменился";
         const TextEncodingKind encoding = TextEncodingKind.Windows1251;
         var storage = StorageService.OpenForTesting(profile);
         var path = Path.Combine(profile, name);
         await File.WriteAllBytesAsync(path, DocumentFiles.Encode(original, encoding, LineEndingKind.Lf));
-        if (closed) await storage.SaveSessionAsync(new([], [new SessionTab(41, path, encoding)]));
+        if (closed)
+        {
+            var tab = log ? new SessionTab(41, path, TextEncodingKind.Utf8, Log: new LogTabState(encoding))
+                : new SessionTab(41, path, encoding);
+            await storage.SaveSessionAsync(new([], [tab]));
+        }
         else await storage.AddRecentAsync(new RecentFileEntry(path, encoding));
 
         var window = await OpenWorkspaceAsync();

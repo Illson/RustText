@@ -845,9 +845,13 @@ public partial class MainWindow
     {
         var state = saved.Log ?? new LogTabState(saved.Encoding, saved.LogOffset ?? 0, WordWrap: _wordWrap);
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
-        if (tab.AutoDetectEncoding) state = state with { Encoding = null };
-        AttachLog(tab, path, state.Encoding, state);
+        var encoding = SavedLogReadEncoding(saved);
+        if (state.Encoding != encoding) state = state with { Encoding = encoding };
+        AttachLog(tab, path, encoding, state);
     }
+
+    private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
+        SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
 
     private static bool SavedAutoDetectEncoding(SessionTab saved) =>
         saved.AutoDetectEncoding ?? (saved.Log?.Encoding is null && saved.Encoding != TextEncodingKind.Windows1251);

@@ -19,8 +19,11 @@ public partial class MainWindow
         if (storage.GetDraftPath(tab) is { } draft)
             return ReadHistoryFilePreviewAsync(draft, TextEncodingKind.Utf8, token);
 
-        return tab.Path is { } path ? ReadHistoryFilePreviewAsync(path, SavedReadEncoding(tab), token)
-            : throw new FileNotFoundException();
+        if (tab.Path is not { } path) throw new FileNotFoundException();
+        var encoding = tab.Log is not null || tab.LogOffset is not null
+            ? SavedLogReadEncoding(tab)
+            : SavedReadEncoding(tab);
+        return ReadHistoryFilePreviewAsync(path, encoding, token);
     }
 
     private static async Task<string> ReadHistoryFilePreviewAsync(string path, TextEncodingKind? encoding, CancellationToken token)
