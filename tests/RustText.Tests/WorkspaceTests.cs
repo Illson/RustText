@@ -1559,8 +1559,10 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task UpdateChecksAllWindowsAndSavesTheirTabsBeforeStartingHelper() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task UpdateChecksAllWindowsAndSavesTheirTabsBeforeStartingHelper(bool automatic) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "page.log");
         await File.WriteAllTextAsync(path, "original");
@@ -1578,24 +1580,35 @@ public sealed class WorkspaceTests
             await EditLogPageAsync(log, "pending edit");
             var starts = 0;
             Func<Task> start = () => { starts++; return Task.CompletedTask; };
-            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "RestartForUpdateAsync", start));
+            await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(start, automatic));
             Assert.Equal(0, starts);
             Assert.Equal("pending edit", PageEditor(log).Text);
             Assert.True(window.IsVisible && detached.IsVisible);
 
             await log.SavePageEditAsync();
+            if (automatic)
+            {
+                Invoke(detached, "ShowProcessFinder");
+                var transient = ActiveTab(detached);
+                Assert.True(Read<bool>(transient, "IsTransient"));
+                await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(start, automatic));
+                Assert.Equal(0, starts);
+                Assert.True(window.IsVisible && detached.IsVisible);
+                await CallAsync(detached, "CloseTabAsync", transient);
+            }
+
             Func<Task> failed = () => Task.FromException(new IOException("helper unavailable"));
-            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "RestartForUpdateAsync", failed));
+            await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(failed, automatic));
             Assert.True(window.IsEnabled && detached.IsEnabled);
             var storage = StorageService.OpenForTesting(profile);
-            await CallAsync(window, "RestartForUpdateAsync", (Func<Task>)(async () =>
+            await window.RestartForUpdateAsync(async () =>
             {
                 starts++;
                 var saved = Assert.IsType<SessionState>(await storage.LoadSessionAsync());
                 Assert.Equal(2, saved.Tabs.Count);
                 Assert.Equal("unsaved draft", await storage.LoadDraftAsync(saved.Tabs.Single(tab => tab.Path is null)));
                 Assert.Contains(saved.Tabs, tab => tab.Path == path);
-            }));
+            }, automatic);
             Assert.Equal(1, starts);
             Assert.False(window.IsVisible);
             Assert.False(detached.IsVisible);

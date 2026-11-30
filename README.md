@@ -4,6 +4,8 @@
 
 **[Скачать для Windows x64 ↓](https://github.com/Illson/RustText/releases/latest/download/RustText.NET-win-x64.zip)** · [Что нового](https://github.com/Illson/RustText/releases/latest) · Портативный EXE
 
+На Windows Server RustText [обновляется автоматически во время работы](docs/user-guide.md#сессия-проводник-и-обновления).
+
 ![Главное окно RustText в теме Vice City: открыт gateway.json, выделено значение тайм-аута, слева видны сворачиваемые блоки, справа — миникарта](docs/images/editor.png)
 
 Ищете **альтернативу Sublime Text для Windows**? В RustText тоже можно править текст несколькими курсорами, переходить по миникарте и открывать файлы бок о бок. Удерживайте `Ctrl` и дважды щёлкайте по каждому слову, которое хотите добавить к выделению. Состояние переноса строк видно по галочке в меню «Инструменты → Редактор и просмотр».

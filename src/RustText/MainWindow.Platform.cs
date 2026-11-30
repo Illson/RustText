@@ -26,6 +26,9 @@ public partial class MainWindow
     internal static bool ShouldPresentBackgroundUpdate(UpdateRelease? release, string? dismissedVersion) =>
         release is not null && release.Version != dismissedVersion;
 
+    internal static bool ShouldInstallBackgroundUpdate(bool manual, bool isWindowsServer, string version, string? rolledBackVersion) =>
+        !manual && isWindowsServer && version != rolledBackVersion;
+
     private bool AutomaticUpdateChecksEnabled => ShouldRunAutomaticUpdateCheck(
         Settings.AutoCheckUpdates, OperatingSystem.IsWindows(), Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
 
@@ -328,10 +331,15 @@ public partial class MainWindow
             {
                 SetStatus(release is null ? "Обновление Avalonia-сборки не найдено." : null);
             }
+            if (release is not null && ShouldInstallBackgroundUpdate(manual, UpdateService.IsWindowsServer,
+                release.Version, UpdateService.RolledBackUpdateVersion))
+            {
+                await HandleUpdateAsync(release, automatic: true);
+            }
         }
         catch (Exception error) when (!manual && (error is OperationCanceledException || IsUserError(error)))
         {
-            // Automatic checks are best-effort; keep the hourly timer alive and leave the UI quiet.
+            // Keep the hourly timer alive and leave the UI quiet when a background update cannot proceed.
         }
         finally
         {
@@ -369,9 +377,13 @@ public partial class MainWindow
 
     private async Task ShowReleaseHistoryAsync() => await ShowUpdateDialogAsync(null);
 
-    private async Task OpenUpdateNoticeAsync()
+    private Task OpenUpdateNoticeAsync() => _availableUpdate is { } release
+        ? HandleUpdateAsync(release, automatic: false) : Task.CompletedTask;
+
+    private async Task HandleUpdateAsync(UpdateRelease release, bool automatic)
     {
-        if (_availableUpdate is not { } release || _workspace.UpdateHandling)
+        if (_workspace.UpdateHandling || automatic &&
+            _workspace.Windows.Any(window => !window._closed && window.UpdateRestartBlocker(automatic) is not null))
         {
             return;
         }
@@ -379,16 +391,21 @@ public partial class MainWindow
         _workspace.UpdateHandling = true;
         try
         {
-            if (!await ShowUpdateDialogAsync(release))
+            if (!automatic)
             {
-                DismissUpdateNotice();
-                return;
+                if (!await ShowUpdateDialogAsync(release))
+                {
+                    DismissUpdateNotice();
+                    return;
+                }
+
+                UpdateNotice.IsVisible = false;
+                SetStatus("Скачивание и проверка архива…");
             }
 
-            UpdateNotice.IsVisible = false;
-            SetStatus("Скачивание и проверка архива…");
             await using var stage = await UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token);
-            await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token));
+            if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
+            await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
         }
         finally
         {
@@ -400,7 +417,24 @@ public partial class MainWindow
         }
     }
 
-    private async Task RestartForUpdateAsync(Func<Task> startHelper)
+    private string? UpdateRestartBlocker(bool automatic)
+    {
+        if (!_restoreFinished || _closing || _workspaceSwitchPending || OwnedWindows.Count != 0
+            || _tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
+            return "Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.";
+
+        if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
+            || _workspaceViews.Values.Any(view => _workspace.UnavailableSessions.Contains(StorageCacheKey(view.Storage))))
+            return "Не удалось сохранить сеанс одного из окон. Сохраните открытые документы перед обновлением.";
+
+        // Transient tabs are excluded from the saved session and can have running commands or live captures.
+        if (automatic && LoadedWorkspaceTabs().Any(tab => tab.IsTransient))
+            return "Закройте временные вкладки перед автоматическим обновлением.";
+
+        return null;
+    }
+
+    internal async Task RestartForUpdateAsync(Func<Task> startHelper, bool automatic = false)
     {
         if (!await _workspace.CloseGate.WaitAsync(0))
             throw new IOException("Дождитесь завершения закрытия окна.");
@@ -416,17 +450,10 @@ public partial class MainWindow
 
             foreach (var window in windows)
             {
-                if (!window._restoreFinished || window._closing || window._workspaceSwitchPending || window.OwnedWindows.Count != 0
-                    || window._tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
+                if (window.UpdateRestartBlocker(automatic) is { } blocker)
                 {
-                    window.Activate();
-                    throw new IOException("Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.");
-                }
-                if (_workspace.UnavailableSessions.Contains(window.WorkspaceCacheKey)
-                    || window._workspaceViews.Values.Any(view => _workspace.UnavailableSessions.Contains(StorageCacheKey(view.Storage))))
-                {
-                    window.Activate();
-                    throw new IOException("Не удалось сохранить сеанс одного из окон. Сохраните открытые документы перед обновлением.");
+                    if (!automatic) window.Activate();
+                    throw new IOException(blocker);
                 }
             }
 
