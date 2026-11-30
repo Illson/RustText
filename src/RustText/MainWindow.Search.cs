@@ -135,6 +135,8 @@ public partial class MainWindow
         {
             foreach (var control in new Control[] { replaceLabel, _replacement, replace, replaceAll })
                 control.IsVisible = _replaceMode.IsChecked == true;
+            if (_replaceMode.IsChecked == true && CloseFilterForReplacement())
+                _replacement.Focus();
         }
     }
 
@@ -152,11 +154,17 @@ public partial class MainWindow
     private SearchOptions CurrentQuery() => new(_searchInput.Text ?? "", _regexOption.IsChecked == true,
         _caseOption.IsChecked == true, _wordOption.IsChecked == true);
 
+    private bool CloseFilterForReplacement()
+    {
+        if (ActiveTab is not { EditorLogFilter.IsFiltering: true } tab) return false;
+        CloseEditorLevelFilter(tab);
+        return true;
+    }
+
     private void OpenSearchPanel(bool replace = false)
     {
         if (ActiveTab?.IsTool == true) return;
-        if (replace && ActiveTab is { EditorLogFilter.IsFiltering: true } filteredTab)
-            CloseEditorLevelFilter(filteredTab);
+        if (replace) CloseFilterForReplacement();
         if (!replace && ActiveTab?.Log is { } log)
         {
             if (PanelHost.IsVisible) CloseSearchPanel();

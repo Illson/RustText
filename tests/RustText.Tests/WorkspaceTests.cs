@@ -4693,6 +4693,38 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task EnteringReplaceModeFromFilteredSearchOpensTheEditableSource(bool keyboard) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replace-mode.log");
+        const string content = "INFO one\nERROR two";
+        await File.WriteAllTextAsync(path, content);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, false, null);
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "ShowEditorLevelFilter", tab);
+            var levels = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>());
+            levels.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => Property(tab, "SearchEditor") is TextEditor visible && visible.Text == "ERROR two");
+            Invoke(window, "OpenSearchPanel", false);
+            ((TextBox)Field(window, "_searchInput")).Text = "two";
+            if (keyboard) Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            else ((ToggleButton)Field(window, "_replaceMode")).IsChecked = true;
+            Assert.True(editor.IsEffectivelyVisible);
+            Assert.False(editor.IsReadOnly);
+            ((TextBox)Field(window, "_replacement")).Text = "updated";
+            await CallAsync(window, "ReplaceAsync", true);
+            Assert.Equal("INFO one\nERROR updated", editor.Text);
+            Assert.Equal(content, await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task LevelFilterInEditorUsesUnsavedContent() => HeadlessTests.RunAsync(async profile =>
     {
