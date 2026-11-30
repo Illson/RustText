@@ -42,6 +42,8 @@ internal sealed class DocumentMinimap : Control, IDisposable
     public DocumentMinimap(TextEditor editor)
     {
         _editor = editor;
+        // Search results belong to the document even while its tab is hidden.
+        _editor.TextChanged += OnTextChanged;
         Width = PreviewColumns + Padding * 2;
         Cursor = new Cursor(StandardCursorType.Arrow);
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
@@ -54,7 +56,6 @@ internal sealed class DocumentMinimap : Control, IDisposable
         if (_disposed) return;
         _attached = true;
         FocusTheme.ThemeChanged += OnThemeChanged;
-        _editor.TextChanged += OnTextChanged;
         _editor.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         _editor.TextArea.TextView.VisualLinesChanged += OnVisualLinesChanged;
         InvalidateVisual();
@@ -69,6 +70,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _editor.TextChanged -= OnTextChanged;
         ReleasePreview();
         _searchOffsets = [];
         _currentMatchOffset = null;
@@ -77,7 +79,6 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private void ReleasePreview()
     {
         FocusTheme.ThemeChanged -= OnThemeChanged;
-        _editor.TextChanged -= OnTextChanged;
         _editor.RemoveHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         _editor.TextArea.TextView.VisualLinesChanged -= OnVisualLinesChanged;
         _attached = false;

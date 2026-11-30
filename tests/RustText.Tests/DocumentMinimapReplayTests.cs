@@ -146,6 +146,12 @@ public sealed class DocumentMinimapReplayTests
             AssertReplayMatchesFreshFrame();
             grid.Children.Remove(minimap);
             Assert.Null(replayField.GetValue(minimap));
+            editor.Document.Replace(0, match.Length, new string('x', match.Length));
+            grid.Children.Add(minimap);
+            await Ready();
+            var afterEdit = Capture();
+            minimap.ShowSearch(false, false, null);
+            Assert.Equal(Capture(), afterEdit);
         }
         finally
         {
