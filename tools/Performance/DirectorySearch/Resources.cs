@@ -11,6 +11,7 @@ internal sealed class Resources : IDisposable
     private readonly Counters initial;
     private Counters childTotals;
     private ulong childPeakWorkingSet, observedCombinedPrivate;
+    private bool disposed;
     internal Resources() { initial = Read(own); Sample(); timer = new Timer(_ => Sample(), null, 5, 5); }
     internal void Child(Process process, string phase)
     {
@@ -37,7 +38,7 @@ internal sealed class Resources : IDisposable
                 childTotals.ReadBytes, childTotals.WriteBytes, final.PeakWorkingSet, childPeakWorkingSet, observedCombinedPrivate);
         }
     }
-    private void Sample() { lock (gate) SampleLocked(); }
+    private void Sample() { lock (gate) { if (!disposed) SampleLocked(); } }
     private void SampleLocked()
     {
         var total = Read(own).Private;
@@ -72,5 +73,10 @@ internal sealed class Resources : IDisposable
     private static extern bool GetProcessIoCounters(nint process, out Io counters);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetProcessTimes(nint process, out ulong created, out ulong exited, out ulong kernel, out ulong user);
-    public void Dispose() { timer.Dispose(); own.Dispose(); }
+    public void Dispose()
+    {
+        timer.Dispose();
+        // A queued callback either finishes under gate first or observes disposed afterwards.
+        lock (gate) { disposed = true; own.Dispose(); }
+    }
 }
