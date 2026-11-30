@@ -1586,12 +1586,20 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
     }
 
-    internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit)
+    internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(hit);
-        if (PageNavigationBlocked || _closed || _busy || !IsSearchSnapshotCurrent(snapshot)) return false;
-        return await OpenSearchHitAsync(hit, snapshot, localSearch: false);
+        if (_closed) return false;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
+        try
+        {
+            while (_pageLoadFinished is { } loading) await loading.Task.WaitAsync(source.Token);
+            if (source.IsCancellationRequested || PageNavigationBlocked || _busy || !IsSearchSnapshotCurrent(snapshot)) return false;
+            return await OpenSearchHitAsync(hit, snapshot, source.Token, localSearch: false);
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { return false; }
     }
 
     private LogSearchPage SearchFile(LogSearchSnapshot snapshot, SearchOptions options, LogSearchCursor cursor,

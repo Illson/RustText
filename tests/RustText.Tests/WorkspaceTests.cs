@@ -1049,6 +1049,73 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task AbandonedWorkspaceHitKeepsTheCurrentFilteredPage(bool closePanel) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "jump.log");
+        var notes = Path.Combine(profile, "notes.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("Error first page\n", 160)) + "Error needle\n");
+        await File.WriteAllTextAsync(notes, "notes");
+        var window = await OpenWorkspaceAsync(path, notes);
+        try
+        {
+            var log = Read<LogView>(Tabs(window).Single(t => Read<string>(t, "Path") == path), "Log");
+            await log.InitialPageLoad;
+            await log.ShowLevelFilterAsync();
+            var levels = (LogLevelFilterPanel)typeof(LogView).GetField("_levelFilter", Private)!.GetValue(log)!;
+            levels.SetLevels(LogLevel.Error);
+            var filtered = (TextBox)typeof(LogView).GetField("_filteredLogText", Private)!.GetValue(log)!;
+            await HeadlessTests.WaitForAsync(() => filtered.Text?.StartsWith("Error first page") == true);
+            var initial = filtered.Text;
+            Assert.DoesNotContain("needle", initial);
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "needle";
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            results.SelectedItem = Assert.Single(results.Items.OfType<ListBoxItem>());
+            var reading = typeof(LogView).GetField("_filterReading", Private)!;
+            Assert.NotNull(reading.GetValue(log));
+            if (closePanel) Invoke(window, "CloseSearchPanel");
+            else input.Text = "new query";
+            await HeadlessTests.WaitForAsync(() => reading.GetValue(log) is null);
+            Assert.Equal(initial, filtered.Text);
+            Assert.Empty(filtered.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task LatestWorkspaceHitWinsWhileThePreviousLogPageIsLoading() => HeadlessTests.RunAsync(async profile =>
+    {
+        var logPath = Path.Combine(profile, "rapid-jumps.log");
+        var notes = Path.Combine(profile, "notes.txt");
+        var padding = string.Concat(Enumerable.Repeat("other row\n", 200));
+        await File.WriteAllTextAsync(logPath, padding + "needle first\n" + padding + "needle last\n");
+        await File.WriteAllTextAsync(notes, "");
+        var window = await OpenWorkspaceAsync(logPath, notes);
+        try
+        {
+            var log = Read<LogView>(Tabs(window).Single(t => Read<string>(t, "Path") == logPath), "Log");
+            await log.InitialPageLoad;
+            log.SetAutoRefresh(false);
+            Invoke(window, "OpenSearchPanel", false);
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            Assert.Equal(2, results.Items.Count);
+            results.SelectedItem = results.Items[0];
+            results.SelectedItem = results.Items[1];
+            var text = LogText(log);
+            await HeadlessTests.WaitForAsync(() => text.Text?.StartsWith("needle last") == true && text.SelectedText == "needle");
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task AllTabsAutoSearchSkipsLargeActiveEditorAndStillSearchesFilteredLog() => HeadlessTests.RunAsync(async profile =>
     {

@@ -32,6 +32,7 @@ public partial class MainWindow
     private CancellationTokenSource? _searchCancellation;
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
     private LogView? _workspaceSearchLog;
+    private CancellationTokenSource? _workspaceResultNavigation;
     private Regex? _highlightPattern;
 
     private void BuildSearchPanel()
@@ -113,25 +114,7 @@ public partial class MainWindow
                 || !_tabs.ContainsKey(result.Tab.Id)) return;
             if (result is LogSearchResult fromLog)
             {
-                Run(async () =>
-                {
-                    if (fromLog.Tab.Log is { } log && log.IsSearchSnapshotCurrent(fromLog.Snapshot))
-                    {
-                        Select(fromLog.Tab);
-                        if (await log.NavigateToSearchHitAsync(fromLog.Snapshot, fromLog.Hit))
-                        {
-                            if (PanelHost.IsVisible && ReferenceEquals(_searchResults.SelectedItem, item)
-                                && ReferenceEquals(fromLog.Tab.Log, log))
-                            {
-                                _workspaceSearchLog = log;
-                                log.SetWorkspaceSearchMatch(fromLog.Hit, fromLog.Snapshot.Length);
-                            }
-                            return;
-                        }
-                    }
-                    if (PanelHost.IsVisible && ReferenceEquals(_searchResults.SelectedItem, item))
-                        _searchStatus.Text = "Лог изменился или недоступен. Повторите поиск.";
-                });
+                Run(() => OpenWorkspaceLogResultAsync(item, fromLog));
                 return;
             }
 
@@ -211,8 +194,38 @@ public partial class MainWindow
 
     private void ClearWorkspaceSearchMatch()
     {
+        _workspaceResultNavigation?.Cancel();
         _workspaceSearchLog?.SetWorkspaceSearchMatch(null);
         _workspaceSearchLog = null;
+    }
+
+    private async Task OpenWorkspaceLogResultAsync(ListBoxItem item, LogSearchResult result)
+    {
+        using var navigation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _workspaceResultNavigation = navigation;
+        try
+        {
+            if (result.Tab.Log is { } log && log.IsSearchSnapshotCurrent(result.Snapshot))
+            {
+                Select(result.Tab);
+                if (await log.NavigateToSearchHitAsync(result.Snapshot, result.Hit, navigation.Token))
+                {
+                    if (!navigation.IsCancellationRequested && PanelHost.IsVisible
+                        && ReferenceEquals(_searchResults.SelectedItem, item) && ReferenceEquals(result.Tab.Log, log))
+                    {
+                        _workspaceSearchLog = log;
+                        log.SetWorkspaceSearchMatch(result.Hit, result.Snapshot.Length);
+                    }
+                    return;
+                }
+            }
+            if (!navigation.IsCancellationRequested && PanelHost.IsVisible && ReferenceEquals(_searchResults.SelectedItem, item))
+                _searchStatus.Text = "Лог изменился или недоступен. Повторите поиск.";
+        }
+        finally
+        {
+            if (ReferenceEquals(_workspaceResultNavigation, navigation)) _workspaceResultNavigation = null;
+        }
     }
 
     private void ForgetSearchTab(WorkTab tab)
