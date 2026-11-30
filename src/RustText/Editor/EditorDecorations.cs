@@ -466,6 +466,9 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private void OnVisualLinesChanged(object? sender, EventArgs e)
     {
         _searchMarkerReplay = null;
+        // Two fold toggles can change the visible rows without changing the document height.
+        if (_editor.TextArea.TextView.GetService(typeof(FoldingManager)) is FoldingManager)
+            _previewDirty = true;
         InvalidateVisual();
     }
     private void OnThemeChanged()

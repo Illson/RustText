@@ -20,6 +20,65 @@ namespace RustText.Tests;
 public sealed class DocumentMinimapReplayTests
 {
     [Fact]
+    public Task SwitchingBetweenEqualHeightFoldsRepaintsThePreview() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor
+        {
+            Text = "[\nabc\n]\n        [\n        xyz\n        ]" + string.Concat(Enumerable.Repeat("\nend", 40)),
+            FontFamily = new FontFamily("Consolas"), FontSize = 16
+        };
+        using var minimap = new DocumentMinimap(editor);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 600, Height = 300 };
+        window.Show();
+        var folding = FoldingManager.Install(editor.TextArea);
+        try
+        {
+            var view = editor.TextArea.TextView;
+            var doc = editor.Document;
+            var first = folding.CreateFolding(0, doc.GetLineByNumber(3).EndOffset);
+            var second = folding.CreateFolding(doc.GetLineByNumber(4).Offset, doc.GetLineByNumber(6).EndOffset);
+            first.IsFolded = true;
+            await Ready(4);
+            var foldedHeight = view.DocumentHeight;
+            Assert.False(SecondRowStartsWithInk());
+            first.IsFolded = false;
+            second.IsFolded = true;
+            await Ready(2);
+            Assert.Equal(foldedHeight, view.DocumentHeight, 6);
+            Assert.True(SecondRowStartsWithInk());
+
+            async Task Ready(int secondVisibleLine)
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                await HeadlessTests.WaitForAsync(() => view.IsMeasureValid && view.VisualLinesValid
+                    && view.GetDocumentLineByVisualTop(view.DefaultLineHeight * 1.5).LineNumber == secondVisibleLine);
+            }
+
+            bool SecondRowStartsWithInk()
+            {
+                var size = new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height);
+                using var bitmap = new RenderTargetBitmap(size);
+                using var pixels = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                using var frame = pixels.Lock();
+                bitmap.Render(minimap);
+                bitmap.CopyPixels(frame);
+                var row = frame.Address + 5 * frame.RowBytes;
+                return Marshal.ReadInt32(row, 4 * 4) != Marshal.ReadInt32(row, 30 * 4);
+            }
+        }
+        finally
+        {
+            FoldingManager.Uninstall(folding);
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task SearchSpanningMoreThan128RowsReusesTheDecisionToSkipReplay() => HeadlessTests.RunAsync(async _ =>
     {
         const string row = "needle content\n";
