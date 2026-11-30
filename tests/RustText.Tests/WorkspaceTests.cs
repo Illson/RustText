@@ -4725,6 +4725,46 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task AbandonedFilteredEditorJumpKeepsTheNewSelection(bool closePanel) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "abandoned-editor-search.log");
+        await File.WriteAllTextAsync(path, "INFO hidden\n" + string.Concat(Enumerable.Repeat("ERROR aa\n", 8000)));
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, false, null);
+            var tab = ActiveTab(window);
+            Invoke(window, "ShowEditorLevelFilter", tab);
+            var levels = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>());
+            levels.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => Property(tab, "SearchEditor") is TextEditor visible && visible.Document.LineCount == 8000);
+            var filtered = Read<TextEditor>(tab, "SearchEditor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "a{2}";
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            var jump = CallAsync(window, "NavigateSearchAsync", true);
+            if (closePanel) Invoke(window, "CloseSearchPanel");
+            else
+            {
+                input.Text = "unrelated";
+                input.Text = "a{2}";
+                filtered.TextArea.Focus();
+            }
+            filtered.Select(0, 5);
+            await jump;
+            Assert.Equal("ERROR", filtered.SelectedText);
+            // A new F3 request can still use the same search term.
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal("aa", filtered.SelectedText);
+            Assert.Equal(LogLevel.Error, levels.SelectedLevels);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task LevelFilterInEditorUsesUnsavedContent() => HeadlessTests.RunAsync(async profile =>
     {

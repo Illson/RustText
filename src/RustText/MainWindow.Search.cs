@@ -33,6 +33,7 @@ public partial class MainWindow
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
     private LogView? _workspaceSearchLog;
     private CancellationTokenSource? _workspaceResultNavigation;
+    private long _editorNavigationVersion;
     private Regex? _highlightPattern;
 
     private void BuildSearchPanel()
@@ -191,6 +192,7 @@ public partial class MainWindow
 
     private void CloseSearchPanel()
     {
+        _editorNavigationVersion++;
         PanelHost.IsVisible = false;
         ClearWorkspaceSearchMatch();
         CancelSearch();
@@ -267,6 +269,7 @@ public partial class MainWindow
 
     private void ScheduleSearch()
     {
+        _editorNavigationVersion++;
         CancelSearch();
         _searchTab = ActiveTab;
         _highlightPattern = null;
@@ -528,9 +531,10 @@ public partial class MainWindow
         var document = editor.Document;
         var text = document.Text;
         var revision = tab.Revision;
+        var navigationVersion = ++_editorNavigationVersion;
         var result = await Task.Run(() => TextOperations.FindNext(text, new TextMatcher(options, query), offset, backward), _lifetime.Token);
-        if (tab.Revision != revision || !ReferenceEquals(tab.SearchEditor?.Document, document) || !ReferenceEquals(ActiveTab, tab)
-            || CurrentQuery() != options)
+        if (navigationVersion != _editorNavigationVersion || tab.Revision != revision
+            || !ReferenceEquals(tab.SearchEditor?.Document, document) || !ReferenceEquals(ActiveTab, tab) || CurrentQuery() != options)
         {
             return;
         }
