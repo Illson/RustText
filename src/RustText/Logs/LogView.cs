@@ -159,6 +159,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly object _lineIndexGate = new();
     private readonly HashSet<long> _skippedSearchLines = [];
     private CancellationTokenSource? _searchCancellation;
+    private CancellationTokenSource? _localSearchNavigation;
     private CancellationTokenSource? _indexCancellation;
     private CancellationTokenSource? _trimCancellation;
     private LogPage? _page;
@@ -445,7 +446,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 SetSearchStatus("Файл изменился. Повторите поиск.");
                 return;
             }
-            await OpenSearchHitAsync(hit, snapshot);
+            await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
         }
     }
 
@@ -1380,10 +1381,12 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         _searchDebounce.Stop();
         _searchCancellation?.Cancel();
+        _localSearchNavigation?.Cancel();
     }
 
     private void ClearSearchResults()
     {
+        _localSearchNavigation?.Cancel();
         _searchCursor = null;
         _searchResults.Clear();
         _searchSnapshot = null;
@@ -1463,7 +1466,8 @@ internal sealed partial class LogView : UserControl, IDisposable
                 SetButtonStyle(button, "focus-quiet");
                 button.Click += async (_, _) =>
                 {
-                    if (ReferenceEquals(_searchSnapshot, snapshot)) await OpenSearchHitAsync(hit, snapshot);
+                    if (ReferenceEquals(_searchSnapshot, snapshot))
+                        await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
                 };
                 _searchResultButtons.Children.Add(button);
             }
@@ -1587,19 +1591,26 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool localSearch = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(hit);
         if (_closed) return false;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
+        _localSearchNavigation?.Cancel();
+        if (localSearch) _localSearchNavigation = source;
         try
         {
             while (_pageLoadFinished is { } loading) await loading.Task.WaitAsync(source.Token);
-            if (source.IsCancellationRequested || PageNavigationBlocked || _busy || !IsSearchSnapshotCurrent(snapshot)) return false;
-            return await OpenSearchHitAsync(hit, snapshot, source.Token, localSearch: false);
+            if (source.IsCancellationRequested || PageNavigationBlocked || _busy) return false;
+            if (!localSearch && !IsSearchSnapshotCurrent(snapshot)) return false;
+            return await OpenSearchHitAsync(hit, snapshot, source.Token, localSearch);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { return false; }
+        finally
+        {
+            if (ReferenceEquals(_localSearchNavigation, source)) _localSearchNavigation = null;
+        }
     }
 
     private LogSearchPage SearchFile(LogSearchSnapshot snapshot, SearchOptions options, LogSearchCursor cursor,
