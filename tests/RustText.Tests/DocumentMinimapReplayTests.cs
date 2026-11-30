@@ -87,6 +87,18 @@ public sealed class DocumentMinimapReplayTests
         try
         {
             await Ready();
+            // Exercise both sides of the marker budget while every offset belongs to one logical line.
+            foreach (var (count, eligible) in new[] { (63, false), (64, true), (2048, true), (2049, false) })
+            {
+                minimap.SetSearchOffsets(Enumerable.Range(0, count).ToArray());
+                minimap.ShowSearch(true, false, null);
+                var fresh = Capture();
+                var decision = replayField.GetValue(minimap);
+                Assert.Equal(eligible, decision is not null);
+                if (eligible)
+                    Assert.Equal(count, Assert.IsType<List<double>>(decision!.GetType().GetProperty("Positions")!.GetValue(decision)).Count);
+                Assert.Equal(fresh, Capture());
+            }
             minimap.SetSearchOffsets(offsets);
             minimap.ShowSearch(true, false, (0, match.Length - 1));
             var initial = AssertReplayMatchesFreshFrame();
