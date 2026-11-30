@@ -2272,7 +2272,14 @@ public sealed class WorkspaceTests
                 return presenter.TextLayout.HitTestPoint(new Point(0, -origin.Y + 1)).TextPosition;
             }
         }
-        finally { await CloseAsync(window); }
+        finally
+        {
+            // Zoom updates the view immediately and queues a settings write for each change.
+            var settingsGate = Read<SemaphoreSlim>(Field(window, "_workspace"), "SettingsGate");
+            await settingsGate.WaitAsync();
+            settingsGate.Release();
+            await CloseAsync(window);
+        }
     });
 
     [Fact]
