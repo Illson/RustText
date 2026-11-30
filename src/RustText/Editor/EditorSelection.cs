@@ -76,6 +76,8 @@ internal sealed class EditorSelection : Control
         Rect previous = default;
         double previousBottom = 0;
 
+        List<Rect>? currentRow = null;
+        List<Rect>? rowAbove = null;
         var splitRow = false;
         var adjacentRows = false;
         branched = false;
@@ -107,6 +109,7 @@ internal sealed class EditorSelection : Control
                 splitRow = adjacentRows = false;
                 builder?.CloseFigure();
                 previous = default;
+                rowAbove = currentRow = null;
             }
         }
         branched |= splitRow && adjacentRows;
@@ -121,14 +124,35 @@ internal sealed class EditorSelection : Control
             var bottom = Snap(rect.Bottom, -halfBorder);
             if (previous.Height > 0)
             {
-                splitRow |= rect.Top.IsClose(previous.Top);
+                if (rect.Top.IsClose(previous.Top))
+                {
+                    splitRow = true;
+                    (currentRow ??= [previous]).Add(rect);
+                }
+                else
+                {
+                    rowAbove = splitRow && rect.Top.IsClose(previous.Bottom) ? currentRow ?? [previous] : null;
+                    currentRow = null;
+                }
                 adjacentRows |= rect.Top.IsClose(previous.Bottom);
             }
             if (previous.Height > 0 && rect.Top.IsClose(previous.Bottom)
                 && rect.Left < previous.Right && previous.Left < rect.Right)
                 top = previousBottom;
             else
+            {
                 builder.CloseFigure();
+                // A disjoint run drawn earlier may share an edge with this row.
+                if (rowAbove is not null)
+                {
+                    foreach (var above in rowAbove)
+                    {
+                        if (rect.Left >= above.Right || above.Left >= rect.Right) continue;
+                        top = Snap(above.Bottom, -halfBorder);
+                        break;
+                    }
+                }
+            }
 
             builder.AddRectangle(Snap(rect.Left, halfBorder), top, Snap(rect.Right, -halfBorder), bottom);
             previous = rect;
