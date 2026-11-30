@@ -23,6 +23,9 @@ using RustText.Demo.Platform;
 // TSV preserves every pair; verification runs outside each measured interval.
 Console.WriteLine($"runtime\t{RuntimeInformation.FrameworkDescription}\t{RuntimeInformation.ProcessArchitecture}\tAvx2={Avx2.IsSupported}\tDynamicCode={System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported}");
 Console.WriteLine("sample\tscenario\tvariant\tpair\torder\titerations\tms_per_op\tallocated_bytes_per_op\tchecksum");
+if (args.Contains("--files")) { FileExperiments.Verify(args[1]); return; }
+if (args.Contains("--io-one")) { FileExperiments.MeasureOne(args); return; }
+if (args.Contains("--tree-sitter")) { TreeSitterExperiments.Run(args[1]); return; }
 if (args.Contains("--headless"))
 {
     Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", Path.GetFullPath(args[1]));
