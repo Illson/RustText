@@ -8,6 +8,7 @@ namespace RustText.Demo;
 
 internal sealed class DraftArchiveService
 {
+    private const string DraftPayloadName = "draft.txt";
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _archiveDirectory;
     private readonly string _draftDirectory;
@@ -187,6 +188,18 @@ internal sealed class DraftArchiveService
         await input.CopyToAsync(output, 64 * 1024, token).ConfigureAwait(false);
         await output.FlushAsync(token).ConfigureAwait(false);
         output.Flush(true);
+    }
+
+    public async Task<string> ReadPreviewAsync(DraftArchiveEntry entry, CancellationToken token)
+    {
+        await using var archiveStream = new FileStream(ArchivePath(entry.Id), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            4096, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        using var zip = new ZipArchive(archiveStream, ZipArchiveMode.Read);
+        var draft = zip.GetEntry(DraftPayloadName);
+        if (draft is null || draft.Length != entry.Bytes)
+            throw new InvalidDataException("Архив не содержит ожидаемый текст черновика.");
+        await using var input = draft.Open();
+        return await DocumentFiles.ReadPreviewAsync(input, TextEncodingKind.Utf8, token).ConfigureAwait(false);
     }
 
     public async Task<SessionTab> RestoreAsync(DraftArchiveEntry entry, CancellationToken token = default)
@@ -384,7 +397,7 @@ internal sealed class DraftArchiveService
         await using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         await using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
         using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-        var entry = zip.CreateEntry("draft.txt", CompressionLevel.Optimal);
+        var entry = zip.CreateEntry(DraftPayloadName, CompressionLevel.Optimal);
         await using var compressed = entry.Open();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[64 * 1024];
@@ -404,7 +417,7 @@ internal sealed class DraftArchiveService
     {
         await using var archiveStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var zip = new ZipArchive(archiveStream, ZipArchiveMode.Read);
-        var entry = zip.GetEntry("draft.txt") ?? throw new InvalidDataException("В архиве отсутствует текст черновика.");
+        var entry = zip.GetEntry(DraftPayloadName) ?? throw new InvalidDataException("В архиве отсутствует текст черновика.");
         await using var input = entry.Open();
         await using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -441,7 +454,7 @@ internal sealed class DraftArchiveService
     {
         await using var archiveStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var zip = new ZipArchive(archiveStream, ZipArchiveMode.Read);
-        var draft = zip.GetEntry("draft.txt");
+        var draft = zip.GetEntry(DraftPayloadName);
         if (draft is null) return false;
         await using var input = draft.Open();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

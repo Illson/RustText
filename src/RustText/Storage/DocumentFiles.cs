@@ -49,6 +49,30 @@ public static class DocumentFiles
     public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default) =>
         (await ReadSnapshotAsync(path, encoding, decodedStamp: null, cancellationToken).ConfigureAwait(false))!;
 
+    internal static async Task<string> ReadPreviewAsync(string path, TextEncodingKind? encoding, CancellationToken token)
+    {
+        if (EncryptedTabFile.HasExtension(path)) throw new InvalidDataException("Файл зашифрован.");
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await ReadPreviewAsync(stream, encoding, token).ConfigureAwait(false);
+    }
+
+    internal static async Task<string> ReadPreviewAsync(Stream stream, TextEncodingKind? encoding, CancellationToken token)
+    {
+        const int byteLimit = 4096;
+        var bytes = new byte[byteLimit + 1];
+        var read = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+        var truncated = read > byteLimit;
+        var prefix = bytes.AsSpan(0, Math.Min(read, byteLimit));
+        var kind = encoding ?? EncodingFromPreamble(prefix);
+        Span<char> decoded = stackalloc char[byteLimit];
+        // A capped prefix can end in the middle of a character.
+        var length = GetEncoding(kind).GetDecoder().GetChars(prefix[PreambleLength(prefix, kind)..], decoded, flush: !truncated);
+        var text = decoded[..length];
+        if (text.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+        return truncated ? string.Concat(text, "…") : new string(text);
+    }
+
     // Null means the bytes of a previously decoded snapshot were verified again.
     internal static async Task<LoadedDocument?> ReadSnapshotAsync(string path, TextEncodingKind? encoding,
         FileStamp? decodedStamp, CancellationToken cancellationToken)
