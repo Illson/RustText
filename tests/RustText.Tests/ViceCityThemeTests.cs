@@ -194,6 +194,33 @@ public sealed class ViceCityThemeTests
     });
 
     [Fact]
+    public Task RectangularSelectionIncludesVirtualColumnsOnAnEmptyRow() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "abcdefghij\n\nabcdefghij", FontFamily = new FontFamily("Consolas, monospace") };
+        var window = new Window { Content = editor, Width = 420, Height = 200 };
+        window.SetRenderScaling(1.5);
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            area.Selection = new RectangleSelection(area, new TextViewPosition(1, 3), new TextViewPosition(3, 8));
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = Assert.IsAssignableFrom<Geometry>(typeof(EditorSelection)
+                .GetMethod("CreateGeometry", Private)!.Invoke(layer, null));
+            var middleY = view.GetVisualPosition(new TextViewPosition(2, 1), VisualYPosition.LineMiddle).Y;
+            double X(int column) => view.GetVisualPosition(new TextViewPosition(1, column), VisualYPosition.LineMiddle).X;
+            Assert.True(geometry.FillContains(new Point(X(5), middleY)));
+            Assert.False(geometry.FillContains(new Point(X(1), middleY)));
+            Assert.False(geometry.FillContains(new Point(X(10), middleY)));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task CollapsedSecondaryCaretsHaveNoSelectionFill() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = "0123456789 abcdef" };
