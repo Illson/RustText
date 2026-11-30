@@ -196,6 +196,40 @@ public sealed class ViceCityThemeTests
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(0, 19, 1)]
+    [InlineData(1, 5, 2)]
+    public Task BidirectionalSelectionKeepsVisualGaps(int start, int length, int expectedFigures) => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "abc אבג 123 דהו xyz", FontSize = 18 };
+        var window = new Window { Content = editor, Width = 480, Height = 180 };
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            editor.Select(start, length);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = Assert.IsType<PathGeometry>(typeof(EditorSelection).GetMethod("CreateGeometry", Private)!.Invoke(layer, null));
+            Assert.Equal(expectedFigures, geometry.Figures!.Count);
+            var rects = BackgroundGeometryBuilder.GetRectsForSegment(view, Assert.Single(area.Selection.Segments))
+                .OrderBy(rect => rect.Left).ToArray();
+            foreach (var rect in rects)
+                Assert.True(geometry.FillContains(rect.Center));
+            for (var index = 1; index < rects.Length; index++)
+            {
+                var left = rects[index - 1].Right;
+                var right = rects[index].Left;
+                if (right - left > 1)
+                    Assert.False(geometry.FillContains(new Point((left + right) / 2, rects[index].Center.Y)));
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task RectangularSelectionIncludesVirtualColumnsOnAnEmptyRow() => HeadlessTests.RunAsync(async _ =>
     {
