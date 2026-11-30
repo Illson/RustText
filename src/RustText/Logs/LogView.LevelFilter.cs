@@ -62,9 +62,9 @@ internal sealed partial class LogView
         return textLayer;
     }
 
-    private void OpenInlineLevelFilter()
+    internal void OpenInlineLevelFilter()
     {
-        if (_closed || !CanFilterLevels || _levelFilterViewport is null || _levelFilter is null) return;
+        if (_closed || _levelFilterOpen || !CanFilterLevels || _levelFilterViewport is null || _levelFilter is null) return;
         _levelFilterOpen = true;
         _filterHistory.Clear();
         _filterNext = null;

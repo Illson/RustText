@@ -2828,6 +2828,68 @@ public sealed class WorkspaceTests
             await CloseAsync(window);
         }
     });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task TabMenuOpensLevelsInTheTargetTab(bool logMode, bool unloaded) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "levels.log");
+        await File.WriteAllTextAsync(path, "[INFO] start\n[ERROR] failed\n");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, logMode, null);
+            var tab = ActiveTab(window);
+            if (logMode) await Read<LogView>(tab, "Log").InitialPageLoad;
+            Invoke(window, "NewTab", "");
+            var other = ActiveTab(window);
+            if (unloaded)
+            {
+                tab.GetType().GetProperty("LastWorked")!.SetValue(tab, DateTimeOffset.Now.AddMinutes(-10));
+                await CallAsync(window, "UnloadIdleEditorsAsync");
+                Assert.IsType<SessionTab>(Property(tab, "Deferred"));
+            }
+
+            var item = Read<TabItem>(tab, "Item");
+            var menu = item.ContextMenu!;
+            var command = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Уровни…"));
+            OpenLevels();
+            if (unloaded) await HeadlessTests.WaitForAsync(() => Property(tab, "Deferred") is null);
+            Assert.Same(tab, ActiveTab(window));
+            window.UpdateLayout();
+            var panel = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>(),
+                candidate => candidate.IsEffectivelyVisible);
+
+            panel.SetLevels(LogLevel.Error);
+            Invoke(window, "Select", other);
+            OpenLevels();
+            window.UpdateLayout();
+            Assert.Same(tab, ActiveTab(window));
+            Assert.True(panel.IsEffectivelyVisible);
+            Assert.Equal(LogLevel.Error, panel.SelectedLevels);
+
+            void OpenLevels()
+            {
+                window.UpdateLayout();
+                var surface = TabSurface(item);
+                var point = surface.TranslatePoint(
+                    new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                Assert.True(menu.IsOpen);
+                Assert.Same(other, ActiveTab(window));
+                Assert.True(command.IsVisible);
+                Assert.True(command.IsEnabled);
+                command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task UnsavedTabShowsGreenMarkAlignedWithHeaderAndCloseIcon() => HeadlessTests.RunAsync(async _ =>
     {
