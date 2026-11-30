@@ -63,8 +63,10 @@ public sealed class HistoryMenuTests
                 Assert.Equal(new[] { "Увеличить", "Уменьшить", "Сбросить" }, MenuLabels(zoomMenu));
 
                 var dataGroup = toolsGroups.Single(item => MenuHeader(item) == "Форматирование и данные");
-                Assert.Equal(new[] { "Форматировать JSON   Ctrl+Shift+J", "Включить проверку JSON", "Генератор строк…", "Сравнить списки…" },
-                    MenuLabels(dataGroup));
+                Assert.Equal(new[]
+                {
+                    "Форматировать JSON   Ctrl+Shift+J", "Включить проверку JSON", "Перемешать строки", "Генератор строк…", "Сравнить списки…"
+                }, MenuLabels(dataGroup));
                 var historyGroup = toolsGroups.Single(item => MenuHeader(item) == "История и черновики");
                 var encryptionGroup = toolsGroups.Single(item => MenuHeader(item) == "Шифрование");
                 Assert.Equal(new[] { "Зашифровать копию вкладки…", "Расшифровать файл…" }, MenuLabels(encryptionGroup));
