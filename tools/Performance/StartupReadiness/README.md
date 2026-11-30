@@ -1,5 +1,12 @@
 # Startup readiness diagnostic
 
+The separate [historical WM_NULL/WS control](../../../docs/performance-runs/2026-11-30-historical-sublime-control.md)
+uses archived Sublime observations and an ordinary audit-disabled EXE. It never
+pairs new runs with old Sublime data. Publish once with `./PublishOrdinary.ps1`,
+then run `historical_control.py` twice with separate output directories and an
+initialized task-owned native-cache seed. An exclusive slot is required; all
+historical fixture SHA identities must match before the first GUI launch.
+
 This is an isolated #164/#143 experiment against RustText 2.8.6. It changes no
 production startup setting. `RustTextStartupAudit=true` enables conditional app
 instrumentation and access to the pinned Avalonia private service locator. Ordinary

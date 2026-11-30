@@ -1,0 +1,1792 @@
+{
+  "components": {
+    "a": [
+      {
+        "name": "json-2000",
+        "baselineMs": 11.45465,
+        "cacheMs": 4.1598999999999995,
+        "ratio": 0.35560172263708445,
+        "ratioMin": 0.2971869837259196,
+        "ratioMax": 0.41171802671604285,
+        "wins": 6,
+        "baselineBytes": 981268,
+        "cacheBytes": 980788,
+        "allocationRatio": 0.9995079443857887,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 11.2194,
+            "cacheMs": 4.597,
+            "ratio": 0.40973670606271284,
+            "baselineBytes": 1056504,
+            "cacheBytes": 1056024,
+            "lines": 500
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 12.7617,
+            "cacheMs": 3.8226,
+            "ratio": 0.2995368955546675,
+            "baselineBytes": 906032,
+            "cacheBytes": 905552,
+            "lines": 401
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 11.5678,
+            "cacheMs": 4.3443,
+            "ratio": 0.37555109873960474,
+            "baselineBytes": 1056504,
+            "cacheBytes": 1056024,
+            "lines": 500
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 13.3771,
+            "cacheMs": 3.9755,
+            "ratio": 0.2971869837259196,
+            "baselineBytes": 906032,
+            "cacheBytes": 905552,
+            "lines": 401
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 11.3415,
+            "cacheMs": 4.6695,
+            "ratio": 0.41171802671604285,
+            "baselineBytes": 1056504,
+            "cacheBytes": 1056024,
+            "lines": 500
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 11.0823,
+            "cacheMs": 3.7198,
+            "ratio": 0.33565234653456416,
+            "baselineBytes": 906032,
+            "cacheBytes": 905552,
+            "lines": 401
+          }
+        ]
+      },
+      {
+        "name": "json-6000",
+        "baselineMs": 34.4317,
+        "cacheMs": 12.85135,
+        "ratio": 0.365613089739367,
+        "ratioMin": 0.33086763719508056,
+        "ratioMax": 0.5505197063312365,
+        "wins": 6,
+        "baselineBytes": 2949892,
+        "cacheBytes": 2949412,
+        "allocationRatio": 0.9998363108594126,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 35.5827,
+            "cacheMs": 12.7248,
+            "ratio": 0.35761198559974366,
+            "baselineBytes": 3177128,
+            "cacheBytes": 3176648,
+            "lines": 1500
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 33.8749,
+            "cacheMs": 18.6488,
+            "ratio": 0.5505197063312365,
+            "baselineBytes": 2722656,
+            "cacheBytes": 2722176,
+            "lines": 1201
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 34.1273,
+            "cacheMs": 13.2828,
+            "ratio": 0.3892133277464083,
+            "baselineBytes": 3177128,
+            "cacheBytes": 3176648,
+            "lines": 1500
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 36.8253,
+            "cacheMs": 12.1843,
+            "ratio": 0.33086763719508056,
+            "baselineBytes": 2722656,
+            "cacheBytes": 2722176,
+            "lines": 1201
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 34.7361,
+            "cacheMs": 12.9779,
+            "ratio": 0.3736141938789904,
+            "baselineBytes": 3177128,
+            "cacheBytes": 3176648,
+            "lines": 1500
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 33.6068,
+            "cacheMs": 11.8217,
+            "ratio": 0.3517651189640192,
+            "baselineBytes": 2722656,
+            "cacheBytes": 2722176,
+            "lines": 1201
+          }
+        ]
+      },
+      {
+        "name": "single-1MiB",
+        "baselineMs": 441.87415,
+        "cacheMs": 162.0643,
+        "ratio": 0.3675702592602861,
+        "ratioMin": 0.36391152280534356,
+        "ratioMax": 0.4194874664691521,
+        "wins": 6,
+        "baselineBytes": 86019140,
+        "cacheBytes": 35686964,
+        "allocationRatio": 0.4148052082925,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 448.5322,
+            "cacheMs": 164.1701,
+            "ratio": 0.3660163083051785,
+            "baselineBytes": 86940624,
+            "cacheBytes": 36608448,
+            "lines": 16644
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 435.2161,
+            "cacheMs": 158.458,
+            "ratio": 0.3640903909575037,
+            "baselineBytes": 85097656,
+            "cacheBytes": 34765480,
+            "lines": 15604
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 433.346,
+            "cacheMs": 159.9585,
+            "ratio": 0.36912421021539366,
+            "baselineBytes": 86940624,
+            "cacheBytes": 36608448,
+            "lines": 16644
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 429.2722,
+            "cacheMs": 156.2171,
+            "ratio": 0.36391152280534356,
+            "baselineBytes": 85097656,
+            "cacheBytes": 34765480,
+            "lines": 15604
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 450.6671,
+            "cacheMs": 189.0492,
+            "ratio": 0.4194874664691521,
+            "baselineBytes": 86940624,
+            "cacheBytes": 36608448,
+            "lines": 16644
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 457.9108,
+            "cacheMs": 178.8364,
+            "ratio": 0.3905485522507877,
+            "baselineBytes": 85097656,
+            "cacheBytes": 34765480,
+            "lines": 15604
+          }
+        ]
+      },
+      {
+        "name": "single-8MiB",
+        "baselineMs": 4360.32395,
+        "cacheMs": 1644.9753,
+        "ratio": 0.3862600416491203,
+        "ratioMin": 0.32500693965043215,
+        "ratioMax": 0.4497276804398724,
+        "wins": 6,
+        "baselineBytes": 696535544,
+        "cacheBytes": 285494568,
+        "allocationRatio": 0.4098118255612977,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 4085.4759,
+            "cacheMs": 1837.3516,
+            "ratio": 0.4497276804398724,
+            "baselineBytes": 703908856,
+            "cacheBytes": 292867880,
+            "lines": 133152
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 4493.7422,
+            "cacheMs": 1460.4974,
+            "ratio": 0.32500693965043215,
+            "baselineBytes": 689162232,
+            "cacheBytes": 278121256,
+            "lines": 124830
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 4388.4408,
+            "cacheMs": 1763.1871,
+            "ratio": 0.4017798531086485,
+            "baselineBytes": 703908856,
+            "cacheBytes": 292867880,
+            "lines": 133152
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 4617.4045,
+            "cacheMs": 1526.7635,
+            "ratio": 0.33065405034365086,
+            "baselineBytes": 689162232,
+            "cacheBytes": 278121256,
+            "lines": 124830
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 4332.2071,
+            "cacheMs": 1807.5309,
+            "ratio": 0.4172309537094845,
+            "baselineBytes": 703908856,
+            "cacheBytes": 292867880,
+            "lines": 133152
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 4112.5491,
+            "cacheMs": 1524.6874,
+            "ratio": 0.3707402301895921,
+            "baselineBytes": 689162232,
+            "cacheBytes": 278121256,
+            "lines": 124830
+          }
+        ]
+      }
+    ],
+    "b": [
+      {
+        "name": "json-2000",
+        "baselineMs": 13.359549999999999,
+        "cacheMs": 4.438599999999999,
+        "ratio": 0.33305221240180427,
+        "ratioMin": 0.2753878769744004,
+        "ratioMax": 0.404568028115365,
+        "wins": 6,
+        "baselineBytes": 981268,
+        "cacheBytes": 980788,
+        "allocationRatio": 0.9995079443857887,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 11.7388,
+            "cacheMs": 4.6318,
+            "ratio": 0.39457184720755106,
+            "baselineBytes": 1056504,
+            "cacheBytes": 1056024,
+            "lines": 500
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 11.4009,
+            "cacheMs": 3.7616,
+            "ratio": 0.3299388644756116,
+            "baselineBytes": 906032,
+            "cacheBytes": 905552,
+            "lines": 401
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 14.8637,
+            "cacheMs": 4.5516,
+            "ratio": 0.30622254216648614,
+            "baselineBytes": 1056504,
+            "cacheBytes": 1056024,
+            "lines": 500
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 12.805,
+            "cacheMs": 4.3046,
+            "ratio": 0.3361655603279969,
+            "baselineBytes": 906032,
+            "cacheBytes": 905552,
+            "lines": 401
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 15.7073,
+            "cacheMs": 4.3256,
+            "ratio": 0.2753878769744004,
+            "baselineBytes": 1056504,
+            "cacheBytes": 1056024,
+            "lines": 500
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 13.9141,
+            "cacheMs": 5.6292,
+            "ratio": 0.404568028115365,
+            "baselineBytes": 906032,
+            "cacheBytes": 905552,
+            "lines": 401
+          }
+        ]
+      },
+      {
+        "name": "json-6000",
+        "baselineMs": 35.44365,
+        "cacheMs": 13.325849999999999,
+        "ratio": 0.37006357243575416,
+        "ratioMin": 0.32919428648553667,
+        "ratioMax": 0.4770844020902712,
+        "wins": 6,
+        "baselineBytes": 2949892,
+        "cacheBytes": 2949412,
+        "allocationRatio": 0.9998363108594126,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 33.9064,
+            "cacheMs": 13.7151,
+            "ratio": 0.4044988556732652,
+            "baselineBytes": 3177128,
+            "cacheBytes": 3176648,
+            "lines": 1500
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 33.4282,
+            "cacheMs": 12.0548,
+            "ratio": 0.36061768207680944,
+            "baselineBytes": 2722656,
+            "cacheBytes": 2722176,
+            "lines": 1201
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 36.3846,
+            "cacheMs": 13.8083,
+            "ratio": 0.3795094627946988,
+            "baselineBytes": 3177128,
+            "cacheBytes": 3176648,
+            "lines": 1500
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 34.5027,
+            "cacheMs": 16.4607,
+            "ratio": 0.4770844020902712,
+            "baselineBytes": 2722656,
+            "cacheBytes": 2722176,
+            "lines": 1201
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 36.8912,
+            "cacheMs": 12.9366,
+            "ratio": 0.35066899423168674,
+            "baselineBytes": 3177128,
+            "cacheBytes": 3176648,
+            "lines": 1500
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 39.2683,
+            "cacheMs": 12.9269,
+            "ratio": 0.32919428648553667,
+            "baselineBytes": 2722656,
+            "cacheBytes": 2722176,
+            "lines": 1201
+          }
+        ]
+      },
+      {
+        "name": "single-1MiB",
+        "baselineMs": 506.2809,
+        "cacheMs": 181.47745,
+        "ratio": 0.3561067325374825,
+        "ratioMin": 0.32978233840518123,
+        "ratioMax": 0.4093232684461644,
+        "wins": 6,
+        "baselineBytes": 86019140,
+        "cacheBytes": 35686964,
+        "allocationRatio": 0.4148052082925,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 519.7504,
+            "cacheMs": 174.6507,
+            "ratio": 0.33602802422085676,
+            "baselineBytes": 86940624,
+            "cacheBytes": 36608448,
+            "lines": 16644
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 546.5135,
+            "cacheMs": 180.2305,
+            "ratio": 0.32978233840518123,
+            "baselineBytes": 85097656,
+            "cacheBytes": 34765480,
+            "lines": 15604
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 472.9766,
+            "cacheMs": 184.3255,
+            "ratio": 0.3897137828805907,
+            "baselineBytes": 86940624,
+            "cacheBytes": 36608448,
+            "lines": 16644
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 484.3081,
+            "cacheMs": 165.3592,
+            "ratio": 0.34143389301149407,
+            "baselineBytes": 85097656,
+            "cacheBytes": 34765480,
+            "lines": 15604
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 540.7181,
+            "cacheMs": 221.3285,
+            "ratio": 0.4093232684461644,
+            "baselineBytes": 86940624,
+            "cacheBytes": 36608448,
+            "lines": 16644
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 492.8114,
+            "cacheMs": 182.7244,
+            "ratio": 0.37077957206347095,
+            "baselineBytes": 85097656,
+            "cacheBytes": 34765480,
+            "lines": 15604
+          }
+        ]
+      },
+      {
+        "name": "single-8MiB",
+        "baselineMs": 4035.6257,
+        "cacheMs": 1621.6029,
+        "ratio": 0.4087869916592961,
+        "ratioMin": 0.3730662410870498,
+        "ratioMax": 0.44799767068123736,
+        "wins": 6,
+        "baselineBytes": 696535544,
+        "cacheBytes": 285494568,
+        "allocationRatio": 0.4098118255612977,
+        "pairs": [
+          {
+            "pair": 1,
+            "width": 512,
+            "baselineMs": 3962.9774,
+            "cacheMs": 1662.7849,
+            "ratio": 0.41957970792364346,
+            "baselineBytes": 703908856,
+            "cacheBytes": 292867880,
+            "lines": 133152
+          },
+          {
+            "pair": 2,
+            "width": 544,
+            "baselineMs": 4059.7809,
+            "cacheMs": 1514.5672,
+            "ratio": 0.3730662410870498,
+            "baselineBytes": 689162232,
+            "cacheBytes": 278121256,
+            "lines": 124830
+          },
+          {
+            "pair": 3,
+            "width": 512,
+            "baselineMs": 4098.0222,
+            "cacheMs": 1835.9044,
+            "ratio": 0.44799767068123736,
+            "baselineBytes": 703908856,
+            "cacheBytes": 292867880,
+            "lines": 133152
+          },
+          {
+            "pair": 4,
+            "width": 544,
+            "baselineMs": 3970.9639,
+            "cacheMs": 1580.4209,
+            "ratio": 0.3979942753949488,
+            "baselineBytes": 689162232,
+            "cacheBytes": 278121256,
+            "lines": 124830
+          },
+          {
+            "pair": 5,
+            "width": 512,
+            "baselineMs": 4011.4705,
+            "cacheMs": 1703.7874,
+            "ratio": 0.4247288868259158,
+            "baselineBytes": 703908856,
+            "cacheBytes": 292867880,
+            "lines": 133152
+          },
+          {
+            "pair": 6,
+            "width": 544,
+            "baselineMs": 4148.211,
+            "cacheMs": 1559.3216,
+            "ratio": 0.3759021901248514,
+            "baselineBytes": 689162232,
+            "cacheBytes": 278121256,
+            "lines": 124830
+          }
+        ]
+      }
+    ]
+  },
+  "editor": {
+    "a": [
+      {
+        "name": "json-2000",
+        "operation": "first-layout",
+        "ms": 14.2636,
+        "bytes": 2025776,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 68341760,
+        "cumulativePeakWorkingSetBytes": 97845248
+      },
+      {
+        "name": "json-2000",
+        "operation": "scroll-within",
+        "ms": 0.0948,
+        "bytes": 24080,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 64471040,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-2000",
+        "operation": "return",
+        "ms": 0.0757,
+        "bytes": 23912,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 62156800,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-2000",
+        "operation": "resize",
+        "ms": 11.5375,
+        "bytes": 879200,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 58150912,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-2000",
+        "operation": "local-edit",
+        "ms": 16.9277,
+        "bytes": 2220928,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 56246272,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-2000",
+        "operation": "undo",
+        "ms": 11.292,
+        "bytes": 2222400,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 58515456,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-2000",
+        "operation": "redo",
+        "ms": 11.5022,
+        "bytes": 2227432,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 60395520,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-2000",
+        "operation": "font-size",
+        "ms": 15.928,
+        "bytes": 2314520,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 62603264,
+        "cumulativePeakWorkingSetBytes": 97861632
+      },
+      {
+        "name": "json-6000",
+        "operation": "first-layout",
+        "ms": 35.7466,
+        "bytes": 3405056,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 72392704,
+        "cumulativePeakWorkingSetBytes": 102391808
+      },
+      {
+        "name": "json-6000",
+        "operation": "scroll-within",
+        "ms": 0.1219,
+        "bytes": 49744,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 72261632,
+        "cumulativePeakWorkingSetBytes": 102391808
+      },
+      {
+        "name": "json-6000",
+        "operation": "return",
+        "ms": 0.1097,
+        "bytes": 49512,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 71454720,
+        "cumulativePeakWorkingSetBytes": 102391808
+      },
+      {
+        "name": "json-6000",
+        "operation": "resize",
+        "ms": 32.8724,
+        "bytes": 2582808,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 68907008,
+        "cumulativePeakWorkingSetBytes": 102391808
+      },
+      {
+        "name": "json-6000",
+        "operation": "local-edit",
+        "ms": 35.4716,
+        "bytes": 2635528,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 71086080,
+        "cumulativePeakWorkingSetBytes": 102391808
+      },
+      {
+        "name": "json-6000",
+        "operation": "undo",
+        "ms": 36.656,
+        "bytes": 7878224,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 79040512,
+        "cumulativePeakWorkingSetBytes": 105918464
+      },
+      {
+        "name": "json-6000",
+        "operation": "redo",
+        "ms": 34.1547,
+        "bytes": 7879912,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 86999040,
+        "cumulativePeakWorkingSetBytes": 111947776
+      },
+      {
+        "name": "json-6000",
+        "operation": "font-size",
+        "ms": 35.4079,
+        "bytes": 8199144,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 95113216,
+        "cumulativePeakWorkingSetBytes": 118128640
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "first-layout",
+        "ms": 453.6801,
+        "bytes": 85450480,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 357892096,
+        "cumulativePeakWorkingSetBytes": 380624896
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "scroll-within",
+        "ms": 1.0745,
+        "bytes": 455312,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 316215296,
+        "cumulativePeakWorkingSetBytes": 380624896
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "return",
+        "ms": 1.8687,
+        "bytes": 454952,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 315789312,
+        "cumulativePeakWorkingSetBytes": 380624896
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "resize",
+        "ms": 447.6104,
+        "bytes": 82373104,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 358297600,
+        "cumulativePeakWorkingSetBytes": 380624896
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "local-edit",
+        "ms": 452.7403,
+        "bytes": 126833424,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 429588480,
+        "cumulativePeakWorkingSetBytes": 436080640
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "undo",
+        "ms": 445.0651,
+        "bytes": 125784896,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 503111680,
+        "cumulativePeakWorkingSetBytes": 510025728
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "redo",
+        "ms": 451.7042,
+        "bytes": 126835200,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 579239936,
+        "cumulativePeakWorkingSetBytes": 583270400
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "font-size",
+        "ms": 504.3713,
+        "bytes": 129737800,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 654753792,
+        "cumulativePeakWorkingSetBytes": 658923520
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "first-layout",
+        "ms": 2.4016,
+        "bytes": 706776,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 628961280,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "scroll-within",
+        "ms": 0.5011,
+        "bytes": 94496,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629133312,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "return",
+        "ms": 0.599,
+        "bytes": 93216,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629305344,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "resize",
+        "ms": 1.5627,
+        "bytes": 266216,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629673984,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "local-edit",
+        "ms": 0.5241,
+        "bytes": 52376,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629780480,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "undo",
+        "ms": 0.461,
+        "bytes": 51328,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629886976,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "redo",
+        "ms": 0.4505,
+        "bytes": 53048,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629993472,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "font-size",
+        "ms": 2.3425,
+        "bytes": 238392,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 19,
+        "privateBytes": 630296576,
+        "cumulativePeakWorkingSetBytes": 669138944
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "first-layout",
+        "ms": 3988.5188,
+        "bytes": 688698544,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2466713600,
+        "cumulativePeakWorkingSetBytes": 2578771968
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "scroll-within",
+        "ms": 30.7896,
+        "bytes": 3562448,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2450944000,
+        "cumulativePeakWorkingSetBytes": 2578771968
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "return",
+        "ms": 29.3087,
+        "bytes": 3561832,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2251300864,
+        "cumulativePeakWorkingSetBytes": 2578771968
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "resize",
+        "ms": 4084.9204,
+        "bytes": 667214248,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2690310144,
+        "cumulativePeakWorkingSetBytes": 2578771968
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "local-edit",
+        "ms": 4195.4098,
+        "bytes": 1005984584,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 3291082752,
+        "cumulativePeakWorkingSetBytes": 3129491456
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "undo",
+        "ms": 4132.9855,
+        "bytes": 1005985168,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 3914416128,
+        "cumulativePeakWorkingSetBytes": 3726192640
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "redo",
+        "ms": 4321.8969,
+        "bytes": 1005986896,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 4452839424,
+        "cumulativePeakWorkingSetBytes": 4283920384
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "font-size",
+        "ms": 4279.065,
+        "bytes": 1037750664,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 5052571648,
+        "cumulativePeakWorkingSetBytes": 4868661248
+      }
+    ],
+    "b": [
+      {
+        "name": "json-2000",
+        "operation": "first-layout",
+        "ms": 19.738,
+        "bytes": 2025776,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 70316032,
+        "cumulativePeakWorkingSetBytes": 99254272
+      },
+      {
+        "name": "json-2000",
+        "operation": "scroll-within",
+        "ms": 0.1301,
+        "bytes": 24080,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 58978304,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-2000",
+        "operation": "return",
+        "ms": 0.1325,
+        "bytes": 23912,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 59084800,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-2000",
+        "operation": "resize",
+        "ms": 15.2875,
+        "bytes": 879200,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 55996416,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-2000",
+        "operation": "local-edit",
+        "ms": 12.1191,
+        "bytes": 2220928,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 58138624,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-2000",
+        "operation": "undo",
+        "ms": 11.9321,
+        "bytes": 2222400,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 60407808,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-2000",
+        "operation": "redo",
+        "ms": 11.8425,
+        "bytes": 2227432,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 62287872,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-2000",
+        "operation": "font-size",
+        "ms": 15.1874,
+        "bytes": 2314520,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 64495616,
+        "cumulativePeakWorkingSetBytes": 99270656
+      },
+      {
+        "name": "json-6000",
+        "operation": "first-layout",
+        "ms": 36.9439,
+        "bytes": 3405056,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 74366976,
+        "cumulativePeakWorkingSetBytes": 103702528
+      },
+      {
+        "name": "json-6000",
+        "operation": "scroll-within",
+        "ms": 0.1678,
+        "bytes": 49744,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 74235904,
+        "cumulativePeakWorkingSetBytes": 103702528
+      },
+      {
+        "name": "json-6000",
+        "operation": "return",
+        "ms": 0.1187,
+        "bytes": 49512,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 73428992,
+        "cumulativePeakWorkingSetBytes": 103702528
+      },
+      {
+        "name": "json-6000",
+        "operation": "resize",
+        "ms": 35.772,
+        "bytes": 2582808,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 70803456,
+        "cumulativePeakWorkingSetBytes": 103702528
+      },
+      {
+        "name": "json-6000",
+        "operation": "local-edit",
+        "ms": 37.6212,
+        "bytes": 2635528,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 72982528,
+        "cumulativePeakWorkingSetBytes": 103702528
+      },
+      {
+        "name": "json-6000",
+        "operation": "undo",
+        "ms": 35.1566,
+        "bytes": 7878224,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 80936960,
+        "cumulativePeakWorkingSetBytes": 107331584
+      },
+      {
+        "name": "json-6000",
+        "operation": "redo",
+        "ms": 35.6527,
+        "bytes": 7879912,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 88895488,
+        "cumulativePeakWorkingSetBytes": 113360896
+      },
+      {
+        "name": "json-6000",
+        "operation": "font-size",
+        "ms": 36.971,
+        "bytes": 8199144,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 97009664,
+        "cumulativePeakWorkingSetBytes": 119541760
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "first-layout",
+        "ms": 521.2685,
+        "bytes": 85450480,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 358158336,
+        "cumulativePeakWorkingSetBytes": 381218816
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "scroll-within",
+        "ms": 3.2296,
+        "bytes": 455312,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 316485632,
+        "cumulativePeakWorkingSetBytes": 381218816
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "return",
+        "ms": 3.485,
+        "bytes": 454952,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 316059648,
+        "cumulativePeakWorkingSetBytes": 381218816
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "resize",
+        "ms": 499.089,
+        "bytes": 82373104,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 358518784,
+        "cumulativePeakWorkingSetBytes": 381218816
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "local-edit",
+        "ms": 519.0353,
+        "bytes": 126833424,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 429809664,
+        "cumulativePeakWorkingSetBytes": 436363264
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "undo",
+        "ms": 536.9447,
+        "bytes": 125784896,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 503332864,
+        "cumulativePeakWorkingSetBytes": 510234624
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "redo",
+        "ms": 499.8809,
+        "bytes": 126835200,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 579465216,
+        "cumulativePeakWorkingSetBytes": 583491584
+      },
+      {
+        "name": "single-1MiB",
+        "operation": "font-size",
+        "ms": 536.5727,
+        "bytes": 129737800,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 654974976,
+        "cumulativePeakWorkingSetBytes": 659140608
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "first-layout",
+        "ms": 3.4676,
+        "bytes": 706776,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629198848,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "scroll-within",
+        "ms": 0.5695,
+        "bytes": 94496,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629374976,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "return",
+        "ms": 0.7027,
+        "bytes": 93216,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629551104,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "resize",
+        "ms": 1.1029,
+        "bytes": 266216,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 629911552,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "local-edit",
+        "ms": 0.4611,
+        "bytes": 52376,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 630018048,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "undo",
+        "ms": 0.5048,
+        "bytes": 51328,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 630124544,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "redo",
+        "ms": 0.4901,
+        "bytes": 53048,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 22,
+        "privateBytes": 630231040,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "multiline-1MiB",
+        "operation": "font-size",
+        "ms": 2.4269,
+        "bytes": 238392,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 19,
+        "privateBytes": 630534144,
+        "cumulativePeakWorkingSetBytes": 669360128
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "first-layout",
+        "ms": 4114.3368,
+        "bytes": 688698544,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2454024192,
+        "cumulativePeakWorkingSetBytes": 2574618624
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "scroll-within",
+        "ms": 31.0927,
+        "bytes": 3562448,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2442014720,
+        "cumulativePeakWorkingSetBytes": 2574618624
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "return",
+        "ms": 33.6285,
+        "bytes": 3561832,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2242371584,
+        "cumulativePeakWorkingSetBytes": 2574618624
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "resize",
+        "ms": 4349.3978,
+        "bytes": 667214248,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 2669084672,
+        "cumulativePeakWorkingSetBytes": 2574618624
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "local-edit",
+        "ms": 4441.8226,
+        "bytes": 1005984584,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 3274096640,
+        "cumulativePeakWorkingSetBytes": 3112607744
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "undo",
+        "ms": 4366.7665,
+        "bytes": 1005985168,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 3897430016,
+        "cumulativePeakWorkingSetBytes": 3708936192
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "redo",
+        "ms": 4226.6405,
+        "bytes": 1005986896,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 4435808256,
+        "cumulativePeakWorkingSetBytes": 4262981632
+      },
+      {
+        "name": "single-8MiB",
+        "operation": "font-size",
+        "ms": 4139.5307,
+        "bytes": 1037751352,
+        "visualEvents": 1,
+        "visibleLogicalVisualLines": 1,
+        "privateBytes": 5035577344,
+        "cumulativePeakWorkingSetBytes": 4851769344
+      }
+    ]
+  },
+  "traceCounts": [
+    {
+      "name": "json-2000",
+      "operation": "first-layout",
+      "calls": 1,
+      "shapedUtf16": 28001,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "scroll-within",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "return",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "resize",
+      "calls": 1,
+      "shapedUtf16": 28001,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "local-edit",
+      "calls": 1,
+      "shapedUtf16": 28002,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "undo",
+      "calls": 1,
+      "shapedUtf16": 28001,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "redo",
+      "calls": 1,
+      "shapedUtf16": 28002,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-2000",
+      "operation": "font-size",
+      "calls": 2,
+      "shapedUtf16": 28003,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "first-layout",
+      "calls": 1,
+      "shapedUtf16": 84001,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "scroll-within",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "return",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "resize",
+      "calls": 1,
+      "shapedUtf16": 84001,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "local-edit",
+      "calls": 1,
+      "shapedUtf16": 84002,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "undo",
+      "calls": 1,
+      "shapedUtf16": 84001,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "redo",
+      "calls": 1,
+      "shapedUtf16": 84002,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "json-6000",
+      "operation": "font-size",
+      "calls": 2,
+      "shapedUtf16": 84003,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "first-layout",
+      "calls": 1,
+      "shapedUtf16": 1048572,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "scroll-within",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "return",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "resize",
+      "calls": 1,
+      "shapedUtf16": 1048572,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "local-edit",
+      "calls": 1,
+      "shapedUtf16": 1048573,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "undo",
+      "calls": 1,
+      "shapedUtf16": 1048572,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "redo",
+      "calls": 1,
+      "shapedUtf16": 1048573,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-1MiB",
+      "operation": "font-size",
+      "calls": 2,
+      "shapedUtf16": 1048574,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "first-layout",
+      "calls": 22,
+      "shapedUtf16": 924,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "scroll-within",
+      "calls": 6,
+      "shapedUtf16": 252,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "return",
+      "calls": 6,
+      "shapedUtf16": 252,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "resize",
+      "calls": 22,
+      "shapedUtf16": 924,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "local-edit",
+      "calls": 1,
+      "shapedUtf16": 43,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "undo",
+      "calls": 1,
+      "shapedUtf16": 42,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "redo",
+      "calls": 1,
+      "shapedUtf16": 43,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 22
+    },
+    {
+      "name": "multiline-1MiB",
+      "operation": "font-size",
+      "calls": 20,
+      "shapedUtf16": 800,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 19
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "first-layout",
+      "calls": 1,
+      "shapedUtf16": 8388576,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "scroll-within",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "return",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "resize",
+      "calls": 1,
+      "shapedUtf16": 8388576,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "local-edit",
+      "calls": 1,
+      "shapedUtf16": 8388577,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "undo",
+      "calls": 1,
+      "shapedUtf16": 8388576,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "redo",
+      "calls": 1,
+      "shapedUtf16": 8388577,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    },
+    {
+      "name": "single-8MiB",
+      "operation": "font-size",
+      "calls": 2,
+      "shapedUtf16": 8388578,
+      "visualEvents": 1,
+      "visibleLogicalVisualLines": 1
+    }
+  ],
+  "method": {
+    "pairsPerSeries": 6,
+    "ratio": "cache/baseline; median inside pairs",
+    "timingBuild": "plain; uninstrumented",
+    "countsBuild": "trace; excluded from timing summary"
+  },
+  "traceComponentCounts": [
+    {
+      "name": "json-2000",
+      "variant": "baseline",
+      "calls": 1,
+      "shapedUtf16": 28001,
+      "sourceReads": 2
+    },
+    {
+      "name": "json-2000",
+      "variant": "cache",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "sourceReads": 0
+    },
+    {
+      "name": "json-6000",
+      "variant": "baseline",
+      "calls": 1,
+      "shapedUtf16": 84001,
+      "sourceReads": 2
+    },
+    {
+      "name": "json-6000",
+      "variant": "cache",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "sourceReads": 0
+    },
+    {
+      "name": "single-1MiB",
+      "variant": "baseline",
+      "calls": 1,
+      "shapedUtf16": 1048572,
+      "sourceReads": 2
+    },
+    {
+      "name": "single-1MiB",
+      "variant": "cache",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "sourceReads": 0
+    },
+    {
+      "name": "single-8MiB",
+      "variant": "baseline",
+      "calls": 1,
+      "shapedUtf16": 8388576,
+      "sourceReads": 2
+    },
+    {
+      "name": "single-8MiB",
+      "variant": "cache",
+      "calls": 0,
+      "shapedUtf16": 0,
+      "sourceReads": 0
+    }
+  ]
+}

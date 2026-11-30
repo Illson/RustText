@@ -183,18 +183,23 @@ internal static class BufferExperiments
         Console.WriteLine(FormattableString.Invariant($"open-process\t{(adapt?"open-and-adapt":"open-index")}\t{variant}\t{size}\t{(lines?"lines":"single")}\t{elapsed:F6}\t{allocated}\t{process.PrivateMemorySize64}\t{process.PeakWorkingSet64}\t{buffer.OwnedPayloadBytes}\t{buffer.Structure.Nodes}\t{buffer.Structure.Height}\t{sampler.PrivateBytes}\t{sampler.WorkingSetBytes}\t{sampler.Samples}"));
         Require(Digest(buffer)==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))),"open digest");GC.KeepAlive(buffer);GC.KeepAlive(document);
     }
-    internal static void Retention(string variant, int size)
+    internal static void Retention(string variant, int size,string fixtureKind="repeated")
     {
+        if(fixtureKind is not("repeated" or "unique"))throw new ArgumentException("retention fixture must be repeated or unique");
         var buffer=Factories.Single(x=>x.Name==variant).Create(Fixture(size,true));
         var inserted=new string('X',1024);var at=buffer.Length/2;
-        for(var i=0;i<5000;i++){buffer.Replace(at,0,inserted);buffer.Replace(at,inserted.Length,"");}
+        for(var i=0;i<5000;i++)
+        {
+            if(fixtureKind=="unique")inserted=i.ToString("D8",System.Globalization.CultureInfo.InvariantCulture)+new string('X',1016);
+            buffer.Replace(at,0,inserted);buffer.Replace(at,inserted.Length,"");
+        }
         Report("history-kept");buffer.ClearHistory();Report("history-cleared");
         if(buffer is PieceTreeBuffer piece){piece.CompactAfterDiscardingHistory();Report("compacted");}
         GC.KeepAlive(buffer);
         void Report(string phase)
         {
             GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();using var process=Process.GetCurrentProcess();process.Refresh();
-            Console.WriteLine($"retention\t{variant}\t{size}\t{phase}\tgc-live={GC.GetTotalMemory(false)}\tprivate={process.PrivateMemorySize64}\tws={process.WorkingSet64}\towned-current-payload={buffer.OwnedPayloadBytes}\tnodes={buffer.Structure.Nodes}\theight={buffer.Structure.Height}\tpieces={buffer.Structure.Pieces}");
+            Console.WriteLine($"retention\t{fixtureKind}\t{variant}\t{size}\t{phase}\twhole-process-gc-live={GC.GetTotalMemory(false)}\tprivate={process.PrivateMemorySize64}\tws={process.WorkingSet64}\tpayload-counter={buffer.OwnedPayloadBytes}\tnodes={buffer.Structure.Nodes}\theight={buffer.Structure.Height}\tpieces={buffer.Structure.Pieces}");
         }
     }
     internal static void Arena(string sizes,int pairs)

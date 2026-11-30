@@ -1,0 +1,12 @@
+[
+  {
+    "source": "docs/performance-runs/2026-11-29-startup-response.json",
+    "sha256RawWorkingTreeBytes": "70772dbdea646ac519f6f7299a3c75ac8ef2048ff05f4dcbfc31f5ed7b5fd156",
+    "sha256Utf8Lf": "2c86fa5480c94c850101673a6b5225c6442225476a251a0978e5e1a608e4e7fd"
+  },
+  {
+    "source": "docs/performance-runs/2026-11-28-sublime-text.json",
+    "sha256RawWorkingTreeBytes": "306d17e5a01418e31e1c7bebe623493cec8e484c105b33c8d79d069bb17fb9ae",
+    "sha256Utf8Lf": "d8f7c3683e56af2a017246d73b85616a6912750289de41d88f65317022191807"
+  }
+]

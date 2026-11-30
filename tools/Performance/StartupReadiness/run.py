@@ -134,7 +134,8 @@ class Windows:
             if owner.value == pid and self.u.IsWindowVisible(hwnd):
                 result.append(hwnd)
             return True
-        if not self.u.EnumDesktopWindows(desktop, visit, 0):
+        c.set_last_error(0)
+        if not self.u.EnumDesktopWindows(desktop, visit, 0) and c.get_last_error():
             raise c.WinError(c.get_last_error())
         return result
 

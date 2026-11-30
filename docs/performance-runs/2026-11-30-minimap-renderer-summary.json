@@ -1,0 +1,576 @@
+[
+  {
+    "scenario": "minimap-positions-invalidated-json-2000",
+    "pairs": 12,
+    "baselineMedianMs": 5.18825,
+    "candidateMedianMs": 5.08755,
+    "baselineMinMs": 5.0835,
+    "baselineMaxMs": 5.4898,
+    "candidateMinMs": 5.0179,
+    "candidateMaxMs": 5.7659,
+    "pairedCandidateBaselineMedian": 0.9877165379958575,
+    "pairedRatioMin": 0.9150060111479471,
+    "pairedRatioMax": 1.0952209094708052,
+    "baselineMedianBytes": 376504.0,
+    "candidateMedianBytes": 393072.0,
+    "candidateCacheBuilds": [
+      1
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 5.1716,
+        "candidateMs": 5.03235,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.9877165379958575,
+        "pairedRatioMin": 0.9150060111479471,
+        "pairedRatioMax": 1.0952209094708052
+      },
+      {
+        "series": 2,
+        "baselineMs": 5.18825,
+        "candidateMs": 5.1162,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.988750591358122,
+        "pairedRatioMin": 0.9634321360913909,
+        "pairedRatioMax": 1.0143191518656203
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-positions-invalidated-json-6000",
+    "pairs": 12,
+    "baselineMedianMs": 37.6402,
+    "candidateMedianMs": 38.5235,
+    "baselineMinMs": 33.6466,
+    "baselineMaxMs": 46.7701,
+    "candidateMinMs": 37.7145,
+    "candidateMaxMs": 40.1098,
+    "pairedCandidateBaselineMedian": 1.0303552305416273,
+    "pairedRatioMin": 0.8100538591963669,
+    "pairedRatioMax": 1.1470936142136203,
+    "baselineMedianBytes": 932288.0,
+    "candidateMedianBytes": 980856.0,
+    "candidateCacheBuilds": [
+      1
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 37.278400000000005,
+        "candidateMs": 38.5235,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 1.0290917319569188,
+        "pairedRatioMin": 1.0129577185653416,
+        "pairedRatioMax": 1.0672263913885023
+      },
+      {
+        "series": 2,
+        "baselineMs": 37.97765,
+        "candidateMs": 38.436949999999996,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 1.0324047521741933,
+        "pairedRatioMin": 0.8100538591963669,
+        "pairedRatioMax": 1.1470936142136203
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-positions-scroll-json-2000",
+    "pairs": 12,
+    "baselineMedianMs": 1.0744799999999999,
+    "candidateMedianMs": 0.8504225000000001,
+    "baselineMinMs": 1.05738,
+    "baselineMaxMs": 1.14291,
+    "candidateMinMs": 0.84122,
+    "candidateMaxMs": 0.894315,
+    "pairedCandidateBaselineMedian": 0.7917519911326018,
+    "pairedRatioMin": 0.7621116273372356,
+    "pairedRatioMax": 0.8144366443547822,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 1.0760399999999999,
+        "candidateMs": 0.86416,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7886234788626276,
+        "pairedRatioMin": 0.7621116273372356,
+        "pairedRatioMax": 0.8144366443547822
+      },
+      {
+        "series": 2,
+        "baselineMs": 1.069515,
+        "candidateMs": 0.847835,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7949822676599089,
+        "pairedRatioMin": 0.7821969346817282,
+        "pairedRatioMax": 0.7965771780525648
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-positions-scroll-json-6000",
+    "pairs": 12,
+    "baselineMedianMs": 3.353335,
+    "candidateMedianMs": 2.6546875,
+    "baselineMinMs": 3.160165,
+    "baselineMaxMs": 4.095515,
+    "candidateMinMs": 2.49878,
+    "candidateMaxMs": 3.1925,
+    "pairedCandidateBaselineMedian": 0.7888953743340603,
+    "pairedRatioMin": 0.6769679508063202,
+    "pairedRatioMax": 0.9967249351387298,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 3.189695,
+        "candidateMs": 2.5947675,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7942624780196317,
+        "pairedRatioMin": 0.7398293777895603,
+        "pairedRatioMax": 0.8606749887899056
+      },
+      {
+        "series": 2,
+        "baselineMs": 3.5349425,
+        "candidateMs": 2.8312725,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7832714154954304,
+        "pairedRatioMin": 0.6769679508063202,
+        "pairedRatioMax": 0.9967249351387298
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-positions-warm-json-2000",
+    "pairs": 12,
+    "baselineMedianMs": 1.0703,
+    "candidateMedianMs": 0.855595,
+    "baselineMinMs": 1.059235,
+    "baselineMaxMs": 1.24413,
+    "candidateMinMs": 0.840395,
+    "candidateMaxMs": 0.87445,
+    "pairedCandidateBaselineMedian": 0.7970142292546862,
+    "pairedRatioMin": 0.6932032826151607,
+    "pairedRatioMax": 0.8255486270752005,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 1.0805475,
+        "candidateMs": 0.8523275,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7817177750084039,
+        "pairedRatioMin": 0.6932032826151607,
+        "pairedRatioMax": 0.801844980416409
+      },
+      {
+        "series": 2,
+        "baselineMs": 1.0681375,
+        "candidateMs": 0.8568825,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7996269722639162,
+        "pairedRatioMin": 0.7698662092624358,
+        "pairedRatioMax": 0.8255486270752005
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-positions-warm-json-6000",
+    "pairs": 12,
+    "baselineMedianMs": 3.2191975,
+    "candidateMedianMs": 2.5354275,
+    "baselineMinMs": 3.17062,
+    "baselineMaxMs": 3.60358,
+    "candidateMinMs": 2.47948,
+    "candidateMaxMs": 2.72268,
+    "pairedCandidateBaselineMedian": 0.7847862394825433,
+    "pairedRatioMin": 0.6919628522220693,
+    "pairedRatioMax": 0.8499238318807282,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 3.2175374999999997,
+        "candidateMs": 2.5354275,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.7920958810378746,
+        "pairedRatioMin": 0.7587812827518523,
+        "pairedRatioMax": 0.8499238318807282
+      },
+      {
+        "series": 2,
+        "baselineMs": 3.2232825,
+        "candidateMs": 2.54036,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.771519396171862,
+        "pairedRatioMin": 0.6919628522220693,
+        "pairedRatioMax": 0.8158514738442324
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-scroll-json-2000",
+    "pairs": 12,
+    "baselineMedianMs": 1.072665,
+    "candidateMedianMs": 0.040395,
+    "baselineMinMs": 1.06294,
+    "baselineMaxMs": 1.22375,
+    "candidateMinMs": 0.039845,
+    "candidateMaxMs": 0.05053,
+    "pairedCandidateBaselineMedian": 0.03755083071616778,
+    "pairedRatioMin": 0.03321756894790603,
+    "pairedRatioMax": 0.047142570590238415,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 1.07508,
+        "candidateMs": 0.040162500000000004,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.03736049998631177,
+        "pairedRatioMin": 0.03695151186352655,
+        "pairedRatioMax": 0.047142570590238415
+      },
+      {
+        "series": 2,
+        "baselineMs": 1.0719750000000001,
+        "candidateMs": 0.0406275,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.03775299624015335,
+        "pairedRatioMin": 0.03321756894790603,
+        "pairedRatioMax": 0.04030171304506511
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-scroll-json-6000",
+    "pairs": 12,
+    "baselineMedianMs": 3.2706299999999997,
+    "candidateMedianMs": 0.043567499999999995,
+    "baselineMinMs": 3.189135,
+    "baselineMaxMs": 3.788685,
+    "candidateMinMs": 0.0423,
+    "candidateMaxMs": 0.044475,
+    "pairedCandidateBaselineMedian": 0.013365735966387071,
+    "pairedRatioMin": 0.011447243568678841,
+    "pairedRatioMax": 0.013945787807665717,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 3.2336074999999997,
+        "candidateMs": 0.0429825,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.013365735966387071,
+        "pairedRatioMin": 0.0122932774953101,
+        "pairedRatioMax": 0.013629583030990055
+      },
+      {
+        "series": 2,
+        "baselineMs": 3.3328550000000003,
+        "candidateMs": 0.04381,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.01317583804953181,
+        "pairedRatioMin": 0.011447243568678841,
+        "pairedRatioMax": 0.013945787807665717
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-search-invalidated-json-2000",
+    "pairs": 12,
+    "baselineMedianMs": 5.133100000000001,
+    "candidateMedianMs": 5.26595,
+    "baselineMinMs": 5.0504,
+    "baselineMaxMs": 5.6435,
+    "candidateMinMs": 5.1016,
+    "candidateMaxMs": 6.0447,
+    "pairedCandidateBaselineMedian": 1.0298569337019485,
+    "pairedRatioMin": 0.966193822086703,
+    "pairedRatioMax": 1.1624646627819764,
+    "baselineMedianBytes": 376504.0,
+    "candidateMedianBytes": 381576.0,
+    "candidateCacheBuilds": [
+      1
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 5.15795,
+        "candidateMs": 5.23975,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 1.0204436128328653,
+        "pairedRatioMin": 0.966193822086703,
+        "pairedRatioMax": 1.1465614870933727
+      },
+      {
+        "series": 2,
+        "baselineMs": 5.0974,
+        "candidateMs": 5.31095,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 1.0298569337019485,
+        "pairedRatioMin": 0.9779923806148666,
+        "pairedRatioMax": 1.1624646627819764
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-search-invalidated-json-6000",
+    "pairs": 12,
+    "baselineMedianMs": 37.1162,
+    "candidateMedianMs": 36.819,
+    "baselineMinMs": 35.4653,
+    "baselineMaxMs": 39.2648,
+    "candidateMinMs": 33.6047,
+    "candidateMaxMs": 42.202,
+    "pairedCandidateBaselineMedian": 0.9752359810283391,
+    "pairedRatioMin": 0.9052741350991996,
+    "pairedRatioMax": 1.1140559746999847,
+    "baselineMedianBytes": 932288.0,
+    "candidateMedianBytes": 937360.0,
+    "candidateCacheBuilds": [
+      1
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 36.670649999999995,
+        "candidateMs": 35.84855,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.9812833158857435,
+        "pairedRatioMin": 0.9052741350991996,
+        "pairedRatioMax": 1.0403755124783878
+      },
+      {
+        "series": 2,
+        "baselineMs": 37.82955,
+        "candidateMs": 37.1869,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.9752359810283391,
+        "pairedRatioMin": 0.9239710199403351,
+        "pairedRatioMax": 1.1140559746999847
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-warm-json-2000",
+    "pairs": 12,
+    "baselineMedianMs": 1.0873175000000002,
+    "candidateMedianMs": 0.04027,
+    "baselineMinMs": 1.07234,
+    "baselineMaxMs": 1.27143,
+    "candidateMinMs": 0.04015,
+    "candidateMaxMs": 0.046335,
+    "pairedCandidateBaselineMedian": 0.037271461608046286,
+    "pairedRatioMin": 0.0316808632799289,
+    "pairedRatioMax": 0.04251873127446077,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 1.1019375,
+        "candidateMs": 0.0404575,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.03683418008543629,
+        "pairedRatioMin": 0.0316808632799289,
+        "pairedRatioMax": 0.04251873127446077
+      },
+      {
+        "series": 2,
+        "baselineMs": 1.0810625,
+        "candidateMs": 0.0402175,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.03730919277410959,
+        "pairedRatioMin": 0.035507086405580826,
+        "pairedRatioMax": 0.03842821325860924
+      }
+    ]
+  },
+  {
+    "scenario": "minimap-warm-json-6000",
+    "pairs": 12,
+    "baselineMedianMs": 3.2106475,
+    "candidateMedianMs": 0.0430425,
+    "baselineMinMs": 3.15305,
+    "baselineMaxMs": 3.565935,
+    "candidateMinMs": 0.04244,
+    "candidateMaxMs": 0.047365,
+    "pairedCandidateBaselineMedian": 0.01346859033605305,
+    "pairedRatioMin": 0.012233818058938258,
+    "pairedRatioMax": 0.01469169615965607,
+    "baselineMedianBytes": 864.0,
+    "candidateMedianBytes": 992.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 3.2357250000000004,
+        "candidateMs": 0.0429725,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.013358641112097627,
+        "pairedRatioMin": 0.01288881070198309,
+        "pairedRatioMax": 0.01469169615965607
+      },
+      {
+        "series": 2,
+        "baselineMs": 3.1744275,
+        "candidateMs": 0.0430425,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.013511343916963514,
+        "pairedRatioMin": 0.012233818058938258,
+        "pairedRatioMax": 0.01425240308522608
+      }
+    ]
+  },
+  {
+    "scenario": "readonly-ascii",
+    "pairs": 12,
+    "baselineMedianMs": 0.28586350000000005,
+    "candidateMedianMs": 0.2683415,
+    "baselineMinMs": 0.275463,
+    "baselineMaxMs": 0.407367,
+    "candidateMinMs": 0.257723,
+    "candidateMaxMs": 0.418057,
+    "pairedCandidateBaselineMedian": 0.9455186074664886,
+    "pairedRatioMin": 0.6523527924451417,
+    "pairedRatioMax": 1.2741872068321258,
+    "baselineMedianBytes": 6712.0,
+    "candidateMedianBytes": 4896.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 0.2837415,
+        "candidateMs": 0.26702349999999997,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.9455186074664886,
+        "pairedRatioMin": 0.9212704637345599,
+        "pairedRatioMax": 1.1247790738776953
+      },
+      {
+        "series": 2,
+        "baselineMs": 0.2980635,
+        "candidateMs": 0.26914499999999997,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.9431044316264856,
+        "pairedRatioMin": 0.6523527924451417,
+        "pairedRatioMax": 1.2741872068321258
+      }
+    ]
+  },
+  {
+    "scenario": "readonly-unicode",
+    "pairs": 12,
+    "baselineMedianMs": 0.30735999999999997,
+    "candidateMedianMs": 0.2884765,
+    "baselineMinMs": 0.295637,
+    "baselineMaxMs": 0.47707,
+    "candidateMinMs": 0.27848,
+    "candidateMaxMs": 0.449853,
+    "pairedCandidateBaselineMedian": 0.9389836998447733,
+    "pairedRatioMin": 0.5922401324753181,
+    "pairedRatioMax": 1.3935103153460133,
+    "baselineMedianBytes": 19192.0,
+    "candidateMedianBytes": 17456.0,
+    "candidateCacheBuilds": [
+      0
+    ],
+    "candidateFallbacks": [
+      0
+    ],
+    "series": [
+      {
+        "series": 1,
+        "baselineMs": 0.30912,
+        "candidateMs": 0.284285,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.926750224553633,
+        "pairedRatioMin": 0.5922401324753181,
+        "pairedRatioMax": 1.182395978852444
+      },
+      {
+        "series": 2,
+        "baselineMs": 0.305685,
+        "candidateMs": 0.301613,
+        "pairs": 6,
+        "pairedCandidateBaselineMedian": 0.9763218251268978,
+        "pairedRatioMin": 0.7184401524187713,
+        "pairedRatioMax": 1.3935103153460133
+      }
+    ]
+  }
+]

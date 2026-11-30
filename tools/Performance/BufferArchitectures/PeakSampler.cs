@@ -16,11 +16,12 @@ internal sealed class PeakSampler : IDisposable
         {
             do
             {
-                _process.Refresh();PrivateBytes=Math.Max(PrivateBytes,_process.PrivateMemorySize64);WorkingSetBytes=Math.Max(WorkingSetBytes,_process.WorkingSet64);Samples++;
+                Sample();
                 _started.Set();if(!_stop)Thread.Sleep(2);
             }while(!_stop);
         }){IsBackground=true,Name="buffer-private-bytes-sampler"};
         _thread.Start();_started.Wait();
     }
-    public void Dispose(){_stop=true;_thread.Join();_process.Dispose();_started.Dispose();}
+    private void Sample(){_process.Refresh();PrivateBytes=Math.Max(PrivateBytes,_process.PrivateMemorySize64);WorkingSetBytes=Math.Max(WorkingSetBytes,_process.WorkingSet64);Samples++;}
+    public void Dispose(){_stop=true;_thread.Join();Sample();_process.Dispose();_started.Dispose();}
 }

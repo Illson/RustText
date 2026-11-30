@@ -2,6 +2,7 @@ param(
     [ValidateSet('Prepare', 'Run', 'Cleanup')][string]$Phase = 'Run',
     [int]$Repetitions = 6,
     [int]$Series = 2,
+    [switch]$CleanupAfterRun,
     [string]$ReferencePath = 'C:/Users/Invok/.cache/opencode/bin/rg.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -90,5 +91,5 @@ try {
         }
     }
     }
-} finally { foreach ($name in $corpora) { Remove-Corpus $name } }
+} finally { if ($CleanupAfterRun) { foreach ($name in $corpora) { Remove-Corpus $name } } }
 Write-Output "Raw records: $raw"

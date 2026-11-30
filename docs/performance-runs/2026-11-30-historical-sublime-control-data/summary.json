@@ -1,0 +1,483 @@
+{
+  "historical": [
+    {
+      "date": "2026-11-29",
+      "app": "baseline",
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 239.98375,
+        "min": 235.0512,
+        "max": 258.2951
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 95.560546875,
+        "min": 95.09375,
+        "max": 95.91015625
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "baseline",
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 310.7966,
+        "min": 299.9442,
+        "max": 362.0803
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 115.22265625,
+        "min": 114.68359375,
+        "max": 115.53515625
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "baseline",
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 312.00715,
+        "min": 301.5848,
+        "max": 335.2673
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 540.79296875,
+        "min": 540.109375,
+        "max": 542.03515625
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "baseline",
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 330.1073,
+        "min": 320.2692,
+        "max": 368.9573
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 99.107421875,
+        "min": 98.90234375,
+        "max": 99.26953125
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "candidate-final",
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 245.9284,
+        "min": 239.2234,
+        "max": 253.1404
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 95.623046875,
+        "min": 95.19921875,
+        "max": 96.26953125
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "candidate-final",
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 300.76565,
+        "min": 296.287,
+        "max": 322.5105
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 114.09765625,
+        "min": 113.74609375,
+        "max": 114.23828125
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "candidate-final",
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 318.38284999999996,
+        "min": 307.6218,
+        "max": 329.4056
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 543.19140625,
+        "min": 540.49609375,
+        "max": 543.7578125
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "candidate-final",
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 322.98335,
+        "min": 299.2492,
+        "max": 341.7322
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 99.43359375,
+        "min": 99.0625,
+        "max": 102.8125
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "sublime",
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 134.8244,
+        "min": 128.926,
+        "max": 137.2058
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 57.171875,
+        "min": 56.1328125,
+        "max": 58.515625
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "sublime",
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 136.7937,
+        "min": 133.5148,
+        "max": 146.3936
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 61.32421875,
+        "min": 59.6015625,
+        "max": 62.17578125
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "sublime",
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 138.428,
+        "min": 134.3141,
+        "max": 153.0704
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 89.9375,
+        "min": 89.61328125,
+        "max": 90.6171875
+      }
+    },
+    {
+      "date": "2026-11-29",
+      "app": "sublime",
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 137.60205000000002,
+        "min": 131.8118,
+        "max": 164.7452
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 222.384765625,
+        "min": 221.80859375,
+        "max": 224.34375
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "rusttext",
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 251.0695,
+        "min": 241.767,
+        "max": 268.671
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 95.84765625,
+        "min": 95.60546875,
+        "max": 96.03125
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "rusttext",
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 319.102,
+        "min": 301.022,
+        "max": 331.512
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 114.884765625,
+        "min": 114.82421875,
+        "max": 115.30859375
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "rusttext",
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 336.593,
+        "min": 324.847,
+        "max": 356.619
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 538.291015625,
+        "min": 531.96875,
+        "max": 540.6328125
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "rusttext",
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 341.2075,
+        "min": 312.726,
+        "max": 345.039
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 98.927734375,
+        "min": 98.7421875,
+        "max": 99.23828125
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "sublime",
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 132.9395,
+        "min": 131.978,
+        "max": 137.904
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 58.0,
+        "min": 57.828125,
+        "max": 59.22265625
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "sublime",
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 138.862,
+        "min": 134.08,
+        "max": 153.678
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 60.4296875,
+        "min": 56.56640625,
+        "max": 60.67578125
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "sublime",
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 138.76600000000002,
+        "min": 134.271,
+        "max": 140.703
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 90.41796875,
+        "min": 90.234375,
+        "max": 93.65234375
+      }
+    },
+    {
+      "date": "2026-11-28",
+      "app": "sublime",
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 139.9845,
+        "min": 135.633,
+        "max": 144.436
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 220.80078125,
+        "min": 219.46484375,
+        "max": 221.203125
+      }
+    }
+  ],
+  "ordinary": [
+    {
+      "series": 1,
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 459.0749,
+        "min": 445.7481,
+        "max": 473.3708
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 102.89453125,
+        "min": 102.234375,
+        "max": 102.9296875
+      },
+      "maxMemoryAgeErrorMs": 5.165599999999813
+    },
+    {
+      "series": 1,
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 537.1874,
+        "min": 502.4897,
+        "max": 546.8803
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 114.435546875,
+        "min": 114.05078125,
+        "max": 114.82421875
+      },
+      "maxMemoryAgeErrorMs": 3.471799999999803
+    },
+    {
+      "series": 1,
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 519.14315,
+        "min": 511.2325,
+        "max": 580.6003
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 306.013671875,
+        "min": 304.73046875,
+        "max": 310.49609375
+      },
+      "maxMemoryAgeErrorMs": 4.028200000000197
+    },
+    {
+      "series": 1,
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 540.0425,
+        "min": 499.5839,
+        "max": 554.2031
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 106.279296875,
+        "min": 105.82421875,
+        "max": 106.6640625
+      },
+      "maxMemoryAgeErrorMs": 5.050099999999929
+    },
+    {
+      "series": 2,
+      "scenario": "empty",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 446.77245,
+        "min": 437.7145,
+        "max": 480.7052
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 102.654296875,
+        "min": 102.34375,
+        "max": 103.0234375
+      },
+      "maxMemoryAgeErrorMs": 5.090499999999793
+    },
+    {
+      "series": 2,
+      "scenario": "text1",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 520.5571,
+        "min": 494.8882,
+        "max": 576.5706
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 114.359375,
+        "min": 114.0703125,
+        "max": 114.671875
+      },
+      "maxMemoryAgeErrorMs": 4.6284999999998035
+    },
+    {
+      "series": 2,
+      "scenario": "text40",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 516.1497999999999,
+        "min": 497.84,
+        "max": 532.0622
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 308.919921875,
+        "min": 305.40625,
+        "max": 311.3203125
+      },
+      "maxMemoryAgeErrorMs": 5.021900000000187
+    },
+    {
+      "series": 2,
+      "scenario": "log256",
+      "titleResponseMs": {
+        "n": 6,
+        "median": 530.62145,
+        "min": 506.6122,
+        "max": 598.5994
+      },
+      "workingSetMiB": {
+        "n": 6,
+        "median": 106.03515625,
+        "min": 105.6875,
+        "max": 106.30859375
+      },
+      "maxMemoryAgeErrorMs": 5.419600000000173
+    }
+  ],
+  "newHistoricalPairing": false
+}

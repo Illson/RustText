@@ -54,10 +54,10 @@ try {
                 }
             } } } }
         } else {
-            foreach($size in $Sizes.Split(',')){foreach($variant in 'rope','sum','piece','utf8'){
-                & $exe retention $variant $size >> $log 2>> $errors
+            foreach($size in $Sizes.Split(',')){foreach($variant in 'rope','sum','piece','utf8'){foreach($kind in 'repeated','unique'){
+                & $exe retention $variant $size $kind >> $log 2>> $errors
                 if($LASTEXITCODE){throw "retention failed: $LASTEXITCODE"}
-            }}
+            }}}
         }
     }
     $manifest.status='complete'

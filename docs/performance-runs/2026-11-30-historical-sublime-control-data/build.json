@@ -1,0 +1,8 @@
+{
+  "revision": "b88aa279274cddb443267ce1815c40e4653f1afa",
+  "diagnosticEnabled": false,
+  "publishAot": true,
+  "bytes": 51489280,
+  "sha256": "790fc45c086e9a131382952885a9aaf6553690f1d77651e88bdc8187c254b5ff",
+  "diagnosticExePreservedSha256": "1fb7adad35b732e5dd9cdd30562c705b93170cd011781f202dda593c78b4412b"
+}

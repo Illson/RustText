@@ -91,15 +91,21 @@ static async Task Verify(string directory, string rg)
         Equal(await DirectoryPipeline.SearchAsync(cp), await RipgrepReference.SearchAsync(cp, canonicalizeMixedEndings: true), "CP1251 override"); checks++;
         var strict = await DirectoryPipeline.SearchAsync(cp with { EncodingOverride = null });
         Require(strict.Partial && strict.Errors > 0 && strict.Matches == 0, "invalid UTF8 implicit fallback"); checks++;
+        // This deliberately invalid UTF8 file must not contaminate later error-attribution fixtures.
+        File.Delete(Path.Combine(cpDirectory, "file.txt")); Directory.Delete(cpDirectory);
+        var clean = await DirectoryPipeline.SearchAsync(globs);
+        Require(!clean.Partial && clean.Errors == 0, "baseline before error fixtures"); checks++;
         var lockPath = Path.Combine(directory, "locked.txt"); Write("locked.txt", "needle51\n");
         using (var locked = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             var partial = await DirectoryPipeline.SearchAsync(globs);
-            Require(partial.Partial && partial.Errors > 0 && partial.Matches > 0, "read denial must be partial"); checks++;
+            Require(partial.Partial && partial.Errors == 1 && partial.Matches > 0
+                && partial.Messages.Any(message => message.StartsWith("locked.txt:", StringComparison.Ordinal))
+                && partial.Hits.All(hit => hit.Path != "locked.txt"), "sharing denial must name/exclude locked.txt"); checks++;
         }
         Write("acl-denied.txt", "needle51\n");
         var aclFile = new FileInfo(Path.Combine(directory, "acl-denied.txt"));
-        var originalAcl = aclFile.GetAccessControl(); var restrictedAcl = aclFile.GetAccessControl();
+        var originalAcl = aclFile.GetAccessControl().GetSecurityDescriptorBinaryForm(); var restrictedAcl = aclFile.GetAccessControl();
         using (var identity = WindowsIdentity.GetCurrent())
         {
             restrictedAcl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.ReadData, AccessControlType.Deny));
@@ -107,34 +113,48 @@ static async Task Verify(string directory, string rg)
             {
                 aclFile.SetAccessControl(restrictedAcl);
                 var denied = await DirectoryPipeline.SearchAsync(globs);
-                Require(denied.Partial && denied.Errors > 0 && denied.Hits.All(h => h.Path != "acl-denied.txt"), "ACL denial must be partial");
+                Require(denied.Partial && denied.Errors == 1 && denied.Hits.All(h => h.Path != "acl-denied.txt")
+                    && denied.Messages.Any(message => message.StartsWith("acl-denied.txt:", StringComparison.Ordinal)), "ACL denial must name/exclude acl-denied.txt");
                 Console.WriteLine("acl\tverified-denied-file"); checks++;
             }
-            finally { aclFile.SetAccessControl(originalAcl); }
+            finally
+            {
+                var restoredAcl = new FileSecurity();
+                restoredAcl.SetSecurityDescriptorBinaryForm(originalAcl, AccessControlSections.Access);
+                aclFile.SetAccessControl(restoredAcl);
+            }
         }
+        var afterAcl = await DirectoryPipeline.SearchAsync(globs);
+        Require(!afterAcl.Partial && afterAcl.Errors == 0 && afterAcl.Hits.Any(hit => hit.Path == "acl-denied.txt"), "ACL restoration baseline"); checks++;
         Write("vanish.txt", "needle52\n"); var deleted = 0;
         var deletion = await DirectoryPipeline.SearchAsync(globs with { Hook = (path, phase) => { if (path == "vanish.txt" && phase == "before-open" && Interlocked.Exchange(ref deleted, 1) == 0) File.Delete(Path.Combine(directory, path)); } });
-        Require(deletion.Partial && deletion.Errors > 0 && deletion.Matches > 0, "delete race"); checks++;
-        Write("rotate.txt", "needle53\n"); var rotated = 0;
+        Console.WriteLine($"deletion-observation\tdeleted={deleted}\tpartial={deletion.Partial}\terrors={deletion.Errors}\tmessages={string.Join(';', deletion.Messages)}\thits={deletion.Hits.Count(hit => hit.Path == "vanish.txt")}");
+        Require(deleted == 1 && deletion.Partial && deletion.Errors == 1 && deletion.Matches > 0
+            && deletion.Messages.Any(message => message.StartsWith("vanish.txt:", StringComparison.Ordinal))
+            && deletion.Hits.All(hit => hit.Path != "vanish.txt"), "delete race must name/exclude vanish.txt"); checks++;
+        Write("rotate.txt", "needle53\n"); var rotated = 0; var rotatedPaths = new List<string>();
         var rotation = await DirectoryPipeline.SearchAsync(globs with { Hook = (path, phase) =>
         {
             if (path != "rotate.txt" || phase != "opened" || Interlocked.Exchange(ref rotated, 1) != 0) return;
             var full = Path.Combine(directory, path); var modified = File.GetLastWriteTimeUtc(full);
             File.Move(full, Path.Combine(directory, ".held-rotate.old")); File.WriteAllText(full, "changed!\n", new UTF8Encoding(false)); File.SetLastWriteTimeUtc(full, modified);
-        } });
-        Require(rotation.Partial && rotation.Hits.All(h => h.Path != "rotate.txt"), "rotation retract"); checks++;
-        Write("append.txt", "needle54\n"); var appended = 0;
+        } }, publishBatch: (_, path) => { if (path is not null) rotatedPaths.Add(path); });
+        Require(rotation.Partial && rotation.Errors == 1 && rotation.Messages.Contains("changed: rotate.txt")
+            && rotatedPaths.Contains("rotate.txt") && rotation.Hits.All(h => h.Path != "rotate.txt"), "rotation retract"); checks++;
+        Write("append.txt", "needle54\n"); var appended = 0; var appendedPaths = new List<string>();
         var append = await DirectoryPipeline.SearchAsync(globs with { Hook = (path, phase) =>
         {
             if (path == "append.txt" && phase == "opened" && Interlocked.Exchange(ref appended, 1) == 0) File.AppendAllText(Path.Combine(directory, path), "needle55\n");
-        } });
-        Require(append.Partial && append.Hits.All(h => h.Path != "append.txt"), "append retract"); checks++;
+        } }, publishBatch: (_, path) => { if (path is not null) appendedPaths.Add(path); });
+        Require(append.Partial && append.Errors == 1 && append.Messages.Contains("changed: append.txt")
+            && appendedPaths.Contains("append.txt") && append.Hits.All(h => h.Path != "append.txt"), "append retract"); checks++;
         Write("truncate.txt", "needle56\n"); var truncated = 0;
         var truncate = await DirectoryPipeline.SearchAsync(globs with { Hook = (path, phase) =>
         {
             if (path == "truncate.txt" && phase == "opened" && Interlocked.Exchange(ref truncated, 1) == 0) File.WriteAllText(Path.Combine(directory, path), "");
         } });
-        Require(truncate.Partial && truncate.Hits.All(h => h.Path != "truncate.txt"), "truncate retract"); checks++;
+        Require(truncated == 1 && truncate.Partial && truncate.Errors == 1 && truncate.Hits.All(h => h.Path != "truncate.txt")
+            && truncate.Messages.Any(message => message.StartsWith("truncate.txt:", StringComparison.Ordinal)), "truncate must name/exclude truncate.txt"); checks++;
         var stable = (await DirectoryPipeline.SearchAsync(globs)).Hits.First();
         File.WriteAllText(Path.Combine(directory, stable.Path), "new bytes\n");
         Require(!DirectoryPipeline.Revalidate(directory, stable), "stale selected range"); checks++;

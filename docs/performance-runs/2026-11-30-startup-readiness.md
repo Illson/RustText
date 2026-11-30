@@ -178,7 +178,7 @@ OS peak commit и sampled maximum private bytes сохранены отдель�
 | Runtime Native AOT из одного EXE | Проверен диагностический publish в отдельном каталоге без adjacent DLL; extraction/verification работали |
 | Настоящий backend/GPU | IPlatformGraphics = `Avalonia.Win32.OpenGl.Angle.D3D11AngleWin32PlatformGraphics`; render interface = `Avalonia.Skia.PlatformRenderInterface`. Physical present/GPU time/VRAM не измерены |
 | Точный первый editable glyph frame | Открыто: есть model + raster marker, независимого glyph timestamp нет |
-| Sublime same-signal сравнение | Открыто: сопоставимый readiness probe не подготовлен; EXE не найден в PATH/стандартной папке, глобальное отсутствие установки не утверждается |
+| Sublime same-signal сравнение | Открыто: сопоставимый readiness probe не подготовлен. Указанный владельцем `C:/Program Files/Sublime Text` существует, но чтение каталога/EXE получает AccessDenied. Пользователь отложил живой запуск; [сохранённые WM_NULL/WS и новый ordinary control](2026-11-30-historical-sublime-control.md) используются отдельно от model+raster метрик |
 | Forwarded launch, несколько окон, session restore, update regressions | Проверена только копия empty restored session; полный набор multiwindow/forwarding/update здесь не выполнен, эти критерии открыты |
 | Выигрыш production candidate | Не измерялся: production optimization не сделана, финальной пары control/candidate нет |
 

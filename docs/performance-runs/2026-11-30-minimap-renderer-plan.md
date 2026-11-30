@@ -43,3 +43,8 @@ Smoke Release Native AOT завершился exit 0. Кэш позиций со
 heap, IME, selection, accessibility и device loss. Disposable raster освобождается
 кодом прототипа, но отдельный memory/lifecycle профиль не выполнен. Отчёт обязан
 сохранить эти ограничения. Дальнейшие изменения fixture после freeze не вносятся.
+
+Две окончательные серии Native AOT выполнены в выделенном эксклюзивном слоте,
+оба процесса завершились exit 0. Числа и решение сохранены в
+[итоговом отчёте](2026-11-30-minimap-renderer.md). Cleanup по общей команде root
+отложен до завершения всех benchmark-слотов.
