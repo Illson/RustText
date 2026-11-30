@@ -5,7 +5,23 @@ production startup setting. `RustTextStartupAudit=true` enables conditional app
 instrumentation and access to the pinned Avalonia private service locator. Ordinary
 builds omit the diagnostic calls, probe, control and private-API opt-in.
 
-Publish a Release Native AOT `win-x64` app with `-p:RustTextStartupAudit=true`.
+Publish a Release Native AOT `win-x64` app explicitly:
+
+```powershell
+dotnet publish src/RustText/RustText.csproj -c Release -r win-x64 -p:RustTextStartupAudit=true -o target/startup-readiness/diagnostic
+```
+
+The ordinary, diagnostic-disabled CI/test command is:
+
+```powershell
+dotnet test RustText.slnx -c Release -p:RustTextStartupAudit=false
+```
+
+The latter command is documented here, not claimed as an additional local test
+run of this diagnostic commit. It leaves the normal project check workflow in
+place. The audit itself changes nine app source/project files through opt-in
+hooks and helper files; their behavior is excluded from ordinary builds.
+
 `run.py --exe <rusttext.exe> --scenario text40 --output <new-directory>` launches
 it on a disposable inactive Win32 desktop, without switching the input desktop.
 Preflight and all profile/cache/file copies belong to the task directory.
@@ -14,6 +30,9 @@ The app confirms BEGIN/END sentinels in the full model, routes a TextInput comma
 through the editor, verifies its contents, and keeps the inserted text visible.
 A unique 16×16 marker is added only after that command. The runner uses PrintWindow
 to confirm the marker in an actual window raster and saves the image for inspection.
+The automated capture matches the solid marker; it does not independently match
+the inserted glyphs. Label this signal **model + raster marker**, not input-to-paint
+or an independently verified first editable text frame.
 An external acknowledgement then triggers Undo; source SHA before/after must match.
 For a paged read-only log the command is selection of the fixture sentinel, with
 selection restored after capture. Editor and log commands are reported separately.

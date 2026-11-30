@@ -340,4 +340,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     value = run(args)
     print(json.dumps({key: value.get(key) for key in ["scenario", "phase", "status", "details", "capture", "error", "normalClose", "desktopClosed", "sourceUnchanged"]}, ensure_ascii=False))
-    raise SystemExit(0 if value.get("status") in ["raster-confirmed", "model-ready-raster-unconfirmed"] else 1)
+    raise SystemExit(0 if value.get("status") == "raster-confirmed" and all(value.get(key) for key in
+        ["probeRestored", "sourceUnchanged", "normalClose", "desktopClosed"]) else 1)

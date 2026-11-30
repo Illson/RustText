@@ -1,0 +1,407 @@
+{
+  "scenario": "text1",
+  "phase": "preparation",
+  "exe": "diagnostic/rusttext.exe",
+  "exeSha256": "1fb7adad35b732e5dd9cdd30562c705b93170cd011781f202dda593c78b4412b",
+  "fixtureBytes": 1048576,
+  "fixtureSha256Before": "a2eca3adc74ce60946686c29ea542909959a65c8c4983d1fc6a2717ba91447f5",
+  "freeDiskBefore": 384016515072,
+  "estimatedPeakBytes": 1074790400,
+  "qpcFrequency": 10000000,
+  "inactiveDesktop": true,
+  "inputDesktopSwitched": false,
+  "instrumented": true,
+  "profileSeed": "task-owned initialized empty profile copy",
+  "profileState": "initialized-copy",
+  "nativeCacheState": "valid-copy",
+  "nativeCacheBefore": [
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\av_libglesv2.dll",
+      "bytes": 5394096,
+      "sha256": "53191a77fe783cd757ca7767077c2a64a662e7043777a5b4ab74980d4a0b73e3"
+    },
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\libHarfBuzzSharp.dll",
+      "bytes": 1816088,
+      "sha256": "145ade963eba427027d5e1381db5d51a0ef9e98e9fef9efbfa6074ca20da246f"
+    },
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\libSkiaSharp.dll",
+      "bytes": 11628896,
+      "sha256": "7dec3ba900ab353491e6446f0083739924c6f8dd668832e2f09d38ebffdbbe1c"
+    }
+  ],
+  "nativeCacheAtLaunch": [
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\av_libglesv2.dll",
+      "bytes": 5394096,
+      "sha256": "53191a77fe783cd757ca7767077c2a64a662e7043777a5b4ab74980d4a0b73e3"
+    },
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\libHarfBuzzSharp.dll",
+      "bytes": 1816088,
+      "sha256": "145ade963eba427027d5e1381db5d51a0ef9e98e9fef9efbfa6074ca20da246f"
+    },
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\libSkiaSharp.dll",
+      "bytes": 11628896,
+      "sha256": "7dec3ba900ab353491e6446f0083739924c6f8dd668832e2f09d38ebffdbbe1c"
+    }
+  ],
+  "phases": [
+    {
+      "name": "managed-entry",
+      "qpc": 24238279356927,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 13.4631
+    },
+    {
+      "name": "profile-start",
+      "qpc": 24238279426574,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 20.4278
+    },
+    {
+      "name": "profile-ready",
+      "qpc": 24238279428636,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 20.634
+    },
+    {
+      "name": "single-instance-ready",
+      "qpc": 24238279435674,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 21.3378
+    },
+    {
+      "name": "native-payload-start",
+      "qpc": 24238279435852,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 21.3556
+    },
+    {
+      "name": "native-manifest-ready",
+      "qpc": 24238279436716,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 21.442
+    },
+    {
+      "name": "native-materialize-ready",
+      "qpc": 24238279520207,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 29.7911
+    },
+    {
+      "name": "native-load-libHarfBuzzSharp.dll-start",
+      "qpc": 24238279521011,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 29.8715
+    },
+    {
+      "name": "native-load-libHarfBuzzSharp.dll-ready",
+      "qpc": 24238279545800,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 32.3504
+    },
+    {
+      "name": "native-load-libSkiaSharp.dll-start",
+      "qpc": 24238279545991,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 32.3695
+    },
+    {
+      "name": "native-load-libSkiaSharp.dll-ready",
+      "qpc": 24238279619915,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 39.7619
+    },
+    {
+      "name": "native-load-av_libglesv2.dll-start",
+      "qpc": 24238279620126,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 39.783
+    },
+    {
+      "name": "native-load-av_libglesv2.dll-ready",
+      "qpc": 24238279662737,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 44.0441
+    },
+    {
+      "name": "native-payload-ready",
+      "qpc": 24238279662892,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 44.0596
+    },
+    {
+      "name": "avalonia-start",
+      "qpc": 24238279663040,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 44.0744
+    },
+    {
+      "name": "application-xaml-start",
+      "qpc": 24238282917956,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 369.566
+    },
+    {
+      "name": "application-xaml-ready",
+      "qpc": 24238282932893,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 371.0597
+    },
+    {
+      "name": "framework-initialized",
+      "qpc": 24238282933018,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 371.0722
+    },
+    {
+      "name": "window-constructor-start",
+      "qpc": 24238283067709,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 384.5413
+    },
+    {
+      "name": "window-xaml-start",
+      "qpc": 24238283069712,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 384.7416
+    },
+    {
+      "name": "window-xaml-ready",
+      "qpc": 24238283158489,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 393.6193
+    },
+    {
+      "name": "window-constructor-ready",
+      "qpc": 24238283187697,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 396.5401
+    },
+    {
+      "name": "main-window-assigned",
+      "qpc": 24238283187805,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 396.5509
+    },
+    {
+      "name": "window-opened",
+      "qpc": 24238283436311,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 421.4015
+    },
+    {
+      "name": "editor-attach-start",
+      "qpc": 24238284104792,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 488.2496
+    },
+    {
+      "name": "editor-attach-ready",
+      "qpc": 24238284125288,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 490.2992
+    },
+    {
+      "name": "file-read-start",
+      "qpc": 24238284247433,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 502.5137
+    },
+    {
+      "name": "file-read-ready",
+      "qpc": 24238284266361,
+      "pid": 6464,
+      "thread": 1,
+      "value": 1033807,
+      "sinceLaunchMs": 504.4065
+    },
+    {
+      "name": "editor-attach-start",
+      "qpc": 24238284303656,
+      "pid": 6464,
+      "thread": 1,
+      "value": 1033807,
+      "sinceLaunchMs": 508.136
+    },
+    {
+      "name": "editor-attach-ready",
+      "qpc": 24238284391264,
+      "pid": 6464,
+      "thread": 1,
+      "value": 1033807,
+      "sinceLaunchMs": 516.8968
+    },
+    {
+      "name": "ui-heartbeat-max-gap-ticks",
+      "qpc": 24238284538735,
+      "pid": 6464,
+      "thread": 1,
+      "value": 616074,
+      "sinceLaunchMs": 531.6439
+    },
+    {
+      "name": "ui-heartbeat-ticks",
+      "qpc": 24238284538863,
+      "pid": 6464,
+      "thread": 1,
+      "value": 3,
+      "sinceLaunchMs": 531.6567
+    },
+    {
+      "name": "input-probe-dispatched",
+      "qpc": 24238284539274,
+      "pid": 6464,
+      "thread": 1,
+      "value": 1033807,
+      "sinceLaunchMs": 531.6978
+    },
+    {
+      "name": "input-probe-accepted",
+      "qpc": 24238284549894,
+      "pid": 6464,
+      "thread": 1,
+      "value": 1033823,
+      "sinceLaunchMs": 532.7598
+    },
+    {
+      "name": "ready-marker-added",
+      "qpc": 24238284551347,
+      "pid": 6464,
+      "thread": 1,
+      "value": 3264378,
+      "sinceLaunchMs": 532.9051
+    },
+    {
+      "name": "ready-draw-submitted",
+      "qpc": 24238284568080,
+      "pid": 6464,
+      "thread": 1,
+      "value": 3264378,
+      "sinceLaunchMs": 534.5784
+    },
+    {
+      "name": "input-probe-restored",
+      "qpc": 24238286922985,
+      "pid": 6464,
+      "thread": 1,
+      "value": 0,
+      "sinceLaunchMs": 770.0689
+    }
+  ],
+  "details": {
+    "platform-graphics": "Avalonia.Win32.OpenGl.Angle.D3D11AngleWin32PlatformGraphics",
+    "platform-render-interface": "Avalonia.Skia.PlatformRenderInterface",
+    "skia-gpu-service": "unavailable: ISkiaGpu is internal in the pinned Avalonia.Skia build",
+    "window-platform-impl": "Avalonia.Win32.WindowImpl",
+    "configured-rendering-modes": "AngleEgl,Software",
+    "configured-composition-modes": "WinUIComposition,DirectComposition,RedirectionSurface"
+  },
+  "capture": {
+    "api": "PrintWindow",
+    "apiSucceeded": true,
+    "width": 1080,
+    "height": 700,
+    "markerPixels": 256,
+    "markerRowFound": true,
+    "rasterConfirmed": true,
+    "gpuPresentationProved": false
+  },
+  "meaning": "Diagnostic routed input/model and window raster, not hardware input or physical GPU presentation",
+  "launchQpc": 24238279222296,
+  "createProcessReturnedQpc": 24238279267946,
+  "pid": 6464,
+  "rasterObservedQpc": 24238286745810,
+  "status": "raster-confirmed",
+  "probeRestored": true,
+  "resourcesAtObservationEnd": {
+    "qpc": 24238319157073,
+    "workingSetBytes": 122798080,
+    "peakWorkingSetBytes": 123428864,
+    "privateBytes": 125751296,
+    "peakCommitBytes": 126525440,
+    "pageFaults": 57709,
+    "userCpuMs": 171.875,
+    "kernelCpuMs": 78.125
+  },
+  "normalClose": true,
+  "exitCode": 0,
+  "desktopClosed": true,
+  "fixtureSha256After": "a2eca3adc74ce60946686c29ea542909959a65c8c4983d1fc6a2717ba91447f5",
+  "sourceUnchanged": true,
+  "nativeCacheAfter": [
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\av_libglesv2.dll",
+      "bytes": 5394096,
+      "sha256": "53191a77fe783cd757ca7767077c2a64a662e7043777a5b4ab74980d4a0b73e3"
+    },
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\libHarfBuzzSharp.dll",
+      "bytes": 1816088,
+      "sha256": "145ade963eba427027d5e1381db5d51a0ef9e98e9fef9efbfa6074ca20da246f"
+    },
+    {
+      "path": "native\\9531e87adfd36c502c6337916d249f3b94569407f07178aa6fde5c51ad46eeb8\\libSkiaSharp.dll",
+      "bytes": 11628896,
+      "sha256": "7dec3ba900ab353491e6446f0083739924c6f8dd668832e2f09d38ebffdbbe1c"
+    }
+  ],
+  "fixtureRemoved": true
+}
