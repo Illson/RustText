@@ -4766,6 +4766,36 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task ReplaceShortcutUsesTheVisibleFilteredSelection() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string content = "INFO old\nERROR new";
+        var path = Path.Combine(profile, "selection-seed.log");
+        await File.WriteAllTextAsync(path, content);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, false, null);
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            editor.Select("INFO ".Length, 3);
+            Invoke(window, "ShowEditorLevelFilter", tab);
+            var levels = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>());
+            levels.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => Property(tab, "SearchEditor") is TextEditor visible && visible.Text == "ERROR new");
+            var filtered = Read<TextEditor>(tab, "SearchEditor");
+            filtered.TextArea.Focus();
+            filtered.Select("ERROR ".Length, 3);
+            Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            Assert.Equal("new", ((TextBox)Field(window, "_searchInput")).Text);
+            ((TextBox)Field(window, "_replacement")).Text = "updated";
+            await CallAsync(window, "ReplaceAsync", true);
+            Assert.Equal("INFO old\nERROR updated", editor.Text);
+            Assert.Equal(content, await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task LevelFilterInEditorUsesUnsavedContent() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "editing.log");

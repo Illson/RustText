@@ -165,7 +165,6 @@ public partial class MainWindow
     private void OpenSearchPanel(bool replace = false)
     {
         if (ActiveTab?.IsTool == true) return;
-        if (replace) CloseFilterForReplacement();
         if (!replace && ActiveTab?.Log is { } log)
         {
             if (PanelHost.IsVisible) CloseSearchPanel();
@@ -183,6 +182,7 @@ public partial class MainWindow
             }
         }
 
+        if (replace) CloseFilterForReplacement();
         PanelHost.IsVisible = true;
         _replaceMode.IsChecked = replace;
         _searchInput.Focus();
