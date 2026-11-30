@@ -74,12 +74,31 @@ internal static class FileExperiments
         ExpectFailure(() => Read(path, null, default, afterFirstRead: () => File.AppendAllText(path, new string('x', 65536)),
             observeBytes: count => observed = count));
         Require(observed == 7, "read followed growth beyond the captured length");
+        File.WriteAllText(path, "initial");
+        observed = -1;
+        ExpectFailure(() => Read(path, null, default, afterCapture: () => File.AppendAllText(path, new string('x', 65536)),
+            observeBytes: count => observed = count));
+        Require(observed == 7, "growth before decoder changed captured read limit");
         using (var duringRead = new CancellationTokenSource())
         {
             ExpectFailure(() => Read(path, null, duringRead.Token, afterFirstRead: duringRead.Cancel));
         }
+        File.WriteAllText(path, "initial");
+        long verifiedBytes = -1;
+        ExpectFailure(() => Read(path, null, default,
+            afterVerifyRead: () => File.AppendAllText(path, new string('x', 65536)),
+            observeVerifyBytes: count => verifiedBytes = count));
+        Require(verifiedBytes == 7, "verification followed growth beyond captured length");
+        var newPath = Path.Combine(directory, "canceled-new.txt");
+        using (var duringFlush = new CancellationTokenSource())
+        {
+            ExpectFailure(() => Save(newPath, new TextDocument("new").CreateSnapshot(), TextEncodingKind.Utf8,
+                LineEndingKind.Lf, null, default, duringFlush.Token,
+                injectedWrite: stream => { stream.WriteByte(1); duringFlush.Cancel(); }));
+            Require(!File.Exists(newPath), "canceled new save was published");
+        }
         Require(!Directory.EnumerateFiles(directory, ".rusttext-lab-*").Any(), "temporary files leaked");
-        Console.WriteLine($"verified\tfile-stream={checks + 7}\tall-encodings/eol/boundaries/cancel/partial-write/conflict/growth-bound");
+        Console.WriteLine($"verified\tfile-stream={checks + 10}\tall-encodings/eol/boundaries/cancel/partial-write/conflict/growth-bound");
     }
 
     internal static void MeasureOne(string[] args)
@@ -126,13 +145,15 @@ internal static class FileExperiments
     }
 
     private static Decoded Read(string path, TextEncodingKind? requested, CancellationToken token, int block = 32768,
-        Action? beforeVerify = null, Action? afterFirstRead = null, Action<long>? observeBytes = null)
+        Action? beforeVerify = null, Action? afterFirstRead = null, Action<long>? observeBytes = null, Action? afterCapture = null,
+        Action? afterVerifyRead = null, Action<long>? observeVerifyBytes = null)
     {
         token.ThrowIfCancellationRequested();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
         var length = file.Length;
         if (length > DocumentFiles.MaximumDocumentBytes) throw new IOException("document limit");
         var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
+        afterCapture?.Invoke();
         Span<byte> prefix = stackalloc byte[3];
         var prefixCount = (int)Math.Min(length, prefix.Length);
         file.ReadExactly(prefix[..prefixCount]);
@@ -140,7 +161,7 @@ internal static class FileExperiments
         var skip = DocumentFiles.PreambleLength(prefix[..prefixCount], encoding);
         file.Position = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var input = new HashInput(file, hash, Math.Max(1, block), afterFirstRead);
+        using var input = new HashInput(file, hash, length, Math.Max(1, block), afterFirstRead);
         if (skip > 0) input.ReadExactly(prefix[..skip]);
         using var reader = new StreamReader(input, DocumentFiles.GetEncoding(encoding), false, 16384, leaveOpen: true);
         var rope = new Rope<char>();
@@ -181,7 +202,27 @@ internal static class FileExperiments
         var stamp = new FileStamp(length, modified, Convert.ToHexString(hash.GetHashAndReset()));
         observeBytes?.Invoke(input.BytesRead);
         beforeVerify?.Invoke();
-        var verified = FileStamp.CaptureAsync(file, token).GetAwaiter().GetResult();
+        if (file.Length != length || File.GetLastWriteTimeUtc(file.SafeFileHandle) != modified)
+            throw new IOException("changed before verification");
+        file.Position = 0;
+        using var verificationHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var verificationBuffer = ArrayPool<byte>.Shared.Rent(65536);
+        var remainingBytes = length;
+        try
+        {
+            var first = true;
+            while (remainingBytes > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                var count = file.Read(verificationBuffer.AsSpan(0, (int)Math.Min(remainingBytes, verificationBuffer.Length)));
+                if (count == 0) throw new EndOfStreamException("short verification read");
+                verificationHash.AppendData(verificationBuffer.AsSpan(0, count)); remainingBytes -= count;
+                if (first) { first = false; afterVerifyRead?.Invoke(); }
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(verificationBuffer, clearArray: true); }
+        observeVerifyBytes?.Invoke(length - remainingBytes);
+        var verified = new FileStamp(length, modified, Convert.ToHexString(verificationHash.GetHashAndReset()));
         if (verified != stamp || file.Length != length || File.GetLastWriteTimeUtc(file.SafeFileHandle) != modified)
             throw new IOException("changed during read");
         token.ThrowIfCancellationRequested();
@@ -206,7 +247,9 @@ internal static class FileExperiments
                 output.Flush(flushToDisk: true);
                 length = output.Length;
             }
+            token.ThrowIfCancellationRequested();
             var stamp = new FileStamp(length, File.GetLastWriteTimeUtc(staged), Convert.ToHexString(hash.GetHashAndReset()));
+            token.ThrowIfCancellationRequested();
             if (expected is null) File.Move(staged, path, overwrite: false);
             else
             {
@@ -287,9 +330,9 @@ internal static class FileExperiments
         }
     }
 
-    private sealed class HashInput(Stream stream, IncrementalHash hash, int maximumRead, Action? afterFirstRead) : Stream
+    private sealed class HashInput(Stream stream, IncrementalHash hash, long capturedLength, int maximumRead, Action? afterFirstRead) : Stream
     {
-        private long _remaining = stream.Length;
+        private long _remaining = capturedLength;
         private bool _first = true;
         public long BytesRead { get; private set; }
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
