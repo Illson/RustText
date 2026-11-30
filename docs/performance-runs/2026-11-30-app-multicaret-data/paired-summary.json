@@ -1,0 +1,1375 @@
+{
+  "Source": "commands.tsv",
+  "SourceSha256": "AA972960C44514F50842D94CC1B44B4A0450542070214CA9540FD907EE47D70E",
+  "Key": [
+    "Series",
+    "Process",
+    "K",
+    "Command"
+  ],
+  "PairCount": 480,
+  "Ratio": "candidate / baseline; below 1 means shorter duration",
+  "IndependentUnit": "one measured observation per EXE process; no pooled in-process repetitions",
+  "Summaries": [
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0648523542970052,
+        "Min": 0.922315549262472,
+        "Max": 1.7775893844452637
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0692829372387382,
+        "Min": 0.960427807486631,
+        "Max": 1.9269076305220885
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9470103077269535,
+        "Min": 0.8414492753623188,
+        "Max": 1.250439272001562
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0214135745915407,
+        "Min": 0.6901408450704225,
+        "Max": 1.301038062283737
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9484764452836826,
+        "Min": 0.778406935789759,
+        "Max": 1.3364404852944216
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9387608844864945,
+        "Min": 0.5988764044943821,
+        "Max": 1.7638603696098563
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0104954463050515,
+        "Min": 0.8014154946106485,
+        "Max": 1.389268904926263
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0678484599739626,
+        "Min": 0.8323665893271461,
+        "Max": 1.4390756302521008
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0087991344493297,
+        "Min": 0.5818463925523663,
+        "Max": 1.362091503267974
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9952624260499268,
+        "Min": 0.7920037336652146,
+        "Max": 1.43305398557786
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9808647586805012,
+        "Min": 0.9634408602150536,
+        "Max": 1.4067190850607578
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9965668944035831,
+        "Min": 0.9491408934707904,
+        "Max": 1.3839522546419099
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9600233860785355,
+        "Min": 0.8562050020825483,
+        "Max": 1.388152317656234
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9959777987254641,
+        "Min": 0.6532054517920242,
+        "Max": 1.18027961736571
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0150603520960277,
+        "Min": 0.9490521327014219,
+        "Max": 1.1349693251533743
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0263454233755758,
+        "Min": 0.9708904109589042,
+        "Max": 1.3140227395776936
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.030466156189949,
+        "Min": 0.9046376722629753,
+        "Max": 1.075207758729472
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9760864540403347,
+        "Min": 0.6334966319657073,
+        "Max": 1.0020661157024795
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0343464231583073,
+        "Min": 0.9456641053787047,
+        "Max": 1.0567805672964303
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9895841630986757,
+        "Min": 0.9620523784072689,
+        "Max": 1.3165754106520657
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9326114429552768,
+        "Min": 0.7245500811832284,
+        "Max": 1.1072325846973736
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0012205719560523,
+        "Min": 0.7583156404812454,
+        "Max": 1.0395647873392682
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0365729346375527,
+        "Min": 0.7182616400837764,
+        "Max": 1.0870122669623674
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.8782167629641127,
+        "Min": 0.6705128205128205,
+        "Max": 1.5673791821561338
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9988080008990259,
+        "Min": 0.8972677595628417,
+        "Max": 1.1060880048221822
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9872903618360755,
+        "Min": 0.8116890197361246,
+        "Max": 1.0428637271470271
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9959335607378532,
+        "Min": 0.7272306981044845,
+        "Max": 1.3888157894736843
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9719716432045826,
+        "Min": 0.7234799943044282,
+        "Max": 1.506480558325025
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0450172863771368,
+        "Min": 0.9555748341737605,
+        "Max": 1.1983669789109852
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0158431873013243,
+        "Min": 0.6821215314365999,
+        "Max": 1.319642857142857
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0291326565512313,
+        "Min": 0.5522845752836554,
+        "Max": 1.1492537313432836
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0294744112604368,
+        "Min": 0.4265125240847784,
+        "Max": 1.0834028356964136
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.935368691239234,
+        "Min": 0.682553164039822,
+        "Max": 1.1052566500255028
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9867362326365519,
+        "Min": 0.8356360171510243,
+        "Max": 1.2088423502036068
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9763203118226882,
+        "Min": 0.9213709089849329,
+        "Max": 1.2519389426196583
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0217367442972494,
+        "Min": 0.9791537025513378,
+        "Max": 1.100505689001264
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0186812535873215,
+        "Min": 0.9478696165022009,
+        "Max": 1.3622659639956158
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9920400245235602,
+        "Min": 0.81233303650935,
+        "Max": 1.3068937982432793
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9916199651325001,
+        "Min": 0.5628222321561615,
+        "Max": 1.2363540602655771
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.02662772722325,
+        "Min": 0.6403780068728522,
+        "Max": 1.3475100942126514
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9268189970979226,
+        "Min": 0.7404129793510326,
+        "Max": 1.0561315695387916
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.032961494008887,
+        "Min": 0.9671498069110788,
+        "Max": 1.1323624434614048
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9792642161505827,
+        "Min": 0.9398066783831284,
+        "Max": 1.4981429897864438
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.002185260275877,
+        "Min": 0.7634494243718775,
+        "Max": 1.5175700394724176
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0672867796945504,
+        "Min": 0.8668951318669863,
+        "Max": 1.298246139559962
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9950593001065411,
+        "Min": 0.9288063909774437,
+        "Max": 1.2212153518123667
+      }
+    },
+    {
+      "Series": 1,
+      "K": 100,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9293338775099818,
+        "Min": 0.7608876560332871,
+        "Max": 1.039826498422713
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9695098455616504,
+        "Min": 0.6846637506834335,
+        "Max": 1.1222618441161487
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9937764609285984,
+        "Min": 0.7123708521598987,
+        "Max": 1.0331678353892615
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9815368806683644,
+        "Min": 0.8659267939615357,
+        "Max": 1.0026585031821476
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9888927717177436,
+        "Min": 0.7530626006818267,
+        "Max": 1.042311501795221
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.975891176579888,
+        "Min": 0.8705915023604555,
+        "Max": 1.5474358974358975
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0206227127621532,
+        "Min": 0.7808626557182553,
+        "Max": 1.1370010015739018
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9472255925949089,
+        "Min": 0.6963456601300049,
+        "Max": 1.0847433116413594
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.984174436306444,
+        "Min": 0.8203334325692171,
+        "Max": 1.0957218185040765
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9183390443579151,
+        "Min": 0.6666005848243048,
+        "Max": 1.0497378039091054
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9567895469713104,
+        "Min": 0.811607204471741,
+        "Max": 1.2223565441650548
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.011869573375963,
+        "Min": 0.8897980871413391,
+        "Max": 1.0757274070267842
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0082509521824066,
+        "Min": 0.9900999900999901,
+        "Max": 1.0330743175931458
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.025258395322307,
+        "Min": 1.0020152645570706,
+        "Max": 1.4938455008488964
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9257209421860557,
+        "Min": 0.8002161820147109,
+        "Max": 1.1004789994234265
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0023397835124763,
+        "Min": 0.9757741887687064,
+        "Max": 1.1623976962715974
+      }
+    },
+    {
+      "Series": 1,
+      "K": 1000,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.971637885988796,
+        "Min": 0.9334800684764002,
+        "Max": 1.0464695232347616
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.002968258935069,
+        "Min": 0.8834165098584636,
+        "Max": 1.1696737743757974
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9495714286985186,
+        "Min": 0.897195884762598,
+        "Max": 1.1228515180552858
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9837442299041044,
+        "Min": 0.9412841074215597,
+        "Max": 1.1584898207731933
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9526427866769367,
+        "Min": 0.7451038085422748,
+        "Max": 1.0185487238239415
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9995032244663595,
+        "Min": 0.7063113405235181,
+        "Max": 1.0817997154660195
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9688143744756466,
+        "Min": 0.8806554292120437,
+        "Max": 1.0012344803436155
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9868044766357233,
+        "Min": 0.7434557211682309,
+        "Max": 1.1360899175189196
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9811965393052693,
+        "Min": 0.8548772220066602,
+        "Max": 1.120148506591023
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0209325553247166,
+        "Min": 0.8735655694345504,
+        "Max": 1.276862467135357
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9179306916812827,
+        "Min": 0.7990939791829431,
+        "Max": 0.9755195819074661
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9729072170580872,
+        "Min": 0.7693717427409656,
+        "Max": 1.0066984751770978
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9909158952160397,
+        "Min": 0.7998640975373537,
+        "Max": 1.1376627670644068
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9857861357865586,
+        "Min": 0.817688259533122,
+        "Max": 1.0263416045175002
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.034082385340493,
+        "Min": 0.958284686993088,
+        "Max": 1.1847170738243042
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0751212446288054,
+        "Min": 0.8690394166451354,
+        "Max": 1.2108591640480664
+      }
+    },
+    {
+      "Series": 1,
+      "K": 10000,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0175890379523187,
+        "Min": 0.9845509611490708,
+        "Max": 1.2267522795294772
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9925439681576842,
+        "Min": 0.9358242267891821,
+        "Max": 1.4730323753105068
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0733564409621215,
+        "Min": 0.9112182795316226,
+        "Max": 1.296939770787613
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.1044907398174555,
+        "Min": 0.8536379018612521,
+        "Max": 1.4262114537444934
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0146290795048984,
+        "Min": 0.9871957504162371,
+        "Max": 1.0519599742954189
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0448484492481205,
+        "Min": 0.9474260679079954,
+        "Max": 1.194994786235662
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0153705706415506,
+        "Min": 0.9254605057758352,
+        "Max": 1.0386565011333198
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9948301174496644,
+        "Min": 0.9273631840796019,
+        "Max": 1.0649627263045793
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0112840248261725,
+        "Min": 0.9507593307593308,
+        "Max": 1.0571812363368187
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9592830882352942,
+        "Min": 0.9179723502304147,
+        "Max": 1.1162528216704288
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9849797258256678,
+        "Min": 0.8276243093922652,
+        "Max": 1.0379918588873813
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9594593012830683,
+        "Min": 0.9107455372768638,
+        "Max": 1.0827111984282909
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9877193183666491,
+        "Min": 0.9716157205240176,
+        "Max": 1.1888317413666423
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0697251121067308,
+        "Min": 0.9101562500000001,
+        "Max": 1.3746355685131195
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9618332971451193,
+        "Min": 0.8316020432651102,
+        "Max": 1.0987729102348667
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9613459215743996,
+        "Min": 0.9164265129682997,
+        "Max": 1.3711656441717792
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9935215070957752,
+        "Min": 0.9642857142857143,
+        "Max": 1.010053619302949
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9388018954154038,
+        "Min": 0.8113026819923371,
+        "Max": 1.1227477477477477
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0165962980037466,
+        "Min": 0.9009721736219933,
+        "Max": 1.1167476293760195
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9240517920672062,
+        "Min": 0.7824456114028507,
+        "Max": 1.3942470389170898
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9930323003832817,
+        "Min": 0.8446869523657798,
+        "Max": 1.100636523266023
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.011319210641992,
+        "Min": 0.8784901758014478,
+        "Max": 1.0374092685650473
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0796826658273433,
+        "Min": 0.9368564506359781,
+        "Max": 1.211620702107844
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.061140447411059,
+        "Min": 0.9271274094969439,
+        "Max": 1.412087912087912
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0032054882120303,
+        "Min": 0.9164467310326395,
+        "Max": 1.122469059085495
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9870745996435135,
+        "Min": 0.8069958847736626,
+        "Max": 1.1671996345363178
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9900215506722383,
+        "Min": 0.9475806451612904,
+        "Max": 1.039426523297491
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.01771271304158,
+        "Min": 0.9274077277970011,
+        "Max": 1.0583640383198232
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9848988638872441,
+        "Min": 0.784375,
+        "Max": 1.1744107744107746
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9812028212676214,
+        "Min": 0.9194939620471535,
+        "Max": 1.6791913416377373
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9793653747065822,
+        "Min": 0.9073029382532861,
+        "Max": 1.2015330910137834
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.058250700405659,
+        "Min": 0.8383208645054031,
+        "Max": 1.4455348380765454
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.015894936900323,
+        "Min": 0.8942307692307692,
+        "Max": 1.2333736396614268
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9959275408460893,
+        "Min": 0.8745166959578208,
+        "Max": 1.2460487804878049
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9726800282564343,
+        "Min": 0.8591894388731942,
+        "Max": 1.0819733325369925
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9990656855672091,
+        "Min": 0.7554566645475737,
+        "Max": 1.0117276887871853
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9413831457667317,
+        "Min": 0.9048328126038689,
+        "Max": 0.9730915107150103
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9778820593659117,
+        "Min": 0.8860252004581901,
+        "Max": 1.1330992658793488
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9609249371603674,
+        "Min": 0.8922334621816487,
+        "Max": 1.1000345412768258
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9837192275791983,
+        "Min": 0.9454638124362894,
+        "Max": 1.101716961498439
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9274196741791849,
+        "Min": 0.7499385353860564,
+        "Max": 1.0442682431391228
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9503821129249814,
+        "Min": 0.9110169491525424,
+        "Max": 0.9989677419354839
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9926197586141419,
+        "Min": 0.9567324333679473,
+        "Max": 1.7924929178470255
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9672475896643669,
+        "Min": 0.8823686316351026,
+        "Max": 1.1956010230179028
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9983060289329825,
+        "Min": 0.9729855612482534,
+        "Max": 1.2378528459046738
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9334576197649446,
+        "Min": 0.6750831865335682,
+        "Max": 1.0647053073990813
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9659482105288244,
+        "Min": 0.8662293368539759,
+        "Max": 1.1274637064888173
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0333051563649125,
+        "Min": 0.9635311871227363,
+        "Max": 1.2640617222498756
+      }
+    },
+    {
+      "Series": 2,
+      "K": 100,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9905097533098768,
+        "Min": 0.9248971193415637,
+        "Max": 1.2280758111146801
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.958177005403381,
+        "Min": 0.8794389204545454,
+        "Max": 1.2268185801928133
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.001232801036294,
+        "Min": 0.9088765174360165,
+        "Max": 1.045419884641705
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.98394368489004,
+        "Min": 0.9172694711707283,
+        "Max": 1.1039592129371463
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0358552119128044,
+        "Min": 0.9911628442046037,
+        "Max": 1.185442601344742
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0104915223706352,
+        "Min": 0.9969266550377938,
+        "Max": 1.1480016148566814
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9795034917921772,
+        "Min": 0.9068977122546645,
+        "Max": 1.0556722582478357
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9970198693686518,
+        "Min": 0.9644943129418998,
+        "Max": 1.2593582887700534
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.999925839094552,
+        "Min": 0.9543308248487532,
+        "Max": 1.032963916401239
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0022779932079784,
+        "Min": 0.6101161096225263,
+        "Max": 1.1070409134157946
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9404120424887941,
+        "Min": 0.9282450092199149,
+        "Max": 0.9939559996776535
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0087735453164701,
+        "Min": 0.949740963496695,
+        "Max": 1.1180510770024505
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9720647730457972,
+        "Min": 0.7900047672016527,
+        "Max": 1.081083659257846
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9863612318986152,
+        "Min": 0.822632139056403,
+        "Max": 1.2687597323344977
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9566460010891773,
+        "Min": 0.8800417887211421,
+        "Max": 1.0140890243064304
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.8558484966153881,
+        "Min": 0.8084543440807286,
+        "Max": 1.0105287786616752
+      }
+    },
+    {
+      "Series": 2,
+      "K": 1000,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0027079276420325,
+        "Min": 0.7102917836649981,
+        "Max": 1.2754204729787415
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9839471183546918,
+        "Min": 0.5963805015658993,
+        "Max": 1.0854811502098778
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "backspace",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9681649843589513,
+        "Min": 0.9385539046823246,
+        "Max": 0.9994289882254871
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9784467499149336,
+        "Min": 0.959045178435839,
+        "Max": 1.1079988594622698
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "delete",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.974817320848277,
+        "Min": 0.8957479948233803,
+        "Max": 0.9959413645606056
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9956797926200318,
+        "Min": 0.9161463979961868,
+        "Max": 1.1377465702709673
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "insert",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9902939552755174,
+        "Min": 0.9209802466081076,
+        "Max": 1.0197986768689118
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.969897210605422,
+        "Min": 0.8314089526736247,
+        "Max": 1.0203930780160482
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "left",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9970472909658803,
+        "Min": 0.9547641706140867,
+        "Max": 1.036899908591082
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.019972153351515,
+        "Min": 0.9371910103720562,
+        "Max": 1.1454988707428637
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "paste-lines",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.8832323856554543,
+        "Min": 0.825770394298313,
+        "Max": 0.9573381636968673
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0024575638229067,
+        "Min": 0.9394922188229405,
+        "Max": 1.075473832792785
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "redo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9913279921344624,
+        "Min": 0.8967119338163053,
+        "Max": 1.0163628322932534
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0005877155542442,
+        "Min": 0.9334228386458151,
+        "Max": 1.036878545418514
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "shift-right",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0050103817386788,
+        "Min": 0.8950446865013062,
+        "Max": 1.087365052924556
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9982466985266597,
+        "Min": 0.97680286504965,
+        "Max": 1.1273481336911442
+      }
+    },
+    {
+      "Series": 2,
+      "K": 10000,
+      "Command": "undo",
+      "InputCandidateOverBaseline": {
+        "N": 6,
+        "Median": 0.9998610047861294,
+        "Min": 0.9793725399013469,
+        "Max": 1.0283571575836712
+      },
+      "FollowingCpuUpdateRenderCandidateOverBaseline": {
+        "N": 6,
+        "Median": 1.0094429417002564,
+        "Min": 0.967341115278338,
+        "Max": 1.0386531651860595
+      }
+    }
+  ]
+}

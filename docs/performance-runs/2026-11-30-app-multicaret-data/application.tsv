@@ -1,0 +1,297 @@
+workers	1000	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+workers	1000	1	1	counters	multicaret	colorize-line=33	folding-core=1	folding-read=1	folding-schedule=1	json-core=1	json-schedule=1	minimap-text=1	search-core=1	search-schedule=1
+workers	1000	1	1	notifications	K=1000	document=1000	text=1	revision=1	search_rows=100
+workers	1000	1	1	counters	500-inputs	caret-schedule=557	caret-tick=6	colorize-line=15410	folding-core=1	folding-read=1	folding-schedule=500	json-core=1	json-schedule=500	minimap-text=500	search-core=1	search-schedule=500
+workers	1000	1	1	freshness	superseded-invalid/tab-switch/undo/redo=True
+workers	1000	1	1	counters	movement-only	caret-schedule=4	colorize-line=1
+workers	1000	1	1	counters	closed-before-debounce	colorize-line=7	folding-schedule=1	json-schedule=1	minimap-text=1	search-schedule=1
+workers	1000	1	1	verified	workers	1000
+workers	1000	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+workers	1000	1	2	counters	multicaret	colorize-line=33	folding-core=1	folding-read=1	folding-schedule=1	json-core=1	json-schedule=1	minimap-text=1	search-core=1	search-schedule=1
+workers	1000	1	2	notifications	K=1000	document=1000	text=1	revision=1	search_rows=100
+workers	1000	1	2	counters	500-inputs	caret-schedule=557	caret-tick=6	colorize-line=15410	folding-core=1	folding-read=1	folding-schedule=500	json-core=1	json-schedule=500	minimap-text=500	search-core=1	search-schedule=500
+workers	1000	1	2	freshness	superseded-invalid/tab-switch/undo/redo=True
+workers	1000	1	2	counters	movement-only	caret-schedule=4	colorize-line=1
+workers	1000	1	2	counters	closed-before-debounce	colorize-line=7	folding-schedule=1	json-schedule=1	minimap-text=1	search-schedule=1
+workers	1000	1	2	verified	workers	1000
+workers	1000	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+workers	1000	1	3	counters	multicaret	colorize-line=33	folding-core=1	folding-read=1	folding-schedule=1	json-core=1	json-schedule=1	minimap-text=1	search-core=1	search-schedule=1
+workers	1000	1	3	notifications	K=1000	document=1000	text=1	revision=1	search_rows=100
+workers	1000	1	3	counters	500-inputs	caret-schedule=557	caret-tick=6	colorize-line=15410	folding-core=1	folding-read=1	folding-schedule=500	json-core=1	json-schedule=500	minimap-text=500	search-core=1	search-schedule=500
+workers	1000	1	3	freshness	superseded-invalid/tab-switch/undo/redo=True
+workers	1000	1	3	counters	movement-only	caret-schedule=4	colorize-line=1
+workers	1000	1	3	counters	closed-before-debounce	colorize-line=7	folding-schedule=1	json-schedule=1	minimap-text=1	search-schedule=1
+workers	1000	1	3	verified	workers	1000
+sessions	1	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	1	1	session	1	restore_ms=62.599600	process_allocated=6659880	tabs=1	editors=1	deferred=0
+sessions	1	1	1	counters	all-editors-idle	caret-schedule=13	caret-tick=12
+sessions	1	1	1	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	1	1	verified	sessions	1
+sessions	1	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	1	2	session	1	restore_ms=49.997900	process_allocated=6659944	tabs=1	editors=1	deferred=0
+sessions	1	1	2	counters	all-editors-idle	caret-schedule=12	caret-tick=11
+sessions	1	1	2	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	1	2	verified	sessions	1
+sessions	1	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	1	3	session	1	restore_ms=43.334100	process_allocated=6640056	tabs=1	editors=1	deferred=0
+sessions	1	1	3	counters	all-editors-idle	caret-schedule=12	caret-tick=11
+sessions	1	1	3	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	1	3	verified	sessions	1
+sessions	1	1	4	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	1	4	session	1	restore_ms=53.748100	process_allocated=6659944	tabs=1	editors=1	deferred=0
+sessions	1	1	4	counters	all-editors-idle	caret-schedule=13	caret-tick=12
+sessions	1	1	4	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	1	4	verified	sessions	1
+sessions	1	1	5	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	1	5	session	1	restore_ms=43.487600	process_allocated=6732952	tabs=1	editors=1	deferred=0
+sessions	1	1	5	counters	all-editors-idle	caret-schedule=13	caret-tick=12
+sessions	1	1	5	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	1	5	verified	sessions	1
+sessions	1	1	6	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	1	6	session	1	restore_ms=42.857200	process_allocated=6715712	tabs=1	editors=1	deferred=0
+sessions	1	1	6	counters	all-editors-idle	caret-schedule=12	caret-tick=11
+sessions	1	1	6	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	1	6	verified	sessions	1
+sessions	1	2	1	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	2	1	session	1	restore_ms=42.824900	process_allocated=6754128	tabs=1	editors=1	deferred=0
+sessions	1	2	1	counters	all-editors-idle	caret-schedule=12	caret-tick=11
+sessions	1	2	1	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	2	1	verified	sessions	1
+sessions	1	2	2	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	2	2	session	1	restore_ms=43.592400	process_allocated=6750320	tabs=1	editors=1	deferred=0
+sessions	1	2	2	counters	all-editors-idle	caret-schedule=13	caret-tick=12
+sessions	1	2	2	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	2	2	verified	sessions	1
+sessions	1	2	3	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	2	3	session	1	restore_ms=42.908700	process_allocated=6730432	tabs=1	editors=1	deferred=0
+sessions	1	2	3	counters	all-editors-idle	caret-schedule=13	caret-tick=12
+sessions	1	2	3	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	2	3	verified	sessions	1
+sessions	1	2	4	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	2	4	session	1	restore_ms=41.317600	process_allocated=6715712	tabs=1	editors=1	deferred=0
+sessions	1	2	4	counters	all-editors-idle	caret-schedule=13	caret-tick=12
+sessions	1	2	4	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	2	4	verified	sessions	1
+sessions	1	2	5	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	2	5	session	1	restore_ms=42.304500	process_allocated=6730432	tabs=1	editors=1	deferred=0
+sessions	1	2	5	counters	all-editors-idle	caret-schedule=12	caret-tick=11
+sessions	1	2	5	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	2	5	verified	sessions	1
+sessions	1	2	6	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	1	2	6	session	1	restore_ms=43.889700	process_allocated=6750152	tabs=1	editors=1	deferred=0
+sessions	1	2	6	counters	all-editors-idle	caret-schedule=12	caret-tick=11
+sessions	1	2	6	session_state	1	loaded=1	after_idle_unload=1	deferred=0	saved=1
+sessions	1	2	6	verified	sessions	1
+sessions	20	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	1	1	session	20	restore_ms=53.091200	process_allocated=10893816	tabs=20	editors=1	deferred=19
+sessions	20	1	1	counters	all-editors-idle	caret-schedule=13	caret-tick=13
+sessions	20	1	1	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	1	1	verified	sessions	20
+sessions	20	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	1	2	session	20	restore_ms=57.503200	process_allocated=10893944	tabs=20	editors=1	deferred=19
+sessions	20	1	2	counters	all-editors-idle	caret-schedule=13	caret-tick=13
+sessions	20	1	2	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	1	2	verified	sessions	20
+sessions	20	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	1	3	session	20	restore_ms=54.262900	process_allocated=10872368	tabs=20	editors=1	deferred=19
+sessions	20	1	3	counters	all-editors-idle	caret-schedule=12	caret-tick=12
+sessions	20	1	3	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	1	3	verified	sessions	20
+sessions	20	1	4	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	1	4	session	20	restore_ms=55.147800	process_allocated=10893984	tabs=20	editors=1	deferred=19
+sessions	20	1	4	counters	all-editors-idle	caret-schedule=12	caret-tick=12
+sessions	20	1	4	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	1	4	verified	sessions	20
+sessions	20	1	5	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	1	5	session	20	restore_ms=54.666500	process_allocated=10893328	tabs=20	editors=1	deferred=19
+sessions	20	1	5	counters	all-editors-idle	caret-schedule=12	caret-tick=12
+sessions	20	1	5	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	1	5	verified	sessions	20
+sessions	20	1	6	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	1	6	session	20	restore_ms=51.684000	process_allocated=10893944	tabs=20	editors=1	deferred=19
+sessions	20	1	6	counters	all-editors-idle	caret-schedule=12	caret-tick=12
+sessions	20	1	6	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	1	6	verified	sessions	20
+sessions	20	2	1	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	2	1	session	20	restore_ms=62.115300	process_allocated=10893752	tabs=20	editors=1	deferred=19
+sessions	20	2	1	counters	all-editors-idle	caret-schedule=13	caret-tick=13
+sessions	20	2	1	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	2	1	verified	sessions	20
+sessions	20	2	2	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	2	2	session	20	restore_ms=52.590400	process_allocated=10893328	tabs=20	editors=1	deferred=19
+sessions	20	2	2	counters	all-editors-idle	caret-schedule=13	caret-tick=13
+sessions	20	2	2	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	2	2	verified	sessions	20
+sessions	20	2	3	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	2	3	session	20	restore_ms=50.709800	process_allocated=10893240	tabs=20	editors=1	deferred=19
+sessions	20	2	3	counters	all-editors-idle	caret-schedule=12	caret-tick=12
+sessions	20	2	3	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	2	3	verified	sessions	20
+sessions	20	2	4	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	2	4	session	20	restore_ms=54.356100	process_allocated=10907792	tabs=20	editors=1	deferred=19
+sessions	20	2	4	counters	all-editors-idle	caret-schedule=13	caret-tick=13
+sessions	20	2	4	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	2	4	verified	sessions	20
+sessions	20	2	5	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	2	5	session	20	restore_ms=54.850900	process_allocated=10893944	tabs=20	editors=1	deferred=19
+sessions	20	2	5	counters	all-editors-idle	caret-schedule=14	caret-tick=14
+sessions	20	2	5	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	2	5	verified	sessions	20
+sessions	20	2	6	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	20	2	6	session	20	restore_ms=50.376000	process_allocated=10876040	tabs=20	editors=1	deferred=19
+sessions	20	2	6	counters	all-editors-idle	caret-schedule=12	caret-tick=12
+sessions	20	2	6	session_state	20	loaded=20	after_idle_unload=1	deferred=19	saved=20
+sessions	20	2	6	verified	sessions	20
+sessions	100	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	1	1	session	100	restore_ms=87.762800	process_allocated=28611720	tabs=100	editors=1	deferred=99
+sessions	100	1	1	counters	all-editors-idle	caret-schedule=16	caret-tick=16
+sessions	100	1	1	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	1	1	verified	sessions	100
+sessions	100	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	1	2	session	100	restore_ms=91.146700	process_allocated=28611720	tabs=100	editors=1	deferred=99
+sessions	100	1	2	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	1	2	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	1	2	verified	sessions	100
+sessions	100	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	1	3	session	100	restore_ms=109.113900	process_allocated=29444392	tabs=100	editors=1	deferred=99
+sessions	100	1	3	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	1	3	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	1	3	verified	sessions	100
+sessions	100	1	4	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	1	4	session	100	restore_ms=99.044600	process_allocated=29444344	tabs=100	editors=1	deferred=99
+sessions	100	1	4	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	1	4	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	1	4	verified	sessions	100
+sessions	100	1	5	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	1	5	session	100	restore_ms=102.209800	process_allocated=29460080	tabs=100	editors=1	deferred=99
+sessions	100	1	5	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	1	5	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	1	5	verified	sessions	100
+sessions	100	1	6	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	1	6	session	100	restore_ms=109.574800	process_allocated=29460048	tabs=100	editors=1	deferred=99
+sessions	100	1	6	counters	all-editors-idle	caret-schedule=16	caret-tick=16
+sessions	100	1	6	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	1	6	verified	sessions	100
+sessions	100	2	1	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	2	1	session	100	restore_ms=100.657400	process_allocated=28596280	tabs=100	editors=1	deferred=99
+sessions	100	2	1	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	2	1	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	2	1	verified	sessions	100
+sessions	100	2	2	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	2	2	session	100	restore_ms=99.619400	process_allocated=28596064	tabs=100	editors=1	deferred=99
+sessions	100	2	2	counters	all-editors-idle	caret-schedule=16	caret-tick=16
+sessions	100	2	2	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	2	2	verified	sessions	100
+sessions	100	2	3	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	2	3	session	100	restore_ms=96.289100	process_allocated=28600368	tabs=100	editors=1	deferred=99
+sessions	100	2	3	counters	all-editors-idle	caret-schedule=16	caret-tick=16
+sessions	100	2	3	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	2	3	verified	sessions	100
+sessions	100	2	4	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	2	4	session	100	restore_ms=96.383900	process_allocated=29460048	tabs=100	editors=1	deferred=99
+sessions	100	2	4	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	2	4	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	2	4	verified	sessions	100
+sessions	100	2	5	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	2	5	session	100	restore_ms=98.689500	process_allocated=29460048	tabs=100	editors=1	deferred=99
+sessions	100	2	5	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	2	5	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	2	5	verified	sessions	100
+sessions	100	2	6	binary	Amd64	CLR=False	.NET=11.0.0
+sessions	100	2	6	session	100	restore_ms=97.839200	process_allocated=29460048	tabs=100	editors=1	deferred=99
+sessions	100	2	6	counters	all-editors-idle	caret-schedule=15	caret-tick=15
+sessions	100	2	6	session_state	100	loaded=100	after_idle_unload=1	deferred=99	saved=100
+sessions	100	2	6	verified	sessions	100
+history	100	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	1	1	history	entries=100	actual_rows=8	open_ms=45.119900	page_size=8
+history	100	1	1	verified	history	100
+history	100	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	1	2	history	entries=100	actual_rows=8	open_ms=44.515400	page_size=8
+history	100	1	2	verified	history	100
+history	100	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	1	3	history	entries=100	actual_rows=8	open_ms=47.595500	page_size=8
+history	100	1	3	verified	history	100
+history	100	1	4	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	1	4	history	entries=100	actual_rows=8	open_ms=45.152600	page_size=8
+history	100	1	4	verified	history	100
+history	100	1	5	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	1	5	history	entries=100	actual_rows=8	open_ms=49.207300	page_size=8
+history	100	1	5	verified	history	100
+history	100	1	6	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	1	6	history	entries=100	actual_rows=8	open_ms=45.841100	page_size=8
+history	100	1	6	verified	history	100
+history	100	2	1	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	2	1	history	entries=100	actual_rows=8	open_ms=48.977600	page_size=8
+history	100	2	1	verified	history	100
+history	100	2	2	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	2	2	history	entries=100	actual_rows=8	open_ms=44.150400	page_size=8
+history	100	2	2	verified	history	100
+history	100	2	3	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	2	3	history	entries=100	actual_rows=8	open_ms=47.662100	page_size=8
+history	100	2	3	verified	history	100
+history	100	2	4	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	2	4	history	entries=100	actual_rows=8	open_ms=50.578700	page_size=8
+history	100	2	4	verified	history	100
+history	100	2	5	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	2	5	history	entries=100	actual_rows=8	open_ms=46.292100	page_size=8
+history	100	2	5	verified	history	100
+history	100	2	6	binary	Amd64	CLR=False	.NET=11.0.0
+history	100	2	6	history	entries=100	actual_rows=8	open_ms=48.746400	page_size=8
+history	100	2	6	verified	history	100
+history	10000	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	1	1	history	entries=10000	actual_rows=8	open_ms=116.746200	page_size=8
+history	10000	1	1	verified	history	10000
+history	10000	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	1	2	history	entries=10000	actual_rows=8	open_ms=106.478300	page_size=8
+history	10000	1	2	verified	history	10000
+history	10000	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	1	3	history	entries=10000	actual_rows=8	open_ms=116.736300	page_size=8
+history	10000	1	3	verified	history	10000
+history	10000	1	4	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	1	4	history	entries=10000	actual_rows=8	open_ms=107.515100	page_size=8
+history	10000	1	4	verified	history	10000
+history	10000	1	5	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	1	5	history	entries=10000	actual_rows=8	open_ms=107.688700	page_size=8
+history	10000	1	5	verified	history	10000
+history	10000	1	6	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	1	6	history	entries=10000	actual_rows=8	open_ms=110.950000	page_size=8
+history	10000	1	6	verified	history	10000
+history	10000	2	1	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	2	1	history	entries=10000	actual_rows=8	open_ms=106.286200	page_size=8
+history	10000	2	1	verified	history	10000
+history	10000	2	2	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	2	2	history	entries=10000	actual_rows=8	open_ms=124.222700	page_size=8
+history	10000	2	2	verified	history	10000
+history	10000	2	3	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	2	3	history	entries=10000	actual_rows=8	open_ms=112.806700	page_size=8
+history	10000	2	3	verified	history	10000
+history	10000	2	4	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	2	4	history	entries=10000	actual_rows=8	open_ms=115.170800	page_size=8
+history	10000	2	4	verified	history	10000
+history	10000	2	5	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	2	5	history	entries=10000	actual_rows=8	open_ms=105.231500	page_size=8
+history	10000	2	5	verified	history	10000
+history	10000	2	6	binary	Amd64	CLR=False	.NET=11.0.0
+history	10000	2	6	history	entries=10000	actual_rows=8	open_ms=115.135100	page_size=8
+history	10000	2	6	verified	history	10000
+caret	1	1	1	binary	Amd64	CLR=False	.NET=11.0.0
+caret	1	1	1	theme	neon/vice_city/focus=True
+caret	1	1	1	counters	smooth-idle-2200ms	caret-schedule=20	caret-tick=20
+caret	1	1	1	caret_state	active=True	focus=True	motion=True	timer=True	composition_cursor=True
+caret	1	1	1	counters	discrete-idle-2200ms	caret-schedule=9	caret-tick=8
+caret	1	1	1	counters	unfocused-650ms	colorize-line=1	search-core=1
+caret	1	1	1	verified	caret	1
+caret	1	1	2	binary	Amd64	CLR=False	.NET=11.0.0
+caret	1	1	2	theme	neon/vice_city/focus=True
+caret	1	1	2	counters	smooth-idle-2200ms	caret-schedule=23	caret-tick=23
+caret	1	1	2	caret_state	active=True	focus=True	motion=True	timer=True	composition_cursor=True
+caret	1	1	2	counters	discrete-idle-2200ms	caret-schedule=10	caret-tick=9
+caret	1	1	2	counters	unfocused-650ms	colorize-line=1	search-core=1
+caret	1	1	2	verified	caret	1
+caret	1	1	3	binary	Amd64	CLR=False	.NET=11.0.0
+caret	1	1	3	theme	neon/vice_city/focus=True
+caret	1	1	3	counters	smooth-idle-2200ms	caret-schedule=20	caret-tick=20
+caret	1	1	3	caret_state	active=True	focus=True	motion=True	timer=True	composition_cursor=True
+caret	1	1	3	counters	discrete-idle-2200ms	caret-schedule=9	caret-tick=8
+caret	1	1	3	counters	unfocused-650ms	colorize-line=1	search-core=1
+caret	1	1	3	verified	caret	1

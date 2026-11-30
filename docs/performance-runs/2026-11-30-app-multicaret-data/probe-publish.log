@@ -1,0 +1,8 @@
+  Определение проектов для восстановления...
+  Все проекты обновлены для восстановления.
+  RustText -> C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\target\app-probe-source\src\RustText\bin\Release\net11.0\win-x64\rusttext.dll
+  AppProbe -> C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\tools\Performance\AppMulticaret\Probe\bin\Release\net11.0\win-x64\RustText.Tests.dll
+  Generating native code
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  AppProbe -> C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\target\app-multicaret\native-probe\

@@ -1,0 +1,48 @@
+# Startup readiness diagnostic
+
+This is an isolated #164/#143 experiment against RustText 2.8.6. It changes no
+production startup setting. `RustTextStartupAudit=true` enables conditional app
+instrumentation and access to the pinned Avalonia private service locator. Ordinary
+builds omit the diagnostic calls, probe, control and private-API opt-in.
+
+Publish a Release Native AOT `win-x64` app with `-p:RustTextStartupAudit=true`.
+`run.py --exe <rusttext.exe> --scenario text40 --output <new-directory>` launches
+it on a disposable inactive Win32 desktop, without switching the input desktop.
+Preflight and all profile/cache/file copies belong to the task directory.
+
+The app confirms BEGIN/END sentinels in the full model, routes a TextInput command
+through the editor, verifies its contents, and keeps the inserted text visible.
+A unique 16×16 marker is added only after that command. The runner uses PrintWindow
+to confirm the marker in an actual window raster and saves the image for inspection.
+An external acknowledgement then triggers Undo; source SHA before/after must match.
+For a paged read-only log the command is selection of the fixture sentinel, with
+selection restored after capture. Editor and log commands are reported separately.
+
+This is a diagnostic upper bound on input/model/raster readiness. It is not a
+hardware-key latency measurement, a physical GPU present timestamp, or a complete
+measurement of compositor latency. PrintWindow itself can trigger a repaint.
+The polling interval, raster scan and instrumentation are included in that bound.
+`ready-draw-submitted` means the CPU DrawingContext callback ran. The observed
+IPlatformGraphics type confirms the initialized graphics backend, not display Hz.
+
+The runner samples main-process working set/private bytes/CPU through Windows
+APIs until four seconds after launch. OS-reported peak working set/peak commit
+are separate from the sampled maximum private bytes. The UI 10ms timer's largest
+gap covers Window.Opened to the input probe, not pre-window initialization or a
+long p95/p99 input latency distribution. Requested/default fallback lists do not
+prove the composition mode selected for the window.
+
+`--native-seed <profile>` supplies a valid native cache copy. `--profile-seed`
+supplies an initialized profile copy. `--corrupt-native` flips one byte only in
+the copied libSkiaSharp.dll and leaves normal SHA verification/repair enabled.
+No OS cache is flushed. The SHA read of the fixture warms its OS cache.
+
+`matrix.py` runs alternating cache and profile pairs; a repeat uses a new output
+directory. It requires an externally coordinated exclusive CPU slot. It compares
+conditions of this same diagnostic build; marker timings must not be presented
+as a final production-build optimization or a same-signal Sublime comparison.
+
+The harness removes each synthetic source after shutdown, including failed probes.
+Profiles, captured raster and raw results are retained for validation until task
+cleanup. Remove only the verified task-owned output directory after preserving
+the cleaned results. Never use a real user profile or a link/reparse-point seed.

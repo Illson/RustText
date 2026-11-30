@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private MainWindow(string[] startupPaths, WorkspaceSession? workspace, string? workspaceId = null, string? windowId = null,
         bool shareDefaultSession = false, bool restoreWorkspace = true)
     {
+        StartupAudit.Mark("window-constructor-start");
         _workspace = workspace ?? new WorkspaceSession();
         _storage = _workspace.Storage;
         _workspaceId = workspaceId ?? WorkspaceCatalogStore.DefaultWorkspaceId;
@@ -80,7 +81,9 @@ public partial class MainWindow : Window
             }
         };
         _startupPaths = startupPaths;
+        StartupAudit.Mark("window-xaml-start");
         InitializeComponent();
+        StartupAudit.Mark("window-xaml-ready");
         InitializeWindowSizeTracking();
         PropertyChanged += CaptionStateChanged;
         PropertyChanged += GlassTransparencyChanged;
@@ -119,11 +122,13 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel);
         Closing += WindowClosing;
         ShowGroups();
+        StartupAudit.Mark("window-constructor-ready");
     }
 
     protected override async void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        AuditWindowOpened();
         EnsureIdleUnloadTimer();
         if (!_restoreWorkspace)
         {

@@ -1,0 +1,19 @@
+{
+  "StartedUtc": "2026-11-30T13:57:25.9499526Z",
+  "Baseline": "99cf1ddbdbfa47b7f17abed308733ca0f5de5c44",
+  "Candidate": "74aebff58fc9357bc616de4c3b740fb684bed8bf",
+  "OS": "Microsoft Windows NT 10.0.22621.0",
+  "LogicalProcessors": 16,
+  "SeriesCount": 2,
+  "ProcessRoundsPerSeries": 6,
+  "RepetitionsWithinProcess": 1,
+  "SessionHistoryBaselineRoundsPerSeries": 6,
+  "FunctionalRounds": 3,
+  "Mode": "exclusive native AOT headless CPU command/update/render; no display presentation",
+  "BaselineSha256": "FFD59F1E20B90DEC243172DBC1DB3091D4011FBD6C97657FBA66F246A9BD30DB",
+  "CandidateSha256": "4920248718F2BD55FE86E10867282110D1093D0BAA39481D059251412F058B61",
+  "ProbeSha256": "14D96E3C463D68891F3E63FEBBE9B74773246D2432B39FBCF89493AF1F737DFA",
+  "ApplicationDataWrittenUtc": "2026-11-30T14:01:12.6491187Z",
+  "RunnerCommit": "3c691b9",
+  "Processor": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD"
+}

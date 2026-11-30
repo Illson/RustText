@@ -1,0 +1,9 @@
+  Определение проектов для восстановления...
+  Восстановлен C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\tools\Performance\AppMulticaret\AppMulticaret.csproj (за 28 мс).
+  Проектов обновлено для восстановления: 1 из 2.
+  RustText -> C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\target\multicaret-candidate-source\src\RustText\bin\Release\net11.0\win-x64\rusttext.dll
+  AppMulticaret -> C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\tools\Performance\AppMulticaret\bin\Release\net11.0\win-x64\RustText.Tests.dll
+  Generating native code
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  AppMulticaret -> C:\Users\Invok\AppData\Local\Temp\RustText-audit-app-multicaret\target\app-multicaret\native-candidate\
