@@ -1050,6 +1050,39 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task AllTabsAutoSearchSkipsLargeActiveEditorAndStillSearchesFilteredLog() => HeadlessTests.RunAsync(async profile =>
+    {
+        var logPath = Path.Combine(profile, "filtered-search.log");
+        var notesPath = Path.Combine(profile, "notes.txt");
+        await File.WriteAllTextAsync(logPath, "Info marker\nError marker\n");
+        await File.WriteAllTextAsync(notesPath, "notes");
+        var window = await OpenWorkspaceAsync(logPath, notesPath);
+        try
+        {
+            var log = Read<LogView>(Tabs(window).Single(t => Read<string>(t, "Path") == logPath), "Log");
+            await log.InitialPageLoad;
+            await log.ShowLevelFilterAsync();
+            var levels = (LogLevelFilterPanel)typeof(LogView).GetField("_levelFilter", Private)!.GetValue(log)!;
+            levels.SetLevels(LogLevel.Error);
+            Invoke(window, "NewTab", "marker");
+            var active = ActiveTab(window);
+            // Use a tab without a file watcher so the synthetic size survives the search debounce.
+            var stamp = Read<FileStamp>(Tabs(window).Single(t => Read<string?>(t, "Path") == notesPath), "Stamp");
+            active.GetType().GetProperty("Stamp")!.SetValue(active, stamp with { Length = TextOperations.AutomaticSearchMaxBytes });
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "marker";
+            var status = (TextBlock)Field(window, "_searchStatus");
+            Assert.True(((Avalonia.Threading.DispatcherTimer)Field(window, "_searchDebounce")).IsEnabled);
+            await HeadlessTests.WaitForAsync(() => status.Text?.StartsWith("Найдено") == true);
+            Assert.Contains("неполные", status.Text);
+            var result = Assert.Single(((ListBox)Field(window, "_searchResults")).Items.OfType<ListBoxItem>());
+            Assert.Contains("2: Error marker", result.Content!.ToString());
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task SearchAllTabsReloadsChangedLogPageAtSameOffsetBeforeHighlightingHit() => HeadlessTests.RunAsync(async profile =>
     {
         var logPath = Path.Combine(profile, "same-offset.log");

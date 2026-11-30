@@ -256,7 +256,7 @@ public partial class MainWindow
         _findAll.IsEnabled = _searchTab?.Editor is { IsReadOnly: false };
         RefreshSearchHighlights();
         if (PanelHost.IsVisible && _searchTab is { } tab && !string.IsNullOrEmpty(_searchInput.Text)
-            && IsAutomaticSearchSize(tab) && (tab.Editor is not null || tab.ConsoleText is not null || _allTabs.IsChecked == true))
+            && (_allTabs.IsChecked == true || (tab.Editor is not null || tab.ConsoleText is not null) && IsAutomaticSearchSize(tab)))
             _searchDebounce.Start();
     }
 
