@@ -37,10 +37,15 @@ try {
     $primary = Join-Path $stage $archiveName
     $archive = [IO.Compression.ZipFile]::Open($primary, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        $entry = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-            $archive, $exe.FullName, 'rusttext.exe', [IO.Compression.CompressionLevel]::SmallestSize
-        )
+        $entry = $archive.CreateEntry('rusttext.exe', [IO.Compression.CompressionLevel]::SmallestSize)
         $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+        $source = [IO.File]::OpenRead($exe.FullName)
+        try {
+            $destination = $entry.Open()
+            try { $source.CopyTo($destination) } finally { $destination.Dispose() }
+        } finally {
+            $source.Dispose()
+        }
     } finally {
         $archive.Dispose()
     }
