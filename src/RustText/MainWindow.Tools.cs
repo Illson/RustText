@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
 using RustText.Demo.Editor;
 using RustText.Demo.Platform;
@@ -77,6 +78,7 @@ public partial class MainWindow
             MenuGroup("Форматирование и данные",
                 Command("Форматировать JSON   Ctrl+Shift+J", () => Run(FormatJsonAsync)),
                 Command("Включить проверку JSON", EnableJson),
+                Command("Перемешать строки", () => Run(ShuffleLinesAsync)),
                 new Separator(),
                 Command("Генератор строк…", () => Run(ShowGeneratorAsync)),
                 Command("Сравнить списки…", () => Run(ShowListComparisonAsync))),
@@ -308,6 +310,54 @@ public partial class MainWindow
         if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
         editor.Document.Replace(start, length, formatted);
         SelectText(tab, start, 0);
+    }
+
+    private async Task ShuffleLinesAsync()
+    {
+        if (_closing || ActiveTab is not { Closing: false, Loading: false, Editor: { IsReadOnly: false, IsEnabled: true } editor } tab)
+        {
+            SetStatus("Перемешивание строк доступно в обычном редакторе.");
+            return;
+        }
+
+        var selection = editor.TextArea.Selection;
+        if (tab.MultiCaret?.IsActive == true || selection is RectangleSelection)
+        {
+            SetStatus("Для перемешивания строк оставьте одно выделение или снимите его.");
+            return;
+        }
+
+        var document = editor.Document;
+        var hasSelection = editor.SelectionLength > 0;
+        var start = hasSelection ? editor.SelectionStart : 0;
+        var end = hasSelection ? start + editor.SelectionLength : document.TextLength;
+        if (start == end) return;
+
+        var first = document.GetLineByOffset(start);
+        var last = document.GetLineByOffset(end - 1);
+        if (first == last) return;
+        start = first.Offset;
+        var length = last.EndOffset - start;
+        var selectionLength = hasSelection ? length + last.DelimiterLength : 0;
+        var snapshot = document.CreateSnapshot(start, length);
+        var revision = tab.Revision;
+        var token = _lifetime.Token;
+        var shuffled = await Task.Run(() => TextOperations.TryShuffleLines(snapshot.Text, token), token);
+        token.ThrowIfCancellationRequested();
+        if (_closing || tab.Closing || tab.Loading || !ReferenceEquals(tab, ActiveTab)
+            || !ReferenceEquals(editor, tab.Editor) || !ReferenceEquals(document, editor.Document)
+            || editor.IsReadOnly || !editor.IsEnabled) return;
+        if (tab.Revision != revision || !Equals(selection, editor.TextArea.Selection))
+            throw new InvalidOperationException("Текст или выделение изменились во время перемешивания строк.");
+        if (shuffled is null)
+        {
+            SetStatus("Для перемешивания нужны хотя бы две разные непустые строки.");
+            return;
+        }
+
+        var caret = editor.CaretOffset;
+        document.Replace(start, length, shuffled);
+        SelectText(tab, hasSelection ? start : caret, selectionLength);
     }
 
     private async Task GoToLineAsync()

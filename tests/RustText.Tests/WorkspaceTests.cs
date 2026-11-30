@@ -224,6 +224,72 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ShuffleLinesMenuPreservesTheLineScopeAndFileEndings(bool useSelection) => HeadlessTests.RunAsync(async profile =>
+    {
+        string[] lines = ["prefix", "  строка 🙂", "повтор", "", "\tстрока", "повтор", "suffix"];
+        string[] endings = ["\r\n", "\r", "\n", "\r\n", "\r", "\n", useSelection ? "" : "\r\n"];
+        var path = Path.Combine(profile, "shuffle.txt");
+        var original = WithEndings(lines);
+        await File.WriteAllTextAsync(path, original);
+
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var normalized = editor.Text;
+            var start = editor.Document.GetLineByNumber(2).Offset;
+            var end = editor.Document.GetLineByNumber(lines.Length).Offset;
+            if (useSelection) editor.Select(start + 1, end - start - 1);
+            else editor.CaretOffset = 2;
+
+            var tools = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>()
+                .Single(item => Equals(item.Header, "_Инструменты"));
+            var shuffle = tools.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Форматирование и данные"))
+                .Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Перемешать строки"));
+            editor.IsReadOnly = true;
+            shuffle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Перемешивание строк доступно в обычном редакторе.", window.FindControl<TextBlock>("StatusText")!.Text);
+            Assert.Equal(normalized, editor.Text);
+            editor.IsReadOnly = false;
+
+            shuffle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => editor.Text != normalized);
+            var shuffled = editor.Text;
+            var resultLines = shuffled.Split('\n');
+            Assert.Equal(lines.Length + (useSelection ? 0 : 1), resultLines.Length);
+            Assert.Equal("", resultLines[3]);
+            if (useSelection)
+            {
+                Assert.Equal(lines[0], resultLines[0]);
+                Assert.Equal(lines[^1], resultLines[^1]);
+                Assert.Equal(start, editor.SelectionStart);
+                Assert.Equal(end - start, editor.SelectionLength);
+            }
+            else
+            {
+                Assert.Equal("", resultLines[^1]);
+                Assert.Equal(0, editor.SelectionLength);
+                Assert.Equal(2, editor.CaretOffset);
+            }
+
+            Assert.Equal(lines.Order(StringComparer.Ordinal), resultLines.Take(lines.Length).Order(StringComparer.Ordinal));
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+            Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
+            Assert.Equal(normalized, editor.Text);
+            editor.Redo();
+            Assert.Equal(shuffled, editor.Text);
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(WithEndings(resultLines.Take(lines.Length)), await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+
+        string WithEndings(IEnumerable<string> rows) =>
+            string.Concat(rows.Select((line, index) => line + endings[index]));
+    });
+
     [Fact]
     public Task SavedWorkspaceCopiesTabsAndLayoutAndReusesTheLiveViewAfterSwitching() => HeadlessTests.RunAsync(async profile =>
     {
