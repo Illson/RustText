@@ -194,6 +194,37 @@ public sealed class ViceCityThemeTests
     });
 
     [Fact]
+    public Task CollapsedSecondaryCaretsHaveNoSelectionFill() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "0123456789 abcdef" };
+        var window = new Window { Content = editor, Width = 480, Height = 160 };
+        window.Show();
+        try
+        {
+            var area = editor.TextArea;
+            var view = area.TextView;
+            await HeadlessTests.WaitForAsync(() => view.Layers.OfType<EditorSelection>().Any());
+            using var multi = new MultiCaretEditing(area, _ => true, _ => { });
+            multi.SelectMatches([new(1, 1), new(8, 8)]);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var createGeometry = typeof(EditorSelection).GetMethod("CreateGeometry", Private)!;
+            Assert.Equal(2, MultiCaretEditing.Count(area));
+            Assert.Null(createGeometry.Invoke(layer, null));
+
+            multi.SelectMatches([new(1, 1), new(8, 10)]);
+            view.EnsureVisualLines();
+            var mixed = Assert.IsAssignableFrom<Geometry>(createGeometry.Invoke(layer, null));
+            editor.Select(8, 2);
+            view.EnsureVisualLines();
+            var selected = Assert.IsAssignableFrom<Geometry>(createGeometry.Invoke(layer, null));
+            Assert.Equal(selected.Bounds, mixed.Bounds);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task SingleRowSelectionKeepsItsOuterBorderAtFractionalScale() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = "one selected line" };

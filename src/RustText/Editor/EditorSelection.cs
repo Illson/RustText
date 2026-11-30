@@ -50,8 +50,11 @@ internal sealed class EditorSelection : Control
         Rect previous = default;
         double previousBottom = 0;
 
+        var multipleCarets = MultiCaretEditing.Count(_area) > 1;
         foreach (var segment in selection.Segments)
         {
+            // The caret renderer already paints collapsed ranges. They have no selected text.
+            if (multipleCarets && segment.Length == 0) continue;
             Rect pending = default;
             foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(_view, segment, selection.EnableVirtualSpace))
             {
