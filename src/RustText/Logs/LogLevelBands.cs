@@ -18,6 +18,12 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
 
     internal IReadOnlyList<int> RowStarts => _starts;
 
+    internal int? TextOffsetForSource(long sourceOffset)
+    {
+        var row = _sourceOffsets.FindIndex(offset => offset.Start == sourceOffset);
+        return row < 0 ? null : _starts[row];
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);

@@ -17,7 +17,7 @@ internal sealed partial class LogDataReader
     internal const int MaximumSearchLineBytes = 1024 * 1024;
 
     internal LogSearchPage Search(SearchOptions options, LogSearchCursor cursor, long end, long? lineNumber,
-        int maxResults, long maxScanBytes, CancellationToken token)
+        int maxResults, long maxScanBytes, CancellationToken token, Predicate<ReadOnlySpan<char>>? includeLine = null)
     {
         token.ThrowIfCancellationRequested();
         // There is no newline inside a logical log line. Without Multiline,
@@ -119,25 +119,28 @@ internal sealed partial class LogDataReader
                     {
                         var text = DecodeSearchFrame(content, ref buffer);
                         if (pending is { Length: > 0 }) text = pending.Append(text).ToString().AsSpan();
-                        var matches = matcher.Enumerate(text, Math.Clamp(regexStart ?? matchIndex, 0, text.Length));
-                        string? digest = null;
-                        while (matches.MoveNext())
+                        if (includeLine is null || includeLine(text))
                         {
-                            token.ThrowIfCancellationRequested();
-                            var match = matches.Current;
-                            // \G depends on where the previous search started, not
-                            // necessarily where it found a hit. Replay empty matches
-                            // from the last non-empty match end so .NET bumps them itself.
-                            if (match.Index < matchIndex) continue;
-                            if (usesSearchStart && match.Length > 0) regexStart = match.Index + match.Length;
-                            digest ??= SearchLineDigest(text);
-                            results.Add(new(lineStart, lineNumber, ClipMatch(text, match.Index), match.Index,
-                                match.Length, checked((int)(next - lineStart)), digest, !frame.Terminated));
-                            if (results.Count < maxResults) continue;
-                            var resume = matches.MoveNext() ? new LogSearchCursor(lineStart, matches.Current.Index,
-                                    RegexStart: usesSearchStart ? regexStart ?? 0 : null)
-                                : next < end ? new LogSearchCursor(next, 0) : null;
-                            return new(results, resume, resume is not null, notice);
+                            var matches = matcher.Enumerate(text, Math.Clamp(regexStart ?? matchIndex, 0, text.Length));
+                            string? digest = null;
+                            while (matches.MoveNext())
+                            {
+                                token.ThrowIfCancellationRequested();
+                                var match = matches.Current;
+                                // \G depends on where the previous search started, not
+                                // necessarily where it found a hit. Replay empty matches
+                                // from the last non-empty match end so .NET bumps them itself.
+                                if (match.Index < matchIndex) continue;
+                                if (usesSearchStart && match.Length > 0) regexStart = match.Index + match.Length;
+                                digest ??= SearchLineDigest(text);
+                                results.Add(new(lineStart, lineNumber, ClipMatch(text, match.Index), match.Index,
+                                    match.Length, checked((int)(next - lineStart)), digest, !frame.Terminated));
+                                if (results.Count < maxResults) continue;
+                                var resume = matches.MoveNext() ? new LogSearchCursor(lineStart, matches.Current.Index,
+                                        RegexStart: usesSearchStart ? regexStart ?? 0 : null)
+                                    : next < end ? new LogSearchCursor(next, 0) : null;
+                                return new(results, resume, resume is not null, notice);
+                            }
                         }
                     }
                     continued = false;

@@ -42,6 +42,9 @@ internal sealed partial class LogView
     private ScrollViewer? _filteredLogScrollViewer;
     private long _noFilteredMatchesBefore;
 
+    private LogLevel SearchLevels => _levelFilterOpen ? _levelFilter!.SelectedLevels : LogLevel.All;
+    private TextBox VisibleLogText => SearchLevels == LogLevel.All ? _logText : _filteredLogText;
+
     private sealed record FilterScroll(FilterPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep,
         Func<bool>? DragStillAtEdge);
 
@@ -72,7 +75,6 @@ internal sealed partial class LogView
         _levelFilter!.IsVisible = true;
         _levelFilterButton.Content = "Закрыть уровни";
         RefreshButtons();
-        OnFilterLevelsChanged();
     }
 
     private void CloseInlineLevelFilter()
@@ -81,6 +83,7 @@ internal sealed partial class LogView
         _filterReading?.Dispose();
         _filterReading = null;
         if (!_levelFilterOpen) return;
+        var wasFiltered = SearchLevels != LogLevel.All;
         _filterGeneration++;
         _levelFilterOpen = false;
         if (_levelFilter is not null) _levelFilter.IsVisible = false;
@@ -91,6 +94,7 @@ internal sealed partial class LogView
         _filterHistory.Clear();
         _filterNext = null;
         _levelFilterButton.Content = "Уровни…";
+        if (wasFiltered) OnSearchLevelsChanged();
         RefreshButtons();
     }
 
@@ -101,6 +105,7 @@ internal sealed partial class LogView
         var filtered = _levelFilter.SelectedLevels != LogLevel.All;
         if (filtered) ShowFilteredViewport();
         else ShowSourceViewport();
+        OnSearchLevelsChanged();
         RefreshButtons();
         _filterReading?.Cancel();
         if (!filtered)
@@ -113,6 +118,13 @@ internal sealed partial class LogView
         }
         _filterHistory.Clear();
         _ = LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
+    }
+
+    private void OnSearchLevelsChanged()
+    {
+        _workspaceSearchMatch = null;
+        ScheduleSearch();
+        SearchLevelsChanged?.Invoke();
     }
 
     private Task RefreshAppendedFilterAsync()
@@ -131,19 +143,21 @@ internal sealed partial class LogView
         && _filterCurrent.Offset > Math.Max(_hiddenOffset, _noFilteredMatchesBefore);
 
     private async Task LoadFilteredPageAsync(FilterCursor cursor, FilterPage? previous = null, FilterScroll? scroll = null,
-        bool readBefore = false)
+        bool readBefore = false, LogSearchSnapshot? search = null, int minimumCharacters = 0,
+        CancellationToken searchToken = default)
     {
         if (_closed || _levelFilter is null) return;
         _filterReading?.Cancel();
         _filterReading?.Dispose();
-        var reading = new CancellationTokenSource();
+        var reading = searchToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(searchToken) : new CancellationTokenSource();
         _filterReading = reading;
         var token = reading.Token;
         var generation = ++_filterGeneration;
         const string scrollingStatus = "Поиск соседних совпадений…";
         var oldStatus = _filterStatus.Text;
         if (scroll is not null) _filterStatus.Text = scrollingStatus;
-        var reset = previous is null && scroll is null && !readBefore;
+        var reset = previous is null && scroll is null && !readBefore && search is null;
         if (reset)
         {
             _filterCurrent = cursor;
@@ -167,11 +181,12 @@ internal sealed partial class LogView
             RefreshButtons();
             return;
         }
-        var stamp = _fileStamp;
+        var searchStamp = search is not null && search.Length >= _fileStamp.Length ? search : null;
+        var stamp = searchStamp?.Stamp ?? _fileStamp;
         var dataGeneration = _dataGeneration;
-        var originalDigest = _observedDigest;
+        var originalDigest = searchStamp?.PrefixWitness ?? _observedDigest;
         var encoding = _reader.Encoding;
-        var levels = _levelFilter.SelectedLevels;
+        var levels = SearchLevels;
         var firstOffset = _hiddenOffset;
         void CancelAbandonedRead()
         {
@@ -202,7 +217,7 @@ internal sealed partial class LogView
                     LogLevelFilter.FileRows(reader, offset, stamp.Length, token);
                 var result = LogLevelFilter.Read(ReadRows, start, levels, token, prefix,
                     Math.Max(LogLevelFilter.PageRows, previous?.Rows.Count ?? 0),
-                    Math.Max(LogDataReader.DefaultPageBytes, previous?.Rows.Sum(row => row.Text.Length) ?? 0));
+                    Math.Max(LogDataReader.DefaultPageBytes, previous?.Rows.Sum(row => row.Text.Length) ?? minimumCharacters));
                 if (scroll is not { } forward) return (result, 0);
                 if (result.Rows.Count == 0) return (forward.Page with { Next = null }, forward.Text.First);
                 result.Rows.InsertRange(0, forward.Page.Rows.Skip(forward.Keep.Index));
@@ -210,6 +225,13 @@ internal sealed partial class LogView
             }, token);
             if (reading.IsCancellationRequested || generation != _filterGeneration || dataGeneration != _dataGeneration || _closed
                 || !_levelFilterOpen || _levelFilterViewport?.IsVisible != true || scroll?.DragStillAtEdge?.Invoke() == false) return;
+            if (search is not null)
+            {
+                if (!IsSearchSnapshotCurrent(search)) return;
+                if (_filteredPage is { Rows.Count: > 0 } && _filterCurrent.Offset != cursor.Offset)
+                    _filterHistory.Push(_filterCurrent);
+                _filterCurrent = cursor;
+            }
             ScrollSelection? selection = null;
             if (readBefore && page.Rows.Count == 0)
             {
@@ -269,14 +291,18 @@ internal sealed partial class LogView
             if (scroll?.DragStillAtEdge is not null) _filteredSelection.PointerChanged -= CancelAbandonedRead;
             if (ReferenceEquals(_filterReading, reading))
             {
-                if ((scroll is not null || readBefore) && generation == _filterGeneration)
+                if ((scroll is not null || readBefore || search is not null) && generation == _filterGeneration)
                 {
                     _filterNext = _filteredPage?.Next;
                     if (_filterStatus.Text == scrollingStatus) _filterStatus.Text = oldStatus;
                 }
                 _filterReading = null;
                 reading.Dispose();
-                RefreshButtons();
+                // A cancelled jump can have replaced the initial read before it produced a page.
+                if (search is not null && token.IsCancellationRequested && generation == _filterGeneration && _filteredPage is null)
+                    _ = LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
+                else
+                    RefreshButtons();
             }
         }
     }

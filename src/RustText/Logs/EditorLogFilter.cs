@@ -16,6 +16,7 @@ internal sealed class EditorLogFilter : IDisposable
     private readonly Control? _minimapDock;
     private readonly bool _sourceWasReadOnly;
     private readonly Action _closeRequested;
+    private readonly Action _searchContentChanged;
     private readonly LogLevelFilterPanel _panel;
     private TextEditor? _projection;
     private TextBlock? _status;
@@ -27,12 +28,13 @@ internal sealed class EditorLogFilter : IDisposable
     private bool _closing;
     private bool _disposed;
 
-    internal EditorLogFilter(TextEditor source, Control? minimapDock, Action closeRequested)
+    internal EditorLogFilter(TextEditor source, Control? minimapDock, Action closeRequested, Action searchContentChanged)
     {
         _source = source;
         _minimapDock = minimapDock;
         _sourceWasReadOnly = source.IsReadOnly;
         _closeRequested = closeRequested;
+        _searchContentChanged = searchContentChanged;
         _panel = new LogLevelFilterPanel();
         _panel.LevelsChanged += OnLevelsChanged;
         _panel.CloseRequested += OnCloseRequested;
@@ -48,6 +50,9 @@ internal sealed class EditorLogFilter : IDisposable
     internal Control FilteredView => _filteredView;
     internal bool IsFiltering => _panel.SelectedLevels != LogLevel.All;
     internal TextEditor VisibleEditor => IsFiltering && _projection is { } projection ? projection : _source;
+    internal TextEditor? SearchEditor => IsFiltering && SourceLines is not { Count: > 0 } ? null : VisibleEditor;
+    internal IReadOnlyList<int>? SourceLines { get; private set; }
+    internal SearchHighlights? Highlights { get; private set; }
 
     public void Dispose()
     {
@@ -74,6 +79,7 @@ internal sealed class EditorLogFilter : IDisposable
             _source.IsReadOnly = _sourceWasReadOnly;
             if (_minimapDock is not null) _minimapDock.IsVisible = true;
             ReleaseProjection();
+            _searchContentChanged();
             return;
         }
         EnsureProjection();
@@ -109,6 +115,8 @@ internal sealed class EditorLogFilter : IDisposable
         var cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
         var token = cancellation.Token;
+        SourceLines = null;
+        _searchContentChanged();
         var snapshot = _source.Document.CreateSnapshot();
         try
         {
@@ -125,13 +133,23 @@ internal sealed class EditorLogFilter : IDisposable
             projection.CaretOffset = 0;
             _lineNumberMargin ??= GroupedLineNumberMargin.ReplaceExisting(projection);
             _lineNumberMargin?.SetSourceLineNumbers(filtered.SourceLines);
+            SourceLines = filtered.SourceLines;
             status.Text = $"Просмотр фильтра · только чтение · {filtered.SourceLines.Count} строк";
+            _searchContentChanged();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             if (!_disposed && !token.IsCancellationRequested && generation == _generation && _status is { } status)
                 status.Text = $"Не удалось обновить фильтр: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_scanCancellation, cancellation))
+            {
+                _scanCancellation = null;
+                cancellation.Dispose();
+            }
         }
     }
 
@@ -160,6 +178,8 @@ internal sealed class EditorLogFilter : IDisposable
         var logLevels = new LogLevelColorizer { Enabled = true };
         projection.TextArea.TextView.LineTransformers.Add(logLevels);
         projection.TextArea.TextView.BackgroundRenderers.Add(logLevels);
+        Highlights = new SearchHighlights(projection);
+        projection.TextArea.TextView.BackgroundRenderers.Add(Highlights);
         FocusTheme.ThemeChanged += projection.TextArea.TextView.Redraw;
         Grid.SetRow(status, 0);
         Grid.SetRow(projection, 1);
@@ -180,6 +200,8 @@ internal sealed class EditorLogFilter : IDisposable
         _projection = null;
         _status = null;
         _lineNumberMargin = null;
+        SourceLines = null;
+        Highlights = null;
     }
 
     private static (string Text, IReadOnlyList<int> SourceLines) FilterText(TextReader reader, LogLevel levels, CancellationToken token)

@@ -21,6 +21,39 @@ namespace RustText.Tests;
 public sealed class LogLevelTests
 {
     [Theory]
+    [InlineData(TextEncodingKind.Utf8)]
+    [InlineData(TextEncodingKind.Utf16LittleEndian)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    public void FilterAndSearchAgreeWhenALevelHeaderCrossesTheScanBoundary(TextEncodingKind kind)
+    {
+        using var folder = new TempDirectory();
+        var path = Path.Combine(folder.Path, "split-header.log");
+        Encoding encoding = kind switch
+        {
+            TextEncodingKind.Utf8 => new UTF8Encoding(false),
+            TextEncodingKind.Utf16LittleEndian => Encoding.Unicode,
+            _ => Encoding.BigEndianUnicode
+        };
+        // The first scan ends immediately after the E in ERROR.
+        var padding = (32 * 1024 - encoding.GetPreamble().Length - encoding.GetByteCount("\nE")) / encoding.GetByteCount("x");
+        const string record = "ERROR игла🙂";
+        File.WriteAllText(path, new string('x', padding) + "\n" + record + "\nINFO игла\n", encoding);
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, kind);
+        var hits = reader.Search(new("игла", false, true, false), new(0, 0), file.Length, 1, 10, long.MaxValue, default,
+            line => LogLevels.Classify(line) == LogLevel.Error);
+        var hit = Assert.Single(hits.Hits);
+        var page = LogLevelFilter.Read((from, token) => LogLevelFilter.FileRows(reader, from, file.Length, token),
+            new(0, SourceLine: 1), LogLevel.Error, default);
+
+        var row = Assert.Single(page.Rows);
+        Assert.Equal(record, row.Text);
+        Assert.Equal(2L, hit.LineNumber);
+        Assert.Equal(hit.LineNumber, row.SourceLine);
+        Assert.Equal(hit.Offset, row.StartOffset);
+    }
+
+    [Theory]
     [InlineData("[ERR] диск заполнен", "Error")]
     [InlineData("2026-11-19 12:58:42.001 [worker] WARN request", "Warning")]
     [InlineData("[12:10:50 INF] found an error", "Info")]
