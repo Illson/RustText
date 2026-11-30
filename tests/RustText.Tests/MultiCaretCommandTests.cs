@@ -1,0 +1,94 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using AvaloniaEdit;
+using RustText.Demo.Editor;
+using Xunit;
+
+namespace RustText.Tests;
+
+[Collection(HeadlessCollection.Name)]
+public sealed class MultiCaretCommandTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OrderedCaretsKeepUnicodeDirectionsAndUndoAcrossWrappedLines(bool reverse) =>
+        HeadlessTests.RunAsync(_ =>
+        {
+            var row = "a\t🙂z" + new string('x', 60) + "\n";
+            var original = row + row;
+            var editor = new TextEditor { Text = original, WordWrap = true };
+            var window = new Window { Width = 180, Height = 400, Content = editor };
+            using var editing = new MultiCaretEditing(editor.TextArea, _ => true, _ => { });
+            window.Show();
+            try
+            {
+                editor.TextArea.Focus();
+                editor.TextArea.TextView.EnsureVisualLines();
+                Assert.True(editor.TextArea.TextView.VisualLines[0].TextLines.Count > 1);
+                CaretRange[] ranges = [new(2, 2), new(row.Length + 2, row.Length + 2), new(original.Length, original.Length)];
+                if (reverse) Array.Reverse(ranges);
+                editing.SelectMatches(ranges);
+                var before = Segments();
+                var primary = MultiCaretEditing.Primary(editor.TextArea);
+
+                window.KeyTextInput("🚀");
+                var inserted = row.Insert(2, "🚀") + row.Insert(2, "🚀") + "🚀";
+                Assert.Equal(inserted, editor.Text);
+                Assert.Equal(3, MultiCaretEditing.Count(editor.TextArea));
+                var after = Segments();
+                var afterPrimary = MultiCaretEditing.Primary(editor.TextArea);
+                editor.Undo();
+                Assert.Equal(original, editor.Text);
+                Assert.Equal(before, Segments());
+                Assert.Equal(primary, MultiCaretEditing.Primary(editor.TextArea));
+                editor.Redo();
+                Assert.Equal(inserted, editor.Text);
+                Assert.Equal(after, Segments());
+                Assert.Equal(afterPrimary, MultiCaretEditing.Primary(editor.TextArea));
+
+                Press(Key.Left, RawInputModifiers.Shift);
+                Assert.All(editor.TextArea.Selection.Segments, segment => Assert.Equal(2, segment.Length));
+                var backwardsPrimary = MultiCaretEditing.Primary(editor.TextArea);
+                Assert.True(backwardsPrimary.Anchor > backwardsPrimary.Caret);
+                var selected = Segments();
+                Press(Key.Delete);
+                Assert.Equal(original, editor.Text);
+                editor.Undo();
+                Assert.Equal(inserted, editor.Text);
+                Assert.Equal(selected, Segments());
+                Assert.Equal(backwardsPrimary, MultiCaretEditing.Primary(editor.TextArea));
+                editor.Redo();
+                Assert.Equal(original, editor.Text);
+
+                editing.Paste("one\ntwo\nthree");
+                Assert.Equal(row.Insert(2, "one") + row.Insert(2, "two") + "three", editor.Text);
+                editor.Undo();
+                Assert.Equal(original, editor.Text);
+                editor.IsReadOnly = true;
+                window.KeyTextInput("blocked");
+                Press(Key.Back);
+                Press(Key.Delete);
+                editing.Paste("blocked");
+                Assert.Equal(original, editor.Text);
+                return Task.CompletedTask;
+
+                (int Start, int End)[] Segments() => editor.TextArea.Selection.Segments
+                    .Select(segment => (segment.StartOffset, segment.EndOffset)).ToArray();
+                void Press(Key key, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    var physical = key switch
+                    {
+                        Key.Left => PhysicalKey.ArrowLeft,
+                        Key.Back => PhysicalKey.Backspace,
+                        _ => PhysicalKey.Delete
+                    };
+                    window.KeyPress(key, modifiers, physical, null);
+                    window.KeyRelease(key, modifiers, physical, null);
+                }
+            }
+            finally { window.Close(); }
+        });
+}
