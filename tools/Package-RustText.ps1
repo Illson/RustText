@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$IncludeChecksum
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,26 +31,31 @@ $parent = [IO.Path]::GetDirectoryName($output)
 [void][IO.Directory]::CreateDirectory($parent)
 $stage = Join-Path $parent ('.rusttext-package-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $stage
-$archiveNames = @('RustText.NET-win-x64.zip', 'RustText.zip')
+$archiveName = 'RustText.NET-win-x64.zip'
 
 try {
-    $primary = Join-Path $stage $archiveNames[0]
+    $primary = Join-Path $stage $archiveName
     $archive = [IO.Compression.ZipFile]::Open($primary, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-            $archive, $exe.FullName, 'rusttext.exe', [IO.Compression.CompressionLevel]::SmallestSize
-        )
+        $entry = $archive.CreateEntry('rusttext.exe', [IO.Compression.CompressionLevel]::SmallestSize)
+        $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+        $source = [IO.File]::OpenRead($exe.FullName)
+        try {
+            $destination = $entry.Open()
+            try { $source.CopyTo($destination) } finally { $destination.Dispose() }
+        } finally {
+            $source.Dispose()
+        }
     } finally {
         $archive.Dispose()
     }
     if ((Get-Item -LiteralPath $primary).Length -gt 128MB) {
-        throw 'The ZIP exceeds the 128 MiB limit of both update clients.'
+        throw 'The ZIP exceeds the 128 MiB update limit.'
     }
 
-    Copy-Item -LiteralPath $primary -Destination (Join-Path $stage $archiveNames[1])
-    $hash = (Get-FileHash -LiteralPath $primary -Algorithm SHA256).Hash.ToLowerInvariant()
-    foreach ($name in $archiveNames) {
-        "$hash  $name" | Set-Content -LiteralPath (Join-Path $stage "$name.sha256") -Encoding ascii
+    if ($IncludeChecksum) {
+        $hash = (Get-FileHash -LiteralPath $primary -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$hash  $archiveName" | Set-Content -LiteralPath (Join-Path $stage "$archiveName.sha256") -Encoding ascii
     }
     [IO.Directory]::Move($stage, $output)
 } finally {
@@ -57,12 +63,10 @@ try {
         if ((Get-Item -LiteralPath $stage -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "The staging directory is a reparse point: $stage"
         }
-        foreach ($name in $archiveNames) {
-            foreach ($file in $name, "$name.sha256") {
-                $path = Join-Path $stage $file
-                if (Test-Path -LiteralPath $path -PathType Leaf) {
-                    Remove-Item -LiteralPath $path -Force
-                }
+        foreach ($file in $archiveName, "$archiveName.sha256") {
+            $path = Join-Path $stage $file
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                Remove-Item -LiteralPath $path -Force
             }
         }
         [IO.Directory]::Delete($stage)
