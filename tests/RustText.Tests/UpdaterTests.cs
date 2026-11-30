@@ -115,6 +115,49 @@ public sealed class UpdaterTests
         Assert.Equal("## Исправлено\n\n- Улучшено обновление.", release.Notes);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SingleArchiveRequiresAndVerifiesGitHubDigest(bool includeDigest, bool corruptDigest)
+    {
+        using var directory = new TempDirectory();
+        var executable = Path.Combine(directory.Path, "rusttext.exe");
+        var original = GetCurrentPeImage();
+        await File.WriteAllBytesAsync(executable, original);
+        var archive = CreateArchive(MutateUnusedPayloadByte(original), includeLegacyFiles: false);
+        var digest = corruptDigest ? new string('0', 64) : Convert.ToHexString(SHA256.HashData(archive));
+        var digestProperty = includeDigest ? $",\"digest\":\"sha256:{digest}\"" : "";
+        var payload = $$"""
+            {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3","assets":[{"name":"RustText.NET-win-x64.zip","browser_download_url":"{{ArchiveUrl}}","size":{{archive.Length}}{{digestProperty}}}]}
+            """;
+        using var client = new HttpClient(new FixtureHandler(uri => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(uri.Host == "api.github.com" ? Encoding.UTF8.GetBytes(payload)
+                : uri.AbsoluteUri == ArchiveUrl ? archive : throw new InvalidOperationException($"Unexpected request: {uri}"))
+        }));
+
+        if (!includeDigest)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => UpdateService.CheckLatestAsync("1.0.0", client));
+            return;
+        }
+
+        var release = Assert.IsType<UpdateRelease>(await UpdateService.CheckLatestAsync("1.0.0", client));
+        Assert.Null(release.ChecksumUri);
+        if (corruptDigest)
+        {
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => UpdateService.StageAsync(release, executable, client));
+            Assert.Contains("GitHub release digest", error.Message);
+            Assert.Single(Directory.GetFileSystemEntries(directory.Path));
+        }
+        else
+        {
+            await using var update = await UpdateService.StageAsync(release, executable, client);
+            Assert.Equal(digest, update.ArchiveSha256);
+        }
+    }
+
     [Fact]
     public async Task GetReleaseHistoryIncludesStableRustAndDotNetReleasesAcrossPages()
     {

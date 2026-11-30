@@ -1,9 +1,30 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from run import passed_readiness
+from summarize import process
 
 
 class ReadinessGateTests(unittest.TestCase):
+    def test_summary_rejects_failed_observation_recorded_in_manifest(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.json").write_text(json.dumps({
+                "results": [{"result": "result.json", "status": "raster-confirmed"}],
+            }), encoding="utf-8")
+            (root / "result.json").write_text(json.dumps({
+                "status": "raster-confirmed",
+                "probeRestored": True,
+                "sourceUnchanged": True,
+                "normalClose": True,
+                "desktopClosed": True,
+                "exitCode": 7,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"result\.json: observation failed"):
+                list(process(root, 1))
+
     def test_requires_acknowledgement_clean_exit_and_unchanged_source(self):
         successful = {
             "status": "raster-confirmed",

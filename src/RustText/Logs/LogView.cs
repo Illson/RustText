@@ -159,6 +159,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly object _lineIndexGate = new();
     private readonly HashSet<long> _skippedSearchLines = [];
     private CancellationTokenSource? _searchCancellation;
+    private CancellationTokenSource? _localSearchNavigation;
     private CancellationTokenSource? _indexCancellation;
     private CancellationTokenSource? _trimCancellation;
     private LogPage? _page;
@@ -262,6 +263,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     public event Action<string>? StatusChanged;
     internal event Action? TextPositionChanged;
+    internal event Action? SearchLevelsChanged;
 
     public string Path => _path;
     public Task InitialPageLoad { get; }
@@ -417,7 +419,6 @@ internal sealed partial class LogView : UserControl, IDisposable
     public async Task NavigateMatchAsync(bool backward)
     {
         if (_closed || _busy || PageNavigationBlocked) return;
-        if (_levelFilterViewport?.IsVisible == true) CloseInlineLevelFilter();
         if (string.IsNullOrEmpty(_searchBox.Text))
         {
             FocusSearch();
@@ -445,7 +446,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 SetSearchStatus("Файл изменился. Повторите поиск.");
                 return;
             }
-            await OpenSearchHitAsync(hit, snapshot);
+            await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
         }
     }
 
@@ -460,19 +461,28 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         if (!IsSearchHitCurrent(snapshot, hit)) return RemoveStaleSearchHit(hit);
         if (_closed || _busy || PageNavigationBlocked) return false;
-        if (_levelFilterViewport?.IsVisible == true) CloseInlineLevelFilter();
         StopFollowingEnd();
-        if (localSearch) _activeSearchResult = _searchResults.IndexOf(hit);
-        if (!DisplaysSearchHit(hit))
+        var filtered = snapshot.Levels != LogLevel.All;
+        var matchOffset = FindDisplayedSearchOffset(hit, filtered);
+        if (matchOffset is null || filtered && _filterReading is not null)
         {
-            var pageBytes = Math.Clamp(hit.LineLengthBytes, LogDataReader.DefaultPageBytes, LogDataReader.MaximumSearchLineBytes);
-            var readStamp = FileStamp.Read(_path, _file);
-            if (readStamp.Identity != snapshot.Stamp.Identity) return false;
-            await LoadPageAsync(hit.Offset, saveHistory: true, maxPageBytes: pageBytes, expectedPageStamp: readStamp,
-                searchToken: token);
+            if (filtered)
+            {
+                await LoadFilteredPageAsync(new FilterCursor(hit.Offset, SourceLine: hit.LineNumber), search: snapshot,
+                    minimumCharacters: hit.LineLengthBytes, searchToken: token);
+            }
+            else
+            {
+                var pageBytes = Math.Clamp(hit.LineLengthBytes, LogDataReader.DefaultPageBytes, LogDataReader.MaximumSearchLineBytes);
+                var readStamp = FileStamp.Read(_path, _file);
+                if (readStamp.Identity != snapshot.Stamp.Identity) return false;
+                await LoadPageAsync(hit.Offset, saveHistory: true, maxPageBytes: pageBytes, expectedPageStamp: readStamp,
+                    searchToken: token);
+            }
             // Let the new page reset its scroll position before revealing the match.
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
-            if (_closed || token.IsCancellationRequested) return false;
+            if (_closed || token.IsCancellationRequested || (localSearch && !ReferenceEquals(_searchSnapshot, snapshot))) return false;
+            if (snapshot.Levels != SearchLevels) return false;
             if (!IsSearchSnapshotCurrent(snapshot))
             {
                 ClearSearchResults();
@@ -480,27 +490,31 @@ internal sealed partial class LogView : UserControl, IDisposable
                 return false;
             }
             if (!IsSearchHitCurrent(snapshot, hit)) return RemoveStaleSearchHit(hit);
-            if (PageNavigationBlocked || !DisplaysSearchHit(hit)) return false;
+            if (PageNavigationBlocked) return false;
+            matchOffset = FindDisplayedSearchOffset(hit, filtered);
         }
+        if (matchOffset is not { } start) return false;
 
         if (localSearch)
         {
+            _activeSearchResult = _searchResults.IndexOf(hit);
             _workspaceSearchMatch = null;
             _selectedSearchHit = hit;
             UpdateMinimapSearch();
         }
 
-        if (_pageEdit is not null)
+        if (!filtered && _pageEdit is not null)
         {
-            _pageEditor!.Select(hit.MatchIndex, hit.MatchLength);
+            _pageEditor!.Select(start, hit.MatchLength);
             _pageEditor.TextArea.Caret.BringCaretToView();
             return true;
         }
-        var end = hit.MatchIndex + hit.MatchLength;
-        _logText.CaretIndex = end;
-        _logText.SelectionStart = hit.MatchIndex;
-        _logText.SelectionEnd = end;
-        if (_logText.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault() is { } presenter)
+        var text = VisibleLogText;
+        var end = start + hit.MatchLength;
+        text.CaretIndex = end;
+        text.SelectionStart = start;
+        text.SelectionEnd = end;
+        if (text.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault() is { } presenter)
             presenter.BringIntoView(presenter.CursorRectangle);
         return true;
     }
@@ -521,24 +535,37 @@ internal sealed partial class LogView : UserControl, IDisposable
         return false;
     }
 
-    private bool DisplaysSearchHit(LogSearchHit hit)
+    private int? FindDisplayedSearchOffset(LogSearchHit hit, bool filtered)
     {
-        if (_page?.Rows.FirstOrDefault()?.StartOffset != hit.Offset) return false;
-        var line = (_pageEdit?.Original ?? _logText.Text).AsSpan();
+        var lineStart = 0;
+        if (filtered)
+        {
+            if (_filteredPage is null || _filteredLevelBands?.TextOffsetForSource(hit.Offset) is not { } offset) return null;
+            lineStart = offset;
+        }
+        else if (_page?.Rows.FirstOrDefault()?.StartOffset != hit.Offset) return null;
+
+        var text = (filtered ? _filteredLogText.Text : _pageEdit?.Original ?? _logText.Text).AsSpan();
+        if (lineStart > text.Length) return null;
+        var line = text[lineStart..];
         var end = line.IndexOfAny('\r', '\n');
         if (end >= 0) line = line[..end];
         return hit.MatchIndex >= 0 && hit.MatchLength >= 0 && hit.MatchIndex <= line.Length - hit.MatchLength
-            && LogDataReader.SearchLineDigest(line) == hit.LineDigest;
+            && LogDataReader.SearchLineDigest(line) == hit.LineDigest ? lineStart + hit.MatchIndex : null;
     }
 
     public void FocusSearch()
     {
         if (PageNavigationBlocked) return;
-        if (_levelFilterViewport?.IsVisible == true) CloseInlineLevelFilter();
-        if (!_searchBox.IsKeyboardFocusWithin && (_pageEdit is null ? _logText.SelectedText : _pageEditor!.SelectedText) is { Length: > 0 } selected)
+        if (!_searchBox.IsKeyboardFocusWithin)
         {
-            _regexBox.IsChecked = false;
-            _searchBox.Text = selected;
+            var selection = _pageEdit is not null && SearchLevels == LogLevel.All
+                ? _pageEditor!.SelectedText : VisibleLogText.SelectedText;
+            if (selection is { Length: > 0 })
+            {
+                _regexBox.IsChecked = false;
+                _searchBox.Text = selection;
+            }
         }
         _searchPanel.IsVisible = true;
         _searchBox.Focus();
@@ -983,7 +1010,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         else if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             e.Handled = true;
-            if (_levelFilterViewport?.IsVisible != true) FocusSearch();
+            FocusSearch();
         }
     }
 
@@ -1354,10 +1381,12 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         _searchDebounce.Stop();
         _searchCancellation?.Cancel();
+        _localSearchNavigation?.Cancel();
     }
 
     private void ClearSearchResults()
     {
+        _localSearchNavigation?.Cancel();
         _searchCursor = null;
         _searchResults.Clear();
         _searchSnapshot = null;
@@ -1437,7 +1466,8 @@ internal sealed partial class LogView : UserControl, IDisposable
                 SetButtonStyle(button, "focus-quiet");
                 button.Click += async (_, _) =>
                 {
-                    if (ReferenceEquals(_searchSnapshot, snapshot)) await OpenSearchHitAsync(hit, snapshot);
+                    if (ReferenceEquals(_searchSnapshot, snapshot))
+                        await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
                 };
                 _searchResultButtons.Children.Add(button);
             }
@@ -1477,7 +1507,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     internal sealed record LogSearchSnapshot(long Generation, FileStamp Stamp, long Length,
-        long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader);
+        long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels);
 
     internal LogSearchSnapshot CaptureSearchSnapshot()
     {
@@ -1488,12 +1518,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         try { witness = _reader.ComputeBookmarkDigest(length); }
         catch (Exception error) when (error is EndOfStreamException or ArgumentOutOfRangeException) { witness = []; }
         return new LogSearchSnapshot(_dataGeneration, sameFile ? current : _fileStamp,
-            length, _hiddenOffset, witness, _reader);
+            length, _hiddenOffset, witness, _reader, SearchLevels);
     }
 
     internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot)
     {
-        if (_closed) return false;
+        if (_closed || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
             if (snapshot.Generation != _dataGeneration || !ReferenceEquals(snapshot.Reader, _reader)) return false;
@@ -1560,21 +1590,39 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
     }
 
-    internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit)
+    internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit,
+        CancellationToken cancellationToken = default, bool localSearch = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(hit);
-        if (PageNavigationBlocked || _closed || _busy || !IsSearchSnapshotCurrent(snapshot)) return false;
-        return await OpenSearchHitAsync(hit, snapshot, localSearch: false);
+        if (_closed) return false;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
+        _localSearchNavigation?.Cancel();
+        if (localSearch) _localSearchNavigation = source;
+        try
+        {
+            while (_pageLoadFinished is { } loading) await loading.Task.WaitAsync(source.Token);
+            if (source.IsCancellationRequested || PageNavigationBlocked || _busy) return false;
+            if (!localSearch && !IsSearchSnapshotCurrent(snapshot)) return false;
+            return await OpenSearchHitAsync(hit, snapshot, source.Token, localSearch);
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { return false; }
+        finally
+        {
+            if (ReferenceEquals(_localSearchNavigation, source)) _localSearchNavigation = null;
+        }
     }
 
     private LogSearchPage SearchFile(LogSearchSnapshot snapshot, SearchOptions options, LogSearchCursor cursor,
         int maxResults, long maxScanBytes, CancellationToken token)
     {
+        var levels = snapshot.Levels;
+        if (levels == 0) return new([], null, false, null);
         var reader = snapshot.Reader;
         var searchOffset = Math.Max(Math.Max(cursor.Offset, snapshot.HiddenOffset), reader.PreambleLength);
         return reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
-            FindLineNumber(reader, searchOffset, token), maxResults, maxScanBytes, token);
+            FindLineNumber(reader, searchOffset, token), maxResults, maxScanBytes, token,
+            levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0);
     }
 
     private bool IsContinuationAt(long offset)
@@ -2487,8 +2535,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             _previousButton.IsEnabled = !_busy && _filterReading is null && (_filterHistory.Count > 0 || CanReadEarlierMatches);
             _nextButton.IsEnabled = !_busy && _filterReading is null && _filterNext.HasValue;
             _startButton.IsEnabled = _endButton.IsEnabled = _middleButton.IsEnabled = false;
-            _openSearchButton.IsEnabled = _timeButton.IsEnabled = false;
-            _searchButton.IsEnabled = _moreButton.IsEnabled = false;
+            _timeButton.IsEnabled = false;
             _hideButton.IsEnabled = _revealButton.IsEnabled = _trimButton.IsEnabled = false;
             _levelFilterButton.Content = "Закрыть уровни";
         }

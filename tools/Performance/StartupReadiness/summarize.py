@@ -5,12 +5,16 @@ import json
 from pathlib import Path
 import statistics as s
 
+from run import passed_readiness
+
 
 def process(root, repeat):
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     for item in manifest["results"]:
         path = root / item["result"]
         raw = json.loads(path.read_text(encoding="utf-8"))
+        if not passed_readiness(raw):
+            raise ValueError(f"{path}: observation failed the startup readiness gate")
         phases = {phase["name"]: phase for phase in raw["phases"]}
         frequency = raw["qpcFrequency"]
         def elapsed(begin, end):
@@ -64,8 +68,8 @@ def process(root, repeat):
 
 
 def main(args):
-    args.output.mkdir(parents=True, exist_ok=False)
     observations = [record for index, root in enumerate(args.input, 1) for record in process(root, index)]
+    args.output.mkdir(parents=True, exist_ok=False)
     rows = [record[0] for record in observations]
     with (args.output / "observations.csv").open("w", newline="", encoding="utf-8") as destination:
         writer = csv.DictWriter(destination, fieldnames=list(rows[0]))

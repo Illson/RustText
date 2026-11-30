@@ -562,7 +562,8 @@ public partial class MainWindow
     private void ShowEditorLevelFilter(WorkTab tab)
     {
         if (tab.Editor is not { Parent: Grid grid } editor || tab.EditorLogFilter is not null) return;
-        var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab));
+        var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab),
+            () => RefreshSearchForLevelFilter(tab));
         tab.EditorLogFilter = filter;
         Grid.SetRow(filter.PanelControl, 1);
         Grid.SetColumnSpan(filter.PanelControl, 2);
@@ -580,6 +581,7 @@ public partial class MainWindow
         if (filter.PanelControl.Parent is Panel panelParent) panelParent.Children.Remove(filter.PanelControl);
         if (filter.FilteredView.Parent is Panel viewParent) viewParent.Children.Remove(filter.FilteredView);
         filter.Dispose();
+        if (filter.IsFiltering) RefreshSearchForLevelFilter(tab);
         if (!_closing && ReferenceEquals(tab, ActiveTab)) tab.Editor?.Focus();
     }
 
@@ -771,6 +773,10 @@ public partial class MainWindow
             {
                 UpdateLogPosition(tab);
             }
+        };
+        log.SearchLevelsChanged += () =>
+        {
+            if (ReferenceEquals(tab.Log, log)) RefreshSearchForLevelFilter(tab);
         };
         tab.Item.Content = log;
         UpdateTab(tab);
@@ -1228,18 +1234,18 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private void SelectText(WorkTab tab, int offset, int count, bool focusEditor = true)
+    private void SelectText(WorkTab tab, int offset, int count, bool focusEditor = true, TextEditor? searchEditor = null)
     {
-        if (tab.EditorLogFilter?.IsFiltering == true) CloseEditorLevelFilter(tab);
+        if (searchEditor is null && tab.EditorLogFilter?.IsFiltering == true) CloseEditorLevelFilter(tab);
         if (focusEditor) Select(tab);
-        if (tab.SearchEditor is not { } editor)
+        if ((searchEditor ?? tab.SearchEditor) is not { } editor)
         {
             return;
         }
 
         offset = Math.Clamp(offset, 0, editor.Document.TextLength);
         count = Math.Clamp(count, 0, editor.Document.TextLength - offset);
-        tab.JsonFolding?.Reveal(offset);
+        if (ReferenceEquals(tab.Editor, editor)) tab.JsonFolding?.Reveal(offset);
         editor.Select(offset, count);
         editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
         if (focusEditor) editor.Focus();
@@ -1507,7 +1513,7 @@ public partial class MainWindow
         public ConsoleTextView? ConsoleText => Item.Content as ConsoleTextView;
         public string? ConsoleDisconnectStatus { get; set; }
         public TextEditor? Editor { get; set; }
-        public TextEditor? SearchEditor => Editor ?? ConsoleText?.Editor;
+        public TextEditor? SearchEditor => EditorLogFilter is { } filter ? filter.SearchEditor : Editor ?? ConsoleText?.Editor;
         public EditorLogFilter? EditorLogFilter { get; set; }
         public MultiCaretEditing? MultiCaret { get; set; }
         public LogView? Log { get; set; }
