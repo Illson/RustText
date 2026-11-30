@@ -20,6 +20,52 @@ namespace RustText.Tests;
 public sealed class DocumentMinimapReplayTests
 {
     [Fact]
+    public Task SearchSpanningMoreThan128RowsReusesTheDecisionToSkipReplay() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string row = "needle content\n";
+        const int rowCount = 200;
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat(row, rowCount)), FontSize = 13 };
+        using var minimap = new DocumentMinimap(editor);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 900, Height = 600 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            await HeadlessTests.WaitForAsync(() => view.IsMeasureValid && view.VisualLinesValid);
+            var offsets = Enumerable.Range(0, rowCount).Select(i => i * row.Length).ToArray();
+            minimap.SetSearchOffsets(offsets);
+            minimap.ShowSearch(true, false, (0, 6));
+            var size = new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height);
+            using var bitmap = new RenderTargetBitmap(size);
+            var field = typeof(DocumentMinimap).GetField("_searchMarkerReplay",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            bitmap.Render(minimap);
+            var rejected = field.GetValue(minimap);
+            Assert.NotNull(rejected);
+            Assert.Null(rejected.GetType().GetProperty("Positions")!.GetValue(rejected));
+            for (var frame = 0; frame < 3; frame++)
+            {
+                bitmap.Render(minimap);
+                Assert.Same(rejected, field.GetValue(minimap));
+            }
+            minimap.SetSearchOffsets(offsets[..128]);
+            bitmap.Render(minimap);
+            var accepted = field.GetValue(minimap);
+            Assert.NotNull(accepted);
+            Assert.NotSame(rejected, accepted);
+            Assert.NotNull(accepted.GetType().GetProperty("Positions")!.GetValue(accepted));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task MarkerReplayMatchesFreshRenderingAndReleasesOldState() => HeadlessTests.RunAsync(async _ =>
     {
         const string match = "needle ";
@@ -121,6 +167,7 @@ public sealed class DocumentMinimapReplayTests
             Capture();
             var prepared = replayField.GetValue(minimap);
             Assert.NotNull(prepared);
+            Assert.NotNull(prepared.GetType().GetProperty("Positions")!.GetValue(prepared));
             var cached = Capture();
             Assert.Same(prepared, replayField.GetValue(minimap));
             replayField.SetValue(minimap, null);

@@ -140,6 +140,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         void DrawSearchResults()
         {
             SearchMarkerReplay? capture = null;
+            SearchMarkerReplay? decision = null;
             if (_attached && !expandedViewport && layoutHeight > 0 && view.VisualLinesValid
                 && view.IsMeasureValid && _searchOffsets.Count is >= MinReplayMarkers and <= MaxReplayMarkers)
             {
@@ -149,11 +150,19 @@ internal sealed class DocumentMinimap : Control, IDisposable
                     TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
                 if (_searchMarkerReplay is { } replay && replay.Matches(layout, view, folding))
                 {
-                    foreach (var value in replay.Positions)
-                        DrawSearchMarker(value, current: false);
-                    return;
+                    if (replay.Positions is { } positions)
+                    {
+                        foreach (var value in positions)
+                            DrawSearchMarker(value, current: false);
+                        return;
+                    }
+                    decision = replay;
                 }
-                capture = SearchMarkerReplay.TryCreate(layout, folding, _searchOffsets.Count);
+                else
+                {
+                    decision = SearchMarkerReplay.Create(layout, folding, _searchOffsets.Count);
+                    if (decision.Positions is not null) capture = decision;
+                }
             }
 
             foreach (var offset in _searchOffsets)
@@ -162,14 +171,21 @@ internal sealed class DocumentMinimap : Control, IDisposable
                     out var replayFraction, out var line) is not { } fraction)
                 {
                     // A skipped marker can become drawable once its line is formatted.
-                    if (offset < document.TextLength) capture = null;
+                    if (offset < document.TextLength)
+                    {
+                        capture?.Reject();
+                        capture = null;
+                    }
                     continue;
                 }
                 if (capture is not null && !capture.TryAdd(replayFraction, line))
+                {
+                    capture.Reject();
                     capture = null;
+                }
                 DrawSearchMarker(fraction, current: false);
             }
-            _searchMarkerReplay = capture;
+            _searchMarkerReplay = decision;
         }
 
         void DrawSearchMarker(double fraction, bool current)
@@ -494,12 +510,23 @@ internal sealed class DocumentMinimap : Control, IDisposable
         }
     }
 
-    private sealed class SearchMarkerReplay(SearchMarkerLayout layout, List<(int Start, int End)> foldings, int offsetCount)
+    private sealed class SearchMarkerReplay
     {
-        private readonly List<SearchMarkerLineKey> _lines = [];
-        public List<double> Positions { get; } = new(offsetCount);
+        private readonly SearchMarkerLayout _layout;
+        private readonly List<(int Start, int End)>? _foldings;
+        private List<SearchMarkerLineKey>? _lines;
+        public List<double>? Positions { get; private set; }
 
-        public static SearchMarkerReplay? TryCreate(SearchMarkerLayout layout, FoldingManager? manager, int offsetCount)
+        private SearchMarkerReplay(SearchMarkerLayout layout, List<(int Start, int End)>? foldings, int offsetCount)
+        {
+            _layout = layout;
+            _foldings = foldings;
+            if (foldings is null) return;
+            _lines = [];
+            Positions = new(offsetCount);
+        }
+
+        public static SearchMarkerReplay Create(SearchMarkerLayout layout, FoldingManager? manager, int offsetCount)
         {
             var foldings = new List<(int Start, int End)>();
             if (manager is not null)
@@ -507,7 +534,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
                 var count = 0;
                 foreach (var section in manager.AllFoldings)
                 {
-                    if (++count > MaxReplayFoldings) return null;
+                    if (++count > MaxReplayFoldings) return new SearchMarkerReplay(layout, null, offsetCount);
                     if (section.IsFolded) foldings.Add((section.StartOffset, section.EndOffset));
                 }
             }
@@ -517,38 +544,47 @@ internal sealed class DocumentMinimap : Control, IDisposable
         public bool TryAdd(double position, SearchMarkerLine line)
         {
             if (line.Number == 0) return false;
-            if (_lines.Count == 0 || _lines[^1].Number != line.Number)
+            var lines = _lines!;
+            if (lines.Count == 0 || lines[^1].Number != line.Number)
             {
-                if (_lines.Count == MaxReplayLines) return false;
-                _lines.Add(new SearchMarkerLineKey(line.Number, line.NextNumber, line.Top, line.Bottom,
+                if (lines.Count == MaxReplayLines) return false;
+                lines.Add(new SearchMarkerLineKey(line.Number, line.NextNumber, line.Top, line.Bottom,
                     line.UsesVisualLine, line.VisualLine is { } visual ? new WeakReference<VisualLine>(visual) : null,
                     line.VisualLine?.VisualTop ?? 0));
             }
-            Positions.Add(position);
+            Positions!.Add(position);
             return true;
+        }
+
+        public void Reject()
+        {
+            // Keep only the admission decision until the inputs change.
+            _lines = null;
+            Positions = null;
         }
 
         public bool Matches(SearchMarkerLayout currentLayout, TextView view, FoldingManager? manager)
         {
-            if (layout != currentLayout || !FoldingsMatch(manager)) return false;
-            foreach (var line in _lines)
-                if (!line.Matches(view, layout.DocumentHeight)) return false;
+            if (_layout != currentLayout || !FoldingsMatch(manager)) return false;
+            if (_lines is not null)
+                foreach (var line in _lines)
+                    if (!line.Matches(view, _layout.DocumentHeight)) return false;
             return true;
         }
 
         private bool FoldingsMatch(FoldingManager? manager)
         {
-            if (manager is null) return foldings.Count == 0;
+            if (manager is null) return _foldings?.Count == 0;
 
             var count = 0;
             var folded = 0;
             foreach (var section in manager.AllFoldings)
             {
-                if (++count > MaxReplayFoldings) return false;
-                if (!section.IsFolded) continue;
-                if (folded == foldings.Count || foldings[folded++] != (section.StartOffset, section.EndOffset)) return false;
+                if (++count > MaxReplayFoldings) return _foldings is null;
+                if (_foldings is null || !section.IsFolded) continue;
+                if (folded == _foldings.Count || _foldings[folded++] != (section.StartOffset, section.EndOffset)) return false;
             }
-            return folded == foldings.Count;
+            return folded == _foldings?.Count;
         }
     }
 
