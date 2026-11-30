@@ -79,8 +79,8 @@ public partial class MainWindow
         _cancelSearch.IsVisible = false;
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
-            SearchBar.Icon("↑", "Предыдущее совпадение (Shift+F3)", () => Run(() => NavigateSearchAsync(true))),
-            SearchBar.Icon("↓", "Следующее совпадение (F3)", () => Run(() => NavigateSearchAsync(false))),
+            SearchBar.Icon("↑", "Предыдущее совпадение (Shift+F3)", () => Run(() => NavigateSearchFromAsync(true, null))),
+            SearchBar.Icon("↓", "Следующее совпадение (F3)", () => Run(() => NavigateSearchFromAsync(false, null))),
             SearchBar.ResultsToggle(_searchResults));
         PanelHost.Child = new StackPanel { Spacing = 2, Children = { rows, footer, _searchResults } };
 

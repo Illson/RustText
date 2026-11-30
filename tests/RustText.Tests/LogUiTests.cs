@@ -1376,6 +1376,36 @@ public sealed class LogUiTests
     });
 
     [Fact]
+    public Task CancelledSearchJumpDoesNotLeaveTheFilterWithoutItsFirstPage() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "cancel-filtered-jump.log");
+        await File.WriteAllTextAsync(path, "Info hidden\nError needle\n");
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            var snapshot = log.CaptureSearchSnapshot();
+            var result = await log.SearchSnapshotAsync(snapshot, new SearchOptions("needle", false, true, false), null, 1, default);
+            var hit = Assert.Single(result.Hits);
+            await log.ShowLevelFilterAsync();
+            var panel = (LogLevelFilterPanel)Field(log, "_levelFilter");
+            using var cancellation = new CancellationTokenSource();
+            Task jump;
+            lock (Field(log, "_lineIndexGate"))
+            {
+                panel.SetLevels(LogLevel.Error);
+                jump = InvokeTask(log, "OpenSearchHitAsync", hit, log.CaptureSearchSnapshot(), cancellation.Token, false);
+                cancellation.Cancel();
+            }
+            await jump;
+            var text = (TextBox)Field(log, "_filteredLogText");
+            await HeadlessTests.WaitForAsync(() => text.Text == "Error needle");
+            Assert.Equal(LogLevel.Error, panel.SelectedLevels);
+            Assert.Empty(text.SelectedText);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
     public Task TypingInLogSearchOpensTheFirstMatchingPageAndKeepsFocus() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "search-scroll.log");

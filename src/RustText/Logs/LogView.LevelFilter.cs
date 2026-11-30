@@ -298,7 +298,11 @@ internal sealed partial class LogView
                 }
                 _filterReading = null;
                 reading.Dispose();
-                RefreshButtons();
+                // A cancelled jump can have replaced the initial read before it produced a page.
+                if (search is not null && token.IsCancellationRequested && generation == _filterGeneration && _filteredPage is null)
+                    _ = LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
+                else
+                    RefreshButtons();
             }
         }
     }
