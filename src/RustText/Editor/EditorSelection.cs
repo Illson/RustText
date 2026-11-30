@@ -84,7 +84,7 @@ internal sealed class EditorSelection : Control
             builder ??= new BackgroundGeometryBuilder { CornerRadius = _area.SelectionCornerRadius };
             // A shared edge needs one snapped coordinate regardless of which row it belongs to.
             var top = Snap(rect.Top, halfBorder);
-            var bottom = Snap(rect.Bottom, halfBorder);
+            var bottom = Snap(rect.Bottom, -halfBorder);
             if (previous.Height > 0 && rect.Top.IsClose(previous.Bottom)
                 && rect.Left < previous.Right && previous.Left < rect.Right)
                 top = previousBottom;

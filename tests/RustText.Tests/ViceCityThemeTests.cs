@@ -194,6 +194,35 @@ public sealed class ViceCityThemeTests
     });
 
     [Fact]
+    public Task SingleRowSelectionKeepsItsOuterBorderAtFractionalScale() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = "one selected line" };
+        var window = new Window { Content = editor, Width = 400, Height = 180 };
+        window.SetRenderScaling(1.25);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.TextView.Layers.OfType<EditorSelection>().Any());
+            editor.TextArea.SelectionBorder = new Pen(Brushes.Black, 1);
+            editor.Select(1, 7);
+            window.UpdateLayout();
+            var area = editor.TextArea;
+            var view = area.TextView;
+            view.EnsureVisualLines();
+            var reference = new BackgroundGeometryBuilder
+            {
+                AlignToWholePixels = true, BorderThickness = area.SelectionBorder!.Thickness,
+                CornerRadius = area.SelectionCornerRadius
+            };
+            reference.AddSegment(view, Assert.Single(area.Selection.Segments));
+            var layer = Assert.Single(view.Layers.OfType<EditorSelection>());
+            var geometry = (Geometry)typeof(EditorSelection).GetMethod("CreateGeometry", Private)!.Invoke(layer, null)!;
+            Assert.Equal(reference.CreateGeometry()!.Bounds.Bottom, geometry.Bounds.Bottom, 6);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task RoutedTypingMovesThePaintedCaretButPasteSnaps() => HeadlessTests.RunAsync(_ =>
     {
         var editor = new TextEditor { Text = "start", Background = FocusTheme.Editor };
