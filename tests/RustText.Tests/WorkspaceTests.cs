@@ -1005,11 +1005,11 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
-    public Task SearchAllTabsClosesLevelFilterBeforeHighlightingLogHit() => HeadlessTests.RunAsync(async profile =>
+    public Task SearchAllTabsUsesTheLogLevelFilterAndRefreshesWhenLevelsChange() => HeadlessTests.RunAsync(async profile =>
     {
         var logPath = Path.Combine(profile, "filtered-search.log");
         var notesPath = Path.Combine(profile, "notes.txt");
-        await File.WriteAllTextAsync(logPath, "Info marker\nError failure\n");
+        await File.WriteAllTextAsync(logPath, "Info marker\nError marker\n");
         await File.WriteAllTextAsync(notesPath, "search from this tab");
         var window = await OpenWorkspaceAsync(logPath, notesPath);
         try
@@ -1022,7 +1022,7 @@ public sealed class WorkspaceTests
             var panel = (LogLevelFilterPanel)logType.GetField("_levelFilter", Private)!.GetValue(log)!;
             panel.SetLevels(LogLevel.Error);
             var filtered = (TextBox)logType.GetField("_filteredLogText", Private)!.GetValue(log)!;
-            await HeadlessTests.WaitForAsync(() => filtered.Text == "Error failure");
+            await HeadlessTests.WaitForAsync(() => filtered.Text == "Error marker");
             Assert.Equal(notesPath, Read<string>(ActiveTab(window), "Path"));
 
             Invoke(window, "OpenSearchPanel", false);
@@ -1030,14 +1030,21 @@ public sealed class WorkspaceTests
             ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
             await CallAsync(window, "FindAsync");
             var results = (ListBox)Field(window, "_searchResults");
-            results.SelectedItem = Assert.Single(results.Items.OfType<ListBoxItem>(), item =>
-                item.Content!.ToString()!.Contains("Info marker", StringComparison.Ordinal));
+            var error = Assert.Single(results.Items.OfType<ListBoxItem>());
+            Assert.Contains("2: Error marker", error.Content!.ToString());
+            results.SelectedItem = error;
 
-            var filterViewport = (Control)logType.GetField("_levelFilterViewport", Private)!.GetValue(log)!;
             await HeadlessTests.WaitForAsync(() => ReferenceEquals(ActiveTab(window), logTab)
-                && LogText(log).SelectedText == "marker");
-            Assert.False(filterViewport.IsVisible);
-            Assert.True(LogText(log).IsEffectivelyVisible);
+                && filtered.SelectedText == "marker");
+            Assert.Equal(LogLevel.Error, panel.SelectedLevels);
+            Assert.True(filtered.IsEffectivelyVisible);
+
+            panel.SetLevels(LogLevel.Info);
+            await HeadlessTests.WaitForAsync(() => results.Items.OfType<ListBoxItem>().SingleOrDefault()?.Content?.ToString()
+                ?.Contains("1: Info marker", StringComparison.Ordinal) == true);
+            results.SelectedItem = results.Items[0];
+            await HeadlessTests.WaitForAsync(() => filtered.Text == "Info marker" && filtered.SelectedText == "marker");
+            Assert.Equal(LogLevel.Info, panel.SelectedLevels);
         }
         finally { await CloseAsync(window); }
     });
@@ -4528,6 +4535,55 @@ public sealed class WorkspaceTests
             Assert.Equal(content, await File.ReadAllTextAsync(path));
         }
         finally { if (window.IsVisible) await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SearchInEditorUsesFilteredUnsavedLinesAndKeepsTheFilter() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string onDisk = "INFO needle\nERROR needle-first\nINFO unrelated\n";
+        var path = Path.Combine(profile, "filtered-editor.log");
+        await File.WriteAllTextAsync(path, onDisk);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, false, null);
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            editor.Document.Insert(editor.Document.TextLength, "ERROR needle-unsaved");
+            Invoke(window, "ShowEditorLevelFilter", tab);
+            var panel = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>());
+            panel.SetLevels(LogLevel.Error);
+            var filtered = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>(), view => view.IsEffectivelyVisible);
+            await HeadlessTests.WaitForAsync(() => filtered.Text == "ERROR needle-first\nERROR needle-unsaved");
+
+            filtered.TextArea.Focus();
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput("needle");
+            var status = (TextBlock)Field(window, "_searchStatus");
+            var results = (ListBox)Field(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 2" && filtered.SelectedText == "needle");
+            Assert.Equal("ERROR ".Length, filtered.SelectionStart);
+            Assert.Equal(new[] { "filtered-editor.log · 2: ERROR needle-first", "filtered-editor.log · 4: ERROR needle-unsaved" },
+                results.Items.OfType<ListBoxItem>().Select(item => item.Content!.ToString()));
+            Assert.False(((Button)Field(window, "_findAll")).IsEnabled);
+
+            Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => filtered.SelectionStart > filtered.Document.GetLineByNumber(2).Offset);
+            Press(window, Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => filtered.SelectionStart == "ERROR ".Length);
+            Assert.Equal(LogLevel.Error, panel.SelectedLevels);
+            Assert.True(filtered.IsEffectivelyVisible);
+
+            panel.SetLevels(LogLevel.Info);
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 1");
+            Assert.Contains("1: INFO needle", Assert.IsType<ListBoxItem>(results.Items[0]).Content!.ToString());
+            panel.SetLevels(LogLevel.All);
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 3");
+            Assert.True(editor.IsEffectivelyVisible);
+            Assert.False(editor.IsReadOnly);
+            Assert.Equal(onDisk, await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]

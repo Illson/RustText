@@ -72,12 +72,16 @@ internal static partial class LogLevels
         return recognized >= 2 && recognized * 2 >= nonEmpty;
     }
 
-    internal static LogLevel Classify(string text, bool headerOnly = false)
+    internal static LogLevel Classify(string text, bool headerOnly = false) => Classify(text.AsSpan(), text, headerOnly);
+
+    internal static LogLevel Classify(ReadOnlySpan<char> text) => Classify(text, null, headerOnly: false);
+
+    private static LogLevel Classify(ReadOnlySpan<char> text, string? original, bool headerOnly)
     {
-        if (text.Length == 0) return LogLevel.Other;
-        var close = text[0] == '<' ? text.IndexOf('>', 1, Math.Min(4, text.Length - 1)) : -1;
+        if (text.IsEmpty) return LogLevel.Other;
+        var close = text[0] == '<' ? text[..Math.Min(5, text.Length)].IndexOf('>') : -1;
         if (close is >= 2 and <= 4
-            && uint.TryParse(text.AsSpan(1, close - 1), System.Globalization.NumberStyles.None,
+            && uint.TryParse(text[1..close], System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out var priority) && priority <= 191)
         {
             return (priority % 8) switch
@@ -86,15 +90,16 @@ internal static partial class LogLevels
             };
         }
         var end = Math.Min(1024, text.Length);
-        var json = text.AsSpan().TrimStart().StartsWith("{");
-        var prefix = text.AsSpan(0, end);
+        var json = text.TrimStart().StartsWith("{");
+        var prefix = text[..end];
         if (Ascii.IsValid(prefix)) return ClassifyAscii(prefix, headerOnly, json);
 
-        var field = StructuredLevel().Match(text, 0, end);
+        var subject = original ?? prefix.ToString();
+        var field = StructuredLevel().Match(subject, 0, end);
         if (!field.Success || (headerOnly && field.Index != 0 && !json))
         {
             if (json) return LogLevel.Other;
-            field = HeaderLevel().Match(text, 0, Math.Min(end, 256));
+            field = HeaderLevel().Match(subject, 0, Math.Min(end, 256));
             if (headerOnly && field.Index != 0) return LogLevel.Other;
         }
         return field.Success ? ClassifyToken(field.Groups["level"].ValueSpan) : LogLevel.Other;

@@ -123,15 +123,7 @@ public partial class MainWindow
 
         if (e.Key == Key.F3)
         {
-            if (ActiveTab?.Log is { } log)
-            {
-                Run(() => log.NavigateMatchAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
-            }
-            else
-            {
-                Run(() => NavigateSearchAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
-            }
-
+            Run(() => NavigateSearchAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
             e.Handled = true;
             return;
         }
