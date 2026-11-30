@@ -96,13 +96,22 @@ internal static class LogLevelFilter
         while (offset < length)
         {
             var page = scan.ReadPage(offset, token, endOffset: length);
+            var next = page.NextOffset;
             foreach (var row in page.Rows)
             {
                 if (row.StartOffset >= length) yield break;
+                // A scan boundary can split a severity token. Read the header from the start
+                // of the next page before assigning a level to this line and its continuations.
+                if (page.HasMore && row.IsTruncated && !row.StartsWithinLine
+                    && row.Text.Length < LogLevels.ClassificationPrefixLength && row.StartOffset > offset)
+                {
+                    next = row.StartOffset;
+                    break;
+                }
                 yield return row;
             }
-            if (!page.HasMore || page.NextOffset <= offset) yield break;
-            offset = page.NextOffset;
+            if (!page.HasMore || next <= offset) yield break;
+            offset = next;
         }
     }
 

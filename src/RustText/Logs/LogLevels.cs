@@ -17,6 +17,7 @@ internal enum LogLevel
 
 internal static partial class LogLevels
 {
+    internal const int ClassificationPrefixLength = 1024;
     private static readonly SearchValues<string> StructuredKeys =
         SearchValues.Create(["@l", "level", "severity"], StringComparison.OrdinalIgnoreCase);
 
@@ -89,7 +90,7 @@ internal static partial class LogLevels
                 <= 2 => LogLevel.Fatal, 3 => LogLevel.Error, 4 => LogLevel.Warning, 5 or 6 => LogLevel.Info, _ => LogLevel.Debug
             };
         }
-        var end = Math.Min(1024, text.Length);
+        var end = Math.Min(ClassificationPrefixLength, text.Length);
         var json = text.TrimStart().StartsWith("{");
         var prefix = text[..end];
         if (Ascii.IsValid(prefix)) return ClassifyAscii(prefix, headerOnly, json);
@@ -177,7 +178,7 @@ internal sealed class LogLevelColorizer : DocumentColorizingTransformer, IBackgr
     }
 
     private static LogLevel Classify(TextDocument document, DocumentLine line) =>
-        LogLevels.Classify(document.GetText(line.Offset, Math.Min(line.Length, 1024)));
+        LogLevels.Classify(document.GetText(line.Offset, Math.Min(line.Length, LogLevels.ClassificationPrefixLength)));
 
     protected override void ColorizeLine(DocumentLine line)
     {
