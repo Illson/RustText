@@ -681,6 +681,7 @@ public sealed class LogUiTests
             window.KeyRelease(Key.End, RawInputModifiers.Control, PhysicalKey.End, "");
             await HeadlessTests.WaitForAsync(() => editor.Text.EndsWith("row-120000\n", StringComparison.Ordinal)
                 && scroll.Offset.Y > 0 && Math.Abs(scroll.Offset.Y - scroll.ScrollBarMaximum.Y) <= 1);
+            Assert.Equal(editor.Document.TextLength, editor.CaretOffset);
             Assert.False(log.CaptureState().FollowEnd);
 
             var tail = log.CurrentOffset!.Value;
@@ -694,6 +695,59 @@ public sealed class LogUiTests
             Assert.Equal(tail - pageBytes, log.CurrentOffset);
         }
         finally { await CloseMainWindowAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(Key.Home, PhysicalKey.Home)]
+    [InlineData(Key.End, PhysicalKey.End)]
+    public Task EditableLogShortcutsMoveTheCaretOnTheSamePage(Key key, PhysicalKey physicalKey) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "single-page.log");
+        const string original = "first\r\nsecond\r\nlast";
+        await File.WriteAllTextAsync(path, original);
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "TogglePageEditAsync");
+            var editor = PageEditor(log);
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(1, 2);
+
+            window.KeyPress(key, RawInputModifiers.Control, physicalKey, "");
+            window.KeyRelease(key, RawInputModifiers.Control, physicalKey, "");
+            Assert.Equal(key == Key.End ? original.Length : 0, editor.CaretOffset);
+            Assert.Equal(0, editor.SelectionLength);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task FailedBackNavigationKeepsTheOriginalPageInHistory() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "back-history.log");
+        const string row = "log row\n";
+        var middle = 200L * row.Length;
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(row, 400)));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "TogglePageEditAsync");
+            ((Button)Field(log, "_middleButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset == middle);
+            await File.AppendAllTextAsync(path, "appended\n");
+
+            var back = (Button)Field(log, "_previousButton");
+            back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => back.IsEnabled
+                && log.StatusText.StartsWith("Не удалось загрузить страницу.", StringComparison.Ordinal));
+            Assert.Equal(middle, log.CurrentOffset);
+
+            await InvokeTask(log, "TogglePageEditAsync");
+            back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset != middle);
+            Assert.Equal(0L, log.CurrentOffset);
+        }
+        finally { await CloseLogAsync(window, log); }
     });
 
     [Fact]

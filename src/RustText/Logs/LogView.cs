@@ -1063,7 +1063,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private async Task LoadPageAsync(long offset, bool saveHistory = true, PagePosition position = PagePosition.Start,
         int maxPageBytes = LogDataReader.DefaultPageBytes, FileStamp? expectedPageStamp = null, ScrollAnchor? scrollAnchor = null,
-        CancellationToken searchToken = default)
+        CancellationToken searchToken = default, bool popHistory = false)
     {
         if (_closed || _busy || PageNavigationBlocked)
         {
@@ -1121,7 +1121,11 @@ internal sealed partial class LogView : UserControl, IDisposable
                 return;
             }
 
-            if (saveHistory && _page is { } current && current.StartOffset != page.StartOffset)
+            if (popHistory)
+            {
+                _previousOffsets.RemoveAt(_previousOffsets.Count - 1);
+            }
+            else if (saveHistory && _page is { } current && current.StartOffset != page.StartOffset)
             {
                 if (_previousOffsets.Count == HistoryLimit)
                 {
@@ -1135,7 +1139,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             UpdateMinimapViewport();
             if (edit is not null)
             {
-                BeginPageEdit(edit);
+                BeginPageEdit(edit, caretAtEnd: position == PagePosition.End);
             }
             else
             {
@@ -1302,6 +1306,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         StopFollowingEnd();
         if (_page is { } current && offset == current.StartOffset)
         {
+            if (!_busy && !PageNavigationBlocked && _pageEdit is not null)
+                RestorePageCaret(scrollToEnd ? _pageEditor!.Document.TextLength : 0, focus: false);
             if (_logScrollViewer is { } scroll)
             {
                 scroll.Offset = new Vector(scroll.Offset.X,
@@ -1319,19 +1325,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
         StopFollowingEnd();
-        long offset;
-        if (!adjacent && _previousOffsets.Count > 0)
-        {
-            offset = _previousOffsets[^1];
-            _previousOffsets.RemoveAt(_previousOffsets.Count - 1);
-        }
-        else
-        {
-            if (page.StartOffset <= _hiddenOffset) return;
-            offset = _reader.GetPreviousPageOffset(page.StartOffset, _closing.Token);
-        }
-        offset = Math.Max(_hiddenOffset, offset);
-        await LoadPageAsync(offset, saveHistory: false, position: scrollToEnd ? PagePosition.End : PagePosition.Start);
+        var fromHistory = !adjacent && _previousOffsets.Count > 0;
+        if (!fromHistory && page.StartOffset <= _hiddenOffset) return;
+        var offset = fromHistory ? _previousOffsets[^1] : _reader.GetPreviousPageOffset(page.StartOffset, _closing.Token);
+        await LoadPageAsync(offset, saveHistory: false, position: scrollToEnd ? PagePosition.End : PagePosition.Start, popHistory: fromHistory);
     }
 
     private async Task JumpByPercentageAsync()

@@ -165,7 +165,7 @@ internal sealed partial class LogView
         return new(from, to, encoding.GetString(bytes), encoding, expected);
     }
 
-    private void BeginPageEdit(PageEdit edit)
+    private void BeginPageEdit(PageEdit edit, bool caretAtEnd = false)
     {
         StopFollowingEnd();
         _pageEditor ??= CreatePageEditor();
@@ -185,7 +185,7 @@ internal sealed partial class LogView
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
-        SetPageText(edit.Original, 0);
+        SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : 0);
     }
 
     private TextEditor CreatePageEditor()
