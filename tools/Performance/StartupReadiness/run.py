@@ -10,12 +10,15 @@ from ctypes import wintypes as w
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import shutil
 import struct
 import subprocess
 import time
 import uuid
+
+
+NATIVE_DLLS = ("libHarfBuzzSharp.dll", "libSkiaSharp.dll", "av_libglesv2.dll")
 
 
 class StartupInfo(c.Structure):
@@ -49,6 +52,17 @@ def sha256(path):
 def native_inventory(profile):
     return [{"path": str(path.relative_to(profile)), "bytes": path.stat().st_size, "sha256": sha256(path)}
             for path in sorted((profile / "native").glob("*/*.dll"))] if (profile / "native").exists() else []
+
+
+def reused_native_cache(result):
+    before = result.get("nativeCacheAtLaunch")
+    # The bootstrap verifies DLL hashes and publishes repairs or extractions in new directories.
+    if not before or before != result.get("nativeCacheAfter"):
+        return False
+    phases = {phase["name"] for phase in result.get("phases", ())}
+    paths = {PureWindowsPath(entry["path"]) for entry in before}
+    return all(f"native-load-{name}-ready" in phases for name in NATIVE_DLLS) and any(
+        all(directory / name in paths for name in NATIVE_DLLS) for directory in {path.parent for path in paths})
 
 
 def passed_readiness(result):
@@ -233,7 +247,6 @@ def run(args):
         "qpcFrequency": win.frequency, "inactiveDesktop": True, "inputDesktopSwitched": False,
         "instrumented": True, "profileSeed": str(args.profile_seed) if args.profile_seed else None,
         "profileState": "initialized-copy" if args.profile_seed else "new-with-explicit-settings",
-        "nativeCacheState": "corrupt-copy" if args.corrupt_native else "valid-copy" if cache_before else "absent",
         "nativeCacheBefore": cache_before, "nativeCacheAtLaunch": native_inventory(profile),
         "phases": [], "details": {}, "capture": None, "resourceSamples": [],
         "meaning": "Diagnostic routed input/model and window raster, not hardware input or physical GPU presentation"}
@@ -326,6 +339,12 @@ def run(args):
         result["fixtureSha256After"] = sha256(source) if size else None
         result["sourceUnchanged"] = result["fixtureSha256After"] == original_hash
         result["nativeCacheAfter"] = native_inventory(profile)
+        if args.corrupt_native:
+            result["nativeCacheState"] = "corrupt-copy"
+        elif cache_before:
+            result["nativeCacheState"] = "valid-copy" if reused_native_cache(result) else "unverified-copy"
+        else:
+            result["nativeCacheState"] = "absent"
         if size:
             source.unlink()
             result["fixtureRemoved"] = True

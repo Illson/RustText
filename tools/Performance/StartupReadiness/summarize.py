@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 import statistics as s
 
-from matrix import CACHE_SCENARIOS
-from run import passed_readiness
+from matrix import CACHE_SCENARIOS, check_observation
+from run import NATIVE_DLLS
 
 
 def paired_conditions(group):
@@ -32,8 +32,7 @@ def process(root, repeat, exe_sha256=None):
     for item in manifest["results"]:
         path = root / item["result"]
         raw = json.loads(path.read_text(encoding="utf-8"))
-        if not passed_readiness(raw):
-            raise ValueError(f"{path}: observation failed the startup readiness gate")
+        check_observation(raw, item["condition"], path)
         observed_sha256 = raw.get("exeSha256")
         if not isinstance(observed_sha256, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", observed_sha256):
             raise ValueError(f"{path}: missing or invalid diagnostic EXE SHA-256")
@@ -59,7 +58,7 @@ def process(root, repeat, exe_sha256=None):
             "nativeTotalMs": elapsed("native-payload-start", "native-payload-ready"),
             "nativeCacheMs": elapsed("native-manifest-ready", "native-materialize-ready"),
             "nativeLoadMs": sum(elapsed("native-load-" + name + "-start", "native-load-" + name + "-ready") or 0
-                for name in ["libHarfBuzzSharp.dll", "libSkiaSharp.dll", "av_libglesv2.dll"]),
+                for name in NATIVE_DLLS),
             "avaloniaBeforeXamlMs": elapsed("avalonia-start", "application-xaml-start"),
             "appXamlMs": elapsed("application-xaml-start", "application-xaml-ready"),
             "windowConstructMs": elapsed("window-constructor-start", "window-constructor-ready"),

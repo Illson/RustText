@@ -6,6 +6,7 @@ pairs new runs with old Sublime data. Publish once with `./PublishOrdinary.ps1`,
 then run `historical_control.py` twice with separate output directories and an
 initialized task-owned native-cache seed. An exclusive slot is required; all
 historical fixture SHA identities must match before the first GUI launch.
+`historical_report.py` rejects failed control observations before writing a report.
 
 This is an isolated #164/#143 experiment against RustText 2.8.6. It changes no
 production startup setting. `RustTextStartupAudit=true` enables conditional app
@@ -67,7 +68,9 @@ No OS cache is flushed. The SHA read of the fixture warms its OS cache.
 directory. It requires an externally coordinated exclusive CPU slot. It compares
 conditions of this same diagnostic build; marker timings must not be presented
 as a final production-build optimization or a same-signal Sublime comparison.
-`summarize.py` requires one diagnostic EXE SHA-256 across all supplied observations.
+`matrix.py` and `summarize.py` require a complete, unchanged DLL inventory for
+warm-cache observations. `summarize.py` also requires one diagnostic EXE SHA-256
+across all supplied observations.
 
 The harness removes each synthetic source after shutdown, including failed probes.
 Profiles, captured raster and raw results are retained for validation until task

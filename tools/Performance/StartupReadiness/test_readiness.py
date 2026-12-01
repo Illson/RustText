@@ -4,7 +4,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from run import passed_readiness
+from historical_report import main as historical_report
+from run import NATIVE_DLLS, passed_readiness
 from summarize import expected_cases, main, paired_ratios, process
 
 
@@ -14,7 +15,7 @@ class ReadinessGateTests(unittest.TestCase):
             root = Path(directory)
             (root / "manifest.json").write_text(json.dumps({
                 "pairs": 1,
-                "results": [{"result": "result.json", "status": "raster-confirmed"}],
+                "results": [{"result": "result.json", "status": "raster-confirmed", "condition": "absent"}],
             }), encoding="utf-8")
             (root / "result.json").write_text(json.dumps({
                 "status": "raster-confirmed",
@@ -38,12 +39,43 @@ class ReadinessGateTests(unittest.TestCase):
                     main(SimpleNamespace(input=[first, second], output=output))
                 self.assertFalse(output.exists())
 
+    def test_summary_rejects_a_repaired_cache_labeled_valid(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            series = self.write_ready_matrix(root / "series", "a" * 64)
+            manifest = json.loads((series / "manifest.json").read_text(encoding="utf-8"))
+            item = next(item for item in manifest["results"] if item["condition"] == "valid")
+            path = series / item["result"]
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw["nativeCacheAtLaunch"].pop()
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            output = root / "summary"
+            with self.assertRaisesRegex(ValueError, r"result-\d+\.json: DLL cache.*valid"):
+                main(SimpleNamespace(input=[series], output=output))
+            self.assertFalse(output.exists())
+
+    def test_historical_report_rejects_a_failed_exit_before_writing(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "archived-observations.json").write_text("{}", encoding="utf-8")
+            (root / "manifest.json").write_text('{"observations": [{"result": "result.json"}]}', encoding="utf-8")
+            (root / "result.json").write_text(json.dumps({
+                "iteration": 6, "scenario": "empty", "status": "ok",
+                "normalClose": True, "desktopClosed": True, "exitCode": 7,
+                "postCloseHistoryCheck": {"required": False},
+            }), encoding="utf-8")
+            output = root / "report"
+            with self.assertRaisesRegex(ValueError, r"result\.json: observation failed the historical control gate"):
+                historical_report(SimpleNamespace(series=[root], output=output))
+            self.assertFalse(output.exists())
+
     @staticmethod
     def write_ready_matrix(root, exe_sha256, change_last=False):
         root.mkdir()
         results = []
         resources = dict(qpc=6, workingSetBytes=1, privateBytes=1, peakWorkingSetBytes=1, peakCommitBytes=1,
                          userCpuMs=1, kernelCpuMs=1)
+        cache = [dict(path=f"native/version/{name}", bytes=1, sha256="a" * 64) for name in NATIVE_DLLS]
         cases = sorted(expected_cases(1))
         for index, (group, scenario, pair, condition) in enumerate(cases, 1):
             filename = f"result-{index}.json"
@@ -55,11 +87,13 @@ class ReadinessGateTests(unittest.TestCase):
                 dict(name="input-probe-restored", qpc=6),
                 dict(name="ui-heartbeat-max-gap-ticks", qpc=6, value=1),
             ]
+            phases.extend(dict(name=f"native-load-{name}-ready", qpc=2) for name in NATIVE_DLLS)
             raw = dict(exeSha256="b" * 64 if change_last and index == len(cases) else exe_sha256,
                        status="raster-confirmed", probeRestored=True, sourceUnchanged=True,
                        normalClose=True, desktopClosed=True, exitCode=0, phases=phases,
                        qpcFrequency=1000, launchQpc=0, rasterObservedQpc=5,
-                       resourceSamples=[resources], resourcesAtObservationEnd=resources, profileSeed=None)
+                       resourceSamples=[resources], resourcesAtObservationEnd=resources, profileSeed=None,
+                       nativeCacheAtLaunch=[] if condition == "absent" else cache, nativeCacheAfter=cache)
             (root / filename).write_text(json.dumps(raw), encoding="utf-8")
             results.append(dict(result=filename, group=group, scenario=scenario, pair=pair, condition=condition))
         (root / "manifest.json").write_text(json.dumps(dict(pairs=1, results=results)), encoding="utf-8")

@@ -79,6 +79,15 @@ def recent_check(profile, source, scenario):
         return {"required": True, "correct": False, "error": type(error).__name__}
 
 
+def passed_control_observation(result):
+    history = result.get("postCloseHistoryCheck")
+    return (result.get("status") == "ok" and result.get("normalClose") is True
+            and result.get("desktopClosed") is True and result.get("exitCode") == 0
+            and isinstance(history, dict)
+            and (history.get("required") is False
+                 or (history.get("required") is True and history.get("correct") is True)))
+
+
 def sample(args, output, source, scenario, iteration, order):
     import msvcrt
     profile = output / "profile"
@@ -221,8 +230,7 @@ def main(args):
                 "result": str(case.relative_to(output) / "result.json"), "status": result["status"]})
             (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(manifest["observations"][-1]), flush=True)
-            history = result["postCloseHistoryCheck"]
-            if result["status"] != "ok" or not result.get("normalClose") or not result["desktopClosed"] or result.get("exitCode") != 0 or (history["required"] and not history.get("correct")):
+            if not passed_control_observation(result):
                 raise SystemExit("Functional/sample gate failed; remaining control cancelled")
     manifest["fixtureSha256After"] = {scenario: sha256(fixtures / identity[0]) for scenario, identity in IDENTITIES.items()}
     manifest["sourcesUnchanged"] = all(manifest["fixtureSha256After"][scenario] == identity[2] for scenario, identity in IDENTITIES.items())

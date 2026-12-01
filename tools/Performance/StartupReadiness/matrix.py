@@ -15,6 +15,15 @@ import run
 CACHE_SCENARIOS = ("empty", "text1", "text40", "log256")
 
 
+def check_observation(record, condition, path):
+    if not run.passed_readiness(record):
+        raise ValueError(f"{path}: observation failed the startup readiness gate")
+    cache_matches = (record.get("nativeCacheAtLaunch") == [] if condition == "absent"
+                     else run.reused_native_cache(record))
+    if not cache_matches:
+        raise ValueError(f"{path}: DLL cache does not match the {condition!r} condition")
+
+
 def execute(args):
     if args.pairs < 1:
         raise SystemExit("Use at least one pair")
@@ -46,8 +55,7 @@ def execute(args):
                     "condition": condition, "result": str(case.relative_to(output) / "result.json"), "status": record["status"]})
                 (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
                 print(json.dumps(manifest["results"][-1]), flush=True)
-                if not run.passed_readiness(record):
-                    raise SystemExit("Failed functional gate; remaining matrix cancelled")
+                check_observation(record, condition, case / "result.json")
     for pair in range(args.pairs):
         for condition in (["new", "initialized"] if pair % 2 == 0 else ["initialized", "new"]):
             case = output / ("profile-p" + str(pair + 1) + "-" + condition)
@@ -59,8 +67,7 @@ def execute(args):
                 "condition": condition, "result": str(case.relative_to(output) / "result.json"), "status": record["status"]})
             (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(manifest["results"][-1]), flush=True)
-            if not run.passed_readiness(record):
-                raise SystemExit("Failed functional gate; remaining matrix cancelled")
+            check_observation(record, condition, case / "result.json")
 
 
 if __name__ == "__main__":

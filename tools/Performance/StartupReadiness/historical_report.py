@@ -7,19 +7,23 @@ from pathlib import Path
 import shutil
 import statistics
 
+from historical_control import passed_control_observation
+
 
 def main(args):
     output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
     archived = json.loads((args.series[0] / "archived-observations.json").read_text(encoding="utf-8"))
-    (output / "archived-observations.json").write_text(json.dumps(archived, indent=2) + "\n", encoding="utf-8")
     rows, raw, warmups, manifests = [], [], [], []
     for series, folder in enumerate(args.series, 1):
-        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        manifest_path = folder / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["series"] = series
         manifests.append(manifest)
         for item in manifest["observations"]:
-            record = json.loads((folder / item["result"]).read_text(encoding="utf-8"))
+            path = folder / item["result"]
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if not passed_control_observation(record):
+                raise ValueError(f"{path}: observation failed the historical control gate")
             record["series"] = series
             record["historicalPairing"] = False
             if record["iteration"] == 0:
@@ -33,12 +37,9 @@ def main(args):
                 "peakWorkingSetBytes": record["peakWorkingSetBytes"], "privateBytes": record["privateBytes"],
                 "cpuMs": record["cpuMs"], "normalClose": record["normalClose"], "desktopClosed": record["desktopClosed"],
                 "exitCode": record["exitCode"], "historyCorrect": record["postCloseHistoryCheck"].get("correct", True)})
-    for filename, records in [("ordinary-observations.jsonl", raw), ("warmups-excluded.jsonl", warmups)]:
-        (output / filename).write_text("".join(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n" for record in records), encoding="utf-8")
-    with (output / "ordinary-observations.csv").open("w", newline="", encoding="utf-8") as destination:
-        writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+        if manifest.get("sourcesUnchanged") is not True:
+            raise ValueError(f"{manifest_path}: source fixtures did not pass verification")
+
     def stats(values):
         return {"n": len(values), "median": statistics.median(values), "min": min(values), "max": max(values)}
     summary = {"historical": [], "ordinary": [], "newHistoricalPairing": False}
@@ -58,8 +59,6 @@ def main(args):
                 "titleResponseMs": stats([record["titleResponseMs"] for record in selected]),
                 "workingSetMiB": stats([record["workingSetBytes"] / 1024**2 for record in selected]),
                 "maxMemoryAgeErrorMs": max(abs(record["memoryAgeMs"] - 4000) for record in selected)})
-    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    (output / "control-manifests.json").write_text(json.dumps(manifests, indent=2) + "\n", encoding="utf-8")
     validation = {"measured": len(raw), "excludedWarmups": len(warmups), "statusOk": sum(record["status"] == "ok" for record in raw),
         "normalClose": sum(record["normalClose"] is True for record in raw),
         "desktopClosed": sum(record["desktopClosed"] is True for record in raw),
@@ -68,6 +67,17 @@ def main(args):
         "maxMemoryAgeErrorMs": max(abs(record["memoryAgeMs"] - 4000) for record in raw),
         "allFixturesMatched": all(all(identity["matched"] for identity in manifest["fixtureIdentities"].values()) for manifest in manifests),
         "allSourcesUnchanged": all(manifest["sourcesUnchanged"] for manifest in manifests), "historicalPairing": False}
+
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "archived-observations.json").write_text(json.dumps(archived, indent=2) + "\n", encoding="utf-8")
+    for filename, records in [("ordinary-observations.jsonl", raw), ("warmups-excluded.jsonl", warmups)]:
+        (output / filename).write_text("".join(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n" for record in records), encoding="utf-8")
+    with (output / "ordinary-observations.csv").open("w", newline="", encoding="utf-8") as destination:
+        writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    (output / "control-manifests.json").write_text(json.dumps(manifests, indent=2) + "\n", encoding="utf-8")
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     if args.excluded_attempt:
         failure = json.loads(args.excluded_attempt.read_text(encoding="utf-8"))
