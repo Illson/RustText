@@ -776,7 +776,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         SetNavigationIcon(_startButton, "В начало лога");
         SetNavigationIcon(_previousButton, "Предыдущая страница");
         SetNavigationIcon(_nextButton, "Следующая страница");
-        SetNavigationIcon(_endButton, EditsPagesByDefault ? "В конец файла" : "Конец — следить за новыми строками");
+        SetButtonStyle(_endButton, "focus-icon");
         SetButtonStyle(_middleButton, "focus-quiet");
         SetButtonStyle(_timeButton, "focus-quiet");
         var percentButton = new Button { Content = "Перейти, %" };
@@ -981,7 +981,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        if (_closed || PageNavigationBlocked) return;
+        if (_closed || PageNavigationBlocked || _pageEdit is not null && e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
 
         if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home
             || e.Key == Key.End && !e.KeyModifiers.HasFlag(KeyModifiers.Control))
@@ -1080,6 +1080,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             var reader = _reader;
             var generation = _dataGeneration;
             var stamp = expectedPageStamp ?? _fileStamp;
+            var editPage = EditLoadedPages;
             var rowsToRead = LogDataReader.DefaultPageSize;
             // Reread the whole scrolling window, not just its first block, after an append.
             if (position == PagePosition.Preserve && _pageEdit is null && _page is { } currentPage)
@@ -1095,7 +1096,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                     ? ReadScrolledPage(reader, anchor, firstOffset, token)
                     : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
                 var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
-                var pageEdit = EditsPagesByDefault ? ReadPageEdit(result, reader, stamp, token) : null;
+                var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token) : null;
                 return (result, first, pageEdit, index);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
@@ -1114,7 +1115,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 limitReached: page.Rows.Count > LogDataReader.MaximumPageSize
                     || page.NextOffset - page.StartOffset > LogDataReader.MaximumPageBytes)) return;
             // The user can still type in the current page while the next one is being read.
-            if (EditsPagesByDefault && HasPendingEdit)
+            if (PageNavigationBlocked)
             {
                 SetStatus(PageEditHint);
                 return;
@@ -1188,7 +1189,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
             SetStatus(page.WasTruncated
                 ? "Файл изменился во время чтения. Позиция пересчитана по открытому файлу."
-                : EditsPagesByDefault ? PageEditHint : string.Empty);
+                : edit is not null ? PageEditHint : string.Empty);
             if (!_firstFrameReported && page.Rows.Count > 0)
             {
                 _firstFrameReported = true;
@@ -1283,7 +1284,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private Task GoToEndAsync()
     {
-        if (EditsPagesByDefault)
+        if (EditLoadedPages)
         {
             StopFollowingEnd();
             return NavigateToPageAsync(Math.Max(_hiddenOffset, _reader.GetEndOffset(_closing.Token)), true, scrollToEnd: true);
@@ -2052,6 +2053,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             var appended = _observedDigest is { } expected && previousContent is not null
                 && expected.AsSpan().SequenceEqual(previousContent);
             if (!appended) ResetFileHandle();
+            var wasEditing = EditLoadedPages;
             var preservedDraft = ExitPageEditForExternalRefresh();
             if (appended)
             {
@@ -2059,7 +2061,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 UpdateMinimapViewport();
                 _totalLineCount = null;
                 RefreshBookmarkProof();
-                if (FollowEnd || _page?.HasMore != true || EditsPagesByDefault || preservedDraft)
+                if (FollowEnd || _page?.HasMore != true || wasEditing)
                 {
                     await LoadPageAsync(_page?.StartOffset ?? _hiddenOffset, saveHistory: false,
                         position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Preserve);
@@ -2522,9 +2524,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         _hideButton.IsVisible = !_isDraft && !EditsPagesByDefault;
         _revealButton.IsVisible = !_isDraft && !EditsPagesByDefault;
         _trimButton.IsVisible = !_isDraft && !EditsPagesByDefault && !IsConsole;
-        _hideButton.IsEnabled = enabled && _page?.Rows.Count > 0;
-        _revealButton.IsEnabled = enabled && _hiddenOffset > 0;
-        _trimButton.IsEnabled = enabled && _hiddenOffset > 0;
+        var canChangeBeginning = enabled && _pageEdit is null;
+        _hideButton.IsEnabled = canChangeBeginning && _page?.Rows.Count > 0;
+        _revealButton.IsEnabled = canChangeBeginning && _hiddenOffset > 0;
+        _trimButton.IsEnabled = canChangeBeginning && _hiddenOffset > 0;
         _searchButton.IsEnabled = enabled && _searchCancellation is null;
         _moreButton.IsEnabled = _searchButton.IsEnabled && _searchHasMore;
         _cancelSearchButton.IsVisible = _searchCancellation is not null;
