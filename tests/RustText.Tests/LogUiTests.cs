@@ -722,6 +722,29 @@ public sealed class LogUiTests
     });
 
     [Fact]
+    public Task EditableLogLeavesPageKeysToTheEditorWhenThereIsNoAdjacentPage() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "single-page.log");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("log row\r\n", 60)), new UTF8Encoding(true));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "TogglePageEditAsync");
+            var editor = PageEditor(log);
+            Assert.False(log.IsReadOnly);
+
+            // AvaloniaEdit shares its default key bindings across headless dispatchers.
+            foreach (var key in new[] { Key.PageUp, Key.PageDown })
+            {
+                var args = new KeyEventArgs { Key = key };
+                typeof(LogView).GetMethod("OnLogKeyDown", Private)!.Invoke(log, [editor.TextArea, args]);
+                Assert.False(args.Handled);
+            }
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
     public Task FailedBackNavigationKeepsTheOriginalPageInHistory() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "back-history.log");

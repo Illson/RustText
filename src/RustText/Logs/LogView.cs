@@ -999,11 +999,13 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         else if (e.Key == Key.PageDown)
         {
+            if (_pageEdit is not null && _page?.HasMore != true) return;
             e.Handled = true;
             if (_page is { HasMore: true } page) await NavigateAsync(page.NextOffset, true);
         }
         else if (e.Key == Key.PageUp)
         {
+            if (_pageEdit is not null && !(_page?.StartOffset > Math.Max(_hiddenOffset, _reader.PreambleLength))) return;
             e.Handled = true;
             await NavigatePreviousAsync(adjacent: true);
         }
