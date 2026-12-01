@@ -88,7 +88,7 @@ public partial class MainWindow
                 var name = Path.GetFileName(item.Path);
                 return HistoryRow(name, item.Path, WorkDetails(item.LineCount, item.LastWorkedMs), FileSize(item.Path),
                     () => Run(() => OpenRecentAsync(item)), "Удалить из недавних", () => Run(() => ForgetRecentFileAsync(item.Path)),
-                    token => ReadHistoryFilePreviewAsync(item.Path, RecentReadEncoding(item), token));
+                    token => ReadRecentPreviewAsync(item, token));
             });
             FillHistory(closed, closedFiles, item => ClosedRow(storage, item, ClosedTabDisplayName(item), FileSize(item.Path!)));
             FillHistory(ghosts, closedDrafts, item => item.Archive is { } entry

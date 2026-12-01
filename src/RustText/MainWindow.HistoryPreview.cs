@@ -14,24 +14,29 @@ public partial class MainWindow
         return item;
     }
 
+    private static Task<string> ReadRecentPreviewAsync(RecentFileEntry entry, CancellationToken token) =>
+        ReadHistoryFilePreviewAsync(entry.Path, RecentReadEncoding(entry), token,
+            isPaged: entry.ViewAsLog || entry.Log?.EditPages == true);
+
     private static Task<string> ReadClosedPreviewAsync(StorageService storage, SessionTab tab, CancellationToken token)
     {
         if (storage.GetDraftPath(tab) is { } draft)
-            return ReadHistoryFilePreviewAsync(draft, TextEncodingKind.Utf8, token);
+            return ReadHistoryFilePreviewAsync(draft, TextEncodingKind.Utf8, token, isDraft: true);
 
         if (tab.Path is not { } path) throw new FileNotFoundException();
-        var encoding = tab.Log is not null || tab.LogOffset is not null
-            ? SavedLogReadEncoding(tab)
-            : SavedReadEncoding(tab);
-        return ReadHistoryFilePreviewAsync(path, encoding, token);
+        var isPaged = tab.Log is not null || tab.LogOffset is not null;
+        var encoding = isPaged ? SavedLogReadEncoding(tab) : SavedReadEncoding(tab);
+        return ReadHistoryFilePreviewAsync(path, encoding, token, isPaged);
     }
 
-    private static async Task<string> ReadHistoryFilePreviewAsync(string path, TextEncodingKind? encoding, CancellationToken token)
+    private static async Task<string> ReadHistoryFilePreviewAsync(string path, TextEncodingKind? encoding,
+        CancellationToken token, bool isPaged = false, bool isDraft = false)
     {
         if (EncryptedTabFile.HasExtension(path)) throw new InvalidDataException("Файл зашифрован.");
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
             1, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return await DocumentFiles.ReadPreviewAsync(stream, encoding, token).ConfigureAwait(false);
+        var strict = isDraft || (!isPaged && stream.Length <= DocumentFiles.MaximumDocumentBytes);
+        return await DocumentFiles.ReadPreviewAsync(stream, encoding, token, strict).ConfigureAwait(false);
     }
 
     private static void AttachHistoryPreview(Control control, string title, string? path,

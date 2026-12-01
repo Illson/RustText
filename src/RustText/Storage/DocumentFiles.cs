@@ -49,7 +49,8 @@ public static class DocumentFiles
     public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default) =>
         (await ReadSnapshotAsync(path, encoding, decodedStamp: null, cancellationToken).ConfigureAwait(false))!;
 
-    internal static async Task<string> ReadPreviewAsync(Stream stream, TextEncodingKind? encoding, CancellationToken token)
+    internal static async Task<string> ReadPreviewAsync(Stream stream, TextEncodingKind? encoding, CancellationToken token,
+        bool strict = true)
     {
         const int byteLimit = 4096;
         var bytes = new byte[byteLimit + 1];
@@ -59,7 +60,7 @@ public static class DocumentFiles
         var kind = encoding ?? EncodingFromPreamble(prefix);
         Span<char> decoded = stackalloc char[byteLimit];
         // A capped prefix can end in the middle of a character.
-        var length = GetEncoding(kind).GetDecoder().GetChars(prefix[PreambleLength(prefix, kind)..], decoded, flush: !truncated);
+        var length = GetEncoding(kind, strict).GetDecoder().GetChars(prefix[PreambleLength(prefix, kind)..], decoded, flush: !truncated);
         var text = decoded[..length];
         if (text.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
         return truncated ? string.Concat(text, "…") : new string(text);
@@ -312,12 +313,15 @@ public static class DocumentFiles
 
     internal static TextEncodingKind DetectEncoding(byte[] bytes) => Decode(bytes, null).Encoding;
 
-    internal static Encoding GetEncoding(TextEncodingKind kind) => kind switch
+    internal static Encoding GetEncoding(TextEncodingKind kind, bool strict = true) => kind switch
     {
-        TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom => new UTF8Encoding(false, true),
-        TextEncodingKind.Utf16LittleEndian => new UnicodeEncoding(false, false, true),
-        TextEncodingKind.Utf16BigEndian => new UnicodeEncoding(true, false, true),
-        TextEncodingKind.Windows1251 => Encoding.GetEncoding(1251, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
+        TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom => new UTF8Encoding(false, strict),
+        TextEncodingKind.Utf16LittleEndian => new UnicodeEncoding(false, false, strict),
+        TextEncodingKind.Utf16BigEndian => new UnicodeEncoding(true, false, strict),
+        TextEncodingKind.Windows1251 => Encoding.GetEncoding(1251,
+            strict ? EncoderFallback.ExceptionFallback : EncoderFallback.ReplacementFallback,
+            strict ? DecoderFallback.ExceptionFallback : DecoderFallback.ReplacementFallback),
+        _ when !strict => new UTF8Encoding(false, false),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 

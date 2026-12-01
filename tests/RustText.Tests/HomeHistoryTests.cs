@@ -19,36 +19,39 @@ namespace RustText.Tests;
 public sealed class HomeHistoryTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public Task FileHistoryPreviewsTheCurrentTextOnHomeAndInTheFileMenu(bool closed, bool log) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public Task FileHistoryPreviewsTheCurrentTextOnHomeAndInTheFileMenu(bool closed, bool log, bool incompleteUtf8) => HeadlessTests.RunAsync(async profile =>
     {
         var name = log ? "preview.log" : "preview.txt";
         const string original = "Первый текст\nВторая строка";
         const string updated = "Текст на диске изменился";
-        const TextEncodingKind encoding = TextEncodingKind.Windows1251;
+        var encoding = incompleteUtf8 ? TextEncodingKind.Utf8 : TextEncodingKind.Windows1251;
         var storage = StorageService.OpenForTesting(profile);
         var path = Path.Combine(profile, name);
-        await File.WriteAllBytesAsync(path, DocumentFiles.Encode(original, encoding, LineEndingKind.Lf));
+        var originalPreview = await WriteFixtureAsync(original);
         if (closed)
         {
             var tab = log ? new SessionTab(41, path, TextEncodingKind.Utf8, Log: new LogTabState(encoding))
                 : new SessionTab(41, path, encoding);
             await storage.SaveSessionAsync(new([], [tab]));
         }
-        else await storage.AddRecentAsync(new RecentFileEntry(path, encoding));
+        else await storage.AddRecentAsync(new RecentFileEntry(path, encoding, ViewAsLog: log));
 
         var window = await OpenWorkspaceAsync();
         try
         {
             await HeadlessTests.WaitForAsync(() => HasButton(window, name));
             var row = FindButton(window, name);
-            await HoverPreviewAsync(row, original);
+            await HoverPreviewAsync(row, originalPreview);
             window.MouseMove(new Point(2, 2));
             await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(row));
-            await File.WriteAllBytesAsync(path, DocumentFiles.Encode(updated, encoding, LineEndingKind.Lf));
-            await HoverPreviewAsync(row, updated);
+            var updatedPreview = await WriteFixtureAsync(updated);
+            await HoverPreviewAsync(row, updatedPreview);
             window.MouseMove(new Point(2, 2));
             await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(row));
 
@@ -56,7 +59,7 @@ public sealed class HomeHistoryTests
             var list = (MenuItem)Field(window, closed ? "_closedFilesMenu" : "_recentMenu")!;
             await OpenSubmenuAsync(list);
             var entry = Assert.Single(list.Items.OfType<MenuItem>(), item => item.Header is string title && title.StartsWith(name, StringComparison.Ordinal));
-            await HoverPreviewAsync(entry, updated);
+            await HoverPreviewAsync(entry, updatedPreview);
             Assert.True(list.IsSubMenuOpen);
             fileMenu.IsSubMenuOpen = false;
             await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(entry));
@@ -66,14 +69,24 @@ public sealed class HomeHistoryTests
             Assert.True((bool)Field(window, "_home")!);
         }
         finally { await CloseAsync(window); }
+
+        async Task<string> WriteFixtureAsync(string text)
+        {
+            var bytes = DocumentFiles.Encode(text, encoding, LineEndingKind.Lf);
+            await File.WriteAllBytesAsync(path, incompleteUtf8 ? [.. bytes, 0xD0] : bytes);
+            if (!incompleteUtf8) return text;
+            return log ? text + "\uFFFD" : "Содержимое недоступно.";
+        }
     });
 
-    [Fact]
-    public async Task HistoryPreviewReadsOnlyThePrefixAndKeepsWholeUnicodeCharacters()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HistoryPreviewReadsOnlyThePrefixAndKeepsWholeUnicodeCharacters(bool strict)
     {
         var prefix = new string('x', 4095);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(prefix + "🌿" + new string('y', 10_000)));
-        Assert.Equal(prefix + "…", await DocumentFiles.ReadPreviewAsync(stream, null, default));
+        Assert.Equal(prefix + "…", await DocumentFiles.ReadPreviewAsync(stream, null, default, strict));
         Assert.Equal(4097, stream.Position);
     }
 

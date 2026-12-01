@@ -31,7 +31,8 @@ internal sealed partial class LogDataReader
     {
         _file = file ?? throw new ArgumentNullException(nameof(file));
         Encoding = encoding;
-        (_decoder, _codeUnitBytes) = CreateEncoding(encoding);
+        _decoder = DocumentFiles.GetEncoding(encoding, strict: false);
+        _codeUnitBytes = encoding is TextEncodingKind.Utf16LittleEndian or TextEncodingKind.Utf16BigEndian ? 2 : 1;
         _bomLength = DetectBomLength(file, encoding);
     }
 
@@ -802,22 +803,6 @@ internal sealed partial class LogDataReader
             totalRead += read;
         }
         return totalRead;
-    }
-
-    private static (Encoding Encoding, int CodeUnitBytes) CreateEncoding(TextEncodingKind encoding)
-    {
-        if (encoding == TextEncodingKind.Windows1251)
-        {
-            System.Text.Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            return (System.Text.Encoding.GetEncoding(1251, EncoderFallback.ReplacementFallback, DecoderFallback.ReplacementFallback), 1);
-        }
-
-        return encoding switch
-        {
-            TextEncodingKind.Utf16LittleEndian => (new UnicodeEncoding(false, false, false), 2),
-            TextEncodingKind.Utf16BigEndian => (new UnicodeEncoding(true, false, false), 2),
-            _ => (new UTF8Encoding(false, false), 1)
-        };
     }
 
     private static long DetectBomLength(FileStream file, TextEncodingKind encoding)
