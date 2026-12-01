@@ -87,17 +87,18 @@ public partial class MainWindow
             {
                 var name = Path.GetFileName(item.Path);
                 return HistoryRow(name, item.Path, WorkDetails(item.LineCount, item.LastWorkedMs), FileSize(item.Path),
-                    () => Run(() => OpenRecentAsync(item)), "Удалить из недавних", () => Run(() => ForgetRecentFileAsync(item.Path)));
+                    () => Run(() => OpenRecentAsync(item)), "Удалить из недавних", () => Run(() => ForgetRecentFileAsync(item.Path)),
+                    token => ReadRecentPreviewAsync(item, token));
             });
-            FillHistory(closed, closedFiles, item => ClosedRow(item, ClosedTabDisplayName(item), FileSize(item.Path!)));
+            FillHistory(closed, closedFiles, item => ClosedRow(storage, item, ClosedTabDisplayName(item), FileSize(item.Path!)));
             FillHistory(ghosts, closedDrafts, item => item.Archive is { } entry
                 ? HistoryRow(item.Label, null, WorkDetails(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs),
                     Task.FromResult<long?>(entry.Bytes), () => Run(() => RestoreArchivedDraftAsync(storage, entry)),
                     "Удалить из архива", () => Run(async () =>
                     {
                         if (await ConfirmForgetDraftAsync(item.Name)) await RemoveArchivedDraftAsync(storage, entry);
-                    }))
-                : ClosedRow(item.Tab, item.Name, DraftSize(item.Tab)));
+                    }), token => ReadArchivedPreviewAsync(storage, entry, token))
+                : ClosedRow(storage, item.Tab, item.Name, DraftSize(item.Tab)));
 
             var allDraftSizes = _closedTabs.Where(item => item.Path is null && item.DraftRef is not null)
                 .DistinctBy(item => item.DraftRef, StringComparer.OrdinalIgnoreCase).Select(DraftSize).ToArray();
@@ -105,10 +106,10 @@ public partial class MainWindow
             bool Matches(string name) => name.Contains(term, StringComparison.OrdinalIgnoreCase);
         }
 
-        Control ClosedRow(SessionTab item, string name, Task<long?> size) => HistoryRow(name, item.Path,
+        Control ClosedRow(StorageService storage, SessionTab item, string name, Task<long?> size) => HistoryRow(name, item.Path,
             WorkDetails(item.Path is not null || Settings.ShowDraftLineCount ? item.LineCount : null, item.LastWorkedMs), size, () => Run(() => RestoreClosedAsync(item)),
             item.DraftRef is null ? "Удалить из истории" : "Удалить сохранённый черновик",
-            () => Run(() => ForgetClosedTabAsync(item)));
+            () => Run(() => ForgetClosedTabAsync(item)), token => ReadClosedPreviewAsync(storage, item.Id, token));
 
         TextBlock WorkDetails(long? lines, long? worked)
         {
@@ -192,7 +193,7 @@ public partial class MainWindow
     }
 
     private static Control HistoryRow(string name, string? path, TextBlock meta, Task<long?> size,
-        Action open, string removeLabel, Action remove)
+        Action open, string removeLabel, Action remove, Func<CancellationToken, Task<string>> readPreview)
     {
         var nameLabel = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
         var fileSize = new TextBlock { Text = "—", Foreground = FocusTheme.Muted, FontSize = 12, TextAlignment = TextAlignment.Right };
@@ -208,7 +209,7 @@ public partial class MainWindow
         openButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         openButton.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         AutomationProperties.SetName(openButton, name);
-        ToolTip.SetTip(openButton, path ?? name);
+        AttachHistoryPreview(openButton, name, path, readPreview);
 
         var close = Button("", remove);
         close.Classes.Add("focus-icon");

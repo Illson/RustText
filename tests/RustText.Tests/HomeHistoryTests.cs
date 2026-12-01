@@ -1,11 +1,17 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Logs;
 using Xunit;
 
 namespace RustText.Tests;
@@ -13,6 +19,89 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class HomeHistoryTests
 {
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public Task FileHistoryPreviewsTheCurrentTextOnHomeAndInTheFileMenu(bool closed, bool log, bool incompleteUtf8) => HeadlessTests.RunAsync(async profile =>
+    {
+        var name = log ? "preview.log" : "preview.txt";
+        const string original = "Первый текст\nВторая строка";
+        const string updated = "Текст на диске изменился";
+        var encoding = incompleteUtf8 ? TextEncodingKind.Utf8 : TextEncodingKind.Windows1251;
+        var storage = StorageService.OpenForTesting(profile);
+        var path = Path.Combine(profile, name);
+        var originalPreview = await WriteFixtureAsync(original);
+        if (closed)
+        {
+            var tab = log ? new SessionTab(41, path, TextEncodingKind.Utf8, Log: new LogTabState(encoding))
+                : new SessionTab(41, path, encoding);
+            await storage.SaveSessionAsync(new([], [tab]));
+        }
+        else await storage.AddRecentAsync(new RecentFileEntry(path, encoding, ViewAsLog: log));
+
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => HasButton(window, name));
+            var row = FindButton(window, name);
+            await HoverPreviewAsync(row, originalPreview);
+            window.MouseMove(new Point(2, 2));
+            await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(row));
+            var updatedPreview = await WriteFixtureAsync(updated);
+            await HoverPreviewAsync(row, updatedPreview);
+            window.MouseMove(new Point(2, 2));
+            await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(row));
+
+            var fileMenu = OpenTopMenu(window, "_Файл");
+            var list = (MenuItem)Field(window, closed ? "_closedFilesMenu" : "_recentMenu")!;
+            await OpenSubmenuAsync(list);
+            var entry = Assert.Single(list.Items.OfType<MenuItem>(), item => item.Header is string title && title.StartsWith(name, StringComparison.Ordinal));
+            await HoverPreviewAsync(entry, updatedPreview);
+            Assert.True(list.IsSubMenuOpen);
+            fileMenu.IsSubMenuOpen = false;
+            await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(entry));
+
+            File.Delete(path);
+            await HoverPreviewAsync(row, "Содержимое недоступно.");
+            Assert.True((bool)Field(window, "_home")!);
+        }
+        finally { await CloseAsync(window); }
+
+        async Task<string> WriteFixtureAsync(string text)
+        {
+            var bytes = DocumentFiles.Encode(text, encoding, LineEndingKind.Lf);
+            await File.WriteAllBytesAsync(path, incompleteUtf8 ? [.. bytes, 0xD0] : bytes);
+            if (!incompleteUtf8) return text;
+            return log ? text + "\uFFFD" : "Содержимое недоступно.";
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HistoryPreviewReadsOnlyThePrefixAndKeepsWholeUnicodeCharacters(bool strict)
+    {
+        var prefix = new string('x', 4095);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(prefix + "🌿" + new string('y', 10_000)));
+        Assert.Equal(prefix + "…", await DocumentFiles.ReadPreviewAsync(stream, null, default, strict));
+        Assert.Equal(4097, stream.Position);
+    }
+
+    [Fact]
+    public async Task HistoryPreviewKeepsTextAfterNullsInLogsAndRejectsThemInPlainText()
+    {
+        using var stream = new MemoryStream("first line\0\0\nsecond line\n"u8.ToArray());
+        Assert.Equal("first line\uFFFD\uFFFD\nsecond line\n",
+            await DocumentFiles.ReadPreviewAsync(stream, null, default, strict: false));
+
+        stream.Position = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadPreviewAsync(stream, null, default));
+    }
+
     [Fact]
     public Task RefreshingRelativeTimeKeepsTheExistingHistoryRow() => HeadlessTests.RunAsync(async profile =>
     {
@@ -55,6 +144,7 @@ public sealed class HomeHistoryTests
 
             await HeadlessTests.WaitForAsync(() => HasButton(window, caption));
             var closedDraft = FindButton(window, caption);
+            await HoverPreviewAsync(closedDraft, draft);
             closedDraft.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             await HeadlessTests.WaitForAsync(() => ActiveEditor(window) is { Text: draft });
@@ -67,6 +157,54 @@ public sealed class HomeHistoryTests
                 await CloseAsync(window);
             }
         }
+    });
+
+    [Fact]
+    public Task OldDraftStillPreviewsAfterItsCheckpointIsRotatedOut() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string title = "Черновик из старого сеанса";
+        const string text = "Первая строка\nВторая строка";
+        const string checkpointName = "checkpoint-00000000000000000001";
+        const string draftName = "draft-41.txt";
+        var storage = StorageService.OpenForTesting(profile);
+        var session = Path.Combine(storage.RootDirectory, "session");
+        var checkpoint = Path.Combine(session, checkpointName);
+        Directory.CreateDirectory(checkpoint);
+        var oldDraft = Path.Combine(checkpoint, draftName);
+        var bytes = Encoding.UTF8.GetBytes(text);
+        await File.WriteAllBytesAsync(oldDraft, bytes);
+        var saved = new SessionTab(41, null, TextEncodingKind.Utf8, DraftRef: $"{checkpointName}/{draftName}",
+            DraftSha256: Convert.ToHexString(SHA256.HashData(bytes)))
+        {
+            CustomTitle = title,
+            ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        };
+        await File.WriteAllTextAsync(Path.Combine(checkpoint, "manifest.json"),
+            JsonSerializer.Serialize(new SessionState([], [saved]), StorageJsonContext.Default.SessionState));
+        await File.WriteAllTextAsync(Path.Combine(session, "latest.json"), checkpointName);
+
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => HasButton(window, title));
+            var row = FindButton(window, title);
+            await HoverPreviewAsync(row, text);
+            window.MouseMove(new Point(2, 2));
+            await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(row));
+
+            for (var i = 0; i < 3; i++)
+            {
+                window.Width++;
+                await CallAsync(window, "SaveSessionAsync");
+            }
+
+            Assert.False(File.Exists(oldDraft));
+            Assert.Same(row, FindButton(window, title));
+            await HoverPreviewAsync(row, text);
+            Click(row);
+            await HeadlessTests.WaitForAsync(() => ActiveEditor(window) is { Text: text });
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]
@@ -87,6 +225,8 @@ public sealed class HomeHistoryTests
             await HeadlessTests.WaitForAsync(() => HasButton(window, title));
             await CallAsync(window, "ArchiveClosedDraftsAsync");
             await HeadlessTests.WaitForAsync(() => HasButton(window, label));
+            await HoverPreviewAsync(FindButton(window, label), text);
+            Assert.Single(await storage.DraftArchive.GetEntriesAsync());
             Assert.False(HasButton(window, title));
             Assert.False(File.Exists(storage.GetDraftPath(saved)));
             var search = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == "Поиск по имени или пути");
@@ -105,11 +245,18 @@ public sealed class HomeHistoryTests
             Assert.False(HasButton(window, label));
             Toggle();
             await HeadlessTests.WaitForAsync(() => HasButton(window, label));
+            var tools = OpenTopMenu(window, "_Инструменты");
+            var history = tools.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "История и черновики"));
+            await OpenSubmenuAsync(history);
             var menu = (MenuItem)Field(window, "_closedDraftsMenu")!;
-            menu.IsSubMenuOpen = true;
-            Assert.Contains(menu.Items.OfType<MenuItem>(), item => item.Header?.ToString()?.StartsWith(label) == true);
+            await OpenSubmenuAsync(menu);
+            var archived = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header is string title && title.StartsWith(label, StringComparison.Ordinal));
+            await HoverPreviewAsync(archived, text);
+            tools.IsSubMenuOpen = false;
+            await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(archived));
             Click(FindButton(window, label));
             await HeadlessTests.WaitForAsync(() => Property(window, "ActiveTab") is { } tab && Property(tab, "Editor") is TextEditor { Text: text });
+            menu.IsSubMenuOpen = true;
             await HeadlessTests.WaitForAsync(() => !menu.Items.OfType<MenuItem>().Any(item => item.Header?.ToString()?.StartsWith(label) == true));
             Assert.Empty(await storage.DraftArchive.GetEntriesAsync());
         }
@@ -692,6 +839,49 @@ public sealed class HomeHistoryTests
         HomeButtons(window).Any(button => AutomationProperties.GetName(button) == label);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static async Task HoverPreviewAsync(Control row, string text)
+    {
+        await MovePointerToAsync(row);
+        await HeadlessTests.WaitForAsync(() => ToolTip.GetIsOpen(row) && ToolTip.GetTip(row) is StackPanel preview
+            && preview.Children.OfType<Border>().Single().Child is TextBlock body && body.Text == text);
+    }
+
+    private static MenuItem OpenTopMenu(MainWindow window, string header)
+    {
+        var menu = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, header));
+        var (root, point) = PointerTarget(menu);
+        root.MouseDown(point, MouseButton.Left);
+        root.MouseUp(point, MouseButton.Left);
+        return menu;
+    }
+
+    private static async Task OpenSubmenuAsync(MenuItem menu)
+    {
+        await MovePointerToAsync(menu);
+        await HeadlessTests.WaitForAsync(() => menu.IsSubMenuOpen);
+    }
+
+    private static async Task MovePointerToAsync(Control row)
+    {
+        await HeadlessTests.WaitForAsync(() =>
+        {
+            if (TopLevel.GetTopLevel(row) is null || row.Bounds.Width == 0) return false;
+            var (root, point) = PointerTarget(row);
+            return root.InputHitTest(point) is Visual hit && (hit == row || row.IsVisualAncestorOf(hit));
+        });
+        var (root, center) = PointerTarget(row);
+        root.MouseMove(center);
+    }
+
+    private static (TopLevel Root, Point Center) PointerTarget(Control row)
+    {
+        var root = TopLevel.GetTopLevel(row)!;
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        root.UpdateLayout();
+        var center = new Point(row.Bounds.Width / 2, row.Bounds.Height / 2);
+        return (root, row.TranslatePoint(center, root)!.Value);
+    }
 
     private static TextEditor? ActiveEditor(MainWindow window) => Property(ActiveTab(window), "Editor") as TextEditor;
 

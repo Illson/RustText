@@ -845,9 +845,13 @@ public partial class MainWindow
     {
         var state = saved.Log ?? new LogTabState(saved.Encoding, saved.LogOffset ?? 0, WordWrap: _wordWrap);
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
-        if (tab.AutoDetectEncoding) state = state with { Encoding = null };
-        AttachLog(tab, path, state.Encoding, state);
+        var encoding = SavedLogReadEncoding(saved);
+        if (state.Encoding != encoding) state = state with { Encoding = encoding };
+        AttachLog(tab, path, encoding, state);
     }
+
+    private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
+        SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
 
     private static bool SavedAutoDetectEncoding(SessionTab saved) =>
         saved.AutoDetectEncoding ?? (saved.Log?.Encoding is null && saved.Encoding != TextEncodingKind.Windows1251);
@@ -1153,7 +1157,7 @@ public partial class MainWindow
 
     private async Task OpenRecentAsync(RecentFileEntry entry)
     {
-        var encoding = entry.Log is { } bookmark ? bookmark.Encoding : entry.Encoding;
+        var encoding = RecentReadEncoding(entry);
         var tab = entry.Log?.EditPages == true
             ? await OpenSinglePathAsync(entry.Path, asLog: false, encoding, editPages: true)
             : await OpenSinglePathCoreAsync(entry.Path, entry.ViewAsLog, encoding, editPages: false, RestoreRecentEditor);
@@ -1190,6 +1194,9 @@ public partial class MainWindow
         }
     }
 
+    private static TextEncodingKind? RecentReadEncoding(RecentFileEntry entry) =>
+        entry.Log is { } bookmark ? bookmark.Encoding : entry.Encoding;
+
     private void RefreshHistoryMenus()
     {
         foreach (var window in _workspace.Windows.ToArray())
@@ -1208,8 +1215,9 @@ public partial class MainWindow
             recent.Items.Clear();
             foreach (var item in _recent.Take(16))
             {
-                recent.Items.Add(Command(Path.GetFileName(item.Path) + DescribeWork(item.LineCount, item.LastWorkedMs),
-                    () => Run(() => OpenRecentAsync(item))));
+                var name = Path.GetFileName(item.Path);
+                recent.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,
+                    () => Run(() => OpenRecentAsync(item)), token => ReadRecentPreviewAsync(item, token)));
             }
 
             recent.Items.Add(Command("Вся история", () => Run(ShowHomeAsync)));
@@ -1217,12 +1225,13 @@ public partial class MainWindow
 
         if (_closedFilesMenu is { } closedFiles)
         {
+            var storage = SessionStorage;
             closedFiles.Items.Clear();
             foreach (var item in _closedTabs.Where(item => item.Path is not null))
             {
                 var name = ClosedTabDisplayName(item);
-                closedFiles.Items.Add(Command(name + DescribeWork(item.LineCount, item.LastWorkedMs),
-                    () => Run(() => RestoreClosedAsync(item))));
+                closedFiles.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,
+                    () => Run(() => RestoreClosedAsync(item)), token => ReadClosedPreviewAsync(storage, item.Id, token)));
             }
         }
 
@@ -1237,8 +1246,12 @@ public partial class MainWindow
         var index = 0;
         foreach (var item in DraftHistory(storage).Take(ClosedDraftsMenuLimit))
         {
-            menu.Items.Insert(index++, Command(item.Label + DescribeWork(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs),
-                () => Run(() => item.Archive is { } entry ? RestoreArchivedDraftAsync(storage, entry) : RestoreClosedAsync(item.Tab))));
+            var label = item.Label + DescribeWork(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs);
+            menu.Items.Insert(index++, HistoryCommand(label, item.Label, null,
+                () => Run(() => item.Archive is { } entry ? RestoreArchivedDraftAsync(storage, entry) : RestoreClosedAsync(item.Tab)),
+                token => item.Archive is { } entry
+                    ? ReadArchivedPreviewAsync(storage, entry, token)
+                    : ReadClosedPreviewAsync(storage, item.Tab.Id, token)));
         }
     }
 
