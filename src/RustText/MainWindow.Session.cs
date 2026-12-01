@@ -1231,7 +1231,7 @@ public partial class MainWindow
             {
                 var name = ClosedTabDisplayName(item);
                 closedFiles.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,
-                    () => Run(() => RestoreClosedAsync(item)), token => ReadClosedPreviewAsync(storage, item, token)));
+                    () => Run(() => RestoreClosedAsync(item)), token => ReadClosedPreviewAsync(storage, item.Id, token)));
             }
         }
 
@@ -1249,7 +1249,9 @@ public partial class MainWindow
             var label = item.Label + DescribeWork(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs);
             menu.Items.Insert(index++, HistoryCommand(label, item.Label, null,
                 () => Run(() => item.Archive is { } entry ? RestoreArchivedDraftAsync(storage, entry) : RestoreClosedAsync(item.Tab)),
-                token => item.Archive is { } entry ? storage.DraftArchive.ReadPreviewAsync(entry, token) : ReadClosedPreviewAsync(storage, item.Tab, token)));
+                token => item.Archive is { } entry
+                    ? ReadArchivedPreviewAsync(storage, entry, token)
+                    : ReadClosedPreviewAsync(storage, item.Tab.Id, token)));
         }
     }
 

@@ -15,19 +15,27 @@ public partial class MainWindow
     }
 
     private static Task<string> ReadRecentPreviewAsync(RecentFileEntry entry, CancellationToken token) =>
-        ReadHistoryFilePreviewAsync(entry.Path, RecentReadEncoding(entry), token,
-            isPaged: entry.ViewAsLog || entry.Log?.EditPages == true);
+        Task.Run(() => ReadHistoryFilePreviewAsync(entry.Path, RecentReadEncoding(entry), token,
+            isPaged: entry.ViewAsLog || entry.Log?.EditPages == true), token);
 
-    private static Task<string> ReadClosedPreviewAsync(StorageService storage, SessionTab tab, CancellationToken token)
+    private Task<string> ReadClosedPreviewAsync(StorageService storage, long tabId, CancellationToken token)
     {
-        if (storage.GetDraftPath(tab) is { } draft)
-            return ReadHistoryFilePreviewAsync(draft, TextEncodingKind.Utf8, token, isDraft: true);
+        // Checkpoint rotation updates the history on the UI thread without rebuilding its rows.
+        var tab = _workspace.GetClosedTabs(storage).Find(item => item.Id == tabId) ?? throw new FileNotFoundException();
+        return Task.Run(() =>
+        {
+            if (storage.GetDraftPath(tab) is { } draft)
+                return ReadHistoryFilePreviewAsync(draft, TextEncodingKind.Utf8, token, isDraft: true);
 
-        if (tab.Path is not { } path) throw new FileNotFoundException();
-        var isPaged = tab.Log is not null || tab.LogOffset is not null;
-        var encoding = isPaged ? SavedLogReadEncoding(tab) : SavedReadEncoding(tab);
-        return ReadHistoryFilePreviewAsync(path, encoding, token, isPaged);
+            if (tab.Path is not { } path) throw new FileNotFoundException();
+            var isPaged = tab.Log is not null || tab.LogOffset is not null;
+            var encoding = isPaged ? SavedLogReadEncoding(tab) : SavedReadEncoding(tab);
+            return ReadHistoryFilePreviewAsync(path, encoding, token, isPaged);
+        }, token);
     }
+
+    private static Task<string> ReadArchivedPreviewAsync(StorageService storage, DraftArchiveEntry entry, CancellationToken token) =>
+        Task.Run(() => storage.DraftArchive.ReadPreviewAsync(entry, token), token);
 
     private static async Task<string> ReadHistoryFilePreviewAsync(string path, TextEncodingKind? encoding,
         CancellationToken token, bool isPaged = false, bool isDraft = false)
@@ -88,7 +96,7 @@ public partial class MainWindow
             pending = request;
             var token = request.Token;
             string text;
-            try { text = await Task.Run(() => readPreview(token), token); }
+            try { text = await readPreview(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) when (IsUserError(error) || error is NotSupportedException) { text = "Содержимое недоступно."; }
             finally { if (ReferenceEquals(pending, request)) pending = null; }

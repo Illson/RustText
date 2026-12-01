@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
@@ -145,6 +146,54 @@ public sealed class HomeHistoryTests
                 await CloseAsync(window);
             }
         }
+    });
+
+    [Fact]
+    public Task OldDraftStillPreviewsAfterItsCheckpointIsRotatedOut() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string title = "Черновик из старого сеанса";
+        const string text = "Первая строка\nВторая строка";
+        const string checkpointName = "checkpoint-00000000000000000001";
+        const string draftName = "draft-41.txt";
+        var storage = StorageService.OpenForTesting(profile);
+        var session = Path.Combine(storage.RootDirectory, "session");
+        var checkpoint = Path.Combine(session, checkpointName);
+        Directory.CreateDirectory(checkpoint);
+        var oldDraft = Path.Combine(checkpoint, draftName);
+        var bytes = Encoding.UTF8.GetBytes(text);
+        await File.WriteAllBytesAsync(oldDraft, bytes);
+        var saved = new SessionTab(41, null, TextEncodingKind.Utf8, DraftRef: $"{checkpointName}/{draftName}",
+            DraftSha256: Convert.ToHexString(SHA256.HashData(bytes)))
+        {
+            CustomTitle = title,
+            ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        };
+        await File.WriteAllTextAsync(Path.Combine(checkpoint, "manifest.json"),
+            JsonSerializer.Serialize(new SessionState([], [saved]), StorageJsonContext.Default.SessionState));
+        await File.WriteAllTextAsync(Path.Combine(session, "latest.json"), checkpointName);
+
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => HasButton(window, title));
+            var row = FindButton(window, title);
+            await HoverPreviewAsync(row, text);
+            window.MouseMove(new Point(2, 2));
+            await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(row));
+
+            for (var i = 0; i < 3; i++)
+            {
+                window.Width++;
+                await CallAsync(window, "SaveSessionAsync");
+            }
+
+            Assert.False(File.Exists(oldDraft));
+            Assert.Same(row, FindButton(window, title));
+            await HoverPreviewAsync(row, text);
+            Click(row);
+            await HeadlessTests.WaitForAsync(() => ActiveEditor(window) is { Text: text });
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]

@@ -97,7 +97,7 @@ public partial class MainWindow
                     "Удалить из архива", () => Run(async () =>
                     {
                         if (await ConfirmForgetDraftAsync(item.Name)) await RemoveArchivedDraftAsync(storage, entry);
-                    }), token => storage.DraftArchive.ReadPreviewAsync(entry, token))
+                    }), token => ReadArchivedPreviewAsync(storage, entry, token))
                 : ClosedRow(storage, item.Tab, item.Name, DraftSize(item.Tab)));
 
             var allDraftSizes = _closedTabs.Where(item => item.Path is null && item.DraftRef is not null)
@@ -109,7 +109,7 @@ public partial class MainWindow
         Control ClosedRow(StorageService storage, SessionTab item, string name, Task<long?> size) => HistoryRow(name, item.Path,
             WorkDetails(item.Path is not null || Settings.ShowDraftLineCount ? item.LineCount : null, item.LastWorkedMs), size, () => Run(() => RestoreClosedAsync(item)),
             item.DraftRef is null ? "Удалить из истории" : "Удалить сохранённый черновик",
-            () => Run(() => ForgetClosedTabAsync(item)), token => ReadClosedPreviewAsync(storage, item, token));
+            () => Run(() => ForgetClosedTabAsync(item)), token => ReadClosedPreviewAsync(storage, item.Id, token));
 
         TextBlock WorkDetails(long? lines, long? worked)
         {
