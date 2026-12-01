@@ -57,8 +57,11 @@ class ReadinessGateTests(unittest.TestCase):
     def test_historical_report_rejects_a_failed_exit_before_writing(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
+            (root / "build.json").write_text(json.dumps({"sha256": "a" * 64, "diagnosticEnabled": False}), encoding="utf-8")
             (root / "archived-observations.json").write_text("{}", encoding="utf-8")
-            (root / "manifest.json").write_text('{"observations": [{"result": "result.json"}]}', encoding="utf-8")
+            (root / "manifest.json").write_text(json.dumps({
+                "ordinaryExeSha256": "a" * 64, "observations": [{"result": "result.json"}],
+            }), encoding="utf-8")
             (root / "result.json").write_text(json.dumps({
                 "iteration": 6, "scenario": "empty", "status": "ok",
                 "normalClose": True, "desktopClosed": True, "exitCode": 7,
@@ -66,8 +69,26 @@ class ReadinessGateTests(unittest.TestCase):
             }), encoding="utf-8")
             output = root / "report"
             with self.assertRaisesRegex(ValueError, r"result\.json: observation failed the historical control gate"):
-                historical_report(SimpleNamespace(series=[root], output=output))
+                historical_report(SimpleNamespace(series=[root], output=output, build=root))
             self.assertFalse(output.exists())
+
+    def test_historical_report_rejects_mismatched_executable_before_writing(self):
+        for mismatched in (1, 2):
+            with self.subTest(series=mismatched), TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "build.json").write_text(json.dumps({"sha256": "a" * 64, "diagnosticEnabled": False}), encoding="utf-8")
+                series = [root / f"series-{number}" for number in (1, 2)]
+                for number, folder in enumerate(series, 1):
+                    folder.mkdir()
+                    (folder / "archived-observations.json").write_text("{}", encoding="utf-8")
+                    (folder / "manifest.json").write_text(json.dumps({
+                        "ordinaryExeSha256": ("b" if number == mismatched else "a") * 64,
+                        "sourcesUnchanged": True, "observations": [],
+                    }), encoding="utf-8")
+                output = root / "report"
+                with self.assertRaisesRegex(ValueError, rf"series-{mismatched}.*manifest\.json: ordinary EXE SHA-256 differs"):
+                    historical_report(SimpleNamespace(series=series, output=output, build=root))
+                self.assertFalse(output.exists())
 
     @staticmethod
     def write_ready_matrix(root, exe_sha256, change_last=False):

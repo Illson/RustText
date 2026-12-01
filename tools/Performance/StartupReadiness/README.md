@@ -6,7 +6,8 @@ pairs new runs with old Sublime data. Publish once with `./PublishOrdinary.ps1`,
 then run `historical_control.py` twice with separate output directories and an
 initialized task-owned native-cache seed. An exclusive slot is required; all
 historical fixture SHA identities must match before the first GUI launch.
-`historical_report.py` rejects failed control observations before writing a report.
+`historical_report.py` checks that all series use the ordinary EXE named by
+`--build` and rejects failed control observations before writing a report.
 
 This is an isolated #164/#143 experiment against RustText 2.8.6. It changes no
 production startup setting. `RustTextStartupAudit=true` enables conditional app

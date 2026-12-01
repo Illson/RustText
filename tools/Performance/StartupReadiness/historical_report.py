@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import statistics
 
@@ -12,11 +13,20 @@ from historical_control import passed_control_observation
 
 def main(args):
     output = args.output.resolve()
+    build_path = args.build / "build.json"
+    build_bytes = build_path.read_bytes()
+    build = json.loads(build_bytes)
+    exe_sha256 = build.get("sha256")
+    if build.get("diagnosticEnabled") is not False or not isinstance(exe_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", exe_sha256):
+        raise ValueError(f"{build_path}: expected a SHA-256 for an ordinary EXE")
     archived = json.loads((args.series[0] / "archived-observations.json").read_text(encoding="utf-8"))
     rows, raw, warmups, manifests = [], [], [], []
     for series, folder in enumerate(args.series, 1):
         manifest_path = folder / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        observed_sha256 = manifest.get("ordinaryExeSha256")
+        if observed_sha256 != exe_sha256:
+            raise ValueError(f"{manifest_path}: ordinary EXE SHA-256 differs ({observed_sha256}, expected {exe_sha256})")
         manifest["series"] = series
         manifests.append(manifest)
         for item in manifest["observations"]:
@@ -83,8 +93,8 @@ def main(args):
         failure = json.loads(args.excluded_attempt.read_text(encoding="utf-8"))
         failure["exclusionReason"] = "Harness EnumDesktopWindows FALSE/LastError0 before any window; own child stopped; no measured sample; fixed in helper before both completed series"
         (output / "excluded-harness-attempt.json").write_text(json.dumps(failure, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    for name in ["build.json", "publish.log"]:
-        shutil.copyfile(args.build / name, output / name)
+    (output / "build.json").write_bytes(build_bytes)
+    shutil.copyfile(args.build / "publish.log", output / "publish.log")
     report = []
     for filename in ["2026-11-29-startup-response.json", "2026-11-28-sublime-text.json"]:
         path = Path(__file__).resolve().parents[3] / "docs/performance-runs" / filename
