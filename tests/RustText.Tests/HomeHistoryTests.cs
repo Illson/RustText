@@ -92,6 +92,17 @@ public sealed class HomeHistoryTests
     }
 
     [Fact]
+    public async Task HistoryPreviewKeepsTextAfterNullsInLogsAndRejectsThemInPlainText()
+    {
+        using var stream = new MemoryStream("first line\0\0\nsecond line\n"u8.ToArray());
+        Assert.Equal("first line\uFFFD\uFFFD\nsecond line\n",
+            await DocumentFiles.ReadPreviewAsync(stream, null, default, strict: false));
+
+        stream.Position = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadPreviewAsync(stream, null, default));
+    }
+
+    [Fact]
     public Task RefreshingRelativeTimeKeepsTheExistingHistoryRow() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "recent.txt");

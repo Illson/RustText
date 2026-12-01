@@ -62,7 +62,8 @@ public static class DocumentFiles
         // A capped prefix can end in the middle of a character.
         var length = GetEncoding(kind, strict).GetDecoder().GetChars(prefix[PreambleLength(prefix, kind)..], decoded, flush: !truncated);
         var text = decoded[..length];
-        if (text.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+        if (strict && text.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+        if (!strict) text.Replace('\0', '\uFFFD');
         return truncated ? string.Concat(text, "…") : new string(text);
     }
 
