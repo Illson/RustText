@@ -125,7 +125,7 @@ public partial class MainWindow
     {
         if (tab.Log is { } log)
         {
-            var view = new ConsoleTextView(capture.Path, _fontSize, log.WordWrap);
+            var view = new ConsoleTextView(capture.Path, _fontSize, log.WordWrap, SelectedFont);
             view.Editor.TextChanged += (_, _) => tab.Revision++;
             if (tab.ConsoleDisconnectStatus is { } status) view.ReportDisconnected(status);
             log.Close();

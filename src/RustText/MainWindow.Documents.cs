@@ -357,7 +357,7 @@ public partial class MainWindow
         tab.LastWorked = DateTimeOffset.Now;
         var editor = new TextEditor
         {
-            FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
+            FontFamily = SelectedFont ?? FocusTheme.DefaultEditorFont,
             FontSize = _fontSize,
             Background = FocusTheme.Editor,
             Foreground = FocusTheme.Text,
@@ -735,7 +735,7 @@ public partial class MainWindow
             tab.Revision++;
         }
         else _ = DetachEditor(tab);
-        log.SetTextSize(_fontSize);
+        log.SetFont(SelectedFont, _fontSize);
         tab.Log = log;
         if (console is not null) tab.IsTransient = true;
         if (_closing) log.SetWindowCloseInputBlocked(true);

@@ -20,6 +20,7 @@
     <RuntimeHostConfigurationOption Include="System.GC.RegionSize" Value="1048576" />
     <InternalsVisibleTo Include="RustText.Tests" />
     <AvaloniaResource Include="../../assets/rusttext.ico" Link="Assets/rusttext.ico" />
+    <AvaloniaResource Include="Assets/Fonts/Monocraft.ttf;Assets/Fonts/Monocraft-OFL.txt" />
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.6" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
