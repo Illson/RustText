@@ -33,9 +33,11 @@ public partial class MainWindow
     };
     private bool _confirmingTabClose;
 
-    private void NewTab(string text = "")
+    private void NewTab(string text = "") => AddUntitledTab(text, select: true);
+
+    private void AddUntitledTab(string text, bool select)
     {
-        var focusEditor = CaptureEditorFocusRequest();
+        var focusEditor = select ? CaptureEditorFocusRequest() : null;
         var document = new TextDocument(text);
         document.UndoStack.MarkAsOriginalFile();
         var tab = AddTab(select: false);
@@ -48,14 +50,14 @@ public partial class MainWindow
                 UpdateTab(tab);
             }
             TrackDetachedDraft(tab);
-            Select(tab);
+            if (select) Select(tab);
         }
         catch
         {
             RemoveTab(tab);
             throw;
         }
-        focusEditor(tab);
+        focusEditor?.Invoke(tab);
     }
 
     private async Task OpenDialogAsync(bool asLog = false, TextEncodingKind? encoding = null)

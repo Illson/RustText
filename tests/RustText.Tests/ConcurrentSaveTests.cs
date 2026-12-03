@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using Xunit;
 
 namespace RustText.Tests;
@@ -138,5 +139,38 @@ public sealed class ConcurrentSaveTests
         Assert.Equal("editor text", await File.ReadAllTextAsync(path));
         Assert.Equal(saved.Sha256, (await DocumentFiles.GetStampAsync(path)).Sha256);
         Assert.Empty(Directory.EnumerateFiles(directory.Path, ".retry.txt.*.pending"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratorDoesNotReplaceANewerEditorSave(bool existing)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "generated.txt");
+        if (existing) await File.WriteAllTextAsync(path, "old content");
+        var expected = existing ? await DocumentFiles.GetStampAsync(path) : null;
+        var progress = new SaveDuringGeneration(() =>
+            DocumentFiles.SaveAsync(path, "new editor save", TextEncodingKind.Utf8, LineEndingKind.Lf, expected)
+                .GetAwaiter().GetResult());
+        var generator = new LineGenerator("row-{int_from_1}", 3);
+
+        await Assert.ThrowsAnyAsync<IOException>(() => generator.GenerateFileAsync(path, expected, progress, CancellationToken.None));
+
+        Assert.Equal("new editor save", await File.ReadAllTextAsync(path));
+        Assert.Equal(new[] { path }, Directory.GetFiles(directory.Path));
+
+        var current = await DocumentFiles.GetStampAsync(path);
+        await generator.GenerateFileAsync(path, current, null, CancellationToken.None);
+        Assert.Equal("row-1\nrow-2\nrow-3", await File.ReadAllTextAsync(path));
+        Assert.Equal(new[] { path }, Directory.GetFiles(directory.Path));
+    }
+
+    private sealed class SaveDuringGeneration(Action save) : IProgress<double>
+    {
+        public void Report(double progress)
+        {
+            if (progress == 1) save();
+        }
     }
 }

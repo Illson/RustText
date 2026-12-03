@@ -404,12 +404,12 @@ public partial class MainWindow
         return tool is not null;
     }
 
-    private string OpenToolResult(string text, StorageService destination)
+    private string OpenToolResult(string text, StorageService destination, bool select = true)
     {
         if (_closing || _workspaceSwitchPending || destination != SessionStorage)
             return "Окно закрывается или рабочее пространство сменилось. Повторите команду в нужном окне.";
 
-        NewTab(text);
+        AddUntitledTab(text, select);
         return "Результат открыт в новой вкладке.";
     }
 
@@ -473,7 +473,8 @@ public partial class MainWindow
                     if (selected?.TryGetLocalPath() is { } path)
                     {
                         EncryptedTabFile.EnsurePlaintextTarget(path);
-                        await Task.Run(() => generator.GenerateFileAsync(path, reporter, token), token);
+                        var expectedStamp = File.Exists(path) ? await DocumentFiles.GetStampAsync(path, token) : null;
+                        await Task.Run(() => generator.GenerateFileAsync(path, expectedStamp, reporter, token), token);
                         status.Text = $"Сохранено · {path}";
                     }
                 }
@@ -482,7 +483,7 @@ public partial class MainWindow
                     var destination = SessionStorage;
                     var text = await Task.Run(() => generator.GenerateTextAsync(reporter, token), token);
                     token.ThrowIfCancellationRequested();
-                    status.Text = OpenToolResult(text, destination);
+                    status.Text = OpenToolResult(text, destination, select: dialog.IsActive);
                 }
             }
             catch (OperationCanceledException)
@@ -538,20 +539,43 @@ public partial class MainWindow
         }
 
         results.SelectedIndex = 0;
-        var body = DialogPanel(inputs, FocusButton(Button("Сравнить", () => Run(async () =>
+        string? SelectedResult() => tabs[Math.Max(0, results.SelectedIndex)].Text.Text;
+        var compare = FocusButton(new Button { Content = "Сравнить" }, primary: true);
+        var copy = FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(SelectedResult()))));
+        var open = FocusButton(Button("Открыть во вкладке", () => SetStatus(OpenToolResult(SelectedResult() ?? "", SessionStorage))), primary: true);
+        copy.IsEnabled = open.IsEnabled = false;
+        var dialog = Dialog(title, DialogPanel(inputs, compare, results, Row(copy, open)), 740);
+        CancellationTokenSource? activeComparison = null;
+        dialog.Closed += (_, _) => activeComparison?.Cancel();
+        compare.Click += (_, _) => Run(async () =>
         {
+            if (activeComparison is not null || _closing) return;
+            using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            activeComparison = source;
+            var token = source.Token;
             var a = left.Text ?? "";
             var b = right.Text ?? "";
-            var comparison = await Task.Run(() => TextOperations.CompareLists(a, b), _lifetime.Token);
-            tabs[0].Text.Text = comparison.Common;
-            tabs[1].Text.Text = comparison.LeftOnly;
-            tabs[2].Text.Text = comparison.RightOnly;
-        })), primary: true), results);
-        string? SelectedResult() => tabs[Math.Max(0, results.SelectedIndex)].Text.Text;
-        body.Children.Add(Row(
-            FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(SelectedResult())))),
-            FocusButton(Button("Открыть во вкладке", () => SetStatus(OpenToolResult(SelectedResult() ?? "", SessionStorage))), primary: true)));
-        Dialog(title, body, 740).Show(this);
+            results.IsEnabled = copy.IsEnabled = open.IsEnabled = false;
+            compare.IsEnabled = false;
+            left.IsReadOnly = right.IsReadOnly = true;
+            try
+            {
+                var comparison = await Task.Run(() => TextOperations.CompareLists(a, b, token), token);
+                token.ThrowIfCancellationRequested();
+                tabs[0].Text.Text = comparison.Common;
+                tabs[1].Text.Text = comparison.LeftOnly;
+                tabs[2].Text.Text = comparison.RightOnly;
+                results.IsEnabled = copy.IsEnabled = open.IsEnabled = true;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally
+            {
+                activeComparison = null;
+                left.IsReadOnly = right.IsReadOnly = false;
+                compare.IsEnabled = true;
+            }
+        });
+        dialog.Show(this);
     }
 
     private async Task SaveWorkspaceSettingsAsync(Func<UserSettings, UserSettings> update)

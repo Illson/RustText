@@ -258,6 +258,44 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Fact]
+    public Task ComparingListsBlocksCompetingRunsAndResultActions() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            FormattingCommand(window, "Сравнить списки…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var tool = Assert.Single(window.OwnedWindows);
+            tool.UpdateLayout();
+            var controls = tool.GetVisualDescendants().ToArray();
+            var fields = controls.OfType<TextBox>().Where(box => box.AcceptsReturn && !box.IsReadOnly).ToArray();
+            var results = controls.OfType<TabControl>().Single();
+            var common = Assert.IsType<TextBox>(Assert.IsType<TabItem>(results.Items[0]).Content);
+            var compare = ToolButton("Сравнить");
+            var copy = ToolButton("Скопировать результат");
+            var open = ToolButton("Открыть во вкладке");
+            var actionsBlocked = false;
+            compare.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == InputElement.IsEnabledProperty && !compare.IsEnabled)
+                    actionsBlocked = !copy.IsEnabled && !open.IsEnabled;
+            };
+
+            fields[0].Text = "shared\nshared\nleft";
+            fields[1].Text = "right\nshared";
+            Click(compare);
+            await HeadlessTests.WaitForAsync(() => common.Text == "shared" && compare.IsEnabled);
+
+            Assert.True(actionsBlocked);
+            Assert.True(copy.IsEnabled && open.IsEnabled);
+            Click(open);
+            Assert.Equal("shared", Read<TextEditor>(ActiveTab(window), "Editor").Text);
+
+            Button ToolButton(string label) => controls.OfType<Button>().Single(button => Equals(button.Content, label));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

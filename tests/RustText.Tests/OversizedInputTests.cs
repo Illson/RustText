@@ -64,8 +64,10 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task GeneratorOpensAFullUntitledTabWithoutSaving() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task GeneratorOpensAFullUntitledTabWithoutSaving(bool returnToEditor) => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();
         try
@@ -78,6 +80,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             var dialog = Assert.Single(window.OwnedWindows);
             try
             {
+                await HeadlessTests.WaitForAsync(() => dialog.IsActive);
                 dialog.UpdateLayout();
                 const int rows = 100_000;
                 var prefix = new string('x', 90);
@@ -87,10 +90,18 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
                 var generate = dialog.GetVisualDescendants().OfType<Button>()
                     .Single(button => Equals(button.Content, "В новую вкладку"));
                 generate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (returnToEditor)
+                {
+                    typeof(WindowBase).GetMethod("HandleDeactivated", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(dialog, null);
+                    window.Activate();
+                }
                 await HeadlessTests.WaitForAsync(() => generate.IsEnabled);
 
                 Assert.Equal(tabCount + 1, Tabs(window).Count());
-                var generated = ActiveTab(window);
+                var generated = Assert.Single(Tabs(window), tab => !ReferenceEquals(tab, original));
+                var expectedActive = returnToEditor ? original : generated;
+                Assert.Same(expectedActive, ActiveTab(window));
                 Assert.Null(Property(generated, "Path"));
                 Assert.True(Assert.IsType<bool>(Property(generated, "Dirty")));
                 var editor = Assert.IsType<TextEditor>(Property(generated, "Editor"));
@@ -104,7 +115,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
                 await HeadlessTests.WaitForAsync(() => generate.IsEnabled);
                 Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), box => box.Text?.Contains("не помещается") == true);
                 Assert.Equal(tabCount + 1, Tabs(window).Count());
-                Assert.Same(generated, ActiveTab(window));
+                Assert.Same(expectedActive, ActiveTab(window));
             }
             finally { dialog.Close(); }
         }

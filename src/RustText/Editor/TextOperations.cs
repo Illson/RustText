@@ -609,31 +609,37 @@ internal static class TextOperations
         return (result.ToString(), endings?.ToImmutable());
     }
 
-    public static ListComparison CompareLists(string left, string right)
+    public static ListComparison CompareLists(string left, string right, CancellationToken token)
     {
-        var a = Lines(left);
-        var b = Lines(right);
-        var inA = a.ToHashSet(StringComparer.Ordinal);
-        var inB = b.ToHashSet(StringComparer.Ordinal);
+        var (a, inA) = DistinctLines(left, token);
+        var (b, inB) = DistinctLines(right, token);
         return new ListComparison(
-            string.Join('\n', a.Where(inB.Contains)),
-            string.Join('\n', a.Where(line => !inB.Contains(line))),
-            string.Join('\n', b.Where(line => !inA.Contains(line))));
+            string.Join('\n', a.Where(line => Contains(inB, line))),
+            string.Join('\n', a.Where(line => !Contains(inB, line))),
+            string.Join('\n', b.Where(line => !Contains(inA, line))));
+
+        bool Contains(HashSet<string> set, string line)
+        {
+            token.ThrowIfCancellationRequested();
+            return set.Contains(line);
+        }
     }
 
-    private static string[] Lines(string text)
+    private static (List<string> Lines, HashSet<string> Set) DistinctLines(string text, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var set = new HashSet<string>(StringComparer.Ordinal);
         var lines = new List<string>();
         using var reader = new StringReader(text);
         while (reader.ReadLine() is { } line)
         {
+            token.ThrowIfCancellationRequested();
             if (set.Add(line))
             {
                 lines.Add(line);
             }
         }
 
-        return lines.ToArray();
+        return (lines, set);
     }
 }
