@@ -26,6 +26,8 @@
   },
   "probe": {
     "sha256": "083eb6ce3e0f0eee9383a115e528647e8336ef794ee0f3eae1f400d01799ff93",
+    "reproduction_script": "tools/Performance/long-json-open.py",
+    "reproduction_script_sha256_lf": "482b2654b1d8c0f5489ac428e5b444d38a09733494519474ff58f4591a0e3cd4",
     "word_wrap": true,
     "open_timeout_ms": 8000,
     "wm_null_timeout_ms": 50,
