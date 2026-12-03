@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>rusttext</AssemblyName>
-    <Version>2.8.9</Version>
+    <Version>2.8.10</Version>
     <ApplicationIcon>../../assets/rusttext.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -20,6 +20,8 @@
     <RuntimeHostConfigurationOption Include="System.GC.RegionSize" Value="1048576" />
     <InternalsVisibleTo Include="RustText.Tests" />
     <AvaloniaResource Include="../../assets/rusttext.ico" Link="Assets/rusttext.ico" />
+    <AvaloniaResource Include="Assets/Fonts/Monocraft.ttf;Assets/Fonts/Monocraft-OFL.txt" />
+    <AvaloniaResource Include="Assets/Fonts/JetBrainsMono-Regular.ttf;Assets/Fonts/JetBrainsMono-OFL.txt" />
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.6" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />

@@ -74,7 +74,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         Classes = { "focus-log-editor" },
         IsReadOnly = true,
         AcceptsReturn = true,
-        FontFamily = new FontFamily("Consolas, monospace"),
+        FontFamily = FocusTheme.DefaultLogFont,
         FontSize = FocusTheme.EditorFontSize,
         IsInactiveSelectionHighlightEnabled = true,
         Padding = new Thickness(8, 6),
@@ -123,7 +123,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly TextBlock _lineNumberLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _lineGutterText = new()
     {
-        FontFamily = new FontFamily("Consolas, monospace"),
+        FontFamily = FocusTheme.DefaultLogFont,
         FontSize = FocusTheme.EditorFontSize,
         TextAlignment = TextAlignment.Right,
         TextWrapping = TextWrapping.NoWrap,
@@ -403,13 +403,17 @@ internal sealed partial class LogView : UserControl, IDisposable
         return new LogSystemTime(seconds, nanos);
     }
 
-    public void SetTextSize(double value)
+    public void SetFont(FontFamily? font, double size)
     {
-        if (_pageEditor is { } editor) editor.FontSize = value;
-        _pageLineNumbers?.SetValue(TextBlock.FontSizeProperty, value);
-        _logText.FontSize = value;
-        _filteredLogText.FontSize = value;
-        _lineGutterText.FontSize = value;
+        font ??= FocusTheme.DefaultLogFont;
+        if (_pageEditor is { } editor)
+        {
+            editor.FontFamily = font;
+            editor.FontSize = size;
+        }
+        _pageLineNumbers?.SetValue(TextBlock.FontSizeProperty, size);
+        _logText.FontFamily = _filteredLogText.FontFamily = _lineGutterText.FontFamily = font;
+        _logText.FontSize = _filteredLogText.FontSize = _lineGutterText.FontSize = size;
         RefreshLineCount();
     }
 

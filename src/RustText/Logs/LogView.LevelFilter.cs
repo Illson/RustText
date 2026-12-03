@@ -16,7 +16,7 @@ internal sealed partial class LogView
         Classes = { "focus-log-editor" },
         IsReadOnly = true,
         AcceptsReturn = true,
-        FontFamily = new FontFamily("Consolas, monospace"),
+        FontFamily = FocusTheme.DefaultLogFont,
         FontSize = FocusTheme.EditorFontSize,
         IsInactiveSelectionHighlightEnabled = true,
         Padding = new Thickness(8, 6),

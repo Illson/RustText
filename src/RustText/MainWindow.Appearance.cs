@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform;
 using RustText.Demo.Editor;
 
 namespace RustText.Demo;
@@ -18,7 +19,17 @@ public partial class MainWindow
         (AppTheme.ViceCity, "vice_city", "Vice City")
     ];
 
+    private const string FontAssets = "avares://rusttext/Assets/Fonts";
+    private static readonly (string Key, string Label, FontFamily? Family)[] FontOptions =
+    [
+        ("default", "Стандартный", null),
+        ("monocraft", "Monocraft", new FontFamily(FontAssets + "#Monocraft")),
+        ("jetbrains_mono", "JetBrains Mono", new FontFamily(FontAssets + "#JetBrains Mono")),
+        ("monospace", "Monospace", new FontFamily("Lucida Console, Consolas, monospace"))
+    ];
+
     private MenuItem _themeMenu = null!;
+    private MenuItem _fontMenu = null!;
     private MenuItem _smoothCaretMenu = null!;
     private Slider _glassSlider = null!;
     private TextBlock _glassValue = null!;
@@ -27,6 +38,8 @@ public partial class MainWindow
 
     private AppTheme SelectedTheme => ThemeOptions.FirstOrDefault(option => option.Key == WorkspaceThemeKey).Theme;
     private string WorkspaceThemeKey => GetWorkspaceThemeKey(_workspaceId);
+    private int SelectedFontIndex => Math.Max(0, Array.FindIndex(FontOptions, option => option.Key == Settings.EditorFont));
+    private FontFamily? SelectedFont => FontOptions[SelectedFontIndex].Family;
 
     private string GetWorkspaceThemeKey(string workspaceId)
     {
@@ -47,6 +60,21 @@ public partial class MainWindow
             _themeMenu.Items.Add(item);
         }
         _themeMenu.Items.Add(new Separator());
+        _fontMenu = new MenuItem { Header = "Шрифт" };
+        foreach (var option in FontOptions)
+        {
+            var item = Command(option.Label, () => Run(async () =>
+            {
+                try { await SaveWorkspaceSettingsAsync(settings => settings with { EditorFont = option.Key }); }
+                finally { RefreshFontMenu(); }
+            }));
+            item.ToggleType = MenuItemToggleType.Radio;
+            _fontMenu.Items.Add(item);
+        }
+        _fontMenu.Items.Add(new Separator());
+        _fontMenu.Items.Add(FontLicenseCommand("Monocraft", "Monocraft-OFL.txt"));
+        _fontMenu.Items.Add(FontLicenseCommand("JetBrains Mono", "JetBrainsMono-OFL.txt"));
+        _themeMenu.Items.Add(_fontMenu);
         _smoothCaretMenu = new MenuItem { Header = "Плавный курсор", ToggleType = MenuItemToggleType.CheckBox };
         _themeMenu.Items.Add(_smoothCaretMenu);
         _themeMenu.Items.Add(BuildGlassMenuItem());
@@ -60,6 +88,24 @@ public partial class MainWindow
         };
         RefreshThemeMenu();
         return _themeMenu;
+    }
+
+    private MenuItem FontLicenseCommand(string name, string fileName)
+    {
+        var title = $"Лицензия {name}";
+        return Command(title + "…", () => Run(() =>
+        {
+            using var license = new StreamReader(AssetLoader.Open(new Uri($"{FontAssets}/{fileName}")));
+            var text = new SelectableTextBlock { Text = license.ReadToEnd(), TextWrapping = TextWrapping.Wrap };
+            return Dialog(title, DialogPanel(text), 640).ShowDialog(this);
+        }));
+    }
+
+    private void RefreshFontMenu()
+    {
+        var selected = SelectedFontIndex;
+        for (var index = 0; index < FontOptions.Length; index++)
+            ((MenuItem)_fontMenu.Items[index]!).IsChecked = index == selected;
     }
 
     private MenuItem BuildGlassMenuItem()
@@ -205,6 +251,7 @@ public partial class MainWindow
         var selected = SelectedTheme;
         for (var index = 0; index < ThemeOptions.Length; index++)
             ((MenuItem)_themeMenu.Items[index]!).IsChecked = ThemeOptions[index].Theme == selected;
+        RefreshFontMenu();
         RefreshGlassMenu(EffectiveGlassIntensity);
     }
 }

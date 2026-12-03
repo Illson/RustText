@@ -28,11 +28,10 @@ internal sealed class ConsoleTextView : Grid, IDisposable
     internal TextEditor Editor { get; } = new()
     {
         IsReadOnly = true,
-        FontFamily = new FontFamily("Consolas, monospace"),
         ShowLineNumbers = true
     };
 
-    internal ConsoleTextView(string path, double fontSize, bool wordWrap)
+    internal ConsoleTextView(string path, double fontSize, bool wordWrap, FontFamily? font = null)
     {
         RowDefinitions = new RowDefinitions("*,Auto");
         SelectionAutoScroll.Attach(Editor.TextArea);
@@ -41,7 +40,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
         Editor.TextArea.TextView.BackgroundRenderers.Add(Highlights);
         Editor.Background = FocusTheme.Editor;
         Editor.Foreground = FocusTheme.Text;
-        SetAppearance(fontSize, wordWrap);
+        SetAppearance(fontSize, wordWrap, font);
         AutomationProperties.SetName(Editor, "Текст консоли");
         Children.Add(Editor);
         SetRow(_status, 1);
@@ -60,8 +59,9 @@ internal sealed class ConsoleTextView : Grid, IDisposable
         _timer.Start();
     }
 
-    internal void SetAppearance(double size, bool wrap)
+    internal void SetAppearance(double size, bool wrap, FontFamily? font)
     {
+        Editor.FontFamily = font ?? FocusTheme.DefaultLogFont;
         Editor.FontSize = size;
         Editor.WordWrap = wrap;
         Editor.HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;

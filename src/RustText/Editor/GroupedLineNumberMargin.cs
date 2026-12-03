@@ -55,7 +55,7 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
             MinWidth = existing.MinWidth,
         };
         replacement._defaultMinWidth = existing.MinWidth;
-        replacement.SetValue(TextBlock.FontFamilyProperty, editor.FontFamily);
+        replacement.Bind(TextBlock.FontFamilyProperty, editor.GetObservable(TextEditor.FontFamilyProperty));
         replacement.SetValue(TextBlock.FontSizeProperty, editor.FontSize);
         replacement.SetValue(TextBlock.ForegroundProperty, editor.LineNumbersForeground);
 

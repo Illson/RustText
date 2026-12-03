@@ -234,37 +234,41 @@ public partial class MainWindow
         if (size == _fontSize) return;
         foreach (var window in _workspace.Windows)
         {
-            Action? restore = null;
-            if (window.IsVisible && !window._home)
-            {
-                foreach (var tab in window.Groups().Select(window.SelectedIn).OfType<WorkTab>())
-                {
-                    var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor ?? tab.Log?.VisiblePageEditor;
-                    restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();
-                }
-            }
             window._fontSize = size;
-            window.ApplyTextAppearance(applyWrap: false);
-            if (restore is not null)
-            {
-                window.UpdateLayout();
-                restore();
-            }
+            window.ApplyTextAppearance(applyWrap: false, preserveScroll: true);
         }
         Run(() => SaveWorkspaceSettingsAsync(settings => settings with { FontSize = size }));
     }
 
-    private void ApplyTextAppearance(bool applyWrap = true)
+    private void ApplyTextAppearance(bool applyWrap = true, bool preserveScroll = false)
     {
+        Action? restore = null;
+        if (preserveScroll && IsVisible && !_home)
+        {
+            foreach (var tab in Groups().Select(SelectedIn).OfType<WorkTab>())
+            {
+                var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor ?? tab.Log?.VisiblePageEditor;
+                restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();
+            }
+        }
+
+        var font = SelectedFont;
+        var editorFont = font ?? FocusTheme.DefaultEditorFont;
         _wordWrapMenu.IsChecked = _wordWrap;
         foreach (var tab in _tabs.Values)
         {
             if (tab.Editor is { } editor) ApplyEditorAppearance(editor);
             if (tab.EditorLogFilter is { IsFiltering: true } filter) ApplyEditorAppearance(filter.VisibleEditor);
 
-            tab.Log?.SetTextSize(_fontSize);
+            tab.Log?.SetFont(font, _fontSize);
             if (applyWrap && tab.Log is { } log) log.WordWrap = _wordWrap;
-            if (tab.ConsoleText is { } console) console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap);
+            if (tab.ConsoleText is { } console)
+                console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap, font);
+        }
+        if (restore is not null)
+        {
+            UpdateLayout();
+            restore();
         }
 
         void ApplyEditorAppearance(TextEditor editor)
@@ -274,6 +278,7 @@ public partial class MainWindow
                 editor.WordWrap = _wordWrap;
                 editor.HorizontalScrollBarVisibility = _wordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             }
+            editor.FontFamily = editorFont;
             editor.FontSize = _fontSize;
         }
     }
@@ -543,6 +548,14 @@ public partial class MainWindow
                 ApplyWorkspaceTheme();
             else if (settings.GlassIntensity != previous.GlassIntensity)
                 ApplyWorkspaceGlass();
+            if (settings.EditorFont != previous.EditorFont)
+            {
+                foreach (var window in _workspace.Windows)
+                {
+                    window.ApplyTextAppearance(applyWrap: false, preserveScroll: true);
+                    window.RefreshFontMenu();
+                }
+            }
             if (settings.SmoothCaret != previous.SmoothCaret)
                 foreach (var window in _workspace.Windows) window.RefreshThemeMenu();
         }

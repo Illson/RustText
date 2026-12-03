@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -157,20 +158,33 @@ public partial class MainWindow
             PlaceholderText = "Выберите снимок", FontFamily = editor.FontFamily
         };
         var compare = new CheckBox { Content = "Подсветить отличия от текущего текста", IsEnabled = false };
-        var diffLegend = new TextBlock { Text = "Зелёный «+» — только в текущем тексте; красный «−» — только в версии.", IsVisible = false };
-        var diffPreview = new TextBlock { MinHeight = 220, MaxHeight = 360, FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var diffLegend = new TextBlock
+        {
+            Text = "«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста.",
+            TextWrapping = TextWrapping.Wrap, IsVisible = false
+        };
+        var diffPreview = new TextBlock { FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap };
+        var diffScroll = new ScrollViewer
+        {
+            Content = diffPreview, MinHeight = 220, MaxHeight = 360, Focusable = true, IsVisible = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
         string? displayedDiffText = null;
         void RefreshVersionPreview()
         {
             var showDiff = compare.IsChecked == true && displayedDiffText is not null;
             preview.IsVisible = !showDiff;
             diffLegend.IsVisible = showDiff;
-            diffPreview.IsVisible = showDiff;
-            if (showDiff) RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+            diffScroll.IsVisible = showDiff;
+            if (showDiff)
+            {
+                RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+                diffScroll.ScrollToHome();
+            }
         }
         compare.IsCheckedChanged += (_, _) => RefreshVersionPreview();
         var body = DialogPanel(new TextBlock { Text = path, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
-            list, compare, diffLegend, preview, diffPreview);
+            list, compare, diffLegend, preview, diffScroll);
         var dialog = Dialog("Версии файла", body, 760);
         var restoreButton = Button("Восстановить в редакторе", () => Run(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
@@ -235,16 +249,8 @@ public partial class MainWindow
     private static void RenderVersionDiff(TextBlock target, string currentText, string snapshotText)
     {
         var lines = VersionDiff.Compare(currentText, snapshotText);
-        var inlines = target.Inlines;
-        if (inlines is null)
-        {
-            target.Text = string.Join(Environment.NewLine, lines.Select(line =>
-                (line.Kind == VersionDiffKind.Added ? "+ " : line.Kind == VersionDiffKind.Removed ? "− " : "  ") + line.Text));
-            return;
-        }
-
-        inlines.Clear();
-        foreach (var line in lines)
+        var numberWidth = LineNumbers.Format(lines.Max(line => line.LineNumber ?? 0)).Length;
+        (string Text, IBrush Foreground) FormatLine(VersionDiffLine line)
         {
             var (marker, foreground) = line.Kind switch
             {
@@ -253,7 +259,24 @@ public partial class MainWindow
                 VersionDiffKind.Info => ("· ", FocusTheme.Warning),
                 _ => ("  ", FocusTheme.Muted)
             };
-            inlines.Add(new Run(marker + line.Text) { Foreground = foreground });
+            var text = line.LineNumber is { } number
+                ? $"{marker}{LineNumbers.Format(number).PadLeft(numberWidth)} │ {line.Text}"
+                : marker + line.Text;
+            return (text, foreground);
+        }
+
+        var inlines = target.Inlines;
+        if (inlines is null)
+        {
+            target.Text = string.Join(Environment.NewLine, lines.Select(line => FormatLine(line).Text));
+            return;
+        }
+
+        inlines.Clear();
+        foreach (var line in lines)
+        {
+            var (text, foreground) = FormatLine(line);
+            inlines.Add(new Run(text) { Foreground = foreground });
             inlines.Add(new LineBreak());
         }
     }

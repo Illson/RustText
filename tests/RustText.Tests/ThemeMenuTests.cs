@@ -9,8 +9,10 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
+using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
+using RustText.Demo.Logs;
 using Xunit;
 
 namespace RustText.Tests;
@@ -120,6 +122,74 @@ public sealed class ThemeMenuTests
             AssertSelected(reopened, "Неон");
         }
         finally { await CloseAsync(reopened); }
+    });
+
+    [Theory]
+    [InlineData("Monocraft", "monocraft")]
+    [InlineData("JetBrains Mono", "jetbrains_mono")]
+    public Task FontSelectionUpdatesOpenTabsAndPersistsAcrossRestarts(string name, string key) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"editor_font\":\"unknown\"}");
+        var path = Path.Combine(profile, "sample.log");
+        await File.WriteAllTextAsync(path, "INFO Привет\n[ERR] Ошибка\n");
+        var first = await ShowWindowAsync();
+        MainWindow? second = null;
+        try
+        {
+            await (Task)typeof(MainWindow).GetMethod("OpenPathAsync", Private)!.Invoke(first, [path, true, null])!;
+            var log = Assert.Single(first.GetVisualDescendants().OfType<LogView>());
+            await log.InitialPageLoad;
+            var logText = LogText(log, "LogText");
+            log.OpenInlineLevelFilter();
+            Assert.Single(log.GetVisualDescendants().OfType<LogLevelFilterPanel>()).SetLevels(LogLevel.Error);
+            var filteredText = LogText(log, "LogLevelFilterResults");
+            await HeadlessTests.WaitForAsync(() => filteredText.Text?.Contains("Ошибка") == true);
+
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(first, ["Aa01 Жё"]);
+            var active = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(first)!;
+            typeof(MainWindow).GetMethod("OpenTabWindow", Private)!.Invoke(first, [active, null]);
+            second = Assert.IsType<MainWindow>(first.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => ReadFlag(second, "_restoreFinished"));
+            var editor = Assert.Single(second.GetVisualDescendants().OfType<TextEditor>());
+            var margin = Assert.Single(editor.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>());
+            Assert.Equal("Стандартный", CheckedFont(first).Header);
+            Assert.Equal(FocusTheme.DefaultEditorFont, editor.FontFamily);
+            Assert.Equal(FocusTheme.DefaultLogFont, logText.FontFamily);
+            editor.Select(0, 4);
+
+            await SelectFontAsync(first, name);
+            Assert.Equal(key, (await storage.LoadSettingsAsync()).EditorFont);
+            Assert.Equal(name, CheckedFont(second).Header);
+            Assert.Equal(name, new Typeface(editor.FontFamily).GlyphTypeface.FamilyName);
+            Assert.Equal(editor.FontFamily, margin.GetValue(TextBlock.FontFamilyProperty));
+            Assert.Equal(editor.FontFamily, logText.FontFamily);
+            Assert.Equal(editor.FontFamily, filteredText.FontFamily);
+            Assert.Equal("Aa01", editor.SelectedText);
+        }
+        finally
+        {
+            if (second is not null) await CloseAsync(second);
+            await CloseAsync(first);
+        }
+
+        var reopened = await ShowWindowAsync();
+        try
+        {
+            Assert.Equal(name, CheckedFont(reopened).Header);
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(reopened, ["Новое"]);
+            var editor = Assert.Single(reopened.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal(name, new Typeface(editor.FontFamily).GlyphTypeface.FamilyName);
+            await SelectFontAsync(reopened, "Monospace");
+            Assert.Equal("Lucida Console", editor.FontFamily.Name);
+            await SelectFontAsync(reopened, "Стандартный");
+            Assert.Equal(FocusTheme.DefaultEditorFont, editor.FontFamily);
+            AssertSelected(reopened, "Фокус");
+        }
+        finally { await CloseAsync(reopened); }
+
+        static TextBox LogText(LogView log, string id) =>
+            Assert.Single(log.GetVisualDescendants().OfType<TextBox>(), box => AutomationProperties.GetAutomationId(box) == id);
     });
 
     [Fact]
@@ -348,6 +418,19 @@ public sealed class ThemeMenuTests
             .Single(item => Equals(item.Header, "_Тема"));
 
     private static IEnumerable<MenuItem> Options(MainWindow window) => ThemeMenu(window).Items.OfType<MenuItem>();
+
+    private static IEnumerable<MenuItem> FontChoices(MainWindow window) => Options(window).Single(item => Equals(item.Header, "Шрифт"))
+        .Items.OfType<MenuItem>().Where(item => item.ToggleType == MenuItemToggleType.Radio);
+
+    private static MenuItem CheckedFont(MainWindow window) => Assert.Single(FontChoices(window), item => item.IsChecked);
+
+    private static async Task SelectFontAsync(MainWindow window, string label)
+    {
+        var choice = Assert.Single(FontChoices(window), item => Equals(item.Header, label));
+        choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await HeadlessTests.WaitForAsync(() => choice.IsChecked);
+        Assert.Same(choice, CheckedFont(window));
+    }
 
     private static void AssertSelected(MainWindow window, string label) =>
         Assert.Equal(label, Assert.Single(Options(window), item => item.ToggleType == MenuItemToggleType.Radio && item.IsChecked).Header);

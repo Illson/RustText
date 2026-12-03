@@ -26,7 +26,7 @@ public partial class MainWindow
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
     private const int BackgroundDocumentLength = 1024 * 1024;
     private const int MaxEditorLineLength = 64 * 1024;
-    private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonl", "*.ndjson", "*.xml"] };
+    private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
     private static readonly FilePickerFileType OpenableFiles = new("Текст, логи и зашифрованные файлы")
     {
         Patterns = [.. TextFiles.Patterns!, "*" + EncryptedTabFile.Extension]
@@ -357,7 +357,7 @@ public partial class MainWindow
         tab.LastWorked = DateTimeOffset.Now;
         var editor = new TextEditor
         {
-            FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
+            FontFamily = SelectedFont ?? FocusTheme.DefaultEditorFont,
             FontSize = _fontSize,
             Background = FocusTheme.Editor,
             Foreground = FocusTheme.Text,
@@ -400,7 +400,7 @@ public partial class MainWindow
         var multiCaret = new MultiCaretEditing(editor.TextArea,
             edits => edits.Sum(edit => (long)edit.Text.Length - edit.Range.Length) <= TextOperations.MaximumEditorCharacters, SetStatus);
         tab.MultiCaret = multiCaret;
-
+        var unbindJsonBrackets = JsonBracketCompletion.Bind(editor.TextArea, jsonColorizer, () => tab.Path is null);
 
         var warning = new TextBlock
         {
@@ -538,6 +538,8 @@ public partial class MainWindow
             () => editor.TextArea.Caret.PositionChanged -= caretHandler,
             () => editor.TextArea.SelectionChanged -= caretHandler,
             unbindPaste,
+            unbindJsonBrackets,
+            () => editor.TextArea.TextView.LineTransformers.Remove(jsonColorizer),
             () => editor.TextArea.RemoveHandler(KeyDownEvent, CutLineKeyDown),
             () => editor.TemplateApplied -= templateApplied,
             () => editor.AttachedToVisualTree -= attached,
@@ -735,7 +737,7 @@ public partial class MainWindow
             tab.Revision++;
         }
         else _ = DetachEditor(tab);
-        log.SetTextSize(_fontSize);
+        log.SetFont(SelectedFont, _fontSize);
         tab.Log = log;
         if (console is not null) tab.IsTransient = true;
         if (_closing) log.SetWindowCloseInputBlocked(true);
@@ -1358,19 +1360,20 @@ public partial class MainWindow
 
     private static void SetSyntax(TextEditor editor, string? path)
     {
-        var colorizer = editor.TextArea.TextView.LineTransformers.OfType<JsonColorizer>().Single();
+        var view = editor.TextArea.TextView;
+        var colorizer = view.LineTransformers.OfType<JsonColorizer>().Single();
         var enabled = JsonColorizer.Applies(path, editor.Document);
-        var levels = editor.TextArea.TextView.LineTransformers.OfType<LogLevelColorizer>().Single();
-        var logFile = LogLevels.IsLogPath(path);
-        if (colorizer.Enabled != enabled || levels.Enabled != logFile)
-        {
-            colorizer.Enabled = enabled;
-            levels.Enabled = logFile;
-            editor.TextArea.TextView.Redraw();
-        }
-
         editor.SyntaxHighlighting = enabled || path is null ? null
             : HighlightingManager.Instance.GetDefinitionByExtension(Path.GetExtension(path));
+
+        var changed = colorizer.SetMode(view, enabled, enabled && !TextOperations.IsJsonLinesPath(path));
+        var levels = view.LineTransformers.OfType<LogLevelColorizer>().Single();
+        var logFile = LogLevels.IsLogPath(path);
+        if (changed || levels.Enabled != logFile)
+        {
+            levels.Enabled = logFile;
+            view.Redraw();
+        }
     }
 
     private static string EncodingName(TextEncodingKind value) => value switch
@@ -1462,12 +1465,18 @@ public partial class MainWindow
         if (TextOperations.IsJsonPath(path)) return true;
         if (LogLevels.IsLogPath(path)) return MightBeJsonLogLinesPrefix(document);
 
-        // A long whitespace prefix is inconclusive. Leave the full check on the worker.
+        // A comment or long whitespace prefix is inconclusive. Check the complete text on the worker.
         var end = Math.Min(document.TextLength, 64);
         for (var i = 0; i < end; i++)
         {
             var c = document.GetCharAt(i);
-            if (c != '\uFEFF' && !char.IsWhiteSpace(c)) return c is '{' or '[';
+            if (c == '\uFEFF' || char.IsWhiteSpace(c)) continue;
+            if (c != '/') return c is '{' or '[';
+
+            var prefix = document.GetTextAsMemory(i, end - i).Span;
+            var content = JsonLexing.SkipTrivia(prefix);
+            return content is ['{' or '[', ..]
+                || document.TextLength > end && (content.IsEmpty || prefix is ['/']);
         }
         return document.TextLength > end;
     }

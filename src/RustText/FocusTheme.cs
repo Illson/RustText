@@ -310,6 +310,8 @@ internal static class FocusTheme
     private static Palette Focus => Palettes[AppTheme.Focus];
 
     public const double EditorFontSize = 12;
+    public static readonly FontFamily DefaultEditorFont = new("Cascadia Mono, Consolas, monospace");
+    public static readonly FontFamily DefaultLogFont = new("Consolas, monospace");
 
     public static event Action? ThemeChanged
     {
