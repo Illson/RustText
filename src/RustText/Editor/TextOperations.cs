@@ -296,8 +296,14 @@ internal static class TextOperations
         }
     }
 
-    public static bool IsJsonPath(string? path) =>
-        string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase) || IsJsonLinesPath(path);
+    public static bool IsJsonPath(string? path) => IsJsonDocumentPath(path) || IsJsonLinesPath(path);
+
+    private static bool IsJsonDocumentPath(string? path)
+    {
+        var extension = Path.GetExtension(path.AsSpan());
+        return extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".jsonc", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static bool IsCfgPath(string? path) =>
         string.Equals(Path.GetExtension(path), ".cfg", StringComparison.OrdinalIgnoreCase);
@@ -307,7 +313,7 @@ internal static class TextOperations
         if (IsCfgPath(path)) return false;
         if (IsJsonPath(path)) return true;
         if (!LogLevels.IsLogPath(path))
-            return text.AsSpan().TrimStart().TrimStart('\uFEFF').TrimStart() is ['{' or '[', ..];
+            return JsonLexing.SkipTrivia(text.AsSpan().TrimStart().TrimStart('\uFEFF')) is ['{' or '[', ..];
 
         var input = JsonInput(text);
         if (!UsesJsonLines(input, path)) return false;
@@ -338,7 +344,7 @@ internal static class TextOperations
         var start = text.Length - input.Length;
         if (!UsesJsonLines(input, path))
         {
-            return ValidateJsonValue(input, start, 1, cancellationToken, utf8Length);
+            return ValidateJsonValue(input, start, 1, cancellationToken, utf8Length, allowComments: true);
         }
 
         for (var line = 1; !input.IsEmpty; line++)
@@ -358,11 +364,11 @@ internal static class TextOperations
     }
 
     private static JsonProblem? ValidateJsonValue(ReadOnlyMemory<char> input, int start, int lineNumber,
-        CancellationToken cancellationToken = default, int utf8Length = -1)
+        CancellationToken cancellationToken = default, int utf8Length = -1, bool allowComments = false)
     {
         try
         {
-            JsonFormatting.Validate(input.Span, utf8Length, cancellationToken);
+            JsonFormatting.Validate(input.Span, utf8Length, cancellationToken, allowComments);
             return null;
         }
         catch (JsonException exception)
@@ -405,8 +411,17 @@ internal static class TextOperations
         var input = JsonInput(text);
         var utf8Length = CheckJsonSize(input);
         var jsonLines = UsesJsonLines(containingText is null ? input : JsonInput(containingText), path);
-        if (!jsonLines && JsonFormatting.TryFormat(input.Span, utf8Length, cancellationToken) is { } formatted)
-            return formatted;
+        if (!jsonLines)
+        {
+            if (JsonLexing.FindComment(input.Span, cancellationToken) >= 0)
+            {
+                var withComments = JsonFormatting.FormatWithComments(input.Span, utf8Length, JsonByteLimit, cancellationToken);
+                CheckFormattedJsonSize(Encoding.UTF8.GetByteCount(withComments));
+                return withComments;
+            }
+            if (JsonFormatting.TryFormat(input.Span, utf8Length, cancellationToken) is { } formatted)
+                return formatted;
+        }
 
         using var memory = new MemoryStream();
         using var writer = new Utf8JsonWriter(memory, new JsonWriterOptions
@@ -460,14 +475,15 @@ internal static class TextOperations
             return true;
         }
 
-        if (string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+        if (IsJsonDocumentPath(path))
         {
             return false;
         }
 
         var consumed = ReadLine(input, out var first);
-        return first.Span.Trim() is ['{' or '[', .., '}' or ']']
-            && !input.Span[consumed..].IsWhiteSpace()
+        if (first.Span.Trim() is not ['{' or '[', .., '}' or ']']) return false;
+        var next = input.Span[consumed..].TrimStart();
+        return !next.IsEmpty && next is not ['/', '/' or '*', ..]
             && Encoding.UTF8.GetByteCount(first.Span) <= JsonByteLimit
             && ValidateJsonValue(first, 0, 1) is null;
     }

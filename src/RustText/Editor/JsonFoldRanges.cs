@@ -10,15 +10,15 @@ internal static class JsonFoldRanges
 
         var foldings = new List<NewFolding>();
         var openDelimiters = new List<(int Offset, char Character)>();
-        var inString = false;
-        var escaped = false;
         var lastLineBreak = -1;
+        var nextCancellationCheck = 0;
 
         for (var index = 0; index < text.Length; index++)
         {
-            if ((index & 0xFFF) == 0)
+            if (index >= nextCancellationCheck)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                nextCancellationCheck = index + 4096;
             }
 
             var character = text[index];
@@ -27,27 +27,19 @@ internal static class JsonFoldRanges
                 lastLineBreak = index;
             }
 
-            if (inString)
+            if (character == '"')
             {
-                if (escaped)
-                {
-                    escaped = false;
-                }
-                else if (character == '\\')
-                {
-                    escaped = true;
-                }
-                else if (character == '"')
-                {
-                    inString = false;
-                }
-
+                index += JsonLexing.StringLength(text.AsSpan(index), out _, cancellationToken) - 1;
                 continue;
             }
 
-            if (character == '"')
+            if (character == '/')
             {
-                inString = true;
+                var length = JsonLexing.CommentLength(text.AsSpan(index), out _);
+                if (length == 0) continue;
+                var newline = text.AsSpan(index, length).LastIndexOfAny('\r', '\n');
+                if (newline >= 0) lastLineBreak = index + newline;
+                index += length - 1;
                 continue;
             }
 
