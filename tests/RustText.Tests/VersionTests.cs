@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -267,7 +268,7 @@ public sealed class VersionTests
         var diff = VersionDiff.Compare(current, snapshot);
 
         var expected = isAdded ? VersionDiffKind.Added : VersionDiffKind.Removed;
-        Assert.Contains(diff, item => item.Kind == expected && item.Text == line);
+        Assert.Contains(new VersionDiffLine(expected, line, 2), diff);
         var opposite = isAdded ? VersionDiffKind.Removed : VersionDiffKind.Added;
         Assert.Equal(hasOppositeLine, diff.Any(item => item.Kind == opposite));
     }
@@ -294,6 +295,90 @@ public sealed class VersionTests
         Assert.Contains(diff, item => item.Kind == VersionDiffKind.Removed && item.Text == "old late");
         Assert.Contains(diff, item => item.Kind == VersionDiffKind.Info && item.Text.Contains("строк скрыто", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Compare_AlignsSparseEditsBetweenRepeatedLines()
+    {
+        var context = string.Join('\n', Enumerable.Repeat("unchanged", 5_000));
+        var snapshot = $"old first\n{context}\nold middle\n{context}\nremoved\n{context}\nold last";
+        var current = $"new first\ninserted\n{context}\nnew middle\n{context}\n{context}\nnew last";
+
+        var diff = VersionDiff.Compare(current, snapshot);
+
+        Assert.Equal<(string, int?)>([("new first", 1), ("inserted", 2), ("new middle", 5_003), ("new last", 15_004)],
+            diff.Where(line => line.Kind == VersionDiffKind.Added).Select(line => (line.Text, line.LineNumber)));
+        Assert.Equal<(string, int?)>([("old first", 1), ("old middle", 5_002), ("removed", 10_003), ("old last", 15_004)],
+            diff.Where(line => line.Kind == VersionDiffKind.Removed).Select(line => (line.Text, line.LineNumber)));
+        Assert.Equal(3, diff.Count(line => line.Kind == VersionDiffKind.Info));
+    }
+
+    [Fact]
+    public void Compare_DenseRewriteReportsThePreviewLimits()
+    {
+        var snapshot = string.Join('\n', Enumerable.Repeat("old", 2_500));
+        var current = string.Join('\n', Enumerable.Repeat("new", 2_500));
+
+        var diff = VersionDiff.Compare(current, snapshot);
+
+        Assert.Equal(VersionDiffKind.Info, diff[0].Kind);
+        Assert.Contains("лимит построчного сравнения", diff[0].Text, StringComparison.Ordinal);
+        Assert.Equal(new VersionDiffLine(VersionDiffKind.Info, "Показана только начальная часть сравнения."), diff[^1]);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(5_000)]
+    public Task VersionDialog_ShowsAndScrollsToAllFourReplacements(int lineCount) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "versions.txt");
+        var oldLines = Enumerable.Range(1, lineCount).Select(line => $"old row {line}").ToArray();
+        var original = string.Join('\n', oldLines);
+        await File.WriteAllTextAsync(path, original);
+        await VersionHistory.OpenDefault().CaptureAsync(path, TextEncodingKind.Utf8);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            int[] changed = [10, lineCount / 3, 2 * lineCount / 3, lineCount - 10];
+            var newLines = oldLines.ToArray();
+            foreach (var index in changed) newLines[index] = $"new row {index + 1}";
+            editor.Document.Replace(0, editor.Document.TextLength, string.Join('\n', newLines));
+
+            var dialogTask = CallAsync(window, "ShowVersionsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(window.OwnedWindows);
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = Assert.Single(list.Items);
+            var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
+            await HeadlessTests.WaitForAsync(() => compare.IsEnabled);
+            compare.IsChecked = true;
+            dialog.UpdateLayout();
+
+            var diff = dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text is null && block.Inlines is { Count: > 0 });
+            var scroll = diff.GetVisualAncestors().OfType<ScrollViewer>().First();
+            Assert.Same(diff, scroll.Content);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            var point = scroll.TranslatePoint(new Point(20, 20), dialog)!.Value;
+            dialog.MouseWheel(point, new Vector(0, -1));
+            Assert.True(scroll.Offset.Y > 0);
+            scroll.ScrollToEnd();
+            Assert.Equal(scroll.Extent.Height - scroll.Viewport.Height, scroll.Offset.Y);
+
+            var rows = diff.Inlines!.OfType<Run>().Select(run => run.Text!).ToArray();
+            var numberWidth = LineNumbers.Format(lineCount).Length;
+            Assert.Equal(changed.Select(index => $"+ {LineNumbers.Format(index + 1).PadLeft(numberWidth)} │ {newLines[index]}"),
+                rows.Where(row => row.StartsWith("+ ", StringComparison.Ordinal)));
+            Assert.Equal(changed.Select(index => $"− {LineNumbers.Format(index + 1).PadLeft(numberWidth)} │ {oldLines[index]}"),
+                rows.Where(row => row.StartsWith("− ", StringComparison.Ordinal)));
+            Assert.Contains($"  {LineNumbers.Format(lineCount)} │ {oldLines[^1]}", rows);
+            Assert.Equal(5, rows.Count(row => row.Contains("неизменённых строк скрыто", StringComparison.Ordinal)));
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+            dialog.Close();
+            await dialogTask;
+        }
+        finally { await CloseAsync(window); }
+    });
 
     [Fact]
     public Task VersionDialog_DiffUsesUnsavedTextAndRestoreRemainsUndoable() => HeadlessTests.RunAsync(async profilePath =>
@@ -332,10 +417,11 @@ public sealed class VersionTests
 
             var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
             compare.IsChecked = true;
+            dialog.UpdateLayout();
             var diff = dialog.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text is null && block.Inlines is { Count: > 0 });
             var inlineText = string.Concat(diff.Inlines!.OfType<Run>().Select(run => run.Text));
-            Assert.Contains("+ unsaved C", inlineText, StringComparison.Ordinal);
-            Assert.Contains("− A", inlineText, StringComparison.Ordinal);
+            Assert.Contains("+ 1 │ unsaved C", inlineText, StringComparison.Ordinal);
+            Assert.Contains("− 1 │ A", inlineText, StringComparison.Ordinal);
             Assert.Equal("unsaved C", editor.Text);
             Assert.Equal("B", await File.ReadAllTextAsync(source));
 
