@@ -5,10 +5,12 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Folding;
+using AvaloniaEdit.Rendering;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
@@ -148,6 +150,71 @@ public sealed class JsonTextTests
             }
         }
     });
+
+    [Fact]
+    public Task LongAndDenseJsonLinesOpenWithoutTokenColorsAndKeepCommentState() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "long-line.json");
+        var denseValues = string.Concat(Enumerable.Repeat("1,", 300)) + "2";
+        var longValue = new string('x', 8192);
+        var json = "{\n  \"dense\": [" + denseValues + "],\n  \"long\": \"" + longValue
+            + "\", /*\n  \"comment\": 0\n  */ \"name\": \"значение\"\n}";
+        await File.WriteAllTextAsync(path, json);
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Read<bool>(window, "_restoreFinished"));
+            var tab = ((IDictionary)Read<object>(window, "_tabs")).Values.Cast<object>().Single();
+            var editor = Read<TextEditor>(tab, "Editor");
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => view.VisualLinesValid && view.VisualLines.Count > 0);
+
+            IEnumerable<Color> ForegroundColors(int lineNumber) =>
+                view.GetOrConstructVisualLine(editor.Document.GetLineByNumber(lineNumber)).Elements
+                    .Select(element => Assert.IsAssignableFrom<ISolidColorBrush>(element.TextRunProperties.ForegroundBrush).Color);
+
+            Assert.False(editor.IsReadOnly);
+            Assert.Equal(json, editor.Text);
+            Assert.Equal(FocusTheme.Text.Color, Assert.Single(ForegroundColors(2).Distinct()));
+            Assert.Equal(FocusTheme.Text.Color, Assert.Single(ForegroundColors(3).Distinct()));
+            Assert.Contains(FocusTheme.Muted.Color, ForegroundColors(4));
+            Assert.Contains(FocusTheme.JsonKey.Color, ForegroundColors(5));
+
+            var longLine = editor.Document.GetLineByNumber(3);
+            var transformers = view.LineTransformers;
+            var index = transformers.IndexOf(transformers.OfType<JsonColorizer>().Single());
+            long before = 0, allocated = -1;
+            transformers.Insert(index, new OnLineTransform(longLine, () => before = GC.GetAllocatedBytesForCurrentThread()));
+            transformers.Insert(index + 2, new OnLineTransform(longLine, () => allocated = GC.GetAllocatedBytesForCurrentThread() - before));
+            editor.FontSize++;
+            view.GetOrConstructVisualLine(longLine);
+            Assert.InRange(allocated, 0, 4 * 1024);
+
+            editor.Document.Remove(longLine.EndOffset - 2, 2); // Remove /* on the skipped line.
+            try
+            {
+                view.EnsureVisualLines();
+                Assert.Contains(FocusTheme.JsonKey.Color, ForegroundColors(4));
+            }
+            finally { editor.Undo(); }
+            view.EnsureVisualLines();
+            Assert.Contains(FocusTheme.Muted.Color, ForegroundColors(4));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    private sealed class OnLineTransform(DocumentLine line, Action action) : IVisualLineTransformer
+    {
+        public void Transform(ITextRunConstructionContext context, IList<VisualLineElement> elements)
+        {
+            if (context.VisualLine.FirstDocumentLine == line) action();
+        }
+    }
 
     [Fact]
     public Task JsonEditorFoldsNestedContainersWithoutChangingDocumentAndCleansUpOnClose() =>

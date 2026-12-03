@@ -13,6 +13,9 @@ internal readonly record struct JsonToken(int Start, int Length, JsonTokenKind K
 
 internal sealed class JsonColorizer : HighlightingColorizer
 {
+    private const int MaxColoredLineLength = 4096;
+    private const int MaxColoredTokensPerLine = 512;
+
     // AvaloniaEdit keeps the block-comment state current across edits, folds and scrolling.
     private static readonly Lazy<IHighlightingDefinition> CommentSpans = new(() =>
     {
@@ -66,11 +69,22 @@ internal sealed class JsonColorizer : HighlightingColorizer
             return;
         }
 
+        // shortcut: skip long or dense lines until AvaloniaEdit can style them without rescanning runs.
+        if (line.Length > MaxColoredLineLength) return;
+
         base.ColorizeLine(line);
         var document = CurrentContext.Document;
         var inBlockComment = StartsInBlockComment(line);
-        foreach (var token in Tokenize(document.GetText(line),
-            index => NextNonTrivia(document, line.Offset + index, _allowComments) == ':', _allowComments, inBlockComment))
+        var tokens = Tokenize(document.GetText(line),
+            index => NextNonTrivia(document, line.Offset + index, _allowComments) == ':', _allowComments, inBlockComment);
+        if (line.Length > MaxColoredTokensPerLine)
+        {
+            var boundedTokens = tokens.Take(MaxColoredTokensPerLine + 1).ToArray();
+            if (boundedTokens.Length > MaxColoredTokensPerLine) return;
+            tokens = boundedTokens;
+        }
+
+        foreach (var token in tokens)
         {
             ChangeLinePart(line.Offset + token.Start, line.Offset + token.Start + token.Length,
                 element => element.TextRunProperties.SetForegroundBrush(_palette[(int)token.Kind]));
