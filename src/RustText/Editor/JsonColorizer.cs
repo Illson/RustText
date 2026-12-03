@@ -69,10 +69,10 @@ internal sealed class JsonColorizer : HighlightingColorizer
             return;
         }
 
-        base.ColorizeLine(line);
         // shortcut: skip long or dense lines until AvaloniaEdit can style them without rescanning runs.
         if (line.Length > MaxColoredLineLength) return;
 
+        base.ColorizeLine(line);
         var document = CurrentContext.Document;
         var inBlockComment = StartsInBlockComment(line);
         var tokens = Tokenize(document.GetText(line),
