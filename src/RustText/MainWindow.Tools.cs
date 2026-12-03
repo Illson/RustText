@@ -81,8 +81,8 @@ public partial class MainWindow
                 Command("Перемешать строки", () => Run(() => FormatLinesAsync(removeDuplicates: false))),
                 Command("Удалить дубликаты", () => Run(() => FormatLinesAsync(removeDuplicates: true))),
                 new Separator(),
-                Command("Генератор строк…", () => Run(ShowGeneratorAsync)),
-                Command("Сравнить списки…", () => Run(ShowListComparisonAsync))),
+                Command("Генератор строк…", ShowGenerator),
+                Command("Сравнить списки…", ShowListComparison)),
             MenuGroup("Шифрование",
                 Command("Зашифровать копию вкладки…", () => Run(EncryptActiveTabAsync)),
                 Command("Расшифровать файл…", () => Run(DecryptTabFileAsync))),
@@ -397,15 +397,35 @@ public partial class MainWindow
         SelectText(tab, editor.Document.GetLineByNumber(line).Offset, 0);
     }
 
-    private async Task ShowGeneratorAsync()
+    private bool ActivateOpenTool(string title)
     {
+        var tool = OwnedWindows.FirstOrDefault(window => window.Title == title);
+        tool?.Activate();
+        return tool is not null;
+    }
+
+    private string OpenToolResult(string text, StorageService destination)
+    {
+        if (_closing || _workspaceSwitchPending || destination != SessionStorage)
+            return "Окно закрывается или рабочее пространство сменилось. Повторите команду в нужном окне.";
+
+        NewTab(text);
+        return "Результат открыт в новой вкладке.";
+    }
+
+    private void ShowGenerator()
+    {
+        const string title = "Генератор строк";
+        if (_closing || ActivateOpenTool(title)) return;
+
         var template = new TextBox { Text = "{int_from_1} {guid} {rand_string_8}", AcceptsReturn = true, MinHeight = 90 };
         var count = new TextBox { Text = "1000", PlaceholderText = "Количество строк" };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var progress = new ProgressBar { Minimum = 0, Maximum = 1, IsVisible = false };
         var body = DialogPanel(new TextBlock { Text = "Шаблон" }, template, new TextBlock { Text = "Количество строк" }, count, progress, status);
-        var dialog = Dialog("Генератор строк", body, 560);
+        var dialog = Dialog(title, body, 560);
         CancellationTokenSource? source = null;
+        var closeOwnerWhenIdle = false;
         var generate = FocusButton(new Button { Content = "В новую вкладку" }, primary: true);
         var file = FocusButton(new Button { Content = "В файл…" });
         generate.Click += (_, _) => Generate(false);
@@ -416,13 +436,14 @@ public partial class MainWindow
             if (source is not null)
             {
                 e.Cancel = true;
+                if (e.CloseReason == WindowCloseReason.OwnerWindowClosing) closeOwnerWhenIdle = true;
                 source.Cancel();
             }
         };
 
         async void Generate(bool export)
         {
-            if (source is not null)
+            if (source is not null || _closing)
             {
                 return;
             }
@@ -458,10 +479,10 @@ public partial class MainWindow
                 }
                 else
                 {
+                    var destination = SessionStorage;
                     var text = await Task.Run(() => generator.GenerateTextAsync(reporter, token), token);
                     token.ThrowIfCancellationRequested();
-                    NewTab(text);
-                    status.Text = "Результат открыт в новой вкладке.";
+                    status.Text = OpenToolResult(text, destination);
                 }
             }
             catch (OperationCanceledException)
@@ -481,14 +502,22 @@ public partial class MainWindow
                 source.Dispose();
                 source = null;
                 generate.IsEnabled = file.IsEnabled = true;
+                if (closeOwnerWhenIdle)
+                {
+                    closeOwnerWhenIdle = false;
+                    Close();
+                }
             }
         }
 
-        await dialog.ShowDialog(this);
+        dialog.Show(this);
     }
 
-    private async Task ShowListComparisonAsync()
+    private void ShowListComparison()
     {
+        const string title = "Сравнение списков";
+        if (_closing || ActivateOpenTool(title)) return;
+
         var left = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = "Левый список" };
         var right = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = "Правый список" };
         var inputs = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
@@ -518,9 +547,11 @@ public partial class MainWindow
             tabs[1].Text.Text = comparison.LeftOnly;
             tabs[2].Text.Text = comparison.RightOnly;
         })), primary: true), results);
-        body.Children.Add(Row(FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(tabs[Math.Max(0, results.SelectedIndex)].Text.Text)))),
-            FocusButton(Button("Открыть во вкладке", () => NewTab(tabs[Math.Max(0, results.SelectedIndex)].Text.Text ?? "")), primary: true)));
-        await Dialog("Сравнение списков", body, 740).ShowDialog(this);
+        string? SelectedResult() => tabs[Math.Max(0, results.SelectedIndex)].Text.Text;
+        body.Children.Add(Row(
+            FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(SelectedResult())))),
+            FocusButton(Button("Открыть во вкладке", () => SetStatus(OpenToolResult(SelectedResult() ?? "", SessionStorage))), primary: true)));
+        Dialog(title, body, 740).Show(this);
     }
 
     private async Task SaveWorkspaceSettingsAsync(Func<UserSettings, UserSettings> update)

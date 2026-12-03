@@ -74,7 +74,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             Invoke(window, "NewTab", "исходный текст");
             var original = ActiveTab(window);
             var tabCount = Tabs(window).Count();
-            var pending = (Task)Invoke(window, "ShowGeneratorAsync")!;
+            Invoke(window, "ShowGenerator");
             var dialog = Assert.Single(window.OwnedWindows);
             try
             {
@@ -106,13 +106,30 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
                 Assert.Equal(tabCount + 1, Tabs(window).Count());
                 Assert.Same(generated, ActiveTab(window));
             }
-            finally
-            {
-                dialog.Close();
-                await pending;
-            }
+            finally { dialog.Close(); }
         }
         finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ClosingOwnerCancelsGenerationBeforeTheToolCloses() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "ShowGenerator");
+            var tool = Assert.Single(window.OwnedWindows);
+            tool.UpdateLayout();
+            tool.GetVisualDescendants().OfType<TextBox>().Single(box => Equals(box.PlaceholderText, "Количество строк")).Text = "500000";
+            var generate = tool.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "В новую вкладку"));
+            generate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(generate.IsEnabled);
+
+            await CloseAsync(window);
+            Assert.False(tool.IsVisible);
+            Assert.Empty(Tabs(window));
+        }
+        finally { if (window.IsVisible) await CloseAsync(window); }
     });
 
     [Theory]

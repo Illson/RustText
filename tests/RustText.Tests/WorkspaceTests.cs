@@ -225,6 +225,40 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
+    [InlineData("Генератор строк…", "Генератор строк")]
+    [InlineData("Сравнить списки…", "Сравнение списков")]
+    public Task DataToolKeepsTheEditorUsableAndReopensWithItsInput(string command, string title) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var item = FormattingCommand(window, command);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var tool = Assert.Single(window.OwnedWindows);
+            Assert.Equal(title, tool.Title);
+            Assert.False(tool.IsDialog);
+            tool.UpdateLayout();
+            var input = tool.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn && !box.IsReadOnly);
+            input.Text = "введено в инструмент";
+
+            window.Activate();
+            Press(window, Key.N, RawInputModifiers.Control, PhysicalKey.N);
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.Focus());
+            window.KeyTextInput("правка в редакторе");
+            Assert.Equal("правка в редакторе", editor.Text);
+            editor.SelectAll();
+            ApplicationCommands.Copy.Execute(null, editor.TextArea);
+            Assert.Equal(editor.Text, await window.Clipboard!.TryGetTextAsync());
+
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Same(tool, Assert.Single(window.OwnedWindows));
+            Assert.Equal("введено в инструмент", input.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task ShuffleLinesMenuPreservesTheLineScopeAndFileEndings(bool useSelection) => HeadlessTests.RunAsync(async profile =>
