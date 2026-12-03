@@ -38,8 +38,24 @@ public sealed class JsonTextTests
     [InlineData("{} {} \n{}", "events.jsonl", 1)]
     [InlineData("{\n  \"items\": []\n}\n", null, null)]
     [InlineData("{}\n{}", "document.json", 2)]
+    [InlineData("/* Twitch\r\nKick\r\nYouTube\r\n */\r\n{\"TypePlatform\": 1}", "settings.json", null)]
+    [InlineData("// Header\n{\"url\":\"https://example.test/a/*b*/\", \"items\": [/* none */]} // End", "settings.jsonc", null)]
+    [InlineData("{\"name\" /* key */: 1}", null, null)]
+    [InlineData("{}\n/* footer */", null, null)]
+    [InlineData("/* header */", "settings.json", 1)]
+    [InlineData("{}\n/* unfinished", "settings.json", 2)]
+    [InlineData("{} // comment", "events.jsonl", 1)]
     public void ValidationRespectsRecordBoundaries(string text, string? path, int? errorLine) =>
         Assert.Equal(errorLine, TextOperations.ValidateJson(text, path)?.Line);
+
+    [Fact]
+    public void ValidationLocatesErrorsAfterUnicodeComments()
+    {
+        const string text = "/* Twitch\nKick\nYouTube */\n{ /* имя🚀 */ \"value\": }";
+        var problem = Assert.IsType<JsonProblem>(TextOperations.ValidateJson(text, "settings.json"));
+        Assert.Equal(text.IndexOf('}'), problem.Offset);
+        Assert.Equal(4, problem.Line);
+    }
 
     [Theory]
     [InlineData("[INFO] request-42 failed: { \"detail\": \"bad\" }", "demo.log", false)]
@@ -49,6 +65,8 @@ public sealed class JsonTextTests
     [InlineData("message contains {\"detail\": \"bad\"}", null, false)]
     [InlineData("{ \"detail\": \"bad\" }", "events.log", false)]
     [InlineData("{\"detail\": \"bad\"}", null, true)]
+    [InlineData("/* Twitch\nKick\nYouTube */\n// settings\n{\"TypePlatform\": 1}", null, true)]
+    [InlineData("/* text { */ notes", null, false)]
     [InlineData("[{\"id\": 42}, null]", null, true)]
     [InlineData("{broken", null, true)]
     [InlineData("[1,]", null, true)]
@@ -56,6 +74,7 @@ public sealed class JsonTextTests
     [InlineData("\uFEFF\r\n[restApi_autostart]\r\nenabled=true", "Settings.cfg", false)]
     [InlineData("[1]", "Settings.CFG", false)]
     [InlineData("not JSON", "events.json", true)]
+    [InlineData("not JSON", "events.JSONC", true)]
     [InlineData("not JSON", "events.jsonl", true)]
     [InlineData("not JSON", "events.ndjson", true)]
     public void AutomaticValidationOnlyRecognizesJsonDocumentsAndJsonPaths(string text, string? path, bool expected) =>
@@ -80,6 +99,7 @@ public sealed class JsonTextTests
     [Theory]
     [InlineData("demo.log", "[INFO] request-42 failed: { \"detail\": \"bad\" }\r\n[404] GET /health")]
     [InlineData("Settings.cfg", "\r\n[restApi_autostart]\r\nenabled=true\r\n")]
+    [InlineData("notes.txt", "/* note */\r\nordinary text")]
     public Task PlainTextFileDoesNotStartJsonValidationOrShowItsBanner(string fileName, string text) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, fileName);
@@ -112,7 +132,7 @@ public sealed class JsonTextTests
     public Task JsonEditorFoldsNestedContainersWithoutChangingDocumentAndCleansUpOnClose() =>
         HeadlessTests.RunAsync(async profile =>
         {
-            const string json = "{\n  \"items\": [\n    {\n      \"name\": \"first\"\n    }\n  ]\n}\n";
+            const string json = "/* Twitch\nKick\nYouTube */\n{\n  // fake } ]\n  \"items\": [\n    {\n      \"name\": \"first\"\n    }\n  ]\n}\n";
             var path = Path.Combine(profile, "nested.json");
             await File.WriteAllTextAsync(path, json);
             var window = new MainWindow([]);
@@ -138,6 +158,9 @@ public sealed class JsonTextTests
                 var foldingMargin = Assert.Single(editor.TextArea.LeftMargins.OfType<FoldingMargin>());
                 var foldings = foldingService!.AllFoldings.ToArray();
                 Assert.All(foldings, folding => Assert.False(folding.IsFolded));
+                await HeadlessTests.WaitForAsync(() => Value(tab, "JsonCancellation") is null);
+                Assert.Null(Value(tab, "JsonError"));
+                Assert.False(Read<Border>(tab, "JsonBanner").IsVisible);
                 var originalLineCount = textView.VisualLines.Count;
                 await ClickTopMarkerAsync();
                 await HeadlessTests.WaitForAsync(() => textView.VisualLinesValid
@@ -189,6 +212,90 @@ public sealed class JsonTextTests
                 }
             }
         });
+
+    [Fact]
+    public Task JsonEditorPairsTypedBracketsWithoutChangingPastedText() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string json = "{\n  /* note\n     still a comment */\n  // line note\n  \"value\": \"two words\"\n}\n";
+        var path = Path.Combine(profile, "pairs.jsonc");
+        await File.WriteAllTextAsync(path, json);
+        var window = new MainWindow([]);
+        TextEditor? editor = null;
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Read<bool>(window, "_restoreFinished"));
+            var open = typeof(MainWindow).GetMethod("OpenPathAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)open.Invoke(window, [path, false, null])!;
+            var tab = ((IDictionary)Read<object>(window, "_tabs")).Values.Cast<object>().Single();
+            editor = Read<TextEditor>(tab, "Editor");
+            editor.TextArea.Focus();
+
+            var offset = json.IndexOf("\"two words\"", StringComparison.Ordinal);
+            editor.CaretOffset = offset - 1;
+            window.KeyTextInput("{");
+            Assert.Equal(json.Insert(offset - 1, "{}"), editor.Text);
+            Assert.Equal(offset, editor.CaretOffset);
+            window.KeyTextInput("[");
+            Assert.Equal(json.Insert(offset - 1, "{[]}"), editor.Text);
+            window.KeyTextInput("]");
+            window.KeyTextInput("}");
+            Assert.Equal(json.Insert(offset - 1, "{[]}"), editor.Text);
+            Assert.Equal(offset + 3, editor.CaretOffset);
+            editor.Document.UndoStack.Undo();
+            Assert.Equal(json.Insert(offset - 1, "{}"), editor.Text);
+            editor.Document.UndoStack.Undo();
+            Assert.Equal(json, editor.Text);
+
+            editor.CaretOffset = offset - 1;
+            window.KeyTextInput("[");
+            window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            Assert.Equal(json, editor.Text);
+
+            foreach (var content in new[] { "still a comment", "line note", "two words" })
+            {
+                editor.CaretOffset = json.IndexOf(content, StringComparison.Ordinal) + content.IndexOf(' ');
+                var inside = editor.CaretOffset;
+                window.KeyTextInput("{");
+                Assert.Equal(json.Insert(inside, "{"), editor.Text);
+                editor.Document.UndoStack.Undo();
+            }
+
+            editor.CaretOffset = offset - 1;
+            EditorClipboard.PasteText(editor, "[");
+            Assert.Equal(json.Insert(offset - 1, "["), editor.Text);
+            editor.Document.UndoStack.Undo();
+
+            var existing = json.LastIndexOf('}');
+            editor.CaretOffset = existing;
+            window.KeyTextInput("}");
+            Assert.Equal(json.Insert(existing, "}"), editor.Text);
+            editor.Document.UndoStack.Undo();
+
+            const string header = "/* Twitch\nKick\nYouTube */\n";
+            typeof(MainWindow).GetMethod("NewTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [header]);
+            var draft = Read<TextEditor>(Read<object>(window, "ActiveTab"), "Editor");
+            draft.TextArea.Focus();
+            draft.CaretOffset = header.Length;
+            window.KeyTextInput("[");
+            Assert.Equal(header + "[]", draft.Text);
+            Assert.Equal(header.Length + 1, draft.CaretOffset);
+            draft.Document.UndoStack.Undo();
+        }
+        finally
+        {
+            if (window.IsVisible)
+            {
+                if (editor is not null)
+                {
+                    var undo = editor.Document.UndoStack;
+                    while (undo.CanUndo && !undo.IsOriginalFile) undo.Undo();
+                }
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            }
+        }
+    });
 
     [Fact]
     public Task JsonDiagnosticMarkerTracksInvalidTokenAndClearsAfterCorrection() =>
@@ -274,5 +381,18 @@ public sealed class JsonTextTests
         const string text = "{ \"values\": [1, 2] }\r\n  null";
         Assert.Equal("{\"values\":[1,2]}\r\nnull", TextOperations.FormatJson(text, "events.jsonl"));
         Assert.Equal("{\"values\":[1,2]}", TextOperations.FormatJson("{ \"values\": [1, 2] }", "events.log", text));
+    }
+
+    [Fact]
+    public void FormattingKeepsCommentsAndStrings()
+    {
+        const string text = "/* Twitch\nKick\nYouTube */\n{\"url\"/* имя */:\"https://example.test/*path*/\",// values\n\"items\":[1,2]} // end";
+        var formatted = TextOperations.FormatJson(text, "settings.jsonc");
+        Assert.Contains("/* Twitch\nKick\nYouTube */", formatted);
+        Assert.Contains("  \"url\" /* имя */: \"https://example.test/*path*/\", // values", formatted);
+        Assert.Contains("  \"items\": [" + Environment.NewLine + "    1," + Environment.NewLine + "    2", formatted);
+        Assert.EndsWith("} // end", formatted);
+        Assert.Null(TextOperations.ValidateJson(formatted, "settings.jsonc"));
+        Assert.Equal(formatted, TextOperations.FormatJson(formatted, "settings.jsonc"));
     }
 }

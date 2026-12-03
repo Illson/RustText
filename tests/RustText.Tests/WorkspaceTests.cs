@@ -4645,8 +4645,15 @@ public sealed class WorkspaceTests
              ("n", JsonTokenKind.Key), ("-1.25e+2", JsonTokenKind.Number), ("flags", JsonTokenKind.Key),
              ("true", JsonTokenKind.Literal), ("false", JsonTokenKind.Literal), ("null", JsonTokenKind.Literal)],
             tokens);
-        Assert.Contains(JsonColorizer.Tokenize(""" "key"  """, () => true), token => token.Kind == JsonTokenKind.Key);
+        Assert.Contains(JsonColorizer.Tokenize(""" "key"  """, _ => true), token => token.Kind == JsonTokenKind.Key);
         Assert.Contains(JsonColorizer.Tokenize(""" {"value": "unterminated"""), token => token.Kind == JsonTokenKind.String);
+
+        const string commented = """[1] */ "key" /* note */ : "https://example.test" // true""";
+        Assert.Equal(
+            [("[1] */", JsonTokenKind.Comment), ("key", JsonTokenKind.Key), ("/* note */", JsonTokenKind.Comment),
+             ("https://example.test", JsonTokenKind.String), ("// true", JsonTokenKind.Comment)],
+            JsonColorizer.Tokenize(commented, inBlockComment: true).Where(token => token.Kind != JsonTokenKind.Punctuation)
+                .Select(token => (commented.Substring(token.Start, token.Length), token.Kind)));
     }
 
     [Theory]
