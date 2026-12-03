@@ -21,7 +21,7 @@ internal static class JsonBracketCompletion
             closers?.Disconnect(document);
         };
 
-        bool CanComplete() => !area.IsReadOnly && !area.OverstrikeMode && area.Selection.IsEmpty
+        bool CanComplete() => !area.IsReadOnly && !area.OverstrikeMode && MultiCaretEditing.Count(area) == 1 && area.Selection.IsEmpty
             && area.Selection is not RectangleSelection && !area.Caret.IsInVirtualSpace;
 
         TextSegment? CloserAt(int offset) =>

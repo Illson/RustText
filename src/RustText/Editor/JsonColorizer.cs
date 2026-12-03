@@ -203,9 +203,14 @@ internal sealed class JsonColorizer : HighlightingColorizer
                 }
                 if (next == '*')
                 {
-                    var end = document.IndexOf("*/", index + 2, limit - index - 2, StringComparison.Ordinal);
-                    if (end < 0) return '/';
-                    index = end + 1;
+                    // The string overload copies the entire search range; the char overload scans rope leaves.
+                    index += 2;
+                    do
+                    {
+                        var star = document.IndexOf('*', index, limit - index);
+                        if (star < 0 || star == limit - 1) return '/';
+                        index = star + 1;
+                    } while (document.GetCharAt(index) != '/');
                     continue;
                 }
             }

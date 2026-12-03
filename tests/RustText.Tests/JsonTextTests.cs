@@ -32,6 +32,27 @@ public sealed class JsonTextTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled);
     }
 
+    [Fact]
+    public void JsonDraftDetectionSkipsLeadingCommentsWithoutCopyingTheRemainingDocument()
+    {
+        var header = string.Concat(Enumerable.Repeat("/* note */\n", 1024));
+        var document = new TextDocument(header + "[" + string.Concat(Enumerable.Repeat("0,\n", 43_690)) + "0]");
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var applies = JsonColorizer.Applies(null, document);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(applies);
+        Assert.InRange(allocated, 0, 64 * 1024);
+    }
+
+    [Theory]
+    [InlineData("/*/[]", 5, '/')]
+    [InlineData("/***/[]", 4, '/')]
+    [InlineData("/***/[]", 5, null)]
+    [InlineData("/***/[]", 6, '[')]
+    public void JsonCommentScanRespectsTheEndOfTheRange(string text, int end, char? expected) =>
+        Assert.Equal(expected, JsonColorizer.NextNonTrivia(new TextDocument(text), 0, allowComments: true, endOffset: end));
+
     [Theory]
     [InlineData("\uFEFFnull\r\n[1, 2]\r\ntrue", "events.JSONL", null)]
     [InlineData("{}\n\n{}", "events.ndjson", 2)]
@@ -271,6 +292,15 @@ public sealed class JsonTextTests
             window.KeyTextInput("}");
             Assert.Equal(json.Insert(existing, "}"), editor.Text);
             editor.Document.UndoStack.Undo();
+
+            var multiCaret = Read<MultiCaretEditing>(tab, "MultiCaret");
+            multiCaret.SelectMatches([new(1, 1), new(offset - 1, offset - 1)]);
+            window.KeyTextInput("{");
+            Assert.Equal(json.Insert(offset - 1, "{").Insert(1, "{"), editor.Text);
+            Assert.Equal(2, MultiCaretEditing.Count(editor.TextArea));
+            editor.Undo();
+            Assert.Equal(json, editor.Text);
+            Assert.Equal(new[] { 1, offset - 1 }, editor.TextArea.Selection.Segments.Select(segment => segment.StartOffset));
 
             const string header = "/* Twitch\nKick\nYouTube */\n";
             typeof(MainWindow).GetMethod("NewTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [header]);
