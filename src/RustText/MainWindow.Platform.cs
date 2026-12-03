@@ -158,7 +158,11 @@ public partial class MainWindow
             PlaceholderText = "Выберите снимок", FontFamily = editor.FontFamily
         };
         var compare = new CheckBox { Content = "Подсветить отличия от текущего текста", IsEnabled = false };
-        var diffLegend = new TextBlock { Text = "Зелёный «+» — только в текущем тексте; красный «−» — только в версии.", IsVisible = false };
+        var diffLegend = new TextBlock
+        {
+            Text = "«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста.",
+            TextWrapping = TextWrapping.Wrap, IsVisible = false
+        };
         var diffPreview = new TextBlock { FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap };
         var diffScroll = new ScrollViewer
         {
@@ -245,16 +249,8 @@ public partial class MainWindow
     private static void RenderVersionDiff(TextBlock target, string currentText, string snapshotText)
     {
         var lines = VersionDiff.Compare(currentText, snapshotText);
-        var inlines = target.Inlines;
-        if (inlines is null)
-        {
-            target.Text = string.Join(Environment.NewLine, lines.Select(line =>
-                (line.Kind == VersionDiffKind.Added ? "+ " : line.Kind == VersionDiffKind.Removed ? "− " : "  ") + line.Text));
-            return;
-        }
-
-        inlines.Clear();
-        foreach (var line in lines)
+        var numberWidth = LineNumbers.Format(lines.Max(line => line.LineNumber ?? 0)).Length;
+        (string Text, IBrush Foreground) FormatLine(VersionDiffLine line)
         {
             var (marker, foreground) = line.Kind switch
             {
@@ -263,7 +259,24 @@ public partial class MainWindow
                 VersionDiffKind.Info => ("· ", FocusTheme.Warning),
                 _ => ("  ", FocusTheme.Muted)
             };
-            inlines.Add(new Run(marker + line.Text) { Foreground = foreground });
+            var text = line.LineNumber is { } number
+                ? $"{marker}{LineNumbers.Format(number).PadLeft(numberWidth)} │ {line.Text}"
+                : marker + line.Text;
+            return (text, foreground);
+        }
+
+        var inlines = target.Inlines;
+        if (inlines is null)
+        {
+            target.Text = string.Join(Environment.NewLine, lines.Select(line => FormatLine(line).Text));
+            return;
+        }
+
+        inlines.Clear();
+        foreach (var line in lines)
+        {
+            var (text, foreground) = FormatLine(line);
+            inlines.Add(new Run(text) { Foreground = foreground });
             inlines.Add(new LineBreak());
         }
     }

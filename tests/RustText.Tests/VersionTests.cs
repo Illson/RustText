@@ -268,7 +268,7 @@ public sealed class VersionTests
         var diff = VersionDiff.Compare(current, snapshot);
 
         var expected = isAdded ? VersionDiffKind.Added : VersionDiffKind.Removed;
-        Assert.Contains(diff, item => item.Kind == expected && item.Text == line);
+        Assert.Contains(new VersionDiffLine(expected, line, 2), diff);
         var opposite = isAdded ? VersionDiffKind.Removed : VersionDiffKind.Added;
         Assert.Equal(hasOppositeLine, diff.Any(item => item.Kind == opposite));
     }
@@ -305,10 +305,10 @@ public sealed class VersionTests
 
         var diff = VersionDiff.Compare(current, snapshot);
 
-        Assert.Equal(new[] { "new first", "inserted", "new middle", "new last" },
-            diff.Where(line => line.Kind == VersionDiffKind.Added).Select(line => line.Text));
-        Assert.Equal(new[] { "old first", "old middle", "removed", "old last" },
-            diff.Where(line => line.Kind == VersionDiffKind.Removed).Select(line => line.Text));
+        Assert.Equal<(string, int?)>([("new first", 1), ("inserted", 2), ("new middle", 5_003), ("new last", 15_004)],
+            diff.Where(line => line.Kind == VersionDiffKind.Added).Select(line => (line.Text, line.LineNumber)));
+        Assert.Equal<(string, int?)>([("old first", 1), ("old middle", 5_002), ("removed", 10_003), ("old last", 15_004)],
+            diff.Where(line => line.Kind == VersionDiffKind.Removed).Select(line => (line.Text, line.LineNumber)));
         Assert.Equal(3, diff.Count(line => line.Kind == VersionDiffKind.Info));
     }
 
@@ -366,10 +366,12 @@ public sealed class VersionTests
             Assert.Equal(scroll.Extent.Height - scroll.Viewport.Height, scroll.Offset.Y);
 
             var rows = diff.Inlines!.OfType<Run>().Select(run => run.Text!).ToArray();
-            Assert.Equal(changed.Select(index => "+ " + newLines[index]),
+            var numberWidth = LineNumbers.Format(lineCount).Length;
+            Assert.Equal(changed.Select(index => $"+ {LineNumbers.Format(index + 1).PadLeft(numberWidth)} │ {newLines[index]}"),
                 rows.Where(row => row.StartsWith("+ ", StringComparison.Ordinal)));
-            Assert.Equal(changed.Select(index => "− " + oldLines[index]),
+            Assert.Equal(changed.Select(index => $"− {LineNumbers.Format(index + 1).PadLeft(numberWidth)} │ {oldLines[index]}"),
                 rows.Where(row => row.StartsWith("− ", StringComparison.Ordinal)));
+            Assert.Contains($"  {LineNumbers.Format(lineCount)} │ {oldLines[^1]}", rows);
             Assert.Equal(5, rows.Count(row => row.Contains("неизменённых строк скрыто", StringComparison.Ordinal)));
             Assert.Equal(original, await File.ReadAllTextAsync(path));
             dialog.Close();
@@ -418,8 +420,8 @@ public sealed class VersionTests
             dialog.UpdateLayout();
             var diff = dialog.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text is null && block.Inlines is { Count: > 0 });
             var inlineText = string.Concat(diff.Inlines!.OfType<Run>().Select(run => run.Text));
-            Assert.Contains("+ unsaved C", inlineText, StringComparison.Ordinal);
-            Assert.Contains("− A", inlineText, StringComparison.Ordinal);
+            Assert.Contains("+ 1 │ unsaved C", inlineText, StringComparison.Ordinal);
+            Assert.Contains("− 1 │ A", inlineText, StringComparison.Ordinal);
             Assert.Equal("unsaved C", editor.Text);
             Assert.Equal("B", await File.ReadAllTextAsync(source));
 

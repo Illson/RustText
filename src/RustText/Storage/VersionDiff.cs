@@ -2,7 +2,7 @@ namespace RustText.Demo;
 
 internal enum VersionDiffKind { Context, Added, Removed, Info }
 
-internal sealed record VersionDiffLine(VersionDiffKind Kind, string Text);
+internal sealed record VersionDiffLine(VersionDiffKind Kind, string Text, int? LineNumber = null);
 
 internal static class VersionDiff
 {
@@ -11,8 +11,7 @@ internal static class VersionDiff
     private const int MaxOutputLines = 2_000;
     private const int MaxLineCharacters = 512;
 
-    // Added means a line exists in the current editor text but not in the saved
-    // snapshot; Removed means it exists in the snapshot but not in current text.
+    // Added and context line numbers refer to the current text; removed line numbers refer to the snapshot.
     internal static IReadOnlyList<VersionDiffLine> Compare(string currentText, string snapshotText)
     {
         ArgumentNullException.ThrowIfNull(currentText);
@@ -40,11 +39,11 @@ internal static class VersionDiff
             AddCommonContext(output, current, 0, prefix);
             if (currentLength == 0)
             {
-                for (var index = prefix; index < prefix + snapshotLength; index++) Add(output, VersionDiffKind.Removed, snapshot[index]);
+                for (var index = prefix; index < prefix + snapshotLength; index++) AddLine(output, VersionDiffKind.Removed, snapshot, index);
             }
             else if (snapshotLength == 0)
             {
-                for (var index = prefix; index < prefix + currentLength; index++) Add(output, VersionDiffKind.Added, current[index]);
+                for (var index = prefix; index < prefix + currentLength; index++) AddLine(output, VersionDiffKind.Added, current, index);
             }
             else if ((long)currentLength * snapshotLength <= MaxMatrixCells)
             {
@@ -53,8 +52,8 @@ internal static class VersionDiff
             else if (!TryAppendSparseDiff(current, snapshot, prefix, currentLength, snapshotLength, output))
             {
                 Add(output, VersionDiffKind.Info, "Превышен лимит построчного сравнения. Изменения показаны одним блоком.");
-                for (var index = prefix; index < prefix + snapshotLength; index++) Add(output, VersionDiffKind.Removed, snapshot[index]);
-                for (var index = prefix; index < prefix + currentLength; index++) Add(output, VersionDiffKind.Added, current[index]);
+                for (var index = prefix; index < prefix + snapshotLength; index++) AddLine(output, VersionDiffKind.Removed, snapshot, index);
+                for (var index = prefix; index < prefix + currentLength; index++) AddLine(output, VersionDiffKind.Added, current, index);
             }
             AddCommonContext(output, current, current.Length - suffix, suffix);
         }
@@ -71,13 +70,13 @@ internal static class VersionDiff
         const int contextCount = 3;
         if (count <= contextCount * 2)
         {
-            for (var index = start; index < start + count; index++) Add(output, VersionDiffKind.Context, lines[index]);
+            for (var index = start; index < start + count; index++) AddLine(output, VersionDiffKind.Context, lines, index);
             return;
         }
 
-        for (var index = start; index < start + contextCount; index++) Add(output, VersionDiffKind.Context, lines[index]);
+        for (var index = start; index < start + contextCount; index++) AddLine(output, VersionDiffKind.Context, lines, index);
         Add(output, VersionDiffKind.Info, $"… {count - contextCount * 2:N0} неизменённых строк скрыто …");
-        for (var index = start + count - contextCount; index < start + count; index++) Add(output, VersionDiffKind.Context, lines[index]);
+        for (var index = start + count - contextCount; index < start + count; index++) AddLine(output, VersionDiffKind.Context, lines, index);
     }
 
     private static void AppendLcsDiff(string[] current, string[] snapshot, int start, int currentLength, int snapshotLength, List<VersionDiffLine> output)
@@ -111,15 +110,15 @@ internal static class VersionDiff
             }
             else if (lcs[currentIndex + 1, snapshotIndex] >= lcs[currentIndex, snapshotIndex + 1])
             {
-                Add(output, VersionDiffKind.Added, current[start + currentIndex++]);
+                AddLine(output, VersionDiffKind.Added, current, start + currentIndex++);
             }
             else
             {
-                Add(output, VersionDiffKind.Removed, snapshot[start + snapshotIndex++]);
+                AddLine(output, VersionDiffKind.Removed, snapshot, start + snapshotIndex++);
             }
         }
-        while (currentIndex < currentLength) Add(output, VersionDiffKind.Added, current[start + currentIndex++]);
-        while (snapshotIndex < snapshotLength) Add(output, VersionDiffKind.Removed, snapshot[start + snapshotIndex++]);
+        while (currentIndex < currentLength) AddLine(output, VersionDiffKind.Added, current, start + currentIndex++);
+        while (snapshotIndex < snapshotLength) AddLine(output, VersionDiffKind.Removed, snapshot, start + snapshotIndex++);
     }
 
     private static bool TryAppendSparseDiff(string[] current, string[] snapshot, int start,
@@ -186,20 +185,23 @@ internal static class VersionDiff
         {
             AddCommonContext(output, current, start + contextStart, edit.CurrentIndex - contextStart);
             if (edit.Removed)
-                Add(output, VersionDiffKind.Removed, snapshot[start + edit.SnapshotIndex]);
+                AddLine(output, VersionDiffKind.Removed, snapshot, start + edit.SnapshotIndex);
             else
-                Add(output, VersionDiffKind.Added, current[start + edit.CurrentIndex]);
+                AddLine(output, VersionDiffKind.Added, current, start + edit.CurrentIndex);
             contextStart = edit.CurrentIndex + (edit.Removed ? 0 : 1);
         }
         AddCommonContext(output, current, start + contextStart, currentLength - contextStart);
     }
 
-    private static void Add(List<VersionDiffLine> output, VersionDiffKind kind, string text)
+    private static void AddLine(List<VersionDiffLine> output, VersionDiffKind kind, string[] source, int index) =>
+        Add(output, kind, source[index], index + 1);
+
+    private static void Add(List<VersionDiffLine> output, VersionDiffKind kind, string text, int? lineNumber = null)
     {
         if (output.Count < MaxOutputLines + 1)
         {
             if (text.Length > MaxLineCharacters) text = string.Concat(text.AsSpan(0, MaxLineCharacters - 1), "…");
-            output.Add(new(kind, text));
+            output.Add(new(kind, text, lineNumber));
         }
     }
 }
