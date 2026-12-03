@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -158,19 +159,28 @@ public partial class MainWindow
         };
         var compare = new CheckBox { Content = "Подсветить отличия от текущего текста", IsEnabled = false };
         var diffLegend = new TextBlock { Text = "Зелёный «+» — только в текущем тексте; красный «−» — только в версии.", IsVisible = false };
-        var diffPreview = new TextBlock { MinHeight = 220, MaxHeight = 360, FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var diffPreview = new TextBlock { FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap };
+        var diffScroll = new ScrollViewer
+        {
+            Content = diffPreview, MinHeight = 220, MaxHeight = 360, Focusable = true, IsVisible = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
         string? displayedDiffText = null;
         void RefreshVersionPreview()
         {
             var showDiff = compare.IsChecked == true && displayedDiffText is not null;
             preview.IsVisible = !showDiff;
             diffLegend.IsVisible = showDiff;
-            diffPreview.IsVisible = showDiff;
-            if (showDiff) RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+            diffScroll.IsVisible = showDiff;
+            if (showDiff)
+            {
+                RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+                diffScroll.ScrollToHome();
+            }
         }
         compare.IsCheckedChanged += (_, _) => RefreshVersionPreview();
         var body = DialogPanel(new TextBlock { Text = path, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
-            list, compare, diffLegend, preview, diffPreview);
+            list, compare, diffLegend, preview, diffScroll);
         var dialog = Dialog("Версии файла", body, 760);
         var restoreButton = Button("Восстановить в редакторе", () => Run(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
