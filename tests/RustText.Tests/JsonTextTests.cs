@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
@@ -146,6 +147,43 @@ public sealed class JsonTextTests
                 window.Close();
                 await HeadlessTests.WaitForAsync(() => !window.IsVisible);
             }
+        }
+    });
+
+    [Fact]
+    public Task LongAndDenseJsonLinesOpenWithoutTokenColorsAndKeepCommentState() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "long-line.json");
+        var denseValues = string.Concat(Enumerable.Repeat("1,", 300)) + "2";
+        var longValue = new string('x', 8192);
+        var json = "{\n  \"dense\": [" + denseValues + "],\n  \"long\": \"" + longValue
+            + "\", /*\n  \"comment\": 0\n  */ \"name\": \"значение\"\n}";
+        await File.WriteAllTextAsync(path, json);
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Read<bool>(window, "_restoreFinished"));
+            var tab = ((IDictionary)Read<object>(window, "_tabs")).Values.Cast<object>().Single();
+            var editor = Read<TextEditor>(tab, "Editor");
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => view.VisualLinesValid && view.VisualLines.Count > 0);
+
+            IEnumerable<Color> ForegroundColors(int lineNumber) =>
+                view.GetOrConstructVisualLine(editor.Document.GetLineByNumber(lineNumber)).Elements
+                    .Select(element => Assert.IsAssignableFrom<ISolidColorBrush>(element.TextRunProperties.ForegroundBrush).Color);
+
+            Assert.False(editor.IsReadOnly);
+            Assert.Equal(json, editor.Text);
+            Assert.Equal(FocusTheme.Text.Color, Assert.Single(ForegroundColors(2).Distinct()));
+            Assert.Equal(FocusTheme.Text.Color, Assert.Single(ForegroundColors(3).Distinct()));
+            Assert.Contains(FocusTheme.Muted.Color, ForegroundColors(4));
+            Assert.Contains(FocusTheme.JsonKey.Color, ForegroundColors(5));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
         }
     });
 
