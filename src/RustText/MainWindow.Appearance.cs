@@ -24,6 +24,7 @@ public partial class MainWindow
     [
         ("default", "Стандартный", null),
         ("monocraft", "Monocraft", new FontFamily(FontAssets + "#Monocraft")),
+        ("jetbrains_mono", "JetBrains Mono", new FontFamily(FontAssets + "#JetBrains Mono")),
         ("monospace", "Monospace", new FontFamily("Lucida Console, Consolas, monospace"))
     ];
 
@@ -71,7 +72,8 @@ public partial class MainWindow
             _fontMenu.Items.Add(item);
         }
         _fontMenu.Items.Add(new Separator());
-        _fontMenu.Items.Add(Command("Лицензия Monocraft…", () => Run(ShowMonocraftLicenseAsync)));
+        _fontMenu.Items.Add(FontLicenseCommand("Monocraft", "Monocraft-OFL.txt"));
+        _fontMenu.Items.Add(FontLicenseCommand("JetBrains Mono", "JetBrainsMono-OFL.txt"));
         _themeMenu.Items.Add(_fontMenu);
         _smoothCaretMenu = new MenuItem { Header = "Плавный курсор", ToggleType = MenuItemToggleType.CheckBox };
         _themeMenu.Items.Add(_smoothCaretMenu);
@@ -88,11 +90,15 @@ public partial class MainWindow
         return _themeMenu;
     }
 
-    private Task ShowMonocraftLicenseAsync()
+    private MenuItem FontLicenseCommand(string name, string fileName)
     {
-        using var license = new StreamReader(AssetLoader.Open(new Uri(FontAssets + "/Monocraft-OFL.txt")));
-        var text = new SelectableTextBlock { Text = license.ReadToEnd(), TextWrapping = TextWrapping.Wrap };
-        return Dialog("Лицензия Monocraft", DialogPanel(text), 640).ShowDialog(this);
+        var title = $"Лицензия {name}";
+        return Command(title + "…", () => Run(() =>
+        {
+            using var license = new StreamReader(AssetLoader.Open(new Uri($"{FontAssets}/{fileName}")));
+            var text = new SelectableTextBlock { Text = license.ReadToEnd(), TextWrapping = TextWrapping.Wrap };
+            return Dialog(title, DialogPanel(text), 640).ShowDialog(this);
+        }));
     }
 
     private void RefreshFontMenu()

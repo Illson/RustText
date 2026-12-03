@@ -124,8 +124,10 @@ public sealed class ThemeMenuTests
         finally { await CloseAsync(reopened); }
     });
 
-    [Fact]
-    public Task FontSelectionUpdatesOpenTabsAndPersistsAcrossRestarts() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData("Monocraft", "monocraft")]
+    [InlineData("JetBrains Mono", "jetbrains_mono")]
+    public Task FontSelectionUpdatesOpenTabsAndPersistsAcrossRestarts(string name, string key) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
         await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"editor_font\":\"unknown\"}");
@@ -156,10 +158,10 @@ public sealed class ThemeMenuTests
             Assert.Equal(FocusTheme.DefaultLogFont, logText.FontFamily);
             editor.Select(0, 4);
 
-            await SelectFontAsync(first, "Monocraft");
-            Assert.Equal("monocraft", (await storage.LoadSettingsAsync()).EditorFont);
-            Assert.Equal("Monocraft", CheckedFont(second).Header);
-            Assert.Equal("Monocraft", new Typeface(editor.FontFamily).GlyphTypeface.FamilyName);
+            await SelectFontAsync(first, name);
+            Assert.Equal(key, (await storage.LoadSettingsAsync()).EditorFont);
+            Assert.Equal(name, CheckedFont(second).Header);
+            Assert.Equal(name, new Typeface(editor.FontFamily).GlyphTypeface.FamilyName);
             Assert.Equal(editor.FontFamily, margin.GetValue(TextBlock.FontFamilyProperty));
             Assert.Equal(editor.FontFamily, logText.FontFamily);
             Assert.Equal(editor.FontFamily, filteredText.FontFamily);
@@ -174,10 +176,10 @@ public sealed class ThemeMenuTests
         var reopened = await ShowWindowAsync();
         try
         {
-            Assert.Equal("Monocraft", CheckedFont(reopened).Header);
+            Assert.Equal(name, CheckedFont(reopened).Header);
             typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(reopened, ["Новое"]);
             var editor = Assert.Single(reopened.GetVisualDescendants().OfType<TextEditor>());
-            Assert.Equal("Monocraft", new Typeface(editor.FontFamily).GlyphTypeface.FamilyName);
+            Assert.Equal(name, new Typeface(editor.FontFamily).GlyphTypeface.FamilyName);
             await SelectFontAsync(reopened, "Monospace");
             Assert.Equal("Lucida Console", editor.FontFamily.Name);
             await SelectFontAsync(reopened, "Стандартный");
