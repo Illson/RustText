@@ -165,34 +165,38 @@ public static class DocumentFiles
             cancellationToken.ThrowIfCancellationRequested();
             var stamp = new FileStamp(bytes.LongLength, File.GetLastWriteTimeUtc(temporary),
                 Convert.ToHexString(SHA256.HashData(bytes)));
-            cancellationToken.ThrowIfCancellationRequested();
-            if (expectedStamp is null)
-            {
-                File.Move(temporary, fullPath, overwrite: false);
-            }
-            else
-            {
-                using var publishLock = AcquireSaveLock(fullPath);
-                await using var guard = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                    1, FileOptions.Asynchronous | FileOptions.RandomAccess);
-                var current = await FileStamp.CaptureAsync(guard, cancellationToken).ConfigureAwait(false);
-                if (current != expectedStamp)
-                    throw new IOException("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения.");
-                cancellationToken.ThrowIfCancellationRequested();
-                PublishReplacement(temporary, fullPath, backup =>
-                {
-                    using var replaced = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                        64 * 1024, FileOptions.SequentialScan);
-                    return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc
-                        && Convert.ToHexString(SHA256.HashData(replaced)) == current.Sha256;
-                }, ignoreMetadataErrors: true);
-            }
+            await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken).ConfigureAwait(false);
             return stamp;
         }
         finally
         {
             try { File.Delete(temporary); } catch (FileNotFoundException) { }
         }
+    }
+
+    internal static async Task CommitStagedSaveAsync(string staged, string target, FileStamp? expectedStamp, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (expectedStamp is null)
+        {
+            File.Move(staged, target, overwrite: false);
+            return;
+        }
+
+        using var publishLock = AcquireSaveLock(target);
+        await using var guard = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        var current = await FileStamp.CaptureAsync(guard, token).ConfigureAwait(false);
+        if (current != expectedStamp)
+            throw new IOException("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения.");
+        token.ThrowIfCancellationRequested();
+        PublishReplacement(staged, target, backup =>
+        {
+            using var replaced = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                64 * 1024, FileOptions.SequentialScan);
+            return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc
+                && Convert.ToHexString(SHA256.HashData(replaced)) == current.Sha256;
+        }, ignoreMetadataErrors: true);
     }
 
     internal static void PublishReplacement(string staged, string target, Func<string, bool> matchesExpected, bool ignoreMetadataErrors = false)

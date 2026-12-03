@@ -225,6 +225,78 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
+    [InlineData("Генератор строк…", "Генератор строк")]
+    [InlineData("Сравнить списки…", "Сравнение списков")]
+    public Task DataToolKeepsTheEditorUsableAndReopensWithItsInput(string command, string title) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var item = FormattingCommand(window, command);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var tool = Assert.Single(window.OwnedWindows);
+            Assert.Equal(title, tool.Title);
+            Assert.False(tool.IsDialog);
+            tool.UpdateLayout();
+            var input = tool.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn && !box.IsReadOnly);
+            input.Text = "введено в инструмент";
+
+            window.Activate();
+            Press(window, Key.N, RawInputModifiers.Control, PhysicalKey.N);
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.Focus());
+            window.KeyTextInput("правка в редакторе");
+            Assert.Equal("правка в редакторе", editor.Text);
+            editor.SelectAll();
+            ApplicationCommands.Copy.Execute(null, editor.TextArea);
+            Assert.Equal(editor.Text, await window.Clipboard!.TryGetTextAsync());
+
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Same(tool, Assert.Single(window.OwnedWindows));
+            Assert.Equal("введено в инструмент", input.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ComparingListsBlocksCompetingRunsAndResultActions() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            FormattingCommand(window, "Сравнить списки…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var tool = Assert.Single(window.OwnedWindows);
+            tool.UpdateLayout();
+            var controls = tool.GetVisualDescendants().ToArray();
+            var fields = controls.OfType<TextBox>().Where(box => box.AcceptsReturn && !box.IsReadOnly).ToArray();
+            var results = controls.OfType<TabControl>().Single();
+            var common = Assert.IsType<TextBox>(Assert.IsType<TabItem>(results.Items[0]).Content);
+            var compare = ToolButton("Сравнить");
+            var copy = ToolButton("Скопировать результат");
+            var open = ToolButton("Открыть во вкладке");
+            var actionsBlocked = false;
+            compare.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == InputElement.IsEnabledProperty && !compare.IsEnabled)
+                    actionsBlocked = !copy.IsEnabled && !open.IsEnabled;
+            };
+
+            fields[0].Text = "shared\nshared\nleft";
+            fields[1].Text = "right\nshared";
+            Click(compare);
+            await HeadlessTests.WaitForAsync(() => common.Text == "shared" && compare.IsEnabled);
+
+            Assert.True(actionsBlocked);
+            Assert.True(copy.IsEnabled && open.IsEnabled);
+            Click(open);
+            Assert.Equal("shared", Read<TextEditor>(ActiveTab(window), "Editor").Text);
+
+            Button ToolButton(string label) => controls.OfType<Button>().Single(button => Equals(button.Content, label));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task ShuffleLinesMenuPreservesTheLineScopeAndFileEndings(bool useSelection) => HeadlessTests.RunAsync(async profile =>
