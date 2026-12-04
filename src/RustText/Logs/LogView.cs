@@ -411,7 +411,6 @@ internal sealed partial class LogView : UserControl, IDisposable
             editor.FontFamily = font;
             editor.FontSize = size;
         }
-        _pageLineNumbers?.SetValue(TextBlock.FontSizeProperty, size);
         _logText.FontFamily = _filteredLogText.FontFamily = _lineGutterText.FontFamily = font;
         _logText.FontSize = _filteredLogText.FontSize = _lineGutterText.FontSize = size;
         RefreshLineCount();
