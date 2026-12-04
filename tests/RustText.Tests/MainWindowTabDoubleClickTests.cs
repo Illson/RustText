@@ -5,7 +5,9 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaEdit;
 using RustText.Demo;
 using Xunit;
 
@@ -189,7 +191,7 @@ public sealed class MainWindowTabDoubleClickTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task MiddleClickOnTabClosesItAndLeavesTheOtherTabSelected(bool closeSelectedTab) =>
+    public Task MiddleClickOnTabClosesItAndLetsYouTypeInTheRemainingTab(bool closeSelectedTab) =>
         HeadlessTests.RunAsync(async _ =>
         {
             var window = new MainWindow([]) { Width = 1100, Height = 760 };
@@ -216,10 +218,18 @@ public sealed class MainWindowTabDoubleClickTests
                 Assert.Equal(2, TabCount(window));
                 Assert.Same(items[1], tabs.SelectedItem);
 
+                var activeEditor = Assert.Single(Assert.IsType<Grid>(items[1].Content).Children.OfType<TextEditor>());
+                var remainingEditor = Assert.Single(Assert.IsType<Grid>(remaining.Content).Children.OfType<TextEditor>());
+                Assert.True(activeEditor.TextArea.Focus());
+                remainingEditor.CaretOffset = 3;
+
                 MiddleClick(targetPoint);
                 await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
                 Assert.Same(remaining, Assert.Single(tabs.Items));
                 Assert.Same(remaining, tabs.SelectedItem);
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                window.KeyTextInput("Z");
+                Assert.Equal(closeSelectedTab ? "firZst tab" : "secZond tab", remainingEditor.Text);
 
                 void MiddleClick(Point point)
                 {

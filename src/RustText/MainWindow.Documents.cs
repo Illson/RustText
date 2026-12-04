@@ -1122,6 +1122,8 @@ public partial class MainWindow
 
         tab.Closing = true;
         var editor = tab.Editor;
+        var focusNeighbor = editor?.TextArea.IsKeyboardFocusWithin == true && ReferenceEquals(tab, ActiveTab)
+            ? CaptureEditorFocusRequest() : null;
         var editorWasEnabled = editor?.IsEnabled == true;
         if (editor is not null) editor.IsEnabled = false;
         try
@@ -1163,6 +1165,7 @@ public partial class MainWindow
             var recentWarning = await RecordRecentAsync(tab);
 
             var tabs = tab.Group.Tabs;
+            var wasActive = ReferenceEquals(tab, ActiveTab);
             if (ReferenceEquals(tabs.SelectedItem, tab.Item) && tabs.Items.Count > 1)
             {
                 var index = tabs.SelectedIndex;
@@ -1170,6 +1173,7 @@ public partial class MainWindow
             }
 
             RemoveTab(tab);
+            if (wasActive && ActiveTab is { } next) focusNeighbor?.Invoke(next);
             if (_tabs.Count == 0)
             {
                 await ShowHomeAsync();
