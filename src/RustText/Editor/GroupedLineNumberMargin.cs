@@ -5,6 +5,7 @@ using Avalonia.Media.TextFormatting;
 using AvaloniaEdit;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
+using AvaloniaEdit.Utils;
 
 namespace RustText.Demo.Editor;
 
@@ -92,15 +93,19 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
 
     private void UpdateLabelStyle()
     {
+        // The text view can lay out its lines before the gutter is measured again.
+        var source = (Control?)TextView ?? this;
+        var typeface = source.CreateTypeface();
+        var size = source.GetValue(TextBlock.FontSizeProperty);
         var brush = GetValue(TextBlock.ForegroundProperty);
-        if (_labelTypeface == Typeface && _labelSize == EmSize && ReferenceEquals(_labelBrush, brush)) return;
+        if (_labelTypeface == typeface && _labelSize == size && ReferenceEquals(_labelBrush, brush)) return;
         ClearLabels();
-        (_labelTypeface, _labelSize, _labelBrush) = (Typeface, EmSize, brush);
+        (_labelTypeface, _labelSize, _labelBrush) = (typeface, size, brush);
     }
 
     private void UpdateMinimumWidth()
     {
-        if (TextView is null || EmSize <= 0) return;
+        if (TextView is null) return;
         var minimumWidth = _defaultMinWidth;
         if (FirstLineNumber is > 1)
         {
