@@ -47,8 +47,8 @@ public sealed class WorkspaceTabsScrollTests
             await HeadlessTests.WaitForAsync(() => viewport.ScrollBarMaximum.Y > 0 && lastTab.Bounds.Height > 0);
             Assert.Equal(oneRowHeight * maxRows, viewport.Viewport.Height, precision: 3);
             Assert.Equal(0, viewport.ScrollBarMaximum.X);
-            Assert.Single(viewport.GetVisualDescendants().OfType<ScrollBar>(),
-                bar => bar.IsVisible && bar.Orientation == Orientation.Vertical);
+            if (maxRows == 1) Assert.Empty(VisibleVerticalScrollBars(viewport));
+            else Assert.Single(VisibleVerticalScrollBars(viewport));
             Assert.DoesNotContain(viewport.GetVisualDescendants().OfType<ScrollBar>(),
                 bar => bar.IsVisible && bar.Orientation == Orientation.Horizontal);
 
@@ -87,7 +87,22 @@ public sealed class WorkspaceTabsScrollTests
             Assert.True(viewport.Offset.Y > 0);
             Assert.Same(lastTab, tabs.SelectedItem);
 
-            if (maxRows > 1)
+            if (maxRows == 1)
+            {
+                tabs.MaxTabRows = 2;
+                await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == 2 * oneRowHeight
+                    && IsInViewport(lastTab, viewport));
+                Assert.True(viewport.ScrollBarMaximum.Y > 0);
+                Assert.Single(VisibleVerticalScrollBars(viewport));
+
+                tabs.MaxTabRows = 1;
+                await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == oneRowHeight
+                    && IsInViewport(lastTab, viewport));
+                Assert.True(viewport.ScrollBarMaximum.Y > 0);
+                Assert.Empty(VisibleVerticalScrollBars(viewport));
+                Assert.Same(lastTab, tabs.SelectedItem);
+            }
+            else
             {
                 Assert.True(actions.Focus());
                 await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == 0 && CenterInWindow(actions, window) == actionsBeforeScroll);
@@ -205,6 +220,10 @@ public sealed class WorkspaceTabsScrollTests
         tabs.Items.Add(item);
         return item;
     }
+
+    private static IEnumerable<ScrollBar> VisibleVerticalScrollBars(ScrollViewer viewport) =>
+        viewport.GetVisualDescendants().OfType<ScrollBar>()
+            .Where(bar => bar.IsVisible && bar.Orientation == Orientation.Vertical);
 
     private static Point CenterInWindow(Control control, Window window) =>
         control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;

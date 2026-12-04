@@ -62,7 +62,9 @@ internal sealed class WorkspaceTabs : TabControl
             var rowsThatFit = Math.Max(1, Math.Floor((availableSize.Height - MinimumContentHeight) / HeaderRowHeight));
             var rows = MaxTabRows == 0 ? rowsThatFit : Math.Min(MaxTabRows, rowsThatFit);
             viewport.MaxHeight = rows * HeaderRowHeight;
-            if (_headerLayout is { } layout) layout.KeepActionsFixed = rows == 1;
+            var singleRow = rows == 1;
+            viewport.VerticalScrollBarVisibility = singleRow ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+            if (_headerLayout is { } layout) layout.KeepActionsFixed = singleRow;
         }
         return base.MeasureOverride(availableSize);
     }
