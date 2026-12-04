@@ -1,5 +1,24 @@
 # Проверки RustText
 
+## 30.11.2026 — исследование оптимизаций
+
+[Матрица #143 и #153–#164](performance-runs/2026-11-30-optimization-matrix.md)
+связывает каждую гипотезу с функциональными проверками, Native AOT наблюдениями
+и оставшимися критериями. Исследование ведётся на базе 2.8.6 `99cf1dd`;
+новых timing-порогов CI и миграции пользовательских данных нет.
+
+Windows CI на `b87051e`: все 772 регрессии, обычный standalone Native AOT
+и захват классической консоли прошли. После интеграции локально повторены 33 целевых
+проверки NativePayloadBootstrap/OpenedFileText/MainWindow и выполнена сборка Ideas без
+предупреждений. Исходный локальный полный baseline имел 3 отказа HKCU
+FileAssociationsTests; это ограничение sandbox не скрывается статусом CI.
+
+Лабораторные проверки включают 1134 I/O, 1019 snapshot search, 2062 SIMD boundary,
+38121 buffer и 40 directory checks, Unicode geometry/pixels и реальные прикладные счётчики.
+Две серии startup дали 120 успешных model+rastermarker/Undo/source/close gates;
+это не glyph timestamp или physical GPU presentation. Все данные и оговорки
+сохранены в отдельных отчётах; ни одна из этих проверок не закрывает #143 сама.
+
 ## Нормализация упорядоченных курсоров
 
 `MultiCaretNormalizationTests` сверяет правила объединения, направление, primary,

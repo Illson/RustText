@@ -1,0 +1,118 @@
+{
+  "status": "complete",
+  "startedUtc": "2026-11-30T14:37:26.3948230Z",
+  "probeCommit": "289ed890180aac571bf0a4f18ea93927bd337bef",
+  "baseCommit": "6c304f3a10b5ee5bd6f157b92b97f970a57030b9",
+  "os": "Microsoft Windows 10.0.22621",
+  "processor": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+  "logicalProcessors": 16,
+  "availablePhysicalBytesEstimate": 26764773336,
+  "totalAvailableMemoryBytes": 68627623936,
+  "memoryEstimateNote": "GC memory-load sample after forced collection; Win32_OperatingSystem CIM access denied",
+  "sdk": "11.0.100",
+  "runtime": ".NET11.0.0",
+  "avalonia": "12.1.6",
+  "avaloniaEdit": "12.0.0",
+  "dpi": 96,
+  "font": "Consolas14",
+  "gcNote": "standalone harness; product GC knobs not inherited",
+  "sources": [
+    {
+      "path": "tools/Performance/Ideas/ShapingWrapExperiments.cs",
+      "sha256": "44E92D6BA826C104CE6342A85F137A141AEF74AEEF5FDE8FB26380FA9A6EB638"
+    },
+    {
+      "path": "tools/Performance/Ideas/Platform.cs",
+      "sha256": "BDC34290035734634BC6842B7ABCE934CA080415F88A98502A0F8B2E5F6F3D0F"
+    },
+    {
+      "path": "tools/Performance/ShapingWrapProbe/Program.cs",
+      "sha256": "7B102AD37E27614F394665BB4EF57A80059D1D1C0BA074EF614965D84AFBA6D1"
+    },
+    {
+      "path": "tools/Performance/ShapingWrapProbe/ShapingWrapProbe.csproj",
+      "sha256": "AF6034D2E367242D1D91EE449122530573B61D066A4579751A7961155E2E549C"
+    },
+    {
+      "path": "tools/Performance/ShapingWrapProbe/Measure.ps1",
+      "sha256": "672532619799E3AF205163CB3CD35203EC3279AF36B2FE4443A26AD3A4C784F2"
+    },
+    {
+      "path": "tools/Performance/ShapingWrapProbe/Instrument/Program.cs",
+      "sha256": "BCD4959E96FD339D04D5DF9DA13C1D5C5725058103CA37C56B882FD03524B924"
+    },
+    {
+      "path": "tools/Performance/ShapingWrapProbe/Instrument/Instrument.csproj",
+      "sha256": "E0D2243EFC198B5E60FAF2ECBDDA57EE7D2A2652FC70DB7F32A8B678637AD436"
+    },
+    {
+      "path": "src/RustText/RustText.csproj",
+      "sha256": "FE717F58BC52A59EB26B7DF56E74B16C76A2FBA9765265B34811833912DCF2CE"
+    },
+    {
+      "path": "global.json",
+      "sha256": "FCED88BEB35DF214761681FFD3F6204B5328D5F1F535A6FC08CB5BF48C88AF56"
+    }
+  ],
+  "binaries": [
+    {
+      "kind": "plain-aot",
+      "bytes": 52108288,
+      "sha256": "DF93FBE1109C91AA70B13F4EFAC9E56D4E5CEEF1939E432017EC06609F5EB64B",
+      "pe": "AMD64; CLR header absent; previously verified"
+    },
+    {
+      "kind": "trace-aot",
+      "bytes": 52111360,
+      "sha256": "A536C450D94E05EA0AFA7CAD72C5F77602458CA4C5A360F537F89A969E5042A5",
+      "pe": "AMD64; CLR header absent; previously verified"
+    }
+  ],
+  "series": [
+    {
+      "name": "a",
+      "finishedUtc": "2026-11-30T14:39:08.5055502Z",
+      "sha256": "5AF616D4A2D7421F6DB793D99F037827FE8BAA5CAD96DB68C93A2A4182D4852F"
+    },
+    {
+      "name": "b",
+      "finishedUtc": "2026-11-30T14:40:49.4551264Z",
+      "sha256": "582375AD306986CFC44A66863DF0FE10747959A0C5AE861C458B259F7220E1F9"
+    },
+    {
+      "name": "trace",
+      "finishedUtc": "2026-11-30T14:42:26.6727280Z",
+      "sha256": "E7F8E041010B868E8B8760939B69EE8A669B895FA1A889FB2930FCD95FAA30CF"
+    }
+  ],
+  "originalAvaloniaBaseSha256": "19139C40AD9674BC74B1A6513726452C619722093267A8FCAAAC456852F10FA9",
+  "instrumentedAvaloniaBaseSha256": "C790733F264DCF0C41ADB1A0028833E449A6FA7F8E39D91C82A03444A1040810",
+  "ilcRuntimeKnobs": [
+    "--runtimeknob:Microsoft.Extensions.DependencyInjection.VerifyOpenGenericServiceTrimmability=true",
+    "--runtimeknob:System.ComponentModel.DefaultValueAttribute.IsSupported=false",
+    "--runtimeknob:System.ComponentModel.Design.IDesignerHost.IsSupported=false",
+    "--runtimeknob:System.ComponentModel.TypeConverter.EnableUnsafeBinaryFormatterInDesigntimeLicenseContextSerialization=false",
+    "--runtimeknob:System.ComponentModel.TypeDescriptor.IsComObjectDescriptorSupported=false",
+    "--runtimeknob:System.Data.DataSet.XmlSerializationIsSupported=false",
+    "--runtimeknob:System.Diagnostics.Tracing.EventSource.IsSupported=false",
+    "--runtimeknob:System.Linq.Enumerable.IsSizeOptimized=true",
+    "--runtimeknob:System.Net.SocketsHttpHandler.Http3Support=false",
+    "--runtimeknob:System.Reflection.Metadata.MetadataUpdater.IsSupported=false",
+    "--runtimeknob:System.Resources.ResourceManager.AllowCustomResourceTypes=false",
+    "--runtimeknob:System.Resources.UseSystemResourceKeys=false",
+    "--runtimeknob:System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported=false",
+    "--runtimeknob:System.Runtime.InteropServices.BuiltInComInterop.IsSupported=false",
+    "--runtimeknob:System.Runtime.InteropServices.EnableConsumingManagedCodeFromNativeHosting=false",
+    "--runtimeknob:System.Runtime.InteropServices.EnableCppCLIHostActivation=false",
+    "--runtimeknob:System.Runtime.InteropServices.Marshalling.EnableGeneratedComInterfaceComImportInterop=false",
+    "--runtimeknob:System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization=false",
+    "--runtimeknob:System.StartupHookProvider.IsSupported=false",
+    "--runtimeknob:System.Text.Encoding.EnableUnsafeUTF7Encoding=false",
+    "--runtimeknob:System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault=false",
+    "--runtimeknob:System.Threading.Thread.EnableAutoreleasePool=false",
+    "--runtimeknob:System.Threading.ThreadPool.UseWindowsThreadPool=true",
+    "--runtimeknob:System.Linq.Expressions.CanEmitObjectArrayDelegate=false",
+    "--runtimeknob:RUNTIME_IDENTIFIER=win-x64"
+  ],
+  "finishedUtc": "2026-11-30T14:42:26.6757205Z"
+}

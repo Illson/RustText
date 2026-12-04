@@ -1,0 +1,55 @@
+using AvaloniaEdit;
+using RustText.Demo.Editor;
+
+namespace RustText.Demo
+{
+    internal static class AppProbeCounters
+    {
+        internal static Action<string>? Observer;
+        internal static void Hit(string name) => Observer?.Invoke(name);
+    }
+
+    public partial class MainWindow
+    {
+        internal bool LabRestoreFinished => _restoreFinished;
+        internal TextEditor LabEditor => ActiveTab?.Editor ?? throw new InvalidOperationException("No active editor");
+        internal MultiCaretEditing LabMulti => ActiveTab?.MultiCaret ?? throw new InvalidOperationException("No multicaret");
+        internal long LabRevision => ActiveTab?.Revision ?? -1;
+        internal long LabActiveId => ActiveTab?.Id ?? -1;
+        internal bool LabJsonError => ActiveTab?.JsonError is not null;
+        internal bool LabJsonErrorFor(long id) => _tabs[id].JsonError is not null;
+        internal bool LabPending => _searchDebounce.IsEnabled || _searchCancellation is not null || _tabs.Values.Any(t => t.JsonCancellation is not null || t.JsonFolding?.LabPending == true);
+        internal (int Tabs, int Editors, int Deferred, int Busy) LabState =>
+            (_tabs.Count, _tabs.Values.Count(t => t.Editor is not null), _tabs.Values.Count(t => t.Deferred is not null),
+             _tabs.Values.Count(t => t.Loading || t.CheckingSession));
+        internal int LabSearchRows => _searchResults.Items.Count;
+        internal string? LabSearchStatus => _searchStatus.Text;
+        internal void LabStopTimers() { _checkpoint.Stop(); _idleUnloadTimer?.Stop(); }
+        internal void LabOpenSearch(string text) { OpenSearchPanel(); _searchInput.Text = text; }
+        internal Task LabFindAsync() => FindMatchesAsync();
+        internal void LabSelect(long id) { ShowGroups(); Select(_tabs[id]); }
+        internal Task LabSaveAsync() => SaveSessionAsync();
+        internal Task LabHomeAsync() => ShowHomeAsync();
+        internal Task LabThemeAsync(string key) => SelectThemeAsync(key);
+        internal void LabNewTab(string text) => NewTab(text);
+        internal async Task LabMaterializeAllAsync()
+        {
+            foreach (var tab in _tabs.Values.ToArray())
+                if (tab.Deferred is not null) await ActivateDeferredAsync(tab);
+        }
+        internal async Task LabUnloadAsync()
+        {
+            foreach (var tab in _tabs.Values) tab.LastWorked = DateTimeOffset.Now - TimeSpan.FromMinutes(10);
+            await UnloadIdleEditorsAsync();
+        }
+    }
+}
+
+namespace RustText.Demo.Editor
+{
+    internal sealed partial class EditorCaret
+    {
+        internal bool LabTimerEnabled => _timer?.IsEnabled == true;
+        internal bool LabHasCursor => _cursor is not null;
+    }
+}

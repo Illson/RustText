@@ -1,0 +1,136 @@
+renderer-meta	runtime=.NET 11.0.0	dynamicCode=False	backend=headless-skia-offscreen	dpi=96
+renderer-fixture	json-2000	utf16=28001	sha256=514A3283217672B9B1A413604D9FEC101DC389353D51353A223E411D73D85B28
+minimap-pixels	json-2000	initial	different=0	maxDelta=0	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	json-2000	initial	different=994	maxDelta=1	layers=8	rectangles=8
+minimap-position-pixels	json-2000	initial	different=0	maxDelta=0
+minimap-pixels	json-2000	scroll-middle	different=0	maxDelta=0	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	json-2000	scroll-middle	different=994	maxDelta=1	layers=8	rectangles=8
+minimap-position-pixels	json-2000	scroll-middle	different=0	maxDelta=0
+minimap-pixels	json-2000	scroll-end	different=0	maxDelta=0	cacheBuilds=7	fallbacks=0
+minimap-geometry-pixels	json-2000	scroll-end	different=762	maxDelta=1	layers=16	rectangles=472
+minimap-position-pixels	json-2000	scroll-end	different=0	maxDelta=0
+minimap-pixels	json-2000	resize	different=1005	maxDelta=1	cacheBuilds=10	fallbacks=0
+minimap-geometry-pixels	json-2000	resize	different=1309	maxDelta=1	layers=12	rectangles=451
+minimap-position-pixels	json-2000	resize	different=0	maxDelta=0
+minimap-pixels	json-2000	zoom	different=881	maxDelta=1	cacheBuilds=13	fallbacks=0
+minimap-geometry-pixels	json-2000	zoom	different=832	maxDelta=1	layers=10	rectangles=965
+minimap-position-pixels	json-2000	zoom	different=0	maxDelta=0
+minimap-pixels	json-2000	edit	different=868	maxDelta=1	cacheBuilds=16	fallbacks=0
+minimap-geometry-pixels	json-2000	edit	different=826	maxDelta=1	layers=10	rectangles=955
+minimap-position-pixels	json-2000	edit	different=0	maxDelta=0
+minimap-pixels	json-2000	active-last	different=873	maxDelta=1	cacheBuilds=19	fallbacks=0
+minimap-geometry-pixels	json-2000	active-last	different=826	maxDelta=1	layers=10	rectangles=955
+minimap-position-pixels	json-2000	active-last	different=0	maxDelta=0
+minimap-pixels	json-2000	folding	different=993	maxDelta=1	cacheBuilds=22	fallbacks=0
+minimap-geometry-pixels	json-2000	folding	different=1008	maxDelta=1	layers=1005	rectangles=1155
+minimap-position-pixels	json-2000	folding	different=0	maxDelta=0
+minimap-pixels	json-2000	theme-neon	different=128	maxDelta=1	cacheBuilds=25	fallbacks=0
+minimap-geometry-pixels	json-2000	theme-neon	different=1084	maxDelta=2	layers=10	rectangles=955
+minimap-position-pixels	json-2000	theme-neon	different=0	maxDelta=0
+minimap-pixels	json-2000	alpha96	different=0	maxDelta=0	cacheBuilds=27	fallbacks=1
+minimap-geometry-pixels	json-2000	alpha96	different=1615	maxDelta=4	layers=10	rectangles=955
+minimap-position-pixels	json-2000	alpha96	different=0	maxDelta=0
+renderer-fixture	json-6000	utf16=84001	sha256=42C7CBBCE82170B04A3FA924E327D6D07CCEB12FCCC1C7775F4E90F05D909F3A
+minimap-pixels	json-6000	initial	different=0	maxDelta=0	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	json-6000	initial	different=558	maxDelta=1	layers=24	rectangles=1272
+minimap-position-pixels	json-6000	initial	different=0	maxDelta=0
+minimap-pixels	json-6000	scroll-middle	different=0	maxDelta=0	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	json-6000	scroll-middle	different=558	maxDelta=1	layers=24	rectangles=1272
+minimap-position-pixels	json-6000	scroll-middle	different=0	maxDelta=0
+minimap-pixels	json-6000	scroll-end	different=0	maxDelta=0	cacheBuilds=7	fallbacks=0
+minimap-geometry-pixels	json-6000	scroll-end	different=410	maxDelta=1	layers=24	rectangles=1464
+minimap-position-pixels	json-6000	scroll-end	different=0	maxDelta=0
+minimap-pixels	json-6000	resize	different=0	maxDelta=0	cacheBuilds=10	fallbacks=0
+minimap-geometry-pixels	json-6000	resize	different=748	maxDelta=1	layers=25	rectangles=1152
+minimap-position-pixels	json-6000	resize	different=0	maxDelta=0
+minimap-pixels	json-6000	zoom	different=0	maxDelta=0	cacheBuilds=13	fallbacks=0
+minimap-geometry-pixels	json-6000	zoom	different=1130	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	zoom	different=0	maxDelta=0
+minimap-pixels	json-6000	edit	different=0	maxDelta=0	cacheBuilds=16	fallbacks=0
+minimap-geometry-pixels	json-6000	edit	different=1126	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	edit	different=0	maxDelta=0
+minimap-pixels	json-6000	active-last	different=0	maxDelta=0	cacheBuilds=19	fallbacks=0
+minimap-geometry-pixels	json-6000	active-last	different=1126	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	active-last	different=0	maxDelta=0
+minimap-pixels	json-6000	folding	different=0	maxDelta=0	cacheBuilds=22	fallbacks=0
+minimap-geometry-pixels	json-6000	folding	different=1156	maxDelta=1	layers=3015	rectangles=3045
+minimap-position-pixels	json-6000	folding	different=0	maxDelta=0
+minimap-pixels	json-6000	theme-neon	different=209	maxDelta=1	cacheBuilds=25	fallbacks=0
+minimap-geometry-pixels	json-6000	theme-neon	different=572	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	theme-neon	different=0	maxDelta=0
+minimap-pixels	json-6000	alpha96	different=0	maxDelta=0	cacheBuilds=27	fallbacks=1
+minimap-geometry-pixels	json-6000	alpha96	different=1763	maxDelta=5	layers=25	rectangles=90
+minimap-position-pixels	json-6000	alpha96	different=0	maxDelta=0
+renderer-fixture	multiline	utf16=58890	sha256=C4D096E13811DADDAF34B8393DF5E8C7D12AC3F0B5815A00511B4E25474DB5A7
+minimap-pixels	multiline	initial	different=302	maxDelta=1	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	multiline	initial	different=384	maxDelta=1	layers=8	rectangles=154
+minimap-position-pixels	multiline	initial	different=0	maxDelta=0
+minimap-pixels	multiline	scroll-middle	different=301	maxDelta=1	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	multiline	scroll-middle	different=384	maxDelta=1	layers=8	rectangles=145
+minimap-position-pixels	multiline	scroll-middle	different=0	maxDelta=0
+minimap-pixels	multiline	scroll-end	different=177	maxDelta=1	cacheBuilds=7	fallbacks=0
+minimap-geometry-pixels	multiline	scroll-end	different=221	maxDelta=1	layers=8	rectangles=84
+minimap-position-pixels	multiline	scroll-end	different=0	maxDelta=0
+minimap-pixels	multiline	resize	different=177	maxDelta=1	cacheBuilds=10	fallbacks=0
+minimap-geometry-pixels	multiline	resize	different=221	maxDelta=1	layers=8	rectangles=84
+minimap-position-pixels	multiline	resize	different=0	maxDelta=0
+minimap-pixels	multiline	zoom	different=0	maxDelta=0	cacheBuilds=12	fallbacks=1
+minimap-geometry-pixels	multiline	zoom	different=0	maxDelta=0	layers=8	rectangles=84
+minimap-position-pixels	multiline	zoom	different=0	maxDelta=0
+minimap-pixels	multiline	edit	different=0	maxDelta=0	cacheBuilds=12	fallbacks=4
+minimap-geometry-pixels	multiline	edit	different=0	maxDelta=0	layers=8	rectangles=84
+minimap-position-pixels	multiline	edit	different=0	maxDelta=0
+minimap-pixels	multiline	active-last	different=0	maxDelta=0	cacheBuilds=12	fallbacks=7
+minimap-geometry-pixels	multiline	active-last	different=0	maxDelta=0	layers=8	rectangles=84
+minimap-position-pixels	multiline	active-last	different=0	maxDelta=0
+minimap-pixels	multiline	folding	different=226	maxDelta=1	cacheBuilds=13	fallbacks=9
+minimap-geometry-pixels	multiline	folding	different=749	maxDelta=1	layers=1022	rectangles=1190
+minimap-position-pixels	multiline	folding	different=0	maxDelta=0
+minimap-pixels	multiline	theme-neon	different=0	maxDelta=0	cacheBuilds=15	fallbacks=10
+minimap-geometry-pixels	multiline	theme-neon	different=0	maxDelta=0	layers=1022	rectangles=1190
+minimap-position-pixels	multiline	theme-neon	different=0	maxDelta=0
+minimap-pixels	multiline	alpha96	different=0	maxDelta=0	cacheBuilds=15	fallbacks=13
+minimap-geometry-pixels	multiline	alpha96	different=0	maxDelta=0	layers=1022	rectangles=1190
+minimap-position-pixels	multiline	alpha96	different=0	maxDelta=0
+renderer-fixture	expanded	utf16=280001	sha256=6CF64296A3B0F4E7EEA1FB809B361A3F6FEDD21D5CA3D68BCCFA1610B4536A59
+minimap-pixels	expanded	initial	different=0	maxDelta=0	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	expanded	initial	different=686	maxDelta=1	layers=88	rectangles=1088
+minimap-position-pixels	expanded	initial	different=0	maxDelta=0
+minimap-pixels	expanded	scroll-middle	different=0	maxDelta=0	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	expanded	scroll-middle	different=686	maxDelta=1	layers=88	rectangles=1088
+minimap-position-pixels	expanded	scroll-middle	different=0	maxDelta=0
+minimap-pixels	expanded	scroll-end	different=0	maxDelta=0	cacheBuilds=6	fallbacks=1
+minimap-geometry-pixels	expanded	scroll-end	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	scroll-end	different=0	maxDelta=0
+minimap-pixels	expanded	resize	different=0	maxDelta=0	cacheBuilds=6	fallbacks=4
+minimap-geometry-pixels	expanded	resize	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	resize	different=0	maxDelta=0
+minimap-pixels	expanded	zoom	different=0	maxDelta=0	cacheBuilds=6	fallbacks=7
+minimap-geometry-pixels	expanded	zoom	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	zoom	different=0	maxDelta=0
+minimap-pixels	expanded	edit	different=0	maxDelta=0	cacheBuilds=6	fallbacks=10
+minimap-geometry-pixels	expanded	edit	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	edit	different=0	maxDelta=0
+minimap-pixels	expanded	active-last	different=0	maxDelta=0	cacheBuilds=6	fallbacks=13
+minimap-geometry-pixels	expanded	active-last	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	active-last	different=0	maxDelta=0
+minimap-pixels	expanded	folding	different=0	maxDelta=0	cacheBuilds=6	fallbacks=16
+minimap-geometry-pixels	expanded	folding	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	folding	different=0	maxDelta=0
+minimap-pixels	expanded	theme-neon	different=0	maxDelta=0	cacheBuilds=6	fallbacks=19
+minimap-geometry-pixels	expanded	theme-neon	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	theme-neon	different=0	maxDelta=0
+minimap-pixels	expanded	alpha96	different=0	maxDelta=0	cacheBuilds=6	fallbacks=22
+minimap-geometry-pixels	expanded	alpha96	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	alpha96	different=0	maxDelta=0
+readonly-pixels	ascii	scroll=0	different=0	maxDelta=0	visualLines=34
+readonly-pixels	ascii	scroll=0,5	different=0	maxDelta=0	visualLines=34
+readonly-pixels	ascii	scroll=1	different=0	maxDelta=0	visualLines=2
+readonly-pixels	unicode	scroll=0	different=0	maxDelta=0	visualLines=31
+readonly-pixels	unicode	scroll=0,5	different=0	maxDelta=0	visualLines=31
+readonly-pixels	unicode	scroll=1	different=0	maxDelta=0	visualLines=1
+readonly-pixels	wrapped-json	scroll=0	different=0	maxDelta=0	visualLines=1
+readonly-pixels	wrapped-json	scroll=0,5	different=361046	maxDelta=255	visualLines=1
+readonly-pixels	wrapped-json	scroll=1	different=745	maxDelta=255	visualLines=1
+renderer-skipped	readonly-wrapped-json	pixel-differential-failed-no-performance-claim
+renderer-verified	position-replay=exact	bitmap-pixel-tolerance=1-with-translucent-fallback	geometry=experimental-deltas-recorded	projection/resize/zoom/edit/folding/theme/alpha/active

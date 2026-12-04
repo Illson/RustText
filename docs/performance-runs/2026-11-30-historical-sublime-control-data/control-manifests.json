@@ -1,0 +1,512 @@
+[
+  {
+    "mode": "ordinary-control",
+    "diagnosticEnabled": false,
+    "ordinaryExeSha256": "790fc45c086e9a131382952885a9aaf6553690f1d77651e88bdc8187c254b5ff",
+    "build": {
+      "revision": "b88aa279274cddb443267ce1815c40e4653f1afa",
+      "diagnosticEnabled": false,
+      "publishAot": true,
+      "bytes": 51489280,
+      "sha256": "790fc45c086e9a131382952885a9aaf6553690f1d77651e88bdc8187c254b5ff",
+      "diagnosticExePreservedSha256": "1fb7adad35b732e5dd9cdd30562c705b93170cd011781f202dda593c78b4412b"
+    },
+    "ordinaryExeBytes": 51489280,
+    "fixtureIdentities": {
+      "text1": {
+        "name": "notes-1mib.txt",
+        "bytes": 1048576,
+        "records": 8192,
+        "expectedSha256": "b9c35c7644c9403bd417fc932dfb1021c8f584456d2ca4e674946256d336a29b",
+        "observedSha256": "b9c35c7644c9403bd417fc932dfb1021c8f584456d2ca4e674946256d336a29b",
+        "matched": true
+      },
+      "text40": {
+        "name": "notes-40mib.txt",
+        "bytes": 41943040,
+        "records": 327680,
+        "expectedSha256": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+        "observedSha256": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+        "matched": true
+      },
+      "log256": {
+        "name": "events-256mib.log",
+        "bytes": 268435456,
+        "records": 2097152,
+        "expectedSha256": "378f036df9e5ce77217e2e295c47e6946aab6c54b62d9e9f38b83892c89a0940",
+        "observedSha256": "378f036df9e5ce77217e2e295c47e6946aab6c54b62d9e9f38b83892c89a0940",
+        "matched": true
+      }
+    },
+    "observations": [
+      {
+        "scenario": "text1",
+        "iteration": 0,
+        "order": 1,
+        "result": "run0-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 0,
+        "order": 2,
+        "result": "run0-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 0,
+        "order": 3,
+        "result": "run0-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 0,
+        "order": 4,
+        "result": "run0-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 1,
+        "order": 1,
+        "result": "run1-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 1,
+        "order": 2,
+        "result": "run1-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 1,
+        "order": 3,
+        "result": "run1-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 1,
+        "order": 4,
+        "result": "run1-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 2,
+        "order": 1,
+        "result": "run2-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 2,
+        "order": 2,
+        "result": "run2-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 2,
+        "order": 3,
+        "result": "run2-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 2,
+        "order": 4,
+        "result": "run2-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 3,
+        "order": 1,
+        "result": "run3-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 3,
+        "order": 2,
+        "result": "run3-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 3,
+        "order": 3,
+        "result": "run3-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 3,
+        "order": 4,
+        "result": "run3-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 4,
+        "order": 1,
+        "result": "run4-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 4,
+        "order": 2,
+        "result": "run4-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 4,
+        "order": 3,
+        "result": "run4-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 4,
+        "order": 4,
+        "result": "run4-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 5,
+        "order": 1,
+        "result": "run5-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 5,
+        "order": 2,
+        "result": "run5-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 5,
+        "order": 3,
+        "result": "run5-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 5,
+        "order": 4,
+        "result": "run5-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 6,
+        "order": 1,
+        "result": "run6-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 6,
+        "order": 2,
+        "result": "run6-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 6,
+        "order": 3,
+        "result": "run6-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 6,
+        "order": 4,
+        "result": "run6-text40\\result.json",
+        "status": "ok"
+      }
+    ],
+    "historicalPairing": false,
+    "settings": {
+      "open_large_files_as_log": true,
+      "auto_check_updates": false,
+      "auto_check_updates_choice_made": true
+    },
+    "historicalSettingsBytesAvailable": false,
+    "driverDifference": "Historical Python drivers are identified by SHA but their source was not retained; metric contract reconstructed from archived documentation",
+    "estimatedPeakBytes": 3221225472,
+    "freeDiskBefore": 372766531584,
+    "fixtureSha256After": {
+      "text1": "b9c35c7644c9403bd417fc932dfb1021c8f584456d2ca4e674946256d336a29b",
+      "text40": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+      "log256": "378f036df9e5ce77217e2e295c47e6946aab6c54b62d9e9f38b83892c89a0940"
+    },
+    "sourcesUnchanged": true,
+    "series": 1
+  },
+  {
+    "mode": "ordinary-control",
+    "diagnosticEnabled": false,
+    "ordinaryExeSha256": "790fc45c086e9a131382952885a9aaf6553690f1d77651e88bdc8187c254b5ff",
+    "build": {
+      "revision": "b88aa279274cddb443267ce1815c40e4653f1afa",
+      "diagnosticEnabled": false,
+      "publishAot": true,
+      "bytes": 51489280,
+      "sha256": "790fc45c086e9a131382952885a9aaf6553690f1d77651e88bdc8187c254b5ff",
+      "diagnosticExePreservedSha256": "1fb7adad35b732e5dd9cdd30562c705b93170cd011781f202dda593c78b4412b"
+    },
+    "ordinaryExeBytes": 51489280,
+    "fixtureIdentities": {
+      "text1": {
+        "name": "notes-1mib.txt",
+        "bytes": 1048576,
+        "records": 8192,
+        "expectedSha256": "b9c35c7644c9403bd417fc932dfb1021c8f584456d2ca4e674946256d336a29b",
+        "observedSha256": "b9c35c7644c9403bd417fc932dfb1021c8f584456d2ca4e674946256d336a29b",
+        "matched": true
+      },
+      "text40": {
+        "name": "notes-40mib.txt",
+        "bytes": 41943040,
+        "records": 327680,
+        "expectedSha256": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+        "observedSha256": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+        "matched": true
+      },
+      "log256": {
+        "name": "events-256mib.log",
+        "bytes": 268435456,
+        "records": 2097152,
+        "expectedSha256": "378f036df9e5ce77217e2e295c47e6946aab6c54b62d9e9f38b83892c89a0940",
+        "observedSha256": "378f036df9e5ce77217e2e295c47e6946aab6c54b62d9e9f38b83892c89a0940",
+        "matched": true
+      }
+    },
+    "observations": [
+      {
+        "scenario": "text1",
+        "iteration": 0,
+        "order": 1,
+        "result": "run0-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 0,
+        "order": 2,
+        "result": "run0-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 0,
+        "order": 3,
+        "result": "run0-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 0,
+        "order": 4,
+        "result": "run0-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 1,
+        "order": 1,
+        "result": "run1-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 1,
+        "order": 2,
+        "result": "run1-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 1,
+        "order": 3,
+        "result": "run1-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 1,
+        "order": 4,
+        "result": "run1-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 2,
+        "order": 1,
+        "result": "run2-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 2,
+        "order": 2,
+        "result": "run2-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 2,
+        "order": 3,
+        "result": "run2-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 2,
+        "order": 4,
+        "result": "run2-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 3,
+        "order": 1,
+        "result": "run3-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 3,
+        "order": 2,
+        "result": "run3-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 3,
+        "order": 3,
+        "result": "run3-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 3,
+        "order": 4,
+        "result": "run3-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 4,
+        "order": 1,
+        "result": "run4-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 4,
+        "order": 2,
+        "result": "run4-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 4,
+        "order": 3,
+        "result": "run4-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 4,
+        "order": 4,
+        "result": "run4-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 5,
+        "order": 1,
+        "result": "run5-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 5,
+        "order": 2,
+        "result": "run5-text40\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 5,
+        "order": 3,
+        "result": "run5-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 5,
+        "order": 4,
+        "result": "run5-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text1",
+        "iteration": 6,
+        "order": 1,
+        "result": "run6-text1\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "empty",
+        "iteration": 6,
+        "order": 2,
+        "result": "run6-empty\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "log256",
+        "iteration": 6,
+        "order": 3,
+        "result": "run6-log256\\result.json",
+        "status": "ok"
+      },
+      {
+        "scenario": "text40",
+        "iteration": 6,
+        "order": 4,
+        "result": "run6-text40\\result.json",
+        "status": "ok"
+      }
+    ],
+    "historicalPairing": false,
+    "settings": {
+      "open_large_files_as_log": true,
+      "auto_check_updates": false,
+      "auto_check_updates_choice_made": true
+    },
+    "historicalSettingsBytesAvailable": false,
+    "driverDifference": "Historical Python drivers are identified by SHA but their source was not retained; metric contract reconstructed from archived documentation",
+    "estimatedPeakBytes": 3221225472,
+    "freeDiskBefore": 372114403328,
+    "fixtureSha256After": {
+      "text1": "b9c35c7644c9403bd417fc932dfb1021c8f584456d2ca4e674946256d336a29b",
+      "text40": "658f3ea664ef31074910ae433659e139f2485c0b1bb2702e70eb7040720addf1",
+      "log256": "378f036df9e5ce77217e2e295c47e6946aab6c54b62d9e9f38b83892c89a0940"
+    },
+    "sourcesUnchanged": true,
+    "series": 2
+  }
+]

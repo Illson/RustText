@@ -12,6 +12,8 @@
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <PublishDebugSymbols Condition="'$(Configuration)' == 'Release'">false</PublishDebugSymbols>
+    <DefineConstants Condition="'$(RustTextStartupAudit)' == 'true'">$(DefineConstants);RUSTTEXT_STARTUP_AUDIT</DefineConstants>
+    <AvaloniaAccessUnstablePrivateApis Condition="'$(RustTextStartupAudit)' == 'true'">true</AvaloniaAccessUnstablePrivateApis>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,0 +1,242 @@
+[
+  {
+    "Group": "0, corpus-1000, False, pipeline",
+    "N": 6,
+    "FirstMs": 24.283,
+    "FullMs": 93.98,
+    "CombinedPrivateMiB": 55.29,
+    "AllocatedMiB": 62.43,
+    "CpuMs": 31.25,
+    "IoReadMiB": 0.1
+  },
+  {
+    "Group": "0, corpus-1000, False, rg",
+    "N": 6,
+    "FirstMs": 22.263,
+    "FullMs": 79.133,
+    "CombinedPrivateMiB": 11.97,
+    "AllocatedMiB": 2.97,
+    "CpuMs": 7.81,
+    "IoReadMiB": 0.54
+  },
+  {
+    "Group": "0, corpus-1000, True, pipeline",
+    "N": 6,
+    "FirstMs": 24.185,
+    "FullMs": 89.043,
+    "CombinedPrivateMiB": 55.31,
+    "AllocatedMiB": 62.47,
+    "CpuMs": 23.44,
+    "IoReadMiB": 0.1
+  },
+  {
+    "Group": "0, corpus-1000, True, rg",
+    "N": 6,
+    "FirstMs": 22.432,
+    "FullMs": 75.822,
+    "CombinedPrivateMiB": 11.92,
+    "AllocatedMiB": 2.99,
+    "CpuMs": 0.0,
+    "IoReadMiB": 0.55
+  },
+  {
+    "Group": "0, corpus-100000, False, pipeline",
+    "N": 6,
+    "FirstMs": 27.774,
+    "FullMs": 6274.385,
+    "CombinedPrivateMiB": 91.44,
+    "AllocatedMiB": 6233.87,
+    "CpuMs": 2515.62,
+    "IoReadMiB": 9.54
+  },
+  {
+    "Group": "0, corpus-100000, False, rg",
+    "N": 6,
+    "FirstMs": 27.056,
+    "FullMs": 2364.824,
+    "CombinedPrivateMiB": 61.56,
+    "AllocatedMiB": 263.28,
+    "CpuMs": 2328.12,
+    "IoReadMiB": 53.98
+  },
+  {
+    "Group": "0, corpus-100000, True, pipeline",
+    "N": 6,
+    "FirstMs": 27.798,
+    "FullMs": 6243.74,
+    "CombinedPrivateMiB": 91.88,
+    "AllocatedMiB": 6236.94,
+    "CpuMs": 2554.69,
+    "IoReadMiB": 9.54
+  },
+  {
+    "Group": "0, corpus-100000, True, rg",
+    "N": 6,
+    "FirstMs": 65.762,
+    "FullMs": 2462.648,
+    "CombinedPrivateMiB": 61.6,
+    "AllocatedMiB": 265.54,
+    "CpuMs": 1968.75,
+    "IoReadMiB": 54.55
+  },
+  {
+    "Group": "0, corpus-large, False, pipeline",
+    "N": 6,
+    "FirstMs": 34.189,
+    "FullMs": 218.32,
+    "CombinedPrivateMiB": 54.63,
+    "AllocatedMiB": 103.28,
+    "CpuMs": 125.0,
+    "IoReadMiB": 49.11
+  },
+  {
+    "Group": "0, corpus-large, False, rg",
+    "N": 6,
+    "FirstMs": 21.953,
+    "FullMs": 33.257,
+    "CombinedPrivateMiB": 8.92,
+    "AllocatedMiB": 0.07,
+    "CpuMs": 0.0,
+    "IoReadMiB": 49.0
+  },
+  {
+    "Group": "0, corpus-large, True, pipeline",
+    "N": 6,
+    "FirstMs": 33.26,
+    "FullMs": 221.015,
+    "CombinedPrivateMiB": 54.38,
+    "AllocatedMiB": 103.6,
+    "CpuMs": 140.62,
+    "IoReadMiB": 49.11
+  },
+  {
+    "Group": "0, corpus-large, True, rg",
+    "N": 6,
+    "FirstMs": 21.37,
+    "FullMs": 32.406,
+    "CombinedPrivateMiB": 8.92,
+    "AllocatedMiB": 0.07,
+    "CpuMs": 0.0,
+    "IoReadMiB": 49.0
+  },
+  {
+    "Group": "1, corpus-1000, False, pipeline",
+    "N": 6,
+    "FirstMs": 24.839,
+    "FullMs": 91.174,
+    "CombinedPrivateMiB": 58.91,
+    "AllocatedMiB": 62.43,
+    "CpuMs": 23.44,
+    "IoReadMiB": 0.1
+  },
+  {
+    "Group": "1, corpus-1000, False, rg",
+    "N": 6,
+    "FirstMs": 21.978,
+    "FullMs": 73.97,
+    "CombinedPrivateMiB": 11.95,
+    "AllocatedMiB": 2.97,
+    "CpuMs": 15.62,
+    "IoReadMiB": 0.54
+  },
+  {
+    "Group": "1, corpus-1000, True, pipeline",
+    "N": 6,
+    "FirstMs": 24.558,
+    "FullMs": 90.001,
+    "CombinedPrivateMiB": 58.98,
+    "AllocatedMiB": 62.46,
+    "CpuMs": 23.44,
+    "IoReadMiB": 0.1
+  },
+  {
+    "Group": "1, corpus-1000, True, rg",
+    "N": 6,
+    "FirstMs": 22.291,
+    "FullMs": 74.018,
+    "CombinedPrivateMiB": 12.01,
+    "AllocatedMiB": 2.99,
+    "CpuMs": 7.81,
+    "IoReadMiB": 0.55
+  },
+  {
+    "Group": "1, corpus-100000, False, pipeline",
+    "N": 6,
+    "FirstMs": 26.42,
+    "FullMs": 6359.613,
+    "CombinedPrivateMiB": 91.47,
+    "AllocatedMiB": 6233.87,
+    "CpuMs": 2664.06,
+    "IoReadMiB": 9.54
+  },
+  {
+    "Group": "1, corpus-100000, False, rg",
+    "N": 6,
+    "FirstMs": 23.448,
+    "FullMs": 2388.544,
+    "CombinedPrivateMiB": 61.56,
+    "AllocatedMiB": 263.37,
+    "CpuMs": 1984.38,
+    "IoReadMiB": 53.98
+  },
+  {
+    "Group": "1, corpus-100000, True, pipeline",
+    "N": 6,
+    "FirstMs": 28.298,
+    "FullMs": 6096.497,
+    "CombinedPrivateMiB": 91.69,
+    "AllocatedMiB": 6236.98,
+    "CpuMs": 2515.62,
+    "IoReadMiB": 9.54
+  },
+  {
+    "Group": "1, corpus-100000, True, rg",
+    "N": 6,
+    "FirstMs": 22.808,
+    "FullMs": 2182.208,
+    "CombinedPrivateMiB": 61.95,
+    "AllocatedMiB": 265.94,
+    "CpuMs": 1609.38,
+    "IoReadMiB": 54.55
+  },
+  {
+    "Group": "1, corpus-large, False, pipeline",
+    "N": 6,
+    "FirstMs": 31.58,
+    "FullMs": 211.439,
+    "CombinedPrivateMiB": 54.5,
+    "AllocatedMiB": 103.28,
+    "CpuMs": 179.69,
+    "IoReadMiB": 49.11
+  },
+  {
+    "Group": "1, corpus-large, False, rg",
+    "N": 6,
+    "FirstMs": 21.739,
+    "FullMs": 33.127,
+    "CombinedPrivateMiB": 9.13,
+    "AllocatedMiB": 0.07,
+    "CpuMs": 0.0,
+    "IoReadMiB": 49.0
+  },
+  {
+    "Group": "1, corpus-large, True, pipeline",
+    "N": 6,
+    "FirstMs": 31.318,
+    "FullMs": 211.232,
+    "CombinedPrivateMiB": 54.63,
+    "AllocatedMiB": 103.58,
+    "CpuMs": 140.62,
+    "IoReadMiB": 49.11
+  },
+  {
+    "Group": "1, corpus-large, True, rg",
+    "N": 6,
+    "FirstMs": 21.042,
+    "FullMs": 32.337,
+    "CombinedPrivateMiB": 8.95,
+    "AllocatedMiB": 0.07,
+    "CpuMs": 0.0,
+    "IoReadMiB": 49.0
+  }
+]

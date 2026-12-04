@@ -1,0 +1,86 @@
+[
+  {
+    "Group": "0, corpus-1000, False",
+    "MedianFullRatio": 1.1565,
+    "FullRatioMin": 0.9804,
+    "FullRatioMax": 1.3045,
+    "MedianFirstRatio": 1.0699
+  },
+  {
+    "Group": "0, corpus-1000, True",
+    "MedianFullRatio": 1.1665,
+    "FullRatioMin": 1.0525,
+    "FullRatioMax": 1.2035,
+    "MedianFirstRatio": 1.0809
+  },
+  {
+    "Group": "0, corpus-100000, False",
+    "MedianFullRatio": 2.5834,
+    "FullRatioMin": 2.3088,
+    "FullRatioMax": 47.7438,
+    "MedianFirstRatio": 1.0528
+  },
+  {
+    "Group": "0, corpus-100000, True",
+    "MedianFullRatio": 2.5933,
+    "FullRatioMin": 2.3679,
+    "FullRatioMax": 2.7347,
+    "MedianFirstRatio": 0.6785
+  },
+  {
+    "Group": "0, corpus-large, False",
+    "MedianFullRatio": 6.6597,
+    "FullRatioMin": 4.9876,
+    "FullRatioMax": 6.9832,
+    "MedianFirstRatio": 1.5617
+  },
+  {
+    "Group": "0, corpus-large, True",
+    "MedianFullRatio": 6.6507,
+    "FullRatioMin": 4.6456,
+    "FullRatioMax": 7.3493,
+    "MedianFirstRatio": 1.5352
+  },
+  {
+    "Group": "1, corpus-1000, False",
+    "MedianFullRatio": 1.2058,
+    "FullRatioMin": 1.1729,
+    "FullRatioMax": 1.2976,
+    "MedianFirstRatio": 1.1468
+  },
+  {
+    "Group": "1, corpus-1000, True",
+    "MedianFullRatio": 1.1972,
+    "FullRatioMin": 1.1512,
+    "FullRatioMax": 1.3048,
+    "MedianFirstRatio": 1.1254
+  },
+  {
+    "Group": "1, corpus-100000, False",
+    "MedianFullRatio": 2.607,
+    "FullRatioMin": 2.5384,
+    "FullRatioMax": 2.8471,
+    "MedianFirstRatio": 1.1073
+  },
+  {
+    "Group": "1, corpus-100000, True",
+    "MedianFullRatio": 2.7169,
+    "FullRatioMin": 2.4504,
+    "FullRatioMax": 2.9341,
+    "MedianFirstRatio": 1.1889
+  },
+  {
+    "Group": "1, corpus-large, False",
+    "MedianFullRatio": 6.4604,
+    "FullRatioMin": 6.1274,
+    "FullRatioMax": 6.9095,
+    "MedianFirstRatio": 1.4699
+  },
+  {
+    "Group": "1, corpus-large, True",
+    "MedianFullRatio": 6.5641,
+    "FullRatioMin": 6.2372,
+    "FullRatioMax": 6.6856,
+    "MedianFirstRatio": 1.4908
+  }
+]
