@@ -216,16 +216,20 @@ public partial class MainWindow : Window
                 group.LevelFilterButton.IsVisible = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
-        group.View.AddHandler(PointerPressedEvent, (_, _) =>
+        group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (!ReferenceEquals(_active, group))
+            if (ReferenceEquals(_active, group)) return;
+            var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
+            if (kind is PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed
+                && e.Source is Visual source
+                && source.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
+                && group.Tabs.Items.Contains(header))
             {
-                _active = group;
-                if (SelectedIn(group) is { } tab)
-                {
-                    ActivateTab(tab);
-                }
+                return;
             }
+
+            _active = group;
+            if (SelectedIn(group) is { } tab) ActivateTab(tab);
         }, RoutingStrategies.Tunnel);
         group.Tabs.DoubleTapped += (_, e) =>
         {

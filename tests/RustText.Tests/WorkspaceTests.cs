@@ -3204,8 +3204,10 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task TabContextMenuAppliesAndClearsColorOnTheRightClickedTab() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TabContextMenuAppliesAndClearsColorOnTheRightClickedTab(bool split) => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();
         try
@@ -3216,6 +3218,15 @@ public sealed class WorkspaceTests
             Invoke(window, "NewTab", "second tab");
             var other = ActiveTab(window);
             var otherItem = Read<TabItem>(other, "Item");
+            var group = Read<object>(tab, "Group");
+            if (split)
+            {
+                Invoke(window, "NewTab", "right tab");
+                Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+                Read<TabControl>(group, "Tabs").SelectedItem = otherItem;
+            }
+            var active = ActiveTab(window);
+            Assert.Equal(split, !ReferenceEquals(group, Read<object>(active, "Group")));
             window.UpdateLayout();
 
             var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
@@ -3231,7 +3242,7 @@ public sealed class WorkspaceTests
             Assert.True(tint.IsEffectivelyVisible);
             Assert.True(tint.Bounds.Width > 0);
             Assert.Null(otherTint.Background);
-            Assert.Same(other, ActiveTab(window));
+            Assert.Same(active, ActiveTab(window));
             Assert.False(TabBorder(item, "SelectedUnderline").IsVisible);
             Assert.True(TabBorder(otherItem, "SelectedUnderline").IsVisible);
 
