@@ -159,6 +159,36 @@ public sealed class MainWindowTabCloseMenuTests
     });
 
     [Fact]
+    public Task CloseUnchangedOnlyClosesVerifiedEmptyUntitledDraftsAfterRestart() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = await WriteFixtureAsync(profile, "named.txt");
+            var window = await OpenWindowAsync();
+            try
+            {
+                var emptyId = Read<long>(NewTab(window), "Id");
+                var spaceId = Read<long>(NewTab(window, " "), "Id");
+                await (Task)Invoke(window, "OpenPathAsync", path, false, null)!;
+                await CloseWindowAsync(window);
+                window = await OpenWindowAsync();
+
+                var storage = Read<StorageService>(window, "SessionStorage");
+                var empty = Read<SessionTab>(Assert.Single(Tabs(window), tab => Read<long>(tab, "Id") == emptyId), "Deferred");
+                var space = Read<SessionTab>(Assert.Single(Tabs(window), tab => Read<long>(tab, "Id") == spaceId), "Deferred");
+                Assert.NotNull(empty.DraftRef);
+                Assert.Equal(0L, storage.GetDraftLength(empty));
+                Assert.Equal(1L, storage.GetDraftLength(space));
+
+                ClickClose(OpenMenu(window, FileTab(window, path)), CloseUnchanged);
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(window, "_closingTabBatch"));
+
+                Assert.Equal(spaceId, Read<long>(Assert.Single(Tabs(window)), "Id"));
+                Assert.Equal(" ", await storage.LoadDraftAsync(space));
+            }
+            finally { await CloseWindowAsync(window); }
+        });
+
+    [Fact]
     public Task CloseUnchangedPreservesAnEditedLogPage() => HeadlessTests.RunAsync(async profile =>
     {
         var cleanPath = await WriteFixtureAsync(profile, "clean.txt");

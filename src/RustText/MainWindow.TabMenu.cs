@@ -1,9 +1,11 @@
+using System.Security.Cryptography;
 using Avalonia.Controls;
 
 namespace RustText.Demo;
 
 public partial class MainWindow
 {
+    private static readonly string EmptyDraftSha256 = Convert.ToHexString(SHA256.HashData(ReadOnlySpan<byte>.Empty));
     private bool _closingTabBatch;
 
     private enum TabCloseTarget { Other, Unpinned, Left, Right, Unchanged }
@@ -92,7 +94,7 @@ public partial class MainWindow
         }
     }
 
-    private static IEnumerable<WorkTab> TabCloseTargets(WorkTab[] tabs, WorkTab anchor, TabCloseTarget target) =>
+    private IEnumerable<WorkTab> TabCloseTargets(WorkTab[] tabs, WorkTab anchor, TabCloseTarget target) =>
         target switch
         {
             TabCloseTarget.Other => tabs.Where(tab => !ReferenceEquals(tab, anchor)),
@@ -103,7 +105,10 @@ public partial class MainWindow
             _ => throw new ArgumentOutOfRangeException(nameof(target))
         };
 
-    private static bool IsUnchangedTab(WorkTab tab) =>
+    private bool IsUnchangedTab(WorkTab tab) =>
         !tab.IsTransient && !tab.Dirty && !tab.Loading && !tab.Saving && !tab.CheckingSession
-        && tab.Log?.HasPendingEdit != true && tab.Deferred?.DraftRef is null && tab.Recovery is null;
+        && tab.Log?.HasPendingEdit != true && tab.Recovery is null
+        && (tab.Deferred is not { DraftRef: not null } saved
+            || string.Equals(saved.DraftSha256, EmptyDraftSha256, StringComparison.OrdinalIgnoreCase)
+                && IsKnownEmptyUntitledDraft(saved, SessionStorage));
 }
