@@ -1,5 +1,3 @@
-using Avalonia.Controls;
-
 namespace RustText.Demo;
 
 public partial class MainWindow
@@ -24,10 +22,7 @@ public partial class MainWindow
         tab.IsTransient = true;
         tab.CustomTitle = "Прокси-чекер";
         tab.Item.Content = view;
-        tab.Item.ContextMenu = new ContextMenu
-        {
-            Items = { Command("Закрыть", () => Run(() => CloseTabAsync(tab))) }
-        };
+        tab.Item.ContextMenu = CreateTabCloseMenu(tab);
         UpdateTab(tab);
         Select(tab);
     }

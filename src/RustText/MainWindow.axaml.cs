@@ -282,7 +282,16 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(close, "Закрыть вкладку");
         ToolTip.SetTip(close, "Закрыть вкладку");
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 5 };
-        header.Children.Add(label);
+        var title = new DockPanel();
+        var pinMark = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 12, Height = 12, Data = Geometry.Parse("M 3,2 L 9,2 M 4,2 L 4,6 L 2,8 L 10,8 L 8,6 L 8,2 M 6,8 L 6,11"),
+            Stroke = FocusTheme.Accent, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0), IsVisible = false, IsHitTestVisible = false
+        };
+        title.Children.Add(pinMark);
+        title.Children.Add(label);
+        header.Children.Add(title);
         var loadMark = new TextBlock
         {
             IsVisible = false, FontSize = 12, Foreground = FocusTheme.Accent,
@@ -299,6 +308,7 @@ public partial class MainWindow : Window
         Grid.SetColumn(close, 3);
         header.Children.Add(close);
         tab.Label = label;
+        tab.PinMark = pinMark;
         tab.DirtyMark = dirtyMark;
         tab.LoadMark = loadMark;
         tab.HeaderMarks = marks;
@@ -313,21 +323,9 @@ public partial class MainWindow : Window
         var reveal = Command("Показать в Проводнике", () => RevealTab(tab));
         var copyPath = Command("Скопировать путь", () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command("Переместить в новое окно", () => OpenTabWindow(tab));
-        var context = new ContextMenu
-        {
-            Items =
-            {
-                Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
-                reveal,
-                copyPath,
-                filter,
-                saveCopy,
-                logMode,
-                autoRefresh,
-                moveWindow,
-                Command("Закрыть", () => Run(() => CloseTabAsync(tab)))
-            }
-        };
+        var context = CreateTabCloseMenu(tab,
+            Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
+            reveal, copyPath, filter, saveCopy, logMode, autoRefresh, moveWindow);
         context.Opening += (_, _) =>
         {
             reveal.IsVisible = copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;

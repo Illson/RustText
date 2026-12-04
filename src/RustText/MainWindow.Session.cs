@@ -353,6 +353,7 @@ public partial class MainWindow
             AutoRefresh = tab.AutoRefresh,
             DraftLogMode = editor is null ? null : false,
             CustomTitle = tab.CustomTitle,
+            IsPinned = tab.IsPinned,
             UntitledName = tab.Path is null ? UntitledName(tab) : null
         };
     }
@@ -680,6 +681,7 @@ public partial class MainWindow
     private void SetDeferred(WorkTab tab, SessionTab saved)
     {
         tab.CustomTitle = saved.CustomTitle;
+        tab.IsPinned = saved.IsPinned;
         tab.Path = saved.Path;
         tab.Format = EditorFileFormat.From(saved.Encoding, saved.LineEnding,
             saved.LineEndingMap?.Select(value => (LineEndingKind)value));
@@ -1053,7 +1055,7 @@ public partial class MainWindow
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
-                        SetDeferred(existing, saved with { Id = existing.Id });
+                        SetDeferred(existing, saved with { Id = existing.Id, IsPinned = existing.IsPinned });
                         await ActivateDeferredAsync(existing);
                     }
                     else if (isLog)

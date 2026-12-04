@@ -1,0 +1,266 @@
+using System.Collections;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using AvaloniaEdit;
+using RustText.Demo;
+using RustText.Demo.Logs;
+using Xunit;
+
+namespace RustText.Tests;
+
+[Collection(HeadlessCollection.Name)]
+public sealed class MainWindowTabCloseMenuTests
+{
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    private const string CloseOthers = "Закрыть все, кроме текущей";
+    private const string CloseUnpinned = "Закрыть все, кроме закреплённых";
+    private const string CloseLeft = "Закрыть все вкладки слева";
+    private const string CloseRight = "Закрыть все вкладки справа";
+    private const string CloseUnchanged = "Закрыть все без изменений";
+
+    [Theory]
+    [InlineData(CloseOthers)]
+    [InlineData(CloseLeft)]
+    [InlineData(CloseRight)]
+    public Task BulkCloseUsesTheClickedTabAndVisualOrderWithinItsGroup(string command) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var window = await OpenWindowAsync();
+            try
+            {
+                var first = NewTab(window);
+                var anchor = NewTab(window);
+                var moved = NewTab(window);
+                var last = NewTab(window);
+                var separate = NewTab(window);
+                var group = Read<object>(anchor, "Group");
+                Invoke(window, "SplitGroup", group, Orientation.Vertical);
+                Assert.NotSame(group, Read<object>(separate, "Group"));
+                Invoke(window, "MoveTab", moved, group, first);
+                Invoke(window, "Select", last);
+                var items = Read<TabControl>(group, "Tabs").Items;
+                Assert.Equal(new[] { Item(moved), Item(first), Item(anchor), Item(last) }, items.OfType<TabItem>());
+
+                var menu = OpenMenu(window, anchor);
+                Assert.Same(last, ActiveTab(window));
+                ClickClose(menu, command);
+
+                TabItem[] remaining = command switch
+                {
+                    CloseLeft => [Item(anchor), Item(last)],
+                    CloseRight => [Item(moved), Item(first), Item(anchor)],
+                    _ => [Item(anchor)]
+                };
+                await HeadlessTests.WaitForAsync(() => items.Count == remaining.Length);
+                Assert.Equal(remaining, items.OfType<TabItem>());
+                Assert.Contains(separate, Tabs(window));
+            }
+            finally { await CloseWindowAsync(window); }
+        });
+
+    [Fact]
+    public Task PinSurvivesRestartAndKeepsThatTabDuringCloseUnpinned() => HeadlessTests.RunAsync(async profile =>
+    {
+        var pinnedPath = await WriteFixtureAsync(profile, "pinned.txt");
+        var otherPath = await WriteFixtureAsync(profile, "other.txt");
+        var window = await OpenWindowAsync(pinnedPath, otherPath);
+        try
+        {
+            var pinned = FileTab(window, pinnedPath);
+            Invoke(window, "Select", FileTab(window, otherPath));
+            ClickTop(OpenMenu(window, pinned), "Закрепить вкладку");
+            Assert.True(Read<bool>(pinned, "IsPinned"));
+
+            await CloseWindowAsync(window);
+            window = await OpenWindowAsync();
+            pinned = FileTab(window, pinnedPath);
+            var menu = OpenMenu(window, pinned);
+            Assert.True(FindItem(menu, "Открепить вкладку").IsEnabled);
+            menu.Close();
+
+            ClickClose(OpenMenu(window, FileTab(window, otherPath)), CloseUnpinned);
+            await HeadlessTests.WaitForAsync(() => Tabs(window).Length == 1);
+            Assert.Same(pinned, Assert.Single(Tabs(window)));
+
+            ClickTop(OpenMenu(window, pinned), "Открепить вкладку");
+            Assert.False(Read<bool>(pinned, "IsPinned"));
+            ClickTop(OpenMenu(window, pinned), "Закрыть");
+            await HeadlessTests.WaitForAsync(() => Tabs(window).Length == 0);
+        }
+        finally { await CloseWindowAsync(window); }
+    });
+
+    [Fact]
+    public Task CloseUnchangedPreservesDeferredDraftLiveEditsAndToolTab() => HeadlessTests.RunAsync(async profile =>
+    {
+        var deferredPath = await WriteFixtureAsync(profile, "deferred.txt");
+        var cleanPath = await WriteFixtureAsync(profile, "unchanged.txt");
+        var window = await OpenWindowAsync(deferredPath, cleanPath);
+        try
+        {
+            Read<TextEditor>(FileTab(window, deferredPath), "Editor").Document.Insert(0, "unsaved ");
+            Invoke(window, "Select", FileTab(window, cleanPath));
+            await CloseWindowAsync(window);
+            window = await OpenWindowAsync();
+
+            var deferred = FileTab(window, deferredPath);
+            Assert.NotNull(Read<object?>(deferred, "Deferred"));
+            Assert.False(Read<bool>(deferred, "Dirty"));
+            var dirty = NewTab(window, "live draft");
+            Invoke(window, "ShowProcessFinder");
+            var tool = ActiveTab(window);
+            Assert.True(Read<bool>(tool, "IsTransient"));
+            ClickClose(OpenMenu(window, FileTab(window, cleanPath)), CloseUnchanged);
+            await HeadlessTests.WaitForAsync(() => Tabs(window).Length == 3);
+
+            Assert.Contains(deferred, Tabs(window));
+            Assert.Contains(tool, Tabs(window));
+            Assert.Equal("live draft", Read<TextEditor>(dirty, "Editor").Text);
+            Assert.Equal("deferred.txt", await File.ReadAllTextAsync(deferredPath));
+            await (Task)Invoke(window, "ActivateDeferredAsync", deferred)!;
+            Assert.Equal("unsaved deferred.txt", Read<TextEditor>(deferred, "Editor").Text);
+        }
+        finally { await CloseWindowAsync(window); }
+    });
+
+    [Fact]
+    public Task CloseUnchangedPreservesAnEditedLogPage() => HeadlessTests.RunAsync(async profile =>
+    {
+        var cleanPath = await WriteFixtureAsync(profile, "clean.txt");
+        var logPath = await WriteFixtureAsync(profile, "edited.log");
+        var window = await OpenWindowAsync(cleanPath);
+        LogView? log = null;
+        try
+        {
+            await (Task)Invoke(window, "OpenSinglePathAsync", logPath, true, null, false)!;
+            var logTab = FileTab(window, logPath);
+            log = Read<LogView>(logTab, "Log");
+            await log.InitialPageLoad;
+            await (Task)Invoke(log, "TogglePageEditAsync")!;
+            var editor = Field<TextEditor>(log, "_pageEditor");
+            editor.Text = "unsaved page";
+            Assert.True(log.HasPendingEdit);
+
+            ClickClose(OpenMenu(window, FileTab(window, cleanPath)), CloseUnchanged);
+            await HeadlessTests.WaitForAsync(() => Tabs(window).Length == 1);
+
+            Assert.Same(logTab, Assert.Single(Tabs(window)));
+            Assert.True(log.HasPendingEdit);
+            Assert.Equal("unsaved page", editor.Text);
+            Assert.Equal("edited.log", await File.ReadAllTextAsync(logPath));
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseWindowAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task CancellingDirtyFileConfirmationStopsTheRemainingBatch() => HeadlessTests.RunAsync(async profile =>
+    {
+        var anchorPath = await WriteFixtureAsync(profile, "anchor.txt");
+        var dirtyPath = await WriteFixtureAsync(profile, "dirty.txt");
+        var tailPath = await WriteFixtureAsync(profile, "tail.txt");
+        var window = await OpenWindowAsync(anchorPath, dirtyPath, tailPath);
+        var dirty = FileTab(window, dirtyPath);
+        try
+        {
+            var editor = Read<TextEditor>(dirty, "Editor");
+            editor.Document.Insert(0, "unsaved ");
+            ClickClose(OpenMenu(window, FileTab(window, anchorPath)), CloseRight);
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any());
+            var dialog = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+            Assert.Equal("Закрыть без сохранения?", dialog.Title);
+            var cancel = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Отмена"));
+            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(dirty, "Closing"));
+
+            Assert.Equal(3, Tabs(window).Length);
+            Assert.Equal("unsaved dirty.txt", editor.Text);
+            Assert.Equal("dirty.txt", await File.ReadAllTextAsync(dirtyPath));
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<Window>().ToArray()) dialog.Close(false);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(dirty, "Closing"));
+            await CloseWindowAsync(window);
+        }
+    });
+
+    private static ContextMenu OpenMenu(MainWindow window, object tab)
+    {
+        window.UpdateLayout();
+        var item = Item(tab);
+        var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+        var surface = Assert.Single(item.GetVisualDescendants().OfType<Border>(), b => b.Name == "TabSurface");
+        var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Right);
+        window.MouseUp(point, MouseButton.Right);
+        Assert.True(menu.IsOpen);
+        return menu;
+    }
+
+    private static MenuItem FindItem(ItemsControl parent, string label) =>
+        Assert.Single(parent.Items.OfType<MenuItem>(), item => Equals(item.Header, label));
+
+    private static void ClickTop(ContextMenu menu, string label) => Click(menu, FindItem(menu, label));
+    private static void ClickClose(ContextMenu menu, string label) => Click(menu, FindItem(FindItem(menu, "Закрытие вкладок"), label));
+
+    private static void Click(ContextMenu menu, MenuItem item)
+    {
+        Assert.True(item.IsEnabled);
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Close();
+    }
+
+    private static async Task<string> WriteFixtureAsync(string profile, string file)
+    {
+        var path = Path.Combine(profile, file);
+        await File.WriteAllTextAsync(path, file);
+        return path;
+    }
+
+    private static async Task<MainWindow> OpenWindowAsync(params string[] paths)
+    {
+        var window = new MainWindow(paths) { Width = 1100, Height = 760 };
+        window.Show();
+        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+        return window;
+    }
+
+    private static async Task CloseWindowAsync(MainWindow window)
+    {
+        if (!window.IsVisible) return;
+        window.Close();
+        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_closed"));
+    }
+
+    private static object NewTab(MainWindow window, string text = "")
+    {
+        Invoke(window, "NewTab", text);
+        return ActiveTab(window);
+    }
+
+    private static object FileTab(MainWindow window, string path) =>
+        Assert.Single(Tabs(window), tab => string.Equals(Read<string?>(tab, "Path"), path, StringComparison.Ordinal));
+
+    private static object ActiveTab(MainWindow window) => Read<object>(window, "ActiveTab");
+    private static TabItem Item(object tab) => Read<TabItem>(tab, "Item");
+    private static object[] Tabs(MainWindow window) => Field<IDictionary>(window, "_tabs").Values.Cast<object>().ToArray();
+
+    private static T Field<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, Private)!.GetValue(target)!;
+
+    private static T Read<T>(object target, string name) =>
+        (T)target.GetType().GetProperty(name, BindingFlags.Public | Private)!.GetValue(target)!;
+
+    private static object? Invoke(object target, string name, params object?[] args) =>
+        target.GetType().GetMethod(name, Private)!.Invoke(target, args);
+}
