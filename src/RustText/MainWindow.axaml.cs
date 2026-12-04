@@ -216,16 +216,20 @@ public partial class MainWindow : Window
                 group.LevelFilterButton.IsVisible = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
-        group.View.AddHandler(PointerPressedEvent, (_, _) =>
+        group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (!ReferenceEquals(_active, group))
+            if (ReferenceEquals(_active, group)) return;
+            var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
+            if (kind is PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed
+                && e.Source is Visual source
+                && source.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
+                && group.Tabs.Items.Contains(header))
             {
-                _active = group;
-                if (SelectedIn(group) is { } tab)
-                {
-                    ActivateTab(tab);
-                }
+                return;
             }
+
+            _active = group;
+            if (SelectedIn(group) is { } tab) ActivateTab(tab);
         }, RoutingStrategies.Tunnel);
         group.Tabs.DoubleTapped += (_, e) =>
         {
@@ -304,6 +308,12 @@ public partial class MainWindow : Window
         tab.HeaderMarks = marks;
         tab.Item.Classes.Add("focus-tab");
         tab.Item.Header = header;
+        tab.Item.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.MiddleButtonPressed) return;
+            e.Handled = true;
+            Run(() => CloseTabAsync(tab));
+        }, RoutingStrategies.Tunnel);
         var filter = Command("Уровни…", () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));

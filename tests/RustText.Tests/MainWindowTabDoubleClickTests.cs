@@ -3,8 +3,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaEdit;
 using RustText.Demo;
 using Xunit;
 
@@ -183,6 +186,96 @@ public sealed class MainWindowTabDoubleClickTests
             window.Close();
             await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_closed"));
         }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MiddleClickOnTabClosesItAndLetsYouTypeInTheRemainingTab(bool closeSelectedTab) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var window = new MainWindow([]) { Width = 1100, Height = 760 };
+            try
+            {
+                window.Show();
+                await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+                Invoke(window, "NewTab", "first tab");
+                Invoke(window, "NewTab", "second tab");
+                var tabs = (WorkspaceTabs)Property(Field<object>(window, "_active"), "Tabs")!;
+                var items = tabs.Items.OfType<TabItem>().ToArray();
+                Assert.Equal(2, items.Length);
+                Assert.Same(items[1], tabs.SelectedItem);
+                await HeadlessTests.WaitForAsync(() => items.All(item => item.Bounds.Width > 0));
+
+                var target = items[closeSelectedTab ? 1 : 0];
+                var remaining = items[closeSelectedTab ? 0 : 1];
+                var surface = Assert.Single(target.GetVisualDescendants().OfType<Border>(),
+                    border => border.Name == "TabSurface");
+                var targetPoint = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, 1), window)!.Value;
+                var contentPoint = targetPoint + new Point(0, 100);
+
+                MiddleClick(contentPoint);
+                Assert.Equal(2, TabCount(window));
+                Assert.Same(items[1], tabs.SelectedItem);
+
+                var activeEditor = Assert.Single(Assert.IsType<Grid>(items[1].Content).Children.OfType<TextEditor>());
+                var remainingEditor = Assert.Single(Assert.IsType<Grid>(remaining.Content).Children.OfType<TextEditor>());
+                Assert.True(activeEditor.TextArea.Focus());
+                remainingEditor.CaretOffset = 3;
+
+                MiddleClick(targetPoint);
+                await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
+                Assert.Same(remaining, Assert.Single(tabs.Items));
+                Assert.Same(remaining, tabs.SelectedItem);
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                window.KeyTextInput("Z");
+                Assert.Equal(closeSelectedTab ? "firZst tab" : "secZond tab", remainingEditor.Text);
+
+                void MiddleClick(Point point)
+                {
+                    window.MouseMove(point);
+                    window.MouseDown(point, MouseButton.Middle, RawInputModifiers.None);
+                    window.MouseUp(point, MouseButton.Middle, RawInputModifiers.None);
+                }
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    [Fact]
+    public Task MiddleClickInAnotherGroupKeepsTheCtrlWTarget() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow([]) { Width = 1100, Height = 760 };
+        window.Show();
+        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+        try
+        {
+            foreach (var text in new[] { "left background", "left selected", "right selected" })
+                Invoke(window, "NewTab", text);
+            var group = Field<object>(window, "_active");
+            var left = (WorkspaceTabs)Property(group, "Tabs")!;
+            var items = left.Items.OfType<TabItem>().ToArray();
+            Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+            left.SelectedItem = items[1];
+            var activeGroup = Field<object>(window, "_active");
+            var right = (WorkspaceTabs)Property(activeGroup, "Tabs")!;
+            Assert.Same(items[2], Assert.Single(right.Items));
+            window.UpdateLayout();
+
+            var header = Assert.Single(items[0].GetVisualDescendants().OfType<Border>(), b => b.Name == "TabSurface");
+            var point = header.TranslatePoint(new Point(header.Bounds.Width / 2, 1), window)!.Value;
+            window.MouseDown(point, MouseButton.Middle);
+            window.MouseUp(point, MouseButton.Middle);
+            await HeadlessTests.WaitForAsync(() => TabCount(window) == 2);
+            Assert.Same(items[1], Assert.Single(left.Items));
+            Assert.Same(activeGroup, Field<object>(window, "_active"));
+
+            window.KeyPress(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
+            window.KeyRelease(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
+            await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
+            Assert.Empty(right.Items);
+            Assert.Same(items[1], Assert.Single(left.Items));
+        }
+        finally { await CloseAsync(window); }
     });
 
     private static void DoubleClick(Window window, Point point)
