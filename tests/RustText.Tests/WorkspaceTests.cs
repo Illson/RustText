@@ -3204,6 +3204,118 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TabContextMenuAppliesAndClearsColorOnTheRightClickedTab(bool split) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "NewTab", "first tab");
+            var tab = ActiveTab(window);
+            var item = Read<TabItem>(tab, "Item");
+            Invoke(window, "NewTab", "second tab");
+            var other = ActiveTab(window);
+            var otherItem = Read<TabItem>(other, "Item");
+            var group = Read<object>(tab, "Group");
+            if (split)
+            {
+                Invoke(window, "NewTab", "right tab");
+                Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+                Read<TabControl>(group, "Tabs").SelectedItem = otherItem;
+            }
+            var active = ActiveTab(window);
+            Assert.Equal(split, !ReferenceEquals(group, Read<object>(active, "Group")));
+            window.UpdateLayout();
+
+            var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+            var tint = TabBorder(item, "TabTint");
+            var otherTint = TabBorder(otherItem, "TabTint");
+            Assert.Null(tint.Background);
+            Assert.Null(otherTint.Background);
+
+            ChooseColor("Красный");
+            var brush = Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background);
+            Assert.Equal(Color.Parse("#F18A83"), brush.Color);
+            Assert.True(brush.Opacity > 0);
+            Assert.True(tint.IsEffectivelyVisible);
+            Assert.True(tint.Bounds.Width > 0);
+            Assert.Null(otherTint.Background);
+            Assert.Same(active, ActiveTab(window));
+            Assert.False(TabBorder(item, "SelectedUnderline").IsVisible);
+            Assert.True(TabBorder(otherItem, "SelectedUnderline").IsVisible);
+
+            Invoke(window, "Select", tab);
+            window.UpdateLayout();
+            Assert.True(TabBorder(item, "SelectedUnderline").IsVisible);
+            Assert.Equal(Color.Parse("#F18A83"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+
+            ChooseColor("Сбросить цвет");
+            Assert.Null(tint.Background);
+            Assert.Null(otherTint.Background);
+            Assert.Same(tab, ActiveTab(window));
+
+            void ChooseColor(string label)
+            {
+                var surface = TabSurface(item);
+                var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                Assert.True(menu.IsOpen);
+                var colors = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Применить цвет к вкладке"));
+                colors.IsSubMenuOpen = true;
+                var choice = Assert.Single(colors.Items.OfType<MenuItem>(), entry => Equals(entry.Header, label));
+                Assert.True(choice.IsEnabled);
+                choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                window.UpdateLayout();
+            }
+        }
+        finally { await CloseAsync(window); }
+
+        static Border TabBorder(TabItem tab, string name) =>
+            Assert.Single(tab.GetVisualDescendants().OfType<Border>(), border => border.Name == name);
+    });
+
+    [Fact]
+    public Task TabColorPersistsAcrossSessionsAndCanBeResetBeforeLoadingTheFile() => HeadlessTests.RunAsync(async profile =>
+    {
+        var firstPath = Path.Combine(profile, "color-one.txt");
+        var secondPath = Path.Combine(profile, "color-two.txt");
+        await File.WriteAllTextAsync(firstPath, "first document");
+        await File.WriteAllTextAsync(secondPath, "second document");
+        var color = Color.Parse("#75A9FF");
+        var window = await OpenWorkspaceAsync(firstPath, secondPath);
+        try
+        {
+            await CallAsync(window, "ChangeTabColorAsync", FindTab(window, firstPath), color);
+            Assert.Equal(secondPath, Read<string>(ActiveTab(window), "Path"));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            var tab = FindTab(window, firstPath);
+            Assert.NotNull(Property(tab, "Deferred"));
+            Assert.Equal(color, WorkspaceTabs.GetTabTint(Read<TabItem>(tab, "Item"))?.Color);
+            await CallAsync(window, "ChangeTabColorAsync", tab, null);
+            Assert.NotNull(Property(tab, "Deferred"));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            Assert.Null(WorkspaceTabs.GetTabTint(Read<TabItem>(FindTab(window, firstPath), "Item")));
+        }
+        finally { await CloseAsync(window); }
+
+        static object FindTab(MainWindow window, string path) =>
+            Tabs(window).Single(tab => Read<string?>(tab, "Path") == path);
+    });
+
     [Fact]
     public Task UnsavedTabShowsGreenMarkAlignedWithHeaderAndCloseIcon() => HeadlessTests.RunAsync(async _ =>
     {
