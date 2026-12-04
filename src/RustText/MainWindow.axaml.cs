@@ -128,6 +128,7 @@ public partial class MainWindow : Window
         if (!_restoreWorkspace)
         {
             _wordWrapMenu.IsChecked = _wordWrap;
+            ApplyToolbarVisibility();
             RefreshHistoryMenusLocal();
             _restoreFinished = true;
             RefreshWorkspaceButton();
@@ -209,9 +210,10 @@ public partial class MainWindow : Window
             if (ReferenceEquals(args.Source, group.Tabs))
             {
                 var selected = SelectedIn(group);
-                if (selected is not null && ReferenceEquals(group, _active))
+                if (ReferenceEquals(group, _active))
                 {
-                    ActivateTab(selected);
+                    if (selected is not null) ActivateTab(selected);
+                    else RefreshToolbar(null);
                 }
                 group.LevelFilterButton.IsVisible = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
@@ -224,6 +226,10 @@ public partial class MainWindow : Window
                 if (SelectedIn(group) is { } tab)
                 {
                     ActivateTab(tab);
+                }
+                else
+                {
+                    RefreshToolbar(null);
                 }
             }
         }, RoutingStrategies.Tunnel);
@@ -517,7 +523,9 @@ public partial class MainWindow : Window
             group.CloseButton.IsVisible = group.CloseButton.IsEnabled;
         }
         WorkspaceHost.Content = BuildGroupView(_root);
-        SetCaption(SelectedIn(_active)?.Label.Text);
+        var selected = SelectedIn(_active);
+        SetCaption(selected?.Label.Text);
+        RefreshToolbar(selected);
     }
 
     private Control BuildGroupView(Group group)

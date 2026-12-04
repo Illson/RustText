@@ -769,6 +769,7 @@ public partial class MainWindow
             if (tab.Path is null && ReferenceEquals(tab.Log, log)) UpdateDraftLineCount(tab);
             if (ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.Log, log))
             {
+                RefreshToolbar(tab);
                 UpdateLogPosition(tab);
             }
         };
@@ -1324,6 +1325,7 @@ public partial class MainWindow
 
     private void UpdateStatus(WorkTab tab)
     {
+        RefreshToolbar(tab);
         SetCaption(tab.Label.Text);
         if (tab.Editor is { } editor)
         {

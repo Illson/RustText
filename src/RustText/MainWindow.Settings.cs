@@ -36,6 +36,11 @@ public partial class MainWindow
             Content = "Переносить длинные строки",
             IsChecked = _wordWrap
         }, "SettingsWordWrap");
+        var showToolbar = SettingsControl(new CheckBox
+        {
+            Content = "Показывать панель инструментов",
+            IsChecked = initial.ShowToolbar
+        }, "SettingsShowToolbar");
         var fontSize = SettingsInput(_fontSize, "SettingsFontSize");
         var startupMode = SettingsControl(new ComboBox
         {
@@ -80,7 +85,7 @@ public partial class MainWindow
                 ("1 год", 365, 1, 3), ("Безлимит", 0, 0, 0)],
             ["дней", "недель", "месяцев", "лет"], [1, 7, 30, 365], 3650);
 
-        var editor = SettingsPage("Редактор", wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
+        var editor = SettingsPage("Редактор", showToolbar, wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
         var files = SettingsPage("Файлы и версии", SettingsRow("Файлы больше 100 МиБ", largeFiles),
             SettingsRow("Лимит снимка файла, МиБ", perFile), SettingsRow("Общий лимит снимков, МиБ", total));
         var workspace = SettingsPage("Рабочие пространства", SettingsRow("Открывать при запуске", startupMode),
@@ -192,6 +197,7 @@ public partial class MainWindow
                 AutoCheckUpdates = Changed(initial.AutoCheckUpdates, edited.AutoCheckUpdates, current.AutoCheckUpdates),
                 AutoCheckUpdatesChoiceMade = true,
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
+                ShowToolbar = Changed(initial.ShowToolbar, edited.ShowToolbar, current.ShowToolbar),
                 WordWrap = Changed(initial.WordWrap, edited.WordWrap, current.WordWrap),
                 FontSize = Changed(initial.FontSize, edited.FontSize, current.FontSize),
                 WorkspaceStartupMode = Changed(initial.WorkspaceStartupMode, edited.WorkspaceStartupMode, current.WorkspaceStartupMode),
@@ -274,6 +280,7 @@ public partial class MainWindow
                 ShowDraftLineCount = draftLines.IsChecked == true,
                 AutoCheckUpdates = autoUpdate.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
+                ShowToolbar = showToolbar.IsChecked == true,
                 WordWrap = wordWrap.IsChecked == true,
                 FontSize = parsedFontSize,
                 WorkspaceStartupMode = startup,
