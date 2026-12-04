@@ -308,6 +308,12 @@ public partial class MainWindow : Window
         tab.HeaderMarks = marks;
         tab.Item.Classes.Add("focus-tab");
         tab.Item.Header = header;
+        tab.Item.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.MiddleButtonPressed) return;
+            e.Handled = true;
+            Run(() => CloseTabAsync(tab));
+        }, RoutingStrategies.Tunnel);
         var filter = Command("Уровни…", () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
@@ -349,12 +355,6 @@ public partial class MainWindow : Window
             autoRefresh.IsChecked = TabAutoRefresh(tab);
         };
         tab.Item.ContextMenu = context;
-        tab.Item.AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            if (e.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.MiddleButtonPressed) return;
-            e.Handled = true;
-            Run(() => CloseTabAsync(tab));
-        }, RoutingStrategies.Tunnel);
         RegisterTabDrag(tab, close);
         tab.Item.AddHandler(PointerReleasedEvent, (_, e) =>
         {
