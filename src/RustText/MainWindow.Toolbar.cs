@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using AvaloniaEdit;
@@ -31,6 +32,11 @@ public partial class MainWindow
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         Control? surface = null;
         UndoStack? history = null;
+        row.GettingFocus += (_, e) =>
+        {
+            if (e.NavigationMethod == NavigationMethod.Pointer && surface?.IsKeyboardFocusWithin == true)
+                e.TryCancel();
+        };
 
         AddButton("New", "Новая вкладка", "M 3,1 H 9 L 13,5 V 15 H 3 Z M 9,1 V 5 H 13 M 5.5,10 H 10.5 M 8,7.5 V 12.5",
             () => NewTab(), "Ctrl+N");
@@ -86,7 +92,7 @@ public partial class MainWindow
                 if (surface is TextEditor editor) editor.TextArea.SelectionChanged += EditingStateChanged;
                 if (surface is TextBox log)
                 {
-                    // The click moves focus to the button before the log selection is copied.
+                    // Keep the log selection available when the Copy button has keyboard focus.
                     log.ClearSelectionOnLostFocus = false;
                 }
                 ObserveHistory();

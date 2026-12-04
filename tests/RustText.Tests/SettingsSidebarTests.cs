@@ -195,45 +195,45 @@ public sealed class SettingsSidebarTests
 
             editor.Select(0, 3);
             Assert.True(cut.IsEnabled);
-            ClickToolbar(cut);
+            ClickToolbar(window, cut);
             Assert.Equal("mple", editor.Text);
             Assert.Equal("exa", await window.Clipboard!.TryGetTextAsync());
-            ClickToolbar(FindControl<Button>(window, "ToolbarPaste"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarPaste"));
             await HeadlessTests.WaitForAsync(() => editor.Text == "example");
             Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
 
-            ClickToolbar(undo);
+            ClickToolbar(window, undo);
             Assert.Equal("mple", editor.Text);
             Assert.True(redo.IsEnabled);
-            ClickToolbar(redo);
+            ClickToolbar(window, redo);
             Assert.Equal("example", editor.Text);
 
             var wrap = FindControl<ToggleButton>(window, "ToolbarWordWrap");
             var wrapped = editor.WordWrap;
             Assert.Equal(wrapped, wrap.IsChecked);
-            ClickToolbar(wrap);
+            ClickToolbar(window, wrap);
             Assert.Equal(!wrapped, wrap.IsChecked);
             Assert.Equal(!wrapped, editor.WordWrap);
             var fontSize = editor.FontSize;
-            ClickToolbar(FindControl<Button>(window, "ToolbarZoomIn"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarZoomIn"));
             Assert.Equal(fontSize + 1, editor.FontSize);
 
             editor.Document.Insert(editor.Document.TextLength, "!");
-            ClickToolbar(FindControl<Button>(window, "ToolbarSave"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarSave"));
             var status = window.FindControl<TextBlock>("StatusText")!;
             await HeadlessTests.WaitForAsync(() => status.Text == $"Сохранено · {path}");
             Assert.Equal("example!", await File.ReadAllTextAsync(path));
 
             editor.Select(0, 3);
-            ClickToolbar(FindControl<Button>(window, "ToolbarFind"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarFind"));
             var search = Assert.IsType<TextBox>(Field(window, "_searchInput"));
             Assert.Equal("exa", search.Text);
             Assert.True(search.IsFocused);
 
-            ClickToolbar(FindControl<Button>(window, "ToolbarNew"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarNew"));
             Assert.False(undo.IsEnabled);
             Assert.False(redo.IsEnabled);
-            ClickToolbar(FindControl<Button>(window, "ToolbarClose"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarClose"));
             await HeadlessTests.WaitForAsync(() => undo.IsEnabled);
 
             var logPath = Path.Combine(profile, "toolbar.log");
@@ -248,23 +248,45 @@ public sealed class SettingsSidebarTests
             Assert.False(cut.IsEnabled);
             Assert.False(FindControl<Button>(window, "ToolbarPaste").IsEnabled);
             Assert.False(FindControl<Button>(window, "ToolbarSave").IsEnabled);
-            ClickToolbar(FindControl<Button>(window, "ToolbarCopy"));
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarCopy"));
             Assert.Equal("[INFO]", await window.Clipboard!.TryGetTextAsync());
         }
         finally
         {
             await CloseAsync(window);
         }
+    });
 
-        void ClickToolbar(Button button)
+    [Theory]
+    [InlineData("ToolbarSave")]
+    [InlineData("ToolbarZoomIn")]
+    [InlineData("ToolbarWordWrap")]
+    public Task ToolbarMouseCommandsKeepTypingFocus(string automationId) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        var path = Path.Combine(profile, "focus.txt");
+        await File.WriteAllTextAsync(path, "example");
+        var window = await OpenWorkspaceAsync(path);
+        try
         {
-            Assert.True(button.IsEffectivelyEnabled);
-            window.UpdateLayout();
-            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-            Assert.True(window.ClientSize.Width > point.X);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            editor.Document.Insert(editor.Document.TextLength, "!");
+            editor.CaretOffset = 3;
+            Assert.True(editor.TextArea.Focus());
+
+            ClickToolbar(window, FindControl<Button>(window, automationId));
+            if (automationId == "ToolbarSave")
+            {
+                var status = window.FindControl<TextBlock>("StatusText")!;
+                await HeadlessTests.WaitForAsync(() => status.Text == $"Сохранено · {path}");
+                Assert.Equal("example!", await File.ReadAllTextAsync(path));
+            }
+
+            Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("typing ");
+            Assert.Equal("exatyping mple!", editor.Text);
         }
+        finally { await CloseAsync(window); }
     });
 
     [Theory]
@@ -286,15 +308,16 @@ public sealed class SettingsSidebarTests
             window.UpdateLayout();
             if (useKeyboard)
             {
-                Assert.True(close.Focus(NavigationMethod.Tab));
+                Assert.True(FindControl<Button>(window, "ToolbarSaveAs").Focus(NavigationMethod.Tab));
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "");
+                window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "");
+                Assert.True(close.IsFocused);
                 window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
                 window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
             }
             else
             {
-                var point = close.TranslatePoint(new Point(close.Bounds.Width / 2, close.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
+                ClickToolbar(window, close);
             }
             await HeadlessTests.WaitForAsync(() => tabs.Items.Count == 2);
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
@@ -309,6 +332,16 @@ public sealed class SettingsSidebarTests
         }
         finally { await CloseAsync(window); }
     });
+
+    private static void ClickToolbar(MainWindow window, Button button)
+    {
+        Assert.True(button.IsEffectivelyEnabled);
+        window.UpdateLayout();
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        Assert.True(window.ClientSize.Width > point.X);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
 
     private static async Task ChangeToolbarAsync(MainWindow window, bool enabled)
     {
