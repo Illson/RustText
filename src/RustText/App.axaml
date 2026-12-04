@@ -101,7 +101,7 @@
         <ControlTheme x:Key="{x:Type local:WorkspaceTabs}" TargetType="local:WorkspaceTabs">
             <Setter Property="ItemsPanel">
                 <ItemsPanelTemplate>
-                    <WrapPanel ItemHeight="{x:Static local:WorkspaceTabs.HeaderRowHeight}" />
+                    <local:TabHeaderRows />
                 </ItemsPanelTemplate>
             </Setter>
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -110,7 +110,7 @@
                 <ControlTemplate>
                     <Grid RowDefinitions="Auto,*">
                         <Border Name="TabBar" Background="{x:Static local:FocusTheme.TabBar}" Padding="8,2,8,0">
-                            <Grid ColumnDefinitions="*,Auto">
+                            <local:TabHeaderLayout Name="TabHeaderLayout" ClipToBounds="True">
                                 <ScrollViewer Name="TabHeaderScroll" AllowAutoHide="False"
                                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                     <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
@@ -120,9 +120,9 @@
                                             Height="{x:Static local:WorkspaceTabs.HeaderRowHeight}"
                                             Background="{x:Static local:FocusTheme.Accent}" />
                                 </Canvas>
-                                <ContentPresenter Grid.Column="1" Content="{TemplateBinding HeaderActions}"
+                                <ContentPresenter Content="{TemplateBinding HeaderActions}"
                                                   VerticalAlignment="Top" Margin="4,3,0,3" />
-                            </Grid>
+                            </local:TabHeaderLayout>
                         </Border>
                         <Panel Grid.Row="1" ClipToBounds="True" Background="{x:Static local:FocusTheme.Editor}">
                             <ContentPresenter Name="PART_SelectedContentHost2" IsVisible="False"

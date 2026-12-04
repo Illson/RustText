@@ -40,9 +40,11 @@ public partial class MainWindow
         var maxTabRows = SettingsInput(Math.Max(UserSettings.MinimumTabRows, initial.MaxTabRows), "SettingsMaxTabRows");
         var unlimitedTabRows = SettingsControl(new CheckBox
         {
-            Content = "Без ограничения числа рядов",
+            Content = "Безлимит",
+            VerticalAlignment = VerticalAlignment.Center,
             IsChecked = initial.MaxTabRows == 0
         }, "SettingsUnlimitedTabRows");
+        AutomationProperties.SetName(unlimitedTabRows, "Без ограничения числа рядов вкладок");
         maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
         unlimitedTabRows.IsCheckedChanged += (_, _) => maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
         var closeTabOnDoubleClick = SettingsControl(new CheckBox
@@ -94,8 +96,11 @@ public partial class MainWindow
             ["дней", "недель", "месяцев", "лет"], [1, 7, 30, 365], 3650);
 
         var editor = SettingsPage("Редактор", wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
-        var tabs = SettingsPage("Вкладки", SettingsRow("Максимум рядов вкладок", maxTabRows),
-            unlimitedTabRows, closeTabOnDoubleClick);
+        var rowLimitFields = SettingsRow("Максимум рядов вкладок", maxTabRows);
+        rowLimitFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
+        Grid.SetColumn(unlimitedTabRows, 2);
+        rowLimitFields.Children.Add(unlimitedTabRows);
+        var tabs = SettingsPage("Вкладки", rowLimitFields, closeTabOnDoubleClick);
         var files = SettingsPage("Файлы и версии", SettingsRow("Файлы больше 100 МиБ", largeFiles),
             SettingsRow("Лимит снимка файла, МиБ", perFile), SettingsRow("Общий лимит снимков, МиБ", total));
         var workspace = SettingsPage("Рабочие пространства", SettingsRow("Открывать при запуске", startupMode),

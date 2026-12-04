@@ -16,6 +16,7 @@ internal sealed class WorkspaceTabs : TabControl
     private int _maxTabRows = UserSettings.MinimumTabRows;
     private bool _revealQueued;
     private Border? _dropMarker;
+    private TabHeaderLayout? _headerLayout;
 
     public ScrollViewer? HeaderViewport { get; private set; }
     public Border? HeaderBar { get; private set; }
@@ -44,6 +45,7 @@ internal sealed class WorkspaceTabs : TabControl
         HeaderViewport = e.NameScope.Find<ScrollViewer>("TabHeaderScroll");
         HeaderBar = e.NameScope.Find<Border>("TabBar");
         _dropMarker = e.NameScope.Find<Border>("TabDropMarker");
+        _headerLayout = e.NameScope.Find<TabHeaderLayout>("TabHeaderLayout");
         if (HeaderViewport is { } viewport)
         {
             viewport.AddHandler(PointerWheelChangedEvent, OnHeaderWheelChanged, RoutingStrategies.Tunnel);
@@ -60,6 +62,7 @@ internal sealed class WorkspaceTabs : TabControl
             var rowsThatFit = Math.Max(1, Math.Floor((availableSize.Height - MinimumContentHeight) / HeaderRowHeight));
             var rows = MaxTabRows == 0 ? rowsThatFit : Math.Min(MaxTabRows, rowsThatFit);
             viewport.MaxHeight = rows * HeaderRowHeight;
+            if (_headerLayout is { } layout) layout.KeepActionsFixed = rows == 1;
         }
         return base.MeasureOverride(availableSize);
     }
@@ -80,6 +83,7 @@ internal sealed class WorkspaceTabs : TabControl
 
     private void OnHeaderScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
+        if (e.OffsetDelta.Y != 0 || e.ViewportDelta.X != 0) _headerLayout?.InvalidateArrange();
         if (e.ExtentDelta != default || e.ViewportDelta != default) QueueSelectedHeaderReveal();
     }
 

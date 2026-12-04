@@ -130,7 +130,8 @@ public partial class MainWindow
 
         var headerBounds = BoundsInWindow(header);
         var contentBounds = new Rect(headerBounds.Position, header.Viewport);
-        if (!contentBounds.Contains(point))
+        if (!contentBounds.Contains(point)
+            || group.Tabs.HeaderActions is { } actions && BoundsInWindow(actions).Contains(point))
             return ReferenceEquals(group, source.Group) ? null : new(this, group, null);
 
         TabItem? before = null;

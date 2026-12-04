@@ -105,11 +105,16 @@ public sealed class SettingsSidebarTests
         }
     });
 
-    [Fact]
-    public Task TabRowSettingRejectsOneAndAllowsUnlimited() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(2, false)]
+    public Task TabRowSettingAcceptsOneOrUnlimited(int? savedLimit, bool enableUnlimited) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
-        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":12}");
+        if (savedLimit is { } value)
+            await storage.SaveSettingsAsync(new UserSettings { MaxTabRows = value });
+        else
+            await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":12}");
         var window = await OpenWorkspaceAsync();
         try
         {
@@ -122,19 +127,22 @@ public sealed class SettingsSidebarTests
             var limit = FindControl<TextBox>(dialog, "SettingsMaxTabRows");
             var unlimited = FindControl<CheckBox>(dialog, "SettingsUnlimitedTabRows");
             var save = FindControl<Button>(dialog, "SettingsSave");
-            Assert.Equal("2", limit.Text);
+            Assert.Equal((savedLimit ?? 1).ToString(CultureInfo.CurrentCulture), limit.Text);
             Assert.True(limit.IsEnabled);
+            Assert.Same(limit.Parent, unlimited.Parent);
+            Assert.True(Grid.GetColumn(unlimited) > Grid.GetColumn(limit));
 
-            limit.Text = "1";
+            limit.Text = "0";
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(dialog.IsVisible);
-            Assert.Equal(2, (await storage.LoadSettingsAsync()).MaxTabRows);
+            Assert.Equal(savedLimit ?? 1, (await storage.LoadSettingsAsync()).MaxTabRows);
 
-            unlimited.IsChecked = true;
-            Assert.False(limit.IsEnabled);
+            if (!enableUnlimited) limit.Text = "1";
+            unlimited.IsChecked = enableUnlimited;
+            Assert.Equal(!enableUnlimited, limit.IsEnabled);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await showSettings;
-            Assert.Equal(0, (await storage.LoadSettingsAsync()).MaxTabRows);
+            Assert.Equal(enableUnlimited ? 0 : 1, (await storage.LoadSettingsAsync()).MaxTabRows);
         }
         finally
         {

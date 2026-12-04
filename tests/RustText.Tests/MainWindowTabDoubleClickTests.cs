@@ -114,10 +114,12 @@ public sealed class MainWindowTabDoubleClickTests
                 Invoke(window, "NewTab", $"tab {index}");
 
             var tabs = (WorkspaceTabs)Property(Field<object>(window, "_active"), "Tabs")!;
+            tabs.MaxTabRows = 2;
             var original = tabs.Items.OfType<TabItem>().ToArray();
             tabs.SelectedItem = original[0];
+            window.UpdateLayout();
             await HeadlessTests.WaitForAsync(() => original.All(tab => tab.Bounds.Width > 0)
-                && tabs.HeaderViewport is { Offset.Y: 0 });
+                && tabs.HeaderViewport is { Offset.Y: 0, Viewport.Height: > WorkspaceTabs.HeaderRowHeight });
 
             Point InWindow(TabItem item, Point position) => item.TranslatePoint(position, window)!.Value;
             var start = InWindow(original[0], new Point(3, original[0].Bounds.Height - 3));
