@@ -101,7 +101,7 @@
         <ControlTheme x:Key="{x:Type local:WorkspaceTabs}" TargetType="local:WorkspaceTabs">
             <Setter Property="ItemsPanel">
                 <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" />
+                    <WrapPanel ItemHeight="{x:Static local:WorkspaceTabs.HeaderRowHeight}" />
                 </ItemsPanelTemplate>
             </Setter>
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -110,33 +110,18 @@
                 <ControlTemplate>
                     <Grid RowDefinitions="Auto,*">
                         <Border Name="TabBar" Background="{x:Static local:FocusTheme.TabBar}" Padding="8,2,8,0">
-                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-                                <Grid.Styles>
-                                    <Style Selector="Track#TabScrollPosition[Maximum=0]">
-                                        <Setter Property="IsVisible" Value="False" />
-                                    </Style>
-                                </Grid.Styles>
+                            <Grid ColumnDefinitions="*,Auto">
                                 <ScrollViewer Name="TabHeaderScroll" AllowAutoHide="False"
-                                              HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                     <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
                                 </ScrollViewer>
+                                <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                                    <Border Name="TabDropMarker" IsVisible="False" Width="2"
+                                            Height="{x:Static local:WorkspaceTabs.HeaderRowHeight}"
+                                            Background="{x:Static local:FocusTheme.Accent}" />
+                                </Canvas>
                                 <ContentPresenter Grid.Column="1" Content="{TemplateBinding HeaderActions}"
-                                                  VerticalAlignment="Center" Margin="4,0,0,3" />
-                                <Track Name="TabScrollPosition" Grid.Row="1" Height="2" Orientation="Horizontal"
-                                       ClipToBounds="True" IsHitTestVisible="False" Opacity="0.65"
-                                       Maximum="{CompiledBinding #TabHeaderScroll.ScrollBarMaximum.X, Mode=OneWay}"
-                                       ViewportSize="{CompiledBinding #TabHeaderScroll.Viewport.Width, Mode=OneWay}"
-                                       Value="{CompiledBinding #TabHeaderScroll.Offset.X, Mode=OneWay}">
-                                    <Track.Thumb>
-                                        <Thumb>
-                                            <Thumb.Template>
-                                                <ControlTemplate>
-                                                    <Border Background="{x:Static local:FocusTheme.Muted}" CornerRadius="1" />
-                                                </ControlTemplate>
-                                            </Thumb.Template>
-                                        </Thumb>
-                                    </Track.Thumb>
-                                </Track>
+                                                  VerticalAlignment="Top" Margin="4,3,0,3" />
                             </Grid>
                         </Border>
                         <Panel Grid.Row="1" ClipToBounds="True" Background="{x:Static local:FocusTheme.Editor}">

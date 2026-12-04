@@ -103,6 +103,41 @@ public sealed class MainWindowTabDoubleClickTests
     });
 
     [Fact]
+    public Task DraggingBetweenRowsInsertsBeforeTheTargetTab() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow([]) { Width = 680, Height = 720 };
+        window.Show();
+        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+        try
+        {
+            for (var index = 1; index <= 8; index++)
+                Invoke(window, "NewTab", $"tab {index}");
+
+            var tabs = (WorkspaceTabs)Property(Field<object>(window, "_active"), "Tabs")!;
+            var original = tabs.Items.OfType<TabItem>().ToArray();
+            tabs.SelectedItem = original[0];
+            await HeadlessTests.WaitForAsync(() => original.All(tab => tab.Bounds.Width > 0)
+                && tabs.HeaderViewport is { Offset.Y: 0 });
+
+            Point InWindow(TabItem item, Point position) => item.TranslatePoint(position, window)!.Value;
+            var start = InWindow(original[0], new Point(3, original[0].Bounds.Height - 3));
+            var firstRowTop = InWindow(original[0], default).Y;
+            var targetIndex = Array.FindIndex(original, item => InWindow(item, default).Y > firstRowTop);
+            Assert.InRange(targetIndex, 2, original.Length - 1);
+            var target = original[targetIndex];
+            var drop = InWindow(target, new Point(target.Bounds.Width / 4, target.Bounds.Height / 2));
+            window.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
+            window.MouseMove(drop, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(drop, MouseButton.Left, RawInputModifiers.None);
+
+            var expected = original.Skip(1).ToList();
+            expected.Insert(targetIndex - 1, original[0]);
+            Assert.Equal(expected, tabs.Items.OfType<TabItem>());
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task DoubleClickOnBlankTabStripCreatesTabButContentAndToolbarDoNot() =>
         HeadlessTests.RunAsync(async _ =>
         {
@@ -155,8 +190,10 @@ public sealed class MainWindowTabDoubleClickTests
             }
         });
 
-    [Fact]
-    public Task DoubleClickOnTabPaddingClosesThatTab() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DoubleClickOnTabPaddingHonorsCloseSetting(bool closeOnDoubleClick) => HeadlessTests.RunAsync(async _ =>
     {
         var window = new MainWindow([]) { Width = 1100, Height = 760 };
         window.Show();
@@ -170,13 +207,26 @@ public sealed class MainWindowTabDoubleClickTests
             await HeadlessTests.WaitForAsync(() => tabs.Items.OfType<TabItem>().Count() == 2
                 && tabs.Items.OfType<TabItem>().All(item => item.Bounds.Width > 0));
 
-            var tab = tabs.Items.OfType<TabItem>().First();
-            var surface = Assert.Single(tab.GetVisualDescendants().OfType<Border>(), border => border.Name == "TabSurface");
-            var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, 1), window)!.Value;
-            Assert.Equal(2, TabCount(window));
+            var workspace = Field<object>(window, "_workspace");
+            var settings = (UserSettings)Property(workspace, "Settings")!;
+            workspace.GetType().GetProperty("Settings")!.SetValue(workspace,
+                settings with { CloseTabOnDoubleClick = closeOnDoubleClick });
 
+            var original = tabs.Items.OfType<TabItem>().ToArray();
+            var surface = Assert.Single(original[0].GetVisualDescendants().OfType<Border>(), border => border.Name == "TabSurface");
+            var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, 1), window)!.Value;
             DoubleClick(window, point);
-            await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
+
+            if (closeOnDoubleClick)
+            {
+                await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
+                Assert.Same(original[1], Assert.Single(tabs.Items));
+            }
+            else
+            {
+                await Task.Delay(60);
+                Assert.Equal(original, tabs.Items.OfType<TabItem>());
+            }
         }
         finally
         {

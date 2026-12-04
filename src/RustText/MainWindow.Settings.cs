@@ -37,6 +37,19 @@ public partial class MainWindow
             IsChecked = _wordWrap
         }, "SettingsWordWrap");
         var fontSize = SettingsInput(_fontSize, "SettingsFontSize");
+        var maxTabRows = SettingsInput(Math.Max(UserSettings.MinimumTabRows, initial.MaxTabRows), "SettingsMaxTabRows");
+        var unlimitedTabRows = SettingsControl(new CheckBox
+        {
+            Content = "Без ограничения числа рядов",
+            IsChecked = initial.MaxTabRows == 0
+        }, "SettingsUnlimitedTabRows");
+        maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
+        unlimitedTabRows.IsCheckedChanged += (_, _) => maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
+        var closeTabOnDoubleClick = SettingsControl(new CheckBox
+        {
+            Content = "Закрывать вкладку двойным щелчком",
+            IsChecked = initial.CloseTabOnDoubleClick
+        }, "SettingsCloseTabOnDoubleClick");
         var startupMode = SettingsControl(new ComboBox
         {
             ItemsSource = new[] { "Последнее пространство", "Выбранное пространство", "Пустое окно" },
@@ -81,6 +94,8 @@ public partial class MainWindow
             ["дней", "недель", "месяцев", "лет"], [1, 7, 30, 365], 3650);
 
         var editor = SettingsPage("Редактор", wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
+        var tabs = SettingsPage("Вкладки", SettingsRow("Максимум рядов вкладок", maxTabRows),
+            unlimitedTabRows, closeTabOnDoubleClick);
         var files = SettingsPage("Файлы и версии", SettingsRow("Файлы больше 100 МиБ", largeFiles),
             SettingsRow("Лимит снимка файла, МиБ", perFile), SettingsRow("Общий лимит снимков, МиБ", total));
         var workspace = SettingsPage("Рабочие пространства", SettingsRow("Открывать при запуске", startupMode),
@@ -102,6 +117,7 @@ public partial class MainWindow
         var sectionPages = new (string Title, string Id, Control Page)[]
         {
             ("Редактор", "SettingsSectionEditor", editor),
+            ("Вкладки", "SettingsSectionTabs", tabs),
             ("Файлы и версии", "SettingsSectionFilesVersions", files),
             ("Рабочие пространства", "SettingsSectionWorkspaces", workspace),
             ("Черновики и архив", "SettingsSectionDraftArchive", drafts),
@@ -189,6 +205,8 @@ public partial class MainWindow
                 VersionFileLimitBytes = Changed(initial.VersionFileLimitBytes, edited.VersionFileLimitBytes, current.VersionFileLimitBytes),
                 VersionTotalLimitBytes = Changed(initial.VersionTotalLimitBytes, edited.VersionTotalLimitBytes, current.VersionTotalLimitBytes),
                 ShowDraftLineCount = Changed(initial.ShowDraftLineCount, edited.ShowDraftLineCount, current.ShowDraftLineCount),
+                MaxTabRows = Changed(initial.MaxTabRows, edited.MaxTabRows, current.MaxTabRows),
+                CloseTabOnDoubleClick = Changed(initial.CloseTabOnDoubleClick, edited.CloseTabOnDoubleClick, current.CloseTabOnDoubleClick),
                 AutoCheckUpdates = Changed(initial.AutoCheckUpdates, edited.AutoCheckUpdates, current.AutoCheckUpdates),
                 AutoCheckUpdatesChoiceMade = true,
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
@@ -221,6 +239,13 @@ public partial class MainWindow
             if (!double.TryParse(fontSize.Text, CultureInfo.CurrentCulture, out var parsedFontSize) || parsedFontSize is not (>= 8 and <= 48))
             {
                 ShowInvalid(editor, fontSize, "Введите размер текста от 8 до 48 px.");
+                return;
+            }
+            var tabRowLimit = 0;
+            if (unlimitedTabRows.IsChecked != true
+                && (!int.TryParse(maxTabRows.Text, out tabRowLimit) || tabRowLimit < UserSettings.MinimumTabRows))
+            {
+                ShowInvalid(tabs, maxTabRows, $"Введите целое число рядов от {UserSettings.MinimumTabRows}.");
                 return;
             }
             if (!int.TryParse(perFile.Text, out var fileLimit) || fileLimit is not (>= 0 and <= 64))
@@ -272,6 +297,8 @@ public partial class MainWindow
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
                 ShowDraftLineCount = draftLines.IsChecked == true,
+                MaxTabRows = tabRowLimit,
+                CloseTabOnDoubleClick = closeTabOnDoubleClick.IsChecked == true,
                 AutoCheckUpdates = autoUpdate.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
                 WordWrap = wordWrap.IsChecked == true,

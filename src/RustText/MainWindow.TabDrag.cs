@@ -102,6 +102,7 @@ public partial class MainWindow
         if (_workspace.Drag is not { } drag || !ReferenceEquals(drag.Source, this)) return false;
         _workspace.Drag = null;
         _draggedTabId = drag.Tab.Id;
+        drag.Target?.Group.Tabs.ShowTabDropMarker(null);
         drag.Tab.Item.ClearValue(OpacityProperty);
         foreach (var item in drag.Shifts.Keys) item.ClearValue(RenderTransformProperty);
         if (drag.Preview.IsVisible) drag.Preview.Close();
@@ -124,14 +125,41 @@ public partial class MainWindow
         var point = this.PointToClient(screenPoint);
         var group = Groups().FirstOrDefault(candidate => BoundsInWindow(candidate.View).Contains(point));
         if (group is null) return null;
-        var header = group.Tabs.HeaderViewport;
-        if (header is null || !BoundsInWindow(header).Contains(point))
+        if (group.Tabs.HeaderViewport is not { } header)
             return ReferenceEquals(group, source.Group) ? null : new(this, group, null);
 
-        var before = group.Tabs.Items.OfType<TabItem>()
-            .Where(item => !ReferenceEquals(item, source.Item))
-            .FirstOrDefault(item => point.X < BoundsInWindow(item).Center.X);
-        return new(this, group, before is null ? null : _tabs.Values.First(tab => ReferenceEquals(tab.Item, before)));
+        var headerBounds = BoundsInWindow(header);
+        var contentBounds = new Rect(headerBounds.Position, header.Viewport);
+        if (!contentBounds.Contains(point))
+            return ReferenceEquals(group, source.Group) ? null : new(this, group, null);
+
+        TabItem? before = null;
+        double? rowTop = null;
+        var insertionX = contentBounds.Left;
+        foreach (var item in group.Tabs.Items.OfType<TabItem>())
+        {
+            var bounds = BoundsInWindow(item);
+            if (point.Y >= bounds.Bottom) continue;
+
+            if (point.Y >= bounds.Top) rowTop = bounds.Top;
+            if (ReferenceEquals(item, source.Item)) continue;
+            if (point.Y < bounds.Top || point.X < bounds.Center.X)
+            {
+                before = item;
+                if (point.Y >= bounds.Top) insertionX = bounds.Left;
+                break;
+            }
+            insertionX = bounds.Right;
+        }
+
+        Point? marker = null;
+        if (rowTop is { } top && header.Extent.Height > WorkspaceTabs.HeaderRowHeight)
+        {
+            var x = Math.Clamp(insertionX - contentBounds.Left, 0, Math.Max(0, contentBounds.Width - 2));
+            marker = new Point(x, top - contentBounds.Top);
+        }
+        var beforeTab = before is null ? null : _tabs.Values.First(tab => ReferenceEquals(tab.Item, before));
+        return new(this, group, beforeTab, marker);
     }
 
     private Rect BoundsInWindow(Visual visual) => visual.GetVisualParent()?.TranslatePoint(visual.Bounds.Position, this) is { } point
@@ -143,9 +171,11 @@ public partial class MainWindow
         var target = window?.TabDropAt(screenPoint, drag.Tab);
         drag.Preview.Follow(screenPoint, detached: window is null);
         if (target == drag.Target) return;
+        drag.Target?.Group.Tabs.ShowTabDropMarker(null);
         drag.Target = target;
+        target?.Group.Tabs.ShowTabDropMarker(target.Marker);
         var offsets = new Dictionary<TabItem, double>();
-        if (target is { } drop)
+        if (target is { Marker: null } drop)
         {
             var items = drop.Group.Tabs.Items;
             var from = items.IndexOf(drag.Tab.Item);
@@ -177,7 +207,7 @@ public partial class MainWindow
     }
 
     private sealed record TabPress(WorkTab Tab, IPointer Pointer, Point Origin);
-    private sealed record TabDrop(MainWindow Window, Group Group, WorkTab? Before);
+    private sealed record TabDrop(MainWindow Window, Group Group, WorkTab? Before, Point? Marker = null);
 
     private sealed class TabDrag(MainWindow source, WorkTab tab, IPointer pointer)
     {

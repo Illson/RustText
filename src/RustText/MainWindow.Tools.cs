@@ -589,6 +589,8 @@ public partial class MainWindow
 
             await _storage.SaveSettingsAsync(settings, _lifetime.Token);
             _workspace.Settings = settings;
+            if (settings.MaxTabRows != previous.MaxTabRows)
+                foreach (var window in _workspace.Windows) window.ApplyTabRowLimit();
             if (settings.UntitledTabLimit != previous.UntitledTabLimit
                 || settings.ShowDraftLineCount != previous.ShowDraftLineCount)
             {

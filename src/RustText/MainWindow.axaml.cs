@@ -202,6 +202,7 @@ public partial class MainWindow : Window
             tools.Children.Add(button);
         }
 
+        group.Tabs.MaxTabRows = Settings.MaxTabRows;
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
@@ -358,7 +359,7 @@ public partial class MainWindow : Window
         {
             if (IsWithin(e.Source as Visual, close)) return;
             e.Handled = true;
-            if (_draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
+            if (Settings.CloseTabOnDoubleClick && _draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
         };
         tabs.Add(tab.Id, tab);
         try { group.Tabs.Items.Add(tab.Item); }
@@ -513,6 +514,7 @@ public partial class MainWindow : Window
         _splitGrids.Clear();
         foreach (var group in Groups())
         {
+            group.Tabs.MaxTabRows = Settings.MaxTabRows;
             group.CloseButton.IsEnabled = !ReferenceEquals(group, _root);
             group.CloseButton.IsVisible = group.CloseButton.IsEnabled;
         }
@@ -573,6 +575,11 @@ public partial class MainWindow : Window
         split.Children.Add(splitter);
         split.Children.Add(second);
         return split;
+    }
+
+    private void ApplyTabRowLimit()
+    {
+        foreach (var group in Groups()) group.Tabs.MaxTabRows = Settings.MaxTabRows;
     }
 
     private IEnumerable<Group> Groups(Group? node = null)
