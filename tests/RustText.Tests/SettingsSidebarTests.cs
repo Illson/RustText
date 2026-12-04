@@ -219,10 +219,15 @@ public sealed class SettingsSidebarTests
             Assert.Equal(fontSize + 1, editor.FontSize);
 
             editor.Document.Insert(editor.Document.TextLength, "!");
+            editor.CaretOffset = 3;
             ClickToolbar(window, FindControl<Button>(window, "ToolbarSave"));
             var status = window.FindControl<TextBlock>("StatusText")!;
             await HeadlessTests.WaitForAsync(() => status.Text == $"Сохранено · {path}");
             Assert.Equal("example!", await File.ReadAllTextAsync(path));
+            Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("typing ");
+            Assert.Equal("exatyping mple!", editor.Text);
+            editor.Undo();
 
             editor.Select(0, 3);
             ClickToolbar(window, FindControl<Button>(window, "ToolbarFind"));
@@ -258,7 +263,6 @@ public sealed class SettingsSidebarTests
     });
 
     [Theory]
-    [InlineData("ToolbarSave")]
     [InlineData("ToolbarZoomIn")]
     [InlineData("ToolbarWordWrap")]
     public Task ToolbarMouseCommandsKeepTypingFocus(string automationId) => HeadlessTests.RunAsync(async profile =>
@@ -275,13 +279,6 @@ public sealed class SettingsSidebarTests
             Assert.True(editor.TextArea.Focus());
 
             ClickToolbar(window, FindControl<Button>(window, automationId));
-            if (automationId == "ToolbarSave")
-            {
-                var status = window.FindControl<TextBlock>("StatusText")!;
-                await HeadlessTests.WaitForAsync(() => status.Text == $"Сохранено · {path}");
-                Assert.Equal("example!", await File.ReadAllTextAsync(path));
-            }
-
             Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
             window.KeyTextInput("typing ");
             Assert.Equal("exatyping mple!", editor.Text);
