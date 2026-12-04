@@ -56,7 +56,7 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
         };
         replacement._defaultMinWidth = existing.MinWidth;
         replacement.Bind(TextBlock.FontFamilyProperty, editor.GetObservable(TextEditor.FontFamilyProperty));
-        replacement.SetValue(TextBlock.FontSizeProperty, editor.FontSize);
+        replacement.Bind(TextBlock.FontSizeProperty, editor.GetObservable(TextEditor.FontSizeProperty));
         replacement.SetValue(TextBlock.ForegroundProperty, editor.LineNumbersForeground);
 
         margins.Remove(existing);
@@ -123,7 +123,11 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
         base.OnPropertyChanged(change);
         if (change.Property == TextBlock.FontFamilyProperty || change.Property == TextBlock.FontSizeProperty
             || change.Property == TextBlock.ForegroundProperty)
+        {
             UpdateMinimumWidth();
+            InvalidateMeasure();
+            InvalidateVisual();
+        }
     }
 
     private TextLayout GetLabel(long number)
