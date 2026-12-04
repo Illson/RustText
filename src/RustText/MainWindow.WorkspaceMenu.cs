@@ -63,7 +63,7 @@ public partial class MainWindow
         var name = new TextBox { MaxLength = 80, PlaceholderText = "Например, Разбор логов" };
         var color = new ColorView
         {
-            Color = Color.Parse(WorkspaceColors[0].Hex), IsVisible = false,
+            Color = Color.Parse(ColorPresets[0].Hex), IsVisible = false,
             IsAlphaEnabled = false, IsAlphaVisible = false, IsAccentColorsVisible = false,
             IsColorComponentsVisible = false, IsColorPaletteVisible = false, IsColorModelVisible = false,
             Height = 260, HorizontalAlignment = HorizontalAlignment.Stretch
@@ -90,7 +90,7 @@ public partial class MainWindow
             Spacing = 5,
             Children = { new TextBlock { Text = "Цвет рамки" }, CreateWorkspaceColorPalette(color), new TextBlock { Text = "Символ" }, symbols }
         };
-        var badge = CreateWorkspaceBadge(WorkspaceSymbols[0], WorkspaceColorHex(color.Color), size: 48);
+        var badge = CreateWorkspaceBadge(WorkspaceSymbols[0], RgbHex(color.Color), size: 48);
         AutomationProperties.SetAutomationId(badge, "WorkspaceBadgePreview");
         var previewSymbol = (TextBlock)badge.Child!;
         var presentation = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16 };
@@ -113,7 +113,7 @@ public partial class MainWindow
             {
                 var glyph = WorkspaceCatalogStore.ValidateSymbol(symbol.Text ?? "");
                 var (created, catalog) = await _workspace.CatalogStore.CreateWithCatalogAsync(name.Text ?? "", WorkspaceThemeKey, _lifetime.Token,
-                    symbol: glyph, color: WorkspaceColorHex(color.Color));
+                    symbol: glyph, color: RgbHex(color.Color));
                 PublishCreatedWorkspace(created, catalog);
                 dialog.Close(created);
             }

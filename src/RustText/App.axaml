@@ -21,11 +21,13 @@
                     <Grid>
                         <Border Name="TabSurface"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="6,6,0,0" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
-                                              ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
-                        </Border>
+                                CornerRadius="6,6,0,0" />
+                        <Border Name="TabTint" Background="{TemplateBinding (local:WorkspaceTabs.TabTint)}"
+                                CornerRadius="6,6,0,0" IsHitTestVisible="False" />
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                          Padding="{TemplateBinding Padding}"
+                                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
                         <Border Name="SelectedUnderline" Height="2" Margin="4,0"
                                 VerticalAlignment="Bottom" Background="{x:Static local:FocusTheme.Accent}"
                                 IsHitTestVisible="False" IsVisible="False" />
@@ -38,6 +40,9 @@
             </Style>
             <Style Selector="^:selected">
                 <Setter Property="Background" Value="{x:Static local:FocusTheme.ActiveTab}" />
+                <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+            </Style>
+            <Style Selector="^.tinted">
                 <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
             </Style>
             <Style Selector="^:selected /template/ Border#SelectedUnderline">

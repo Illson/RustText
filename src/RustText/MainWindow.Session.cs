@@ -316,9 +316,10 @@ public partial class MainWindow
 
     private SessionTab CaptureTab(WorkTab tab)
     {
+        var color = TabColorHex(tab);
         if (tab.Deferred is { } pending)
         {
-            return pending;
+            return pending.TabColor == color ? pending : pending with { TabColor = color };
         }
 
         if (tab.Recovery is { } recovered)
@@ -327,9 +328,10 @@ public partial class MainWindow
                 ? recovered with
                 {
                     DraftOffset = preview.CurrentOffset ?? recovered.DraftOffset,
-                    LineCount = preview.KnownLineCount
+                    LineCount = preview.KnownLineCount,
+                    TabColor = color
                 }
-                : recovered;
+                : recovered with { TabColor = color };
         }
 
         var editor = tab.Editor;
@@ -353,6 +355,7 @@ public partial class MainWindow
             AutoRefresh = tab.AutoRefresh,
             DraftLogMode = editor is null ? null : false,
             CustomTitle = tab.CustomTitle,
+            TabColor = color,
             UntitledName = tab.Path is null ? UntitledName(tab) : null
         };
     }
@@ -565,6 +568,7 @@ public partial class MainWindow
                 .Select(item => (pair.Owner, Tab: byItem[item])).Where(entry => !entry.Tab.IsTransient);
         }).ToArray();
         var tabs = entries.Select(entry => entry.Tab).ToArray();
+        var deferredTabs = tabs.Select(tab => tab.Deferred).ToArray();
         var recoveries = tabs.Select(tab => tab.Recovery).ToArray();
         var state = entries.Select(entry => entry.Owner.CaptureTab(entry.Tab)).ToList();
         var selected = home.Tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, home.Active.Tabs.SelectedItem));
@@ -603,7 +607,8 @@ public partial class MainWindow
         for (var i = 0; i < tabs.Length; i++)
         {
             var saved = committed.Tabs[i];
-            if (ReferenceEquals(tabs[i].Deferred, state[i])) tabs[i].Deferred = saved;
+            if (deferredTabs[i] is { } deferred && ReferenceEquals(tabs[i].Deferred, deferred))
+                tabs[i].Deferred = saved;
             if (recoveries[i] is { } recovery && ReferenceEquals(tabs[i].Recovery, recovery)) tabs[i].Recovery = saved;
             if (saved.DraftRef is not null && live.TryGetValue(saved.Id, out var document))
                 existing.Add(saved.Id, new(new(document.Document), document.Revision, saved));
@@ -680,6 +685,7 @@ public partial class MainWindow
     private void SetDeferred(WorkTab tab, SessionTab saved)
     {
         tab.CustomTitle = saved.CustomTitle;
+        ApplyTabColor(tab, saved.TabColor is { } hex && Color.TryParse(hex, out var color) ? color : null);
         tab.Path = saved.Path;
         tab.Format = EditorFileFormat.From(saved.Encoding, saved.LineEnding,
             saved.LineEndingMap?.Select(value => (LineEndingKind)value));
@@ -1053,7 +1059,7 @@ public partial class MainWindow
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
-                        SetDeferred(existing, saved with { Id = existing.Id });
+                        SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing) });
                         await ActivateDeferredAsync(existing);
                     }
                     else if (isLog)
