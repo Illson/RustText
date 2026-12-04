@@ -177,7 +177,7 @@ public partial class MainWindow
         offset.X = origin.X;
         offset.Y = origin.Y;
         var height = TitleBar.Bounds.Height;
-        if (!_home)
+        if (!_home && !ToolbarHost.IsVisible)
         {
             // Only extend into the top tab strip underneath the motif, not into the editor or a lower split.
             var center = new Point(TitlePalmAnchor.Bounds.Width / 2, height);

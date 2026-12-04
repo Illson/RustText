@@ -63,6 +63,7 @@ public partial class MainWindow
             SetStatus(error.Message);
         }
 
+        ApplyToolbarVisibility();
         if (_windowId == WorkspaceCatalogStore.PrimaryWindowId
             && Settings.WorkspaceStartupMode == WorkspaceStartupMode.Specific
             && Settings.StartupWorkspaceId is { } preferred
