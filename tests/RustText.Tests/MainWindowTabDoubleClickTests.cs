@@ -185,6 +185,51 @@ public sealed class MainWindowTabDoubleClickTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MiddleClickOnTabClosesItAndLeavesTheOtherTabSelected(bool closeSelectedTab) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var window = new MainWindow([]) { Width = 1100, Height = 760 };
+            try
+            {
+                window.Show();
+                await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+                Invoke(window, "NewTab", "first tab");
+                Invoke(window, "NewTab", "second tab");
+                var tabs = (WorkspaceTabs)Property(Field<object>(window, "_active"), "Tabs")!;
+                var items = tabs.Items.OfType<TabItem>().ToArray();
+                Assert.Equal(2, items.Length);
+                Assert.Same(items[1], tabs.SelectedItem);
+                await HeadlessTests.WaitForAsync(() => items.All(item => item.Bounds.Width > 0));
+
+                var target = items[closeSelectedTab ? 1 : 0];
+                var remaining = items[closeSelectedTab ? 0 : 1];
+                var surface = Assert.Single(target.GetVisualDescendants().OfType<Border>(),
+                    border => border.Name == "TabSurface");
+                var targetPoint = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, 1), window)!.Value;
+                var contentPoint = targetPoint + new Point(0, 100);
+
+                MiddleClick(contentPoint);
+                Assert.Equal(2, TabCount(window));
+                Assert.Same(items[1], tabs.SelectedItem);
+
+                MiddleClick(targetPoint);
+                await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
+                Assert.Same(remaining, Assert.Single(tabs.Items));
+                Assert.Same(remaining, tabs.SelectedItem);
+
+                void MiddleClick(Point point)
+                {
+                    window.MouseMove(point);
+                    window.MouseDown(point, MouseButton.Middle, RawInputModifiers.None);
+                    window.MouseUp(point, MouseButton.Middle, RawInputModifiers.None);
+                }
+            }
+            finally { await CloseAsync(window); }
+        });
+
     private static void DoubleClick(Window window, Point point)
     {
         window.MouseMove(point);
