@@ -222,6 +222,55 @@ public sealed class MainWindowTabCloseMenuTests
     });
 
     [Fact]
+    public Task CloseOthersLeavesARestoringDraftOpenDuringSessionSave() => HeadlessTests.RunAsync(async profile =>
+    {
+        var firstPath = await WriteFixtureAsync(profile, "first.txt");
+        var draftPath = await WriteFixtureAsync(profile, "draft.txt");
+        var anchorPath = await WriteFixtureAsync(profile, "anchor.txt");
+        var window = await OpenWindowAsync(firstPath, draftPath, anchorPath);
+        try
+        {
+            var edits = "unsaved " + new string('x', 5000);
+            Read<TextEditor>(FileTab(window, draftPath), "Editor").Document.Insert(0, edits);
+            Invoke(window, "Select", FileTab(window, firstPath));
+            await CloseWindowAsync(window);
+            window = await OpenWindowAsync();
+
+            var first = FileTab(window, firstPath);
+            var draft = FileTab(window, draftPath);
+            var anchor = FileTab(window, anchorPath);
+            Assert.Same(first, ActiveTab(window));
+            Assert.NotNull(Read<SessionTab>(draft, "Deferred").DraftRef);
+            Assert.False(Read<bool>(draft, "Dirty"));
+
+            var saveGate = Read<SemaphoreSlim>(Field<object>(window, "_workspace"), "SaveGate");
+            Task? checkpoint = null;
+            Item(draft).PropertyChanged += (_, args) =>
+            {
+                if (args.Property != ContentControl.ContentProperty || !Read<bool>(draft, "Loading") || checkpoint is not null)
+                    return;
+                // Keep the checkpoint queued until the draft has finished loading.
+                Assert.True(saveGate.Wait(0));
+                checkpoint = (Task)Invoke(window, "SaveSessionAsync")!;
+            };
+            try
+            {
+                ClickClose(OpenMenu(window, anchor), CloseOthers);
+                await HeadlessTests.WaitForAsync(() => checkpoint is not null && !Read<bool>(draft, "Loading"));
+            }
+            finally { if (checkpoint is not null) saveGate.Release(); }
+            await checkpoint!;
+            await HeadlessTests.WaitForAsync(() => !Field<bool>(window, "_closingTabBatch"));
+
+            Assert.DoesNotContain(first, Tabs(window));
+            Assert.Contains(draft, Tabs(window));
+            Assert.True(Read<bool>(draft, "Dirty"));
+            Assert.Equal(edits + "draft.txt", Read<TextEditor>(draft, "Editor").Text);
+        }
+        finally { await CloseWindowAsync(window); }
+    });
+
+    [Fact]
     public Task CancellingDirtyFileConfirmationStopsTheRemainingBatch() => HeadlessTests.RunAsync(async profile =>
     {
         var anchorPath = await WriteFixtureAsync(profile, "anchor.txt");

@@ -1115,6 +1115,13 @@ public partial class MainWindow
             return false;
         }
 
+        // A restoring draft can become dirty while the close waits to record its history.
+        if (tab is { Loading: true, Deferred.DraftRef: not null })
+        {
+            SetStatus("Дождитесь восстановления черновика и повторите закрытие.");
+            return false;
+        }
+
         if (tab.Saving || tab.Log?.IsWritingPage == true)
         {
             Select(tab);
