@@ -97,6 +97,35 @@ public sealed class MainWindowTabCloseMenuTests
     });
 
     [Fact]
+    public Task CloseUnchangedClosesLoadedAndDeferredCleanTabsAfterRestart() => HeadlessTests.RunAsync(async profile =>
+    {
+        var firstPath = await WriteFixtureAsync(profile, "first.txt");
+        var secondPath = await WriteFixtureAsync(profile, "second.txt");
+        var window = await OpenWindowAsync(firstPath, secondPath);
+        try
+        {
+            Invoke(window, "Select", FileTab(window, firstPath));
+            await CloseWindowAsync(window);
+            window = await OpenWindowAsync();
+
+            var first = FileTab(window, firstPath);
+            var second = FileTab(window, secondPath);
+            Assert.Same(first, ActiveTab(window));
+            Assert.NotNull(Read<TextEditor>(first, "Editor"));
+            Assert.NotNull(Read<object?>(second, "Deferred"));
+            Assert.False(Read<bool>(second, "Loading"));
+
+            ClickClose(OpenMenu(window, first), CloseUnchanged);
+            await HeadlessTests.WaitForAsync(() => !Field<bool>(window, "_closingTabBatch"));
+
+            Assert.Empty(Tabs(window));
+            Assert.Equal("first.txt", await File.ReadAllTextAsync(firstPath));
+            Assert.Equal("second.txt", await File.ReadAllTextAsync(secondPath));
+        }
+        finally { await CloseWindowAsync(window); }
+    });
+
+    [Fact]
     public Task CloseUnchangedPreservesDeferredDraftLiveEditsAndToolTab() => HeadlessTests.RunAsync(async profile =>
     {
         var deferredPath = await WriteFixtureAsync(profile, "deferred.txt");

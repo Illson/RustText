@@ -70,11 +70,17 @@ public partial class MainWindow
         if (!CanStartTabBatch() || !IsOpenTab(anchor) || _tabs.Values.Any(tab => tab.Closing)) return;
 
         var group = anchor.Group;
-        var tabs = TabsInVisualOrder().Where(tab => ReferenceEquals(tab.Group, group)).ToArray();
+        var tabs = TabsInVisualOrder().Where(tab => ReferenceEquals(tab.Group, group));
+        if (target == TabCloseTarget.Unchanged)
+        {
+            // Closing the selected tab can start loading its deferred neighbor.
+            var selected = group.Tabs.SelectedItem;
+            tabs = tabs.OrderBy(tab => ReferenceEquals(tab.Item, selected));
+        }
         _closingTabBatch = true;
         try
         {
-            foreach (var tab in TabCloseTargets(tabs, anchor, target))
+            foreach (var tab in TabCloseTargets(tabs.ToArray(), anchor, target))
             {
                 if (!IsOpenTab(tab) || !ReferenceEquals(tab.Group, group)) continue;
                 if (!await TryCloseTabAsync(tab)) break;
