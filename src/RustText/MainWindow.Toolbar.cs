@@ -41,7 +41,7 @@ public partial class MainWindow
         var saveAs = AddButton("SaveAs", "Сохранить как…", "M 11,8 V 4 L 8,1 H 1.5 V 13 H 6 M 4,1 V 5 H 8 V 1 M 4,13 V 8 H 7 M 7,14.5 L 8,11.5 L 12.5,7 L 15,9.5 L 10.5,14 Z",
             () => Run(() => SaveAsync(true)), "Ctrl+Shift+S");
         var close = AddButton("Close", "Закрыть вкладку", "M 2,3 H 14 V 13 H 2 Z M 6,6 L 10,10 M 10,6 L 6,10",
-            CloseActive, "Ctrl+W");
+            () => Run(CloseFromToolbarAsync), "Ctrl+W");
         AddDivider();
         var cut = AddButton("Cut", "Вырезать выделение", "M 2.5,3.5 A 2,2 0 1 1 6.5,3.5 A 2,2 0 1 1 2.5,3.5 M 2.5,12.5 A 2,2 0 1 1 6.5,12.5 A 2,2 0 1 1 2.5,12.5 M 6,5 L 14,14 M 6,11 L 14,2",
             () => UseEditor(CutSelection), "Ctrl+X");
@@ -128,6 +128,21 @@ public partial class MainWindow
             paste.IsEnabled = writable;
             undo.IsEnabled = writable && history?.CanUndo == true;
             redo.IsEnabled = writable && history?.CanRedo == true;
+        }
+
+        async Task CloseFromToolbarAsync()
+        {
+            if (ActiveTab is not { } tab) return;
+            var focused = FocusManager?.GetFocusedElement();
+            await CloseTabAsync(tab);
+            if (_tabs.ContainsKey(tab.Id) || ActiveTab is not { } next) return;
+
+            QueueTabFocus(next, focused, () =>
+            {
+                if (ToolbarEditor(next)?.TextArea is { IsEffectivelyVisible: true } area) return area;
+                if (next.Log?.VisibleLogText is { IsEffectivelyVisible: true } log) return log;
+                return next.Item;
+            });
         }
 
         void CopySelection()

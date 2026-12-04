@@ -1219,17 +1219,22 @@ public partial class MainWindow
 
     private void QueueEditorFocus(WorkTab tab, IInputElement? previouslyFocused)
     {
-        if (tab.Editor is not { } editor) return;
-        // Let the selected tab's content attach before focusing its text area.
+        if (tab.Editor is { } editor)
+            QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Editor, editor) ? editor.TextArea : null);
+    }
+
+    private void QueueTabFocus(WorkTab tab, IInputElement? previouslyFocused, Func<Control?> focusTarget)
+    {
+        // Let the selected tab's content attach before moving focus.
         Dispatcher.UIThread.Post(() =>
         {
-            if (_closing || _closed || !IsActive || tab.Closing || !ReferenceEquals(tab, ActiveTab)
-                || !ReferenceEquals(tab.Editor, editor) || !editor.IsEffectivelyVisible) return;
+            if (_closing || _closed || !IsActive || tab.Closing || !ReferenceEquals(tab, ActiveTab)) return;
             var focused = FocusManager?.GetFocusedElement();
             // Async loading must not take focus back from a control the user moved to.
-            if (focused is null || ReferenceEquals(focused, this)
+            if ((focused is null || ReferenceEquals(focused, this)
                 || ReferenceEquals(focused, previouslyFocused) || ReferenceEquals(focused, tab.Item))
-                editor.TextArea.Focus();
+                && focusTarget() is { IsEffectivelyVisible: true } target)
+                target.Focus();
         }, DispatcherPriority.Loaded);
     }
 

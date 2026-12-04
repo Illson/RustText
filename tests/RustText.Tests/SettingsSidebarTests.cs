@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
@@ -264,6 +265,49 @@ public sealed class SettingsSidebarTests
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
         }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ToolbarCloseReturnsKeyboardFocusToTheNextDocument(bool useKeyboard) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        var paths = new[] { "first.txt", "second.txt", "third.txt" }.Select(name => Path.Combine(profile, name)).ToArray();
+        foreach (var path in paths) await File.WriteAllTextAsync(path, Path.GetFileName(path));
+        var window = await OpenWorkspaceAsync(paths);
+        try
+        {
+            var tabs = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceTabs>());
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal("third.txt", editor.Text);
+            Assert.True(editor.TextArea.Focus());
+            var close = FindControl<Button>(window, "ToolbarClose");
+            window.UpdateLayout();
+            if (useKeyboard)
+            {
+                Assert.True(close.Focus(NavigationMethod.Tab));
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            }
+            else
+            {
+                var point = close.TranslatePoint(new Point(close.Bounds.Width / 2, close.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+            await HeadlessTests.WaitForAsync(() => tabs.Items.Count == 2);
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+
+            var next = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal("second.txt", next.Text);
+            Assert.Same(next.TextArea, window.FocusManager!.GetFocusedElement());
+            var expected = next.Text.Insert(next.CaretOffset, " ");
+            window.KeyTextInput(" ");
+            Assert.Equal(expected, next.Text);
+            Assert.Equal(2, tabs.Items.Count);
+        }
+        finally { await CloseAsync(window); }
     });
 
     private static async Task ChangeToolbarAsync(MainWindow window, bool enabled)
