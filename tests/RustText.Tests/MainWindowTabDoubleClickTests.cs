@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using RustText.Demo;
@@ -229,6 +230,43 @@ public sealed class MainWindowTabDoubleClickTests
             }
             finally { await CloseAsync(window); }
         });
+
+    [Fact]
+    public Task MiddleClickInAnotherGroupKeepsTheCtrlWTarget() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow([]) { Width = 1100, Height = 760 };
+        window.Show();
+        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+        try
+        {
+            foreach (var text in new[] { "left background", "left selected", "right selected" })
+                Invoke(window, "NewTab", text);
+            var group = Field<object>(window, "_active");
+            var left = (WorkspaceTabs)Property(group, "Tabs")!;
+            var items = left.Items.OfType<TabItem>().ToArray();
+            Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+            left.SelectedItem = items[1];
+            var activeGroup = Field<object>(window, "_active");
+            var right = (WorkspaceTabs)Property(activeGroup, "Tabs")!;
+            Assert.Same(items[2], Assert.Single(right.Items));
+            window.UpdateLayout();
+
+            var header = Assert.Single(items[0].GetVisualDescendants().OfType<Border>(), b => b.Name == "TabSurface");
+            var point = header.TranslatePoint(new Point(header.Bounds.Width / 2, 1), window)!.Value;
+            window.MouseDown(point, MouseButton.Middle);
+            window.MouseUp(point, MouseButton.Middle);
+            await HeadlessTests.WaitForAsync(() => TabCount(window) == 2);
+            Assert.Same(items[1], Assert.Single(left.Items));
+            Assert.Same(activeGroup, Field<object>(window, "_active"));
+
+            window.KeyPress(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
+            window.KeyRelease(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
+            await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
+            Assert.Empty(right.Items);
+            Assert.Same(items[1], Assert.Single(left.Items));
+        }
+        finally { await CloseAsync(window); }
+    });
 
     private static void DoubleClick(Window window, Point point)
     {
