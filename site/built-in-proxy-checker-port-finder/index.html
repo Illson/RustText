@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Built-in Proxy Checker &amp; Local Port Finder for Windows | RustText</title>
+  <meta name="description" content="Test HTTP, HTTPS, and SOCKS5 proxies and find the Windows process that owns a local TCP or UDP port, from tabs in RustText.">
+  <link rel="canonical" href="https://illson.github.io/RustText/built-in-proxy-checker-port-finder/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Built-in proxy checker and local port finder for Windows">
+  <meta property="og:description" content="Check proxy connectivity and latency, or look up a local process by port.">
+  <meta property="og:url" content="https://illson.github.io/RustText/built-in-proxy-checker-port-finder/">
+  <meta property="og:image" content="https://illson.github.io/RustText/assets/proxy-checker.png">
+  <link rel="icon" href="../assets/rusttext.ico">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header wrap">
+    <a class="brand" href="../"><img src="../assets/rusttext.ico" width="32" height="32" alt="">RustText</a>
+    <nav aria-label="Main navigation"><a href="../#guides">All guides</a><a href="https://github.com/Illson/RustText">GitHub</a></nav>
+  </header>
+  <main class="wrap article">
+    <article>
+      <p class="eyebrow">Network troubleshooting</p>
+      <h1>Built-in proxy checker and local port finder for Windows</h1>
+      <p class="lead">Check connectivity for a proxy list or find out which process is using a port on your Windows machine. Both tools open in RustText tabs.</p>
+
+      <h2>Check HTTP, HTTPS, and SOCKS5 proxies</h2>
+      <ol>
+        <li>Open <strong>Tools → Proxy Checker</strong> (<span lang="ru">Инструменты → Прокси-чекер…</span>).</li>
+        <li>Paste one address per line. An explicit scheme such as <code>socks5://proxy.example:1080</code> takes priority over the default. The checker also accepts proxies with a username and password.</li>
+        <li>Start the check, then sort by latency, filter successes and errors, or copy working addresses.</li>
+      </ol>
+      <p>The check measures whether a request can reach the connectivity test endpoint through each proxy. Optional region checks look up the exit IP separately.</p>
+      <img class="screen" src="../assets/proxy-checker.png" width="1060" height="390" loading="lazy" alt="The proxy checker with demo addresses, status, and response times in milliseconds">
+
+      <h2>Find the process using a local port</h2>
+      <p>If a development server says port <code>8080</code> is already in use, open <strong>Tools → Process Finder → By Port</strong> (<span lang="ru">Инструменты → Поиск процессов → По порту</span>). Enter the port and press <kbd>Enter</kbd>. The result shows the local TCP or UDP socket, process name, and PID. Use the process name and PID to decide which app to close or reconfigure.</p>
+      <p>The same tab can find a visible window by title or PID and bring it to the foreground.</p>
+    </article>
+    <p class="actions"><a class="button" href="../download/rusttext.exe" download>Download RustText (EXE)</a><a href="../#guides">More guides</a></p>
+  </main>
+</body>
+</html>
