@@ -123,8 +123,8 @@ public partial class MainWindow
             SettingsRow("Стартовое пространство", startupWorkspace),
             workspaceHistoryFields, new TextBlock
             {
-                Text = "Последние удалённые пространства можно восстановить через «Управление…». "
-                    + $"0 — не хранить. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}.",
+                Text = "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. "
+                    + $"0 — при следующем удалении очистится вся история. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}.",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });

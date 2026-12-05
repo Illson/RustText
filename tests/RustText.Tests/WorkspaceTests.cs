@@ -3847,6 +3847,70 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task DeletingWithZeroRetentionWarnsBeforeClearingPreviousCopies() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceHistoryLimit = -1 });
+        var catalog = new WorkspaceCatalogStore(profile);
+        var first = await catalog.CreateAsync("First");
+        var second = await catalog.CreateAsync("Second");
+        foreach (var entry in new[] { first, second })
+        {
+            var directory = Directory.CreateDirectory(catalog.GetWorkspaceDirectory(entry.Id));
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "draft.txt"), entry.Name);
+        }
+        var archived = Assert.Single((await catalog.DeleteAsync(first.Id, retentionLimit: -1)).DeletedWorkspaces!);
+        var history = Path.Combine(catalog.DirectoryPath, "deleted");
+        var archivedDraft = Path.Combine(history, archived.DirectoryName, "draft.txt");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            var settings = await FindDialogAsync("Настройки");
+            await SelectSettingsSectionAsync(settings, "SettingsSectionWorkspaces");
+            DialogControl<CheckBox>(settings, "SettingsUnlimitedWorkspaceHistory").IsChecked = false;
+            DialogControl<TextBox>(settings, "SettingsWorkspaceHistoryLimit").Text = "0";
+            Click(DialogControl<Button>(settings, "SettingsSave"));
+            await showSettings;
+
+            var managing = CallAsync(window, "ShowWorkspacesAsync");
+            var manager = await FindDialogAsync("Рабочие пространства");
+            Click(ButtonNamed(manager, "Удалить"));
+            var confirm = await FindDialogAsync("Удалить рабочее пространство?");
+            Assert.Contains(confirm.GetVisualDescendants().OfType<TextBlock>(), label =>
+                label.Text?.Contains("Все прежние копии удалённых пространств тоже будут удалены") == true);
+            Click(ButtonNamed(confirm, "Отмена"));
+            Assert.Equal(archived, Assert.Single((await catalog.LoadAsync()).DeletedWorkspaces!));
+            Assert.Equal("First", await File.ReadAllTextAsync(archivedDraft));
+            Assert.True(Directory.Exists(catalog.GetWorkspaceDirectory(second.Id)));
+
+            Click(ButtonNamed(manager, "Удалить"));
+            confirm = await FindDialogAsync("Удалить рабочее пространство?");
+            Click(ButtonNamed(confirm, "Удалить"));
+            await managing;
+            var refreshed = await FindDialogAsync("Рабочие пространства");
+            Assert.Empty((await catalog.LoadAsync()).DeletedWorkspaces!);
+            Assert.Empty(Directory.GetFileSystemEntries(history));
+            Assert.False(Directory.Exists(catalog.GetWorkspaceDirectory(second.Id)));
+            refreshed.Close();
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+
+        async Task<Window> FindDialogAsync(string title)
+        {
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(dialog => dialog.Title == title));
+            return window.OwnedWindows.Single(dialog => dialog.Title == title);
+        }
+
+        static Button ButtonNamed(Window dialog, string name) =>
+            dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, name));
+    });
+
+    [Fact]
     public Task SettingsOpensTheSelectedNamedWorkspaceOnRestart() => HeadlessTests.RunAsync(async profile =>
     {
         var window = await OpenWorkspaceAsync();
