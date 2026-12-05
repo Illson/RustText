@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to Open and Filter 10–20 GB Log Files on Windows | RustText</title>
+  <meta name="description" content="Open a 10–20 GB log file on Windows without loading it into memory. Filter by log level, search across pages, and follow new lines with RustText.">
+  <link rel="canonical" href="https://illson.github.io/RustText/open-large-log-files-windows/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="How to open and filter 10–20 GB log files on Windows">
+  <meta property="og:description" content="Use RustText to page through multi-gigabyte logs, filter errors, and follow new lines.">
+  <meta property="og:url" content="https://illson.github.io/RustText/open-large-log-files-windows/">
+  <meta property="og:image" content="https://illson.github.io/RustText/assets/editor.png">
+  <link rel="icon" href="../assets/rusttext.ico">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header wrap">
+    <a class="brand" href="../"><img src="../assets/rusttext.ico" width="32" height="32" alt="">RustText</a>
+    <nav aria-label="Main navigation"><a href="../#guides">All guides</a><a href="https://github.com/Illson/RustText">GitHub</a></nav>
+  </header>
+  <main class="wrap article">
+    <article>
+      <p class="eyebrow">Large log guide</p>
+      <h1>How to open and filter 10–20 GB log files on Windows</h1>
+      <p class="lead">Start reading a large log as soon as the first page is available. RustText loads pages on demand, so browsing the start or end of a log doesn't require holding the whole file in memory.</p>
+
+      <h2>1. Open the file in log mode</h2>
+      <p>Run <code>rusttext.exe</code> and choose <strong>File → Open as Log</strong> (<span lang="ru">Файл → Открыть как лог…</span>). If you drag in a file over 100 MiB and RustText asks how to open it, choose log mode. The log starts read-only.</p>
+      <p>Use <kbd>Page Down</kbd> to move through pages, the minimap to jump to a different part of the file, or <kbd>Ctrl</kbd>+<kbd>End</kbd> to jump to the end and follow new lines when all levels are shown.</p>
+      <img class="screen" src="../assets/large-log.gif" width="960" height="500" loading="lazy" alt="RustText reads the beginning and the end of a synthetic 10 GiB log">
+
+      <h2>2. Filter errors and warnings</h2>
+      <p>Open <strong>Levels</strong> (<span lang="ru">Уровни…</span>), clear the selection, and enable <strong>Error</strong> or <strong>Warn</strong>. The results keep the original line numbers. RustText recognizes tags such as <code>[ERR]</code> and <code>WARN</code>, key-value fields such as <code>level=warning</code>, and JSON fields such as <code>level</code> and <code>severity</code>.</p>
+
+      <h2>3. Find a request ID across the file</h2>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>F</kbd>, enter an ID or a regular expression, and click <strong>Find</strong> (<span lang="ru">Найти</span>). For files of at least 1 GiB, the search starts when you request it. Search covers all pages and respects the selected log levels. Click a result to jump to its line.</p>
+      <p>Initial viewing and a whole-file search are different jobs. Searching for a rare match or filtering a large file can still require reading much of it. Scan time depends on storage speed, line length, and the query.</p>
+
+      <h2>What was tested on a 20 GiB log?</h2>
+      <p>The <a href="https://github.com/Illson/RustText/blob/main/docs/verification.md#регрессии-паритета-rusttext-022">Windows verification</a> opened a 20 GiB file, navigated to the middle and end, and restored the position on restart. That is about 21.5 GB in decimal units. The demo above uses a separate synthetic 10 GiB log.</p>
+    </article>
+    <p class="actions"><a class="button" href="../download/rusttext.exe" download>Download RustText (EXE)</a><a href="../#guides">More guides</a></p>
+  </main>
+</body>
+</html>

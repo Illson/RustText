@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RustText — Portable Text Editor &amp; Large Log Viewer for Windows</title>
+  <meta name="description" content="Download RustText, a portable Windows text editor with multiple cursors, unsaved tab recovery, and a live log viewer tested on a 20 GiB file.">
+  <link rel="canonical" href="https://illson.github.io/RustText/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="RustText — Portable Text Editor &amp; Large Log Viewer for Windows">
+  <meta property="og:description" content="Edit with multiple cursors, recover unsaved tabs, and open 20 GB logs on Windows. One portable EXE.">
+  <meta property="og:url" content="https://illson.github.io/RustText/">
+  <meta property="og:image" content="https://illson.github.io/RustText/assets/editor.png">
+  <meta property="og:image:alt" content="RustText editing a JSON file in the Vice City theme">
+  <link rel="icon" href="assets/rusttext.ico">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header wrap">
+    <a class="brand" href="./" aria-current="page"><img src="assets/rusttext.ico" width="32" height="32" alt="">RustText</a>
+    <nav aria-label="Main navigation">
+      <a href="#guides">Guides</a>
+      <a href="https://github.com/Illson/RustText">GitHub</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">Windows x64 · Standalone EXE</p>
+      <h1>RustText: Fast Portable Text Editor &amp; 20GB Log Viewer for Windows</h1>
+      <p class="lead">Edit with multiple cursors, pick up where you left off in unsaved tabs, and read multi-gigabyte logs a page at a time. RustText is built with C#, .NET, and Avalonia.</p>
+      <div class="actions">
+        <a class="button" href="download/rusttext.exe" download>Download RustText for Windows (EXE)</a>
+        <a href="https://github.com/Illson/RustText/releases/latest/download/RustText.NET-win-x64.zip">Download ZIP</a>
+        <a href="https://github.com/Illson/RustText/releases/latest">Release notes</a>
+      </div>
+      <p class="muted">No installer or separate runtime. The current app interface is in Russian.</p>
+      <img class="screen" src="assets/editor.png" width="920" height="488" alt="The RustText editor with JSON syntax highlighting, foldable blocks, tabs, and a minimap">
+    </section>
+
+    <section aria-labelledby="demos">
+      <h2 id="demos">RustText in action</h2>
+      <div class="grid">
+        <figure>
+          <img class="screen" src="assets/multi-cursor.gif" width="960" height="500" loading="lazy" alt="Ctrl+D selects three matching words; typing replaces all three together">
+          <figcaption><strong>Multiple cursors:</strong> select the next match with <kbd>Ctrl</kbd>+<kbd>D</kbd>, then make one edit in several places. <a href="assets/multi-cursor.gif">Replay the multi-cursor demo</a>.</figcaption>
+        </figure>
+        <figure>
+          <img class="screen" src="assets/large-log.gif" width="960" height="500" loading="lazy" alt="RustText opens a synthetic 10 GiB log in log mode and jumps to the last records">
+          <figcaption><strong>Large file viewing:</strong> open a 10 GiB log, then jump to the end without loading the entire file into the editor. <a href="assets/large-log.gif">Replay the large log demo</a>.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="guides">
+      <h2 id="guides">Guides</h2>
+      <div class="grid">
+        <div class="card">
+          <h3><a href="sublime-text-alternative-windows/">A Sublime Text alternative for Windows</a></h3>
+          <p>Compare RustText, Sublime Text, and Notepad++ for portable editing, unsaved tabs, and multiple cursors.</p>
+        </div>
+        <div class="card">
+          <h3><a href="open-large-log-files-windows/">Open and filter 10–20 GB log files</a></h3>
+          <p>Use paged log mode, follow new records, and find errors across the file. See what was verified on a 20 GiB log.</p>
+        </div>
+        <div class="card">
+          <h3><a href="built-in-proxy-checker-port-finder/">Check proxies and find local port owners</a></h3>
+          <p>Test HTTP, HTTPS, and SOCKS5 proxies, or look up the Windows process using a TCP or UDP port.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap site-footer">
+    <a href="https://github.com/Illson/RustText">Source on GitHub</a>
+    <a href="https://github.com/Illson/RustText/blob/main/docs/user-guide.md" lang="ru">Руководство на русском</a>
+  </footer>
+</body>
+</html>
