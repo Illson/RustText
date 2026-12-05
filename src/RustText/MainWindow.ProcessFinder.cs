@@ -21,10 +21,10 @@ public partial class MainWindow
             tab.IsTransient = true;
             tab.CustomTitle = "Поиск процессов";
             tab.Item.Content = new ProcessFinderView();
-            tab.Item.ContextMenu = new ContextMenu
+            SetTabContextMenu(tab, new ContextMenu
             {
                 Items = { Command("Закрыть", () => Run(() => CloseTabAsync(tab))) }
-            };
+            });
             UpdateTab(tab);
         }
 

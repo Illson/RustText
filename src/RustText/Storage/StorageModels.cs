@@ -12,6 +12,8 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
     public LegacyFileStamp? LegacyStamp { get; init; }
     public bool SelectionUsesUtf8 { get; init; }
     public string? CustomTitle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TabColor { get; init; }
     public string? UntitledName { get; init; }
     public bool? DraftLogMode { get; init; }
     public long? DraftOffset { get; init; }

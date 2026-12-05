@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -171,4 +172,12 @@ internal sealed class WorkspaceTabs : TabControl
         get => GetValue(HeaderActionsProperty);
         set => SetValue(HeaderActionsProperty, value);
     }
+
+    public static readonly AttachedProperty<ISolidColorBrush?> TabTintProperty =
+        AvaloniaProperty.RegisterAttached<WorkspaceTabs, TabItem, ISolidColorBrush?>("TabTint");
+
+    public static ISolidColorBrush? GetTabTint(TabItem item) => item.GetValue(TabTintProperty);
+
+    public static void SetTabTint(TabItem item, ISolidColorBrush? brush) =>
+        item.SetValue(TabTintProperty, brush);
 }

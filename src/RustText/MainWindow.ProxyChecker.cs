@@ -24,10 +24,10 @@ public partial class MainWindow
         tab.IsTransient = true;
         tab.CustomTitle = "Прокси-чекер";
         tab.Item.Content = view;
-        tab.Item.ContextMenu = new ContextMenu
+        SetTabContextMenu(tab, new ContextMenu
         {
             Items = { Command("Закрыть", () => Run(() => CloseTabAsync(tab))) }
-        };
+        });
         UpdateTab(tab);
         Select(tab);
     }

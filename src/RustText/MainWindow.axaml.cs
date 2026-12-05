@@ -355,7 +355,7 @@ public partial class MainWindow : Window
             autoRefresh.IsEnabled = !tab.Loading;
             autoRefresh.IsChecked = TabAutoRefresh(tab);
         };
-        tab.Item.ContextMenu = context;
+        SetTabContextMenu(tab, context);
         RegisterTabDrag(tab, close);
         tab.Item.AddHandler(PointerReleasedEvent, (_, e) =>
         {

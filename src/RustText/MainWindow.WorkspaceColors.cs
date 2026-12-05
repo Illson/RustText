@@ -7,7 +7,7 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private static readonly (string Name, string Hex)[] WorkspaceColors =
+    private static readonly (string Name, string Hex)[] ColorPresets =
     [
         ("Синий", "#75A9FF"), ("Голубой", "#8DD9F5"), ("Бирюзовый", "#60D4CD"), ("Мятный", "#78DCB0"),
         ("Зелёный", "#8AD196"), ("Салатовый", "#B7D982"), ("Жёлтый", "#F2DE79"), ("Золотой", "#F1BF69"),
@@ -18,8 +18,8 @@ public partial class MainWindow
     private static WrapPanel CreateWorkspaceColorPalette(ColorView editor)
     {
         var palette = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
-        var presets = new List<(Color Color, ToggleButton Button)>(WorkspaceColors.Length);
-        foreach (var (name, hex) in WorkspaceColors)
+        var presets = new List<(Color Color, ToggleButton Button)>(ColorPresets.Length);
+        foreach (var (name, hex) in ColorPresets)
         {
             var shade = Color.Parse(hex);
             var button = new ToggleButton
@@ -56,5 +56,5 @@ public partial class MainWindow
         return palette;
     }
 
-    private static string WorkspaceColorHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    private static string RgbHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 }
