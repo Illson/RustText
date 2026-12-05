@@ -109,7 +109,7 @@ public sealed class WorkspaceTabsScrollTests
             if (maxRows == 2)
             {
                 window.MouseWheel(headerPoint, new Vector(0, -0.5));
-                Assert.Equal(oneRowHeight / 2, viewport.Offset.Y);
+                await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == oneRowHeight / 2);
                 tabs.MaxTabRows = 1;
                 await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == oneRowHeight);
                 Assert.Equal(oneRowHeight, viewport.Offset.Y);
@@ -165,11 +165,14 @@ public sealed class WorkspaceTabsScrollTests
         }
     });
 
-    [Fact]
-    public Task SingleRowWheelScrollInterpolatesAndAccumulatesRapidInput() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public Task WheelScrollInterpolatesAndAccumulatesRapidInput(int maxRows) => HeadlessTests.RunAsync(async _ =>
     {
-        var tabs = new WorkspaceTabs { Width = 640, Height = 360 };
-        for (var index = 1; index <= 24; index++)
+        var tabs = new WorkspaceTabs { Width = 640, Height = 360, MaxTabRows = maxRows };
+        for (var index = 1; index <= 32; index++)
             AddTab(tabs, $"Tab {index}", new TextBlock { Text = $"Content {index}" });
         var firstTab = Assert.IsType<TabItem>(tabs.Items[0]);
         tabs.SelectedItem = firstTab;
@@ -207,15 +210,33 @@ public sealed class WorkspaceTabsScrollTests
             Assert.Contains(offsets, offset => offset > 2 * row && offset < maximum && offset % row != 0);
             Assert.Same(firstTab, tabs.SelectedItem);
 
-            offsets.Clear();
+            window.UpdateLayout();
             window.MouseWheel(point, new Vector(0, 1));
             var lastTab = Assert.IsType<TabItem>(tabs.Items[^1]);
-            tabs.SelectedItem = lastTab;
+            var expectedOffset = maximum;
+            if (maxRows == 1)
+            {
+                tabs.SelectedItem = lastTab;
+            }
+            else
+            {
+                var bar = Assert.Single(VisibleVerticalScrollBars(viewport));
+                var thumb = Assert.Single(bar.GetVisualDescendants().OfType<Thumb>());
+                var start = CenterInWindow(thumb, window);
+                var end = start.WithY(start.Y - 10);
+                window.MouseDown(start, MouseButton.Left);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(end, MouseButton.Left);
+                expectedOffset = viewport.Offset.Y;
+                Assert.True(expectedOffset < maximum);
+            }
+
             var frames = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ => frames.SetResult()));
             await frames.Task.WaitAsync(TimeSpan.FromSeconds(3));
-            Assert.All(offsets, offset => Assert.Equal(maximum, offset));
-            Assert.True(IsInViewport(lastTab, viewport));
+            Assert.Equal(expectedOffset, viewport.Offset.Y);
+            if (maxRows == 1) Assert.True(IsInViewport(lastTab, viewport));
+            else Assert.Same(firstTab, tabs.SelectedItem);
         }
         finally
         {

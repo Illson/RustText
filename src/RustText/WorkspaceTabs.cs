@@ -20,6 +20,7 @@ internal sealed class WorkspaceTabs : TabControl
     private double _wheelRemainder;
     private (double From, double Target, TimeSpan? StartedAt)? _headerScroll;
     private bool _headerFrameQueued;
+    private bool _advancingHeaderScroll;
     private bool _revealQueued;
     private (double RowTop, double ViewportHeight)? _visibleHeaderLayout;
     private Border? _dropMarker;
@@ -45,6 +46,7 @@ internal sealed class WorkspaceTabs : TabControl
         if (HeaderViewport is { } previous)
         {
             previous.RemoveHandler(PointerWheelChangedEvent, OnHeaderWheelChanged);
+            previous.PropertyChanged -= OnHeaderViewportPropertyChanged;
             previous.ScrollChanged -= OnHeaderScrollChanged;
             previous.LayoutUpdated -= OnHeaderLayoutUpdated;
         }
@@ -58,6 +60,7 @@ internal sealed class WorkspaceTabs : TabControl
         if (HeaderViewport is { } viewport)
         {
             viewport.AddHandler(PointerWheelChangedEvent, OnHeaderWheelChanged, RoutingStrategies.Tunnel);
+            viewport.PropertyChanged += OnHeaderViewportPropertyChanged;
             viewport.ScrollChanged += OnHeaderScrollChanged;
             viewport.LayoutUpdated += OnHeaderLayoutUpdated;
         }
@@ -99,6 +102,12 @@ internal sealed class WorkspaceTabs : TabControl
         if (!visible && _visibleHeaderLayout is { } previous && previous != layout)
             QueueSelectedHeaderReveal();
         _visibleHeaderLayout = visible ? layout : null;
+    }
+
+    private void OnHeaderViewportPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == ScrollViewer.OffsetProperty && !_advancingHeaderScroll)
+            _headerScroll = null;
     }
 
     private void OnHeaderScrollChanged(object? sender, ScrollChangedEventArgs e)
@@ -165,7 +174,7 @@ internal sealed class WorkspaceTabs : TabControl
         var y = Math.Clamp(previousY + rows * HeaderRowHeight, 0, maximum);
         if (y == 0 || y == maximum) _wheelRemainder = 0;
 
-        if (animate && singleRow && y != viewport.Offset.Y && TopLevel.GetTopLevel(this) is { } root
+        if (animate && y != viewport.Offset.Y && TopLevel.GetTopLevel(this) is { } root
             && (root.TryGetPlatformHandle()?.HandleDescriptor != "HWND" || WindowsMotionSettings.AnimationsEnabled))
         {
             _headerScroll = (viewport.Offset.Y, y, null);
@@ -211,7 +220,15 @@ internal sealed class WorkspaceTabs : TabControl
 
         _headerScroll = scroll;
         var eased = HeaderScrollEasing.Ease(progress);
-        SetHeaderOffset(viewport, scroll.From + (scroll.Target - scroll.From) * eased);
+        _advancingHeaderScroll = true;
+        try
+        {
+            SetHeaderOffset(viewport, scroll.From + (scroll.Target - scroll.From) * eased);
+        }
+        finally
+        {
+            _advancingHeaderScroll = false;
+        }
         root.RequestAnimationFrame(AdvanceHeaderScroll);
     }
 
