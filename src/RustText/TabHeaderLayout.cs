@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 
@@ -8,16 +9,31 @@ namespace RustText.Demo;
 
 internal sealed class TabHeaderLayout : Panel
 {
+    private const double MinimumContentHeight = 140;
+    // Leave room for the close button, tab padding and a possible vertical scrollbar.
+    private const double MinimumTabSlotWidth = 64;
+
+    private double _groupHeight = double.PositiveInfinity;
+    private int _maxTabRows = UserSettings.MinimumTabRows;
+    private double _separateActionsHeight;
+    private bool _keepActionsFixed;
+
     private ScrollViewer Viewport => (ScrollViewer)Children[0];
     private Control DropMarkerLayer => Children[1];
     private ContentPresenter Actions => (ContentPresenter)Children[2];
 
-    public bool KeepActionsFixed { get; set; }
+    public void SetRowConstraints(double groupHeight, int maxTabRows)
+    {
+        if (_groupHeight == groupHeight && _maxTabRows == maxTabRows) return;
+        _groupHeight = groupHeight;
+        _maxTabRows = maxTabRows;
+        InvalidateMeasure();
+    }
 
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
-        if (!KeepActionsFixed && Viewport.Offset.Y > 0 && e.NewFocusedElement is Visual source
+        if (!_keepActionsFixed && Viewport.Offset.Y > 0 && e.NewFocusedElement is Visual source
             && Actions.IsVisualAncestorOf(source))
         {
             Viewport.SetCurrentValue(ScrollViewer.OffsetProperty, Viewport.Offset.WithY(0));
@@ -27,30 +43,48 @@ internal sealed class TabHeaderLayout : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         Actions.Measure(availableSize);
-        var presenter = (ItemsPresenter)Viewport.Content!;
+        var actions = Actions.DesiredSize;
+        var separateActions = actions.Height > WorkspaceTabs.HeaderRowHeight
+            || actions.Width > 0 && availableSize.Width - actions.Width < MinimumTabSlotWidth;
+        _separateActionsHeight = separateActions ? actions.Height : 0;
+
+        var viewport = Viewport;
+        const double rowHeight = WorkspaceTabs.HeaderRowHeight;
+        var rowsThatFit = Math.Max(1, Math.Floor((_groupHeight - _separateActionsHeight - MinimumContentHeight) / rowHeight));
+        var maxRows = _maxTabRows == 0 ? rowsThatFit : Math.Min(_maxTabRows, rowsThatFit);
+        viewport.MaxHeight = maxRows * rowHeight;
+        viewport.VerticalScrollBarVisibility = maxRows == 1 ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        _keepActionsFixed = maxRows == 1 || separateActions;
+
+        var presenter = (ItemsPresenter)viewport.Content!;
         presenter.ApplyTemplate();
         if (presenter.Panel is TabHeaderRows rows)
-            rows.SetActionsWidth(Actions.DesiredSize.Width, KeepActionsFixed);
+            rows.SetActionsWidth(separateActions ? 0 : actions.Width, _keepActionsFixed);
 
-        Viewport.Measure(availableSize);
-        return new Size(Math.Max(Viewport.DesiredSize.Width, Actions.DesiredSize.Width),
-            Math.Max(Viewport.DesiredSize.Height, Actions.DesiredSize.Height));
+        viewport.Measure(availableSize.WithHeight(Math.Max(0, availableSize.Height - _separateActionsHeight)));
+        return new Size(Math.Max(viewport.DesiredSize.Width, actions.Width),
+            Math.Max(viewport.DesiredSize.Height + _separateActionsHeight, actions.Height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        Viewport.Arrange(new Rect(finalSize));
-        DropMarkerLayer.Arrange(new Rect(finalSize));
+        var viewportBounds = new Rect(0, _separateActionsHeight, finalSize.Width, Math.Max(0, finalSize.Height - _separateActionsHeight));
+        Viewport.Arrange(viewportBounds);
+        DropMarkerLayer.Arrange(viewportBounds);
 
-        var width = Math.Min(Actions.DesiredSize.Width, Viewport.Viewport.Width);
-        var top = KeepActionsFixed ? 0 : -Viewport.Offset.Y;
-        Actions.Arrange(new Rect(Viewport.Viewport.Width - width, top, width, WorkspaceTabs.HeaderRowHeight));
+        var separateActions = _separateActionsHeight > 0;
+        var right = separateActions ? finalSize.Width : Viewport.Viewport.Width;
+        var width = Math.Min(Actions.DesiredSize.Width, right);
+        var top = _keepActionsFixed ? 0 : -Viewport.Offset.Y;
+        Actions.Arrange(new Rect(right - width, top, width, separateActions ? _separateActionsHeight : WorkspaceTabs.HeaderRowHeight));
         return finalSize;
     }
 }
 
-internal sealed class TabHeaderRows : Panel
+internal sealed class TabHeaderRows : StackPanel
 {
+    // Keep the usual tab width (including its right margin) without forcing it in a narrow slot.
+    private const double PreferredMinimumWidth = 119;
     private double _actionsWidth;
     private bool _reserveActionsOnEveryRow;
 
@@ -89,7 +123,7 @@ internal sealed class TabHeaderRows : Panel
 
         for (var index = 0; index < Children.Count; index++)
         {
-            var tabWidth = Children[index].DesiredSize.Width;
+            var tabWidth = PreferredWidth(Children[index]);
             if (index > rowStart && usedWidth + tabWidth > rowWidth)
             {
                 FinishRow(index, fill: true);
@@ -117,7 +151,7 @@ internal sealed class TabHeaderRows : Panel
                 for (var index = rowStart; index < end; index++)
                 {
                     var tab = Children[index];
-                    var width = Math.Min(tab.DesiredSize.Width, rowWidth) + extraPerTab;
+                    var width = Math.Min(PreferredWidth(tab), rowWidth) + extraPerTab;
                     tab.Arrange(new Rect(left, rowTop, width, rowHeight));
                     left += width;
                 }
@@ -128,4 +162,6 @@ internal sealed class TabHeaderRows : Panel
             rowTop += rowHeight;
         }
     }
+
+    private static double PreferredWidth(Control tab) => Math.Max(PreferredMinimumWidth, tab.DesiredSize.Width);
 }

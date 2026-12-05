@@ -173,6 +173,12 @@ public partial class MainWindow
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
+        if (ScrollTabDrag(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyModifiers != KeyModifiers.Control || e.Delta.Y == 0
             || e.Source is not Visual source)
         {

@@ -96,6 +96,22 @@ public partial class MainWindow
             && !ReferenceEquals(e.Pointer.Captured, this)) CancelTabDrag();
     }
 
+    private bool ScrollTabDrag(PointerWheelEventArgs e)
+    {
+        if (_workspace.Drag is not { } drag || !ReferenceEquals(drag.Source, this)
+            || !ReferenceEquals(drag.Pointer, e.Pointer)) return false;
+
+        var screenPoint = this.PointToScreen(e.GetPosition(this));
+        if (DropWindowAt(screenPoint) is not { _home: false } window) return false;
+        var point = window.PointToClient(screenPoint);
+        var group = window.Groups().FirstOrDefault(candidate => window.TabHeaderAt(candidate, point).HasValue);
+        if (group?.Tabs.ScrollHeaderByWheel(e.Delta.Y) != true) return false;
+
+        window.UpdateLayout();
+        UpdateTabDrag(drag, screenPoint);
+        return true;
+    }
+
     private bool CancelTabDrag()
     {
         _tabPress = null;
@@ -125,13 +141,7 @@ public partial class MainWindow
         var point = this.PointToClient(screenPoint);
         var group = Groups().FirstOrDefault(candidate => BoundsInWindow(candidate.View).Contains(point));
         if (group is null) return null;
-        if (group.Tabs.HeaderViewport is not { } header)
-            return ReferenceEquals(group, source.Group) ? null : new(this, group, null);
-
-        var headerBounds = BoundsInWindow(header);
-        var contentBounds = new Rect(headerBounds.Position, header.Viewport);
-        if (!contentBounds.Contains(point)
-            || group.Tabs.HeaderActions is { } actions && BoundsInWindow(actions).Contains(point))
+        if (TabHeaderAt(group, point) is not { } contentBounds)
             return ReferenceEquals(group, source.Group) ? null : new(this, group, null);
 
         TabItem? before = null;
@@ -154,13 +164,22 @@ public partial class MainWindow
         }
 
         Point? marker = null;
-        if (rowTop is { } top && header.Extent.Height > WorkspaceTabs.HeaderRowHeight)
+        if (rowTop is { } top && group.Tabs.HeaderViewport is { Extent.Height: > WorkspaceTabs.HeaderRowHeight })
         {
             var x = Math.Clamp(insertionX - contentBounds.Left, 0, Math.Max(0, contentBounds.Width - 2));
             marker = new Point(x, top - contentBounds.Top);
         }
         var beforeTab = before is null ? null : _tabs.Values.First(tab => ReferenceEquals(tab.Item, before));
         return new(this, group, beforeTab, marker);
+    }
+
+    private Rect? TabHeaderAt(Group group, Point point)
+    {
+        if (group.Tabs.HeaderViewport is not { } header) return null;
+        var contentBounds = new Rect(BoundsInWindow(header).Position, header.Viewport);
+        return contentBounds.Contains(point)
+            && !(group.Tabs.HeaderActions is { } actions && BoundsInWindow(actions).Contains(point))
+            ? contentBounds : null;
     }
 
     private Rect BoundsInWindow(Visual visual) => visual.GetVisualParent()?.TranslatePoint(visual.Bounds.Position, this) is { } point

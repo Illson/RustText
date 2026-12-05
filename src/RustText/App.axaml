@@ -13,7 +13,6 @@
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Muted}" />
             <Setter Property="Margin" Value="0,0,3,0" />
             <Setter Property="Padding" Value="9,0,3,0" />
-            <Setter Property="MinWidth" Value="116" />
             <Setter Property="MinHeight" Value="35" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Template">
@@ -21,7 +20,7 @@
                     <Grid>
                         <Border Name="TabSurface"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="6,6,0,0" Padding="{TemplateBinding Padding}">
+                                 CornerRadius="6,6,0,0" Padding="{TemplateBinding Padding}" ClipToBounds="True">
                             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
                                               ContentTemplate="{TemplateBinding HeaderTemplate}"
                                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
@@ -101,7 +100,7 @@
         <ControlTheme x:Key="{x:Type local:WorkspaceTabs}" TargetType="local:WorkspaceTabs">
             <Setter Property="ItemsPanel">
                 <ItemsPanelTemplate>
-                    <local:TabHeaderRows />
+                    <local:TabHeaderRows Orientation="Horizontal" />
                 </ItemsPanelTemplate>
             </Setter>
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />

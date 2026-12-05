@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using RustText.Demo;
@@ -13,10 +14,11 @@ namespace RustText.Tests;
 public sealed class WorkspaceTabsScrollTests
 {
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public Task MouseWheelScrollsOverflowingRowsWithoutChangingSelection(int maxRows) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(1, 2)]
+    [InlineData(1, 10)]
+    [InlineData(2, 1)]
+    [InlineData(3, 1)]
+    public Task MouseWheelScrollsOverflowingRowsWithoutChangingSelection(int maxRows, int wheelEventsPerRow) => HeadlessTests.RunAsync(async _ =>
     {
         var tabs = new WorkspaceTabs
         {
@@ -55,9 +57,17 @@ public sealed class WorkspaceTabsScrollTests
             var actions = Assert.IsType<Button>(tabs.HeaderActions);
             var actionsBeforeScroll = CenterInWindow(actions, window);
             var headerPoint = CenterInWindow(viewport, window);
-            window.MouseWheel(headerPoint, new Vector(0, -1));
+            var wheelDelta = new Vector(0, -1d / wheelEventsPerRow);
+            for (var index = 1; index < wheelEventsPerRow; index++)
+            {
+                window.MouseWheel(headerPoint, wheelDelta);
+                window.UpdateLayout();
+                Assert.Equal(0, viewport.Offset.Y);
+                Assert.True(IsInViewport(firstTab, viewport));
+            }
+            window.MouseWheel(headerPoint, wheelDelta);
             window.UpdateLayout();
-            Assert.True(viewport.Offset.Y > 0);
+            Assert.Equal(oneRowHeight, viewport.Offset.Y);
             Assert.Same(firstTab, tabs.SelectedItem);
             var offset = viewport.Offset.Y;
 
@@ -81,6 +91,17 @@ public sealed class WorkspaceTabsScrollTests
             Assert.True(viewport.Offset.Y < offset);
             Assert.Same(firstTab, tabs.SelectedItem);
             Assert.False(IsInViewport(lastTab, viewport));
+
+            if (maxRows == 2)
+            {
+                window.MouseWheel(headerPoint, new Vector(0, -0.5));
+                Assert.Equal(oneRowHeight / 2, viewport.Offset.Y);
+                tabs.MaxTabRows = 1;
+                await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == oneRowHeight);
+                Assert.Equal(oneRowHeight, viewport.Offset.Y);
+                tabs.MaxTabRows = maxRows;
+                await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == maxRows * oneRowHeight);
+            }
 
             tabs.SelectedItem = lastTab;
             await HeadlessTests.WaitForAsync(() => IsInViewport(lastTab, viewport));
@@ -123,6 +144,42 @@ public sealed class WorkspaceTabsScrollTests
         {
             window.Close();
         }
+    });
+
+    [Fact]
+    public Task ArrowHomeAndEndKeysSelectAndRevealWrappedTabs() => HeadlessTests.RunAsync(async _ =>
+    {
+        var tabs = new WorkspaceTabs { Width = 640, Height = 360 };
+        var items = Enumerable.Range(1, 16)
+            .Select(index => AddTab(tabs, $"Tab {index}", new TextBlock { Text = $"Content {index}" }))
+            .ToArray();
+        var window = new Window { Width = 640, Height = 360, Content = tabs };
+        try
+        {
+            window.Show();
+            await HeadlessTests.WaitForAsync(() => tabs.HeaderViewport is { ScrollBarMaximum.Y: > 0 });
+            var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+            Assert.True(items[0].Focus());
+
+            Press(Key.Right, PhysicalKey.ArrowRight, items[1]);
+            Press(Key.Right, PhysicalKey.ArrowRight, items[2]);
+            Press(Key.Left, PhysicalKey.ArrowLeft, items[1]);
+            Press(Key.End, PhysicalKey.End, items[^1]);
+            await HeadlessTests.WaitForAsync(() => IsInViewport(items[^1], viewport));
+            tabs.Width = 360;
+            window.UpdateLayout();
+            await HeadlessTests.WaitForAsync(() => IsInViewport(items[^1], viewport));
+            Press(Key.Home, PhysicalKey.Home, items[0]);
+            await HeadlessTests.WaitForAsync(() => IsInViewport(items[0], viewport));
+
+            void Press(Key key, PhysicalKey physicalKey, TabItem expected)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physicalKey, "");
+                window.KeyRelease(key, RawInputModifiers.None, physicalKey, "");
+                Assert.Same(expected, tabs.SelectedItem);
+            }
+        }
+        finally { window.Close(); }
     });
 
     [Fact]

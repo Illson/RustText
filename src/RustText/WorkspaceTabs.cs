@@ -11,10 +11,10 @@ namespace RustText.Demo;
 internal sealed class WorkspaceTabs : TabControl
 {
     public const double HeaderRowHeight = 35;
-    private const double MinimumContentHeight = 140;
-
     private int _maxTabRows = UserSettings.MinimumTabRows;
+    private double _wheelRemainder;
     private bool _revealQueued;
+    private (double RowTop, double ViewportHeight)? _visibleHeaderLayout;
     private Border? _dropMarker;
     private TabHeaderLayout? _headerLayout;
 
@@ -29,7 +29,6 @@ internal sealed class WorkspaceTabs : TabControl
             if (_maxTabRows == value) return;
             _maxTabRows = value;
             InvalidateMeasure();
-            QueueSelectedHeaderReveal();
         }
     }
 
@@ -40,8 +39,11 @@ internal sealed class WorkspaceTabs : TabControl
         {
             previous.RemoveHandler(PointerWheelChangedEvent, OnHeaderWheelChanged);
             previous.ScrollChanged -= OnHeaderScrollChanged;
+            previous.LayoutUpdated -= OnHeaderLayoutUpdated;
         }
 
+        _wheelRemainder = 0;
+        _visibleHeaderLayout = null;
         HeaderViewport = e.NameScope.Find<ScrollViewer>("TabHeaderScroll");
         HeaderBar = e.NameScope.Find<Border>("TabBar");
         _dropMarker = e.NameScope.Find<Border>("TabDropMarker");
@@ -50,22 +52,14 @@ internal sealed class WorkspaceTabs : TabControl
         {
             viewport.AddHandler(PointerWheelChangedEvent, OnHeaderWheelChanged, RoutingStrategies.Tunnel);
             viewport.ScrollChanged += OnHeaderScrollChanged;
+            viewport.LayoutUpdated += OnHeaderLayoutUpdated;
         }
         QueueSelectedHeaderReveal();
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (HeaderViewport is { } viewport)
-        {
-            // Reserve room for the editor even when the profile allows unlimited rows.
-            var rowsThatFit = Math.Max(1, Math.Floor((availableSize.Height - MinimumContentHeight) / HeaderRowHeight));
-            var rows = MaxTabRows == 0 ? rowsThatFit : Math.Min(MaxTabRows, rowsThatFit);
-            viewport.MaxHeight = rows * HeaderRowHeight;
-            var singleRow = rows == 1;
-            viewport.VerticalScrollBarVisibility = singleRow ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
-            if (_headerLayout is { } layout) layout.KeepActionsFixed = singleRow;
-        }
+        _headerLayout?.SetRowConstraints(availableSize.Height, MaxTabRows);
         return base.MeasureOverride(availableSize);
     }
 
@@ -73,20 +67,40 @@ internal sealed class WorkspaceTabs : TabControl
     {
         base.OnPropertyChanged(change);
         if (change.Property != SelectedItemProperty) return;
-        if (change.OldValue is TabItem previous) previous.PropertyChanged -= OnSelectedHeaderChanged;
-        if (change.NewValue is TabItem selected) selected.PropertyChanged += OnSelectedHeaderChanged;
+        _wheelRemainder = 0;
+        _visibleHeaderLayout = null;
         QueueSelectedHeaderReveal();
     }
 
-    private void OnSelectedHeaderChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    private void OnHeaderLayoutUpdated(object? sender, EventArgs e)
     {
-        if (e.Property == BoundsProperty) QueueSelectedHeaderReveal();
+        if (HeaderViewport is not { } viewport || SelectedItem is not TabItem selected
+            || selected.Bounds.Height == 0 || !viewport.IsVisualAncestorOf(selected)) return;
+
+        var bounds = selected.Bounds;
+        var height = viewport.Viewport.Height;
+        var offset = viewport.Offset.Y;
+        var visible = bounds.Top >= offset - .5 && bounds.Bottom <= offset + height + .5;
+        var layout = (bounds.Top, height);
+        // After reflow, keep a previously visible selection in view without undoing manual scrolling.
+        if (!visible && _visibleHeaderLayout is { } previous && previous != layout)
+            QueueSelectedHeaderReveal();
+        _visibleHeaderLayout = visible ? layout : null;
     }
 
     private void OnHeaderScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
+        if (HeaderViewport is not { } viewport || !ReferenceEquals(e.Source, viewport)) return;
         if (e.OffsetDelta.Y != 0 || e.ViewportDelta.X != 0) _headerLayout?.InvalidateArrange();
-        if (e.ExtentDelta != default || e.ViewportDelta != default) QueueSelectedHeaderReveal();
+        if (e.ViewportDelta.Y != 0)
+        {
+            _wheelRemainder = 0;
+            if (viewport.MaxHeight == HeaderRowHeight)
+            {
+                var aligned = Math.Min(NearestRowOffset(viewport.Offset.Y), viewport.ScrollBarMaximum.Y);
+                viewport.SetCurrentValue(ScrollViewer.OffsetProperty, viewport.Offset.WithY(aligned));
+            }
+        }
     }
 
     private void QueueSelectedHeaderReveal()
@@ -101,16 +115,41 @@ internal sealed class WorkspaceTabs : TabControl
         }, DispatcherPriority.Loaded);
     }
 
-    private static void OnHeaderWheelChanged(object? sender, PointerWheelEventArgs e)
+    private void OnHeaderWheelChanged(object? sender, PointerWheelEventArgs e)
     {
-        if (sender is not ScrollViewer viewport || e.Delta.Y == 0) return;
-        var offset = viewport.Offset;
-        var y = Math.Clamp(offset.Y - e.Delta.Y * HeaderRowHeight, 0, viewport.ScrollBarMaximum.Y);
-        if (y == offset.Y) return;
-
-        viewport.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(y));
-        e.Handled = true;
+        if (ScrollHeaderByWheel(e.Delta.Y)) e.Handled = true;
     }
+
+    public bool ScrollHeaderByWheel(double delta)
+    {
+        if (HeaderViewport is not { } viewport || delta == 0) return false;
+        var offset = viewport.Offset;
+        var maximum = viewport.ScrollBarMaximum.Y;
+        if (delta > 0 ? offset.Y <= 0 : offset.Y >= maximum)
+        {
+            _wheelRemainder = 0;
+            return false;
+        }
+
+        var previousY = offset.Y;
+        var rows = -delta;
+        if (viewport.MaxHeight == HeaderRowHeight)
+        {
+            var accumulated = _wheelRemainder + rows;
+            rows = Math.Truncate(Math.Round(accumulated, 10));
+            _wheelRemainder = accumulated - rows;
+            if (rows == 0) return true;
+            previousY = NearestRowOffset(previousY);
+        }
+
+        var y = Math.Clamp(previousY + rows * HeaderRowHeight, 0, maximum);
+        if (y == 0 || y == maximum) _wheelRemainder = 0;
+        viewport.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(y));
+        return true;
+    }
+
+    private static double NearestRowOffset(double offset) =>
+        Math.Round(offset / HeaderRowHeight, MidpointRounding.AwayFromZero) * HeaderRowHeight;
 
     public void ShowTabDropMarker(Point? position)
     {

@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RustText.Demo;
 using Xunit;
@@ -102,8 +104,10 @@ public sealed class MainWindowTabDoubleClickTests
         }
     });
 
-    [Fact]
-    public Task DraggingBetweenRowsInsertsBeforeTheTargetTab() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public Task DraggingBetweenRowsInsertsBeforeTheTargetTab(int maxRows) => HeadlessTests.RunAsync(async _ =>
     {
         var window = new MainWindow([]) { Width = 680, Height = 720 };
         window.Show();
@@ -114,22 +118,35 @@ public sealed class MainWindowTabDoubleClickTests
                 Invoke(window, "NewTab", $"tab {index}");
 
             var tabs = (WorkspaceTabs)Property(Field<object>(window, "_active"), "Tabs")!;
-            tabs.MaxTabRows = 2;
+            tabs.MaxTabRows = maxRows;
             var original = tabs.Items.OfType<TabItem>().ToArray();
             tabs.SelectedItem = original[0];
             window.UpdateLayout();
             await HeadlessTests.WaitForAsync(() => original.All(tab => tab.Bounds.Width > 0)
-                && tabs.HeaderViewport is { Offset.Y: 0, Viewport.Height: > WorkspaceTabs.HeaderRowHeight });
+                && tabs.HeaderViewport is { Offset.Y: 0 } header
+                && header.Viewport.Height == maxRows * WorkspaceTabs.HeaderRowHeight);
+            var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
 
             Point InWindow(TabItem item, Point position) => item.TranslatePoint(position, window)!.Value;
             var start = InWindow(original[0], new Point(3, original[0].Bounds.Height - 3));
             var firstRowTop = InWindow(original[0], default).Y;
             var targetIndex = Array.FindIndex(original, item => InWindow(item, default).Y > firstRowTop);
             Assert.InRange(targetIndex, 2, original.Length - 1);
+            if (maxRows == 1) targetIndex++;
             var target = original[targetIndex];
             var drop = InWindow(target, new Point(target.Bounds.Width / 4, target.Bounds.Height / 2));
+            if (maxRows == 1) drop = drop.WithY(drop.Y - WorkspaceTabs.HeaderRowHeight);
             window.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
             window.MouseMove(drop, RawInputModifiers.LeftMouseButton);
+            if (maxRows == 1)
+            {
+                window.MouseWheel(drop, new Vector(0, -1), RawInputModifiers.LeftMouseButton);
+                window.UpdateLayout();
+                Assert.Equal(WorkspaceTabs.HeaderRowHeight, viewport.Offset.Y);
+                var marker = Assert.Single(tabs.GetVisualDescendants().OfType<Border>(), border => border.Name == "TabDropMarker");
+                Assert.True(marker.IsVisible);
+                Assert.Equal(target.TranslatePoint(default, viewport)!.Value.X, Canvas.GetLeft(marker), precision: 3);
+            }
             window.MouseUp(drop, MouseButton.Left, RawInputModifiers.None);
 
             var expected = original.Skip(1).ToList();
@@ -138,6 +155,74 @@ public sealed class MainWindowTabDoubleClickTests
         }
         finally { await CloseAsync(window); }
     });
+
+    [Theory]
+    [InlineData(257)]
+    [InlineData(205)]
+    public Task CloseButtonClosesTabInsteadOfAddingOneInANarrowSplit(int width) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow([]) { Width = 680, Height = 720 };
+        window.Show();
+        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+        try
+        {
+            for (var index = 1; index <= 14; index++)
+                Invoke(window, "NewTab", $"tab {index}");
+            var group = Field<object>(window, "_active");
+            var tabs = Assert.IsType<WorkspaceTabs>(Property(group, "Tabs"));
+            Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+            var split = Assert.IsType<Grid>(Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>()).Parent);
+            split.ColumnDefinitions[0].Width = new GridLength(width);
+            tabs.SelectedIndex = 0;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+            var last = Assert.IsType<TabItem>(tabs.Items[^1]);
+            Assert.Equal(width, tabs.Bounds.Width);
+            Assert.Equal(13, tabs.Items.Count);
+            ScrollToLastRow(window, viewport);
+
+            ClickTabClose(window, last);
+            await HeadlessTests.WaitForAsync(() => tabs.Items.Count != 13);
+            Assert.Equal(12, tabs.Items.Count);
+            Assert.DoesNotContain(last, tabs.Items);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ClosingTheLastBackgroundRowClampsTheOffsetWithoutRevealingTheFirstTab() =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var window = new MainWindow([]) { Width = 680, Height = 720 };
+            window.Show();
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            try
+            {
+                for (var index = 1; index <= 16; index++)
+                    Invoke(window, "NewTab", $"tab {index}");
+                var tabs = Assert.IsType<WorkspaceTabs>(Property(Field<object>(window, "_active"), "Tabs"));
+                tabs.SelectedIndex = 0;
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+                var items = tabs.Items.OfType<TabItem>().ToArray();
+                var lastRow = items.Where(item => item.Bounds.Y == items[^1].Bounds.Y).Reverse().ToArray();
+                ScrollToLastRow(window, viewport);
+                var bottom = viewport.Offset.Y;
+                Assert.True(bottom > WorkspaceTabs.HeaderRowHeight);
+
+                foreach (var item in lastRow)
+                {
+                    ClickTabClose(window, item);
+                    await HeadlessTests.WaitForAsync(() => !tabs.Items.Contains(item));
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                }
+
+                Assert.Same(items[0], tabs.SelectedItem);
+                Assert.Equal(bottom - WorkspaceTabs.HeaderRowHeight, viewport.ScrollBarMaximum.Y);
+                Assert.Equal(viewport.ScrollBarMaximum.Y, viewport.Offset.Y);
+            }
+            finally { await CloseAsync(window); }
+        });
 
     [Fact]
     public Task DoubleClickOnBlankTabStripCreatesTabButContentAndToolbarDoNot() =>
@@ -152,7 +237,7 @@ public sealed class MainWindowTabDoubleClickTests
                 var group = Field<object>(window, "_active");
                 var tabs = (WorkspaceTabs)group.GetType().GetProperty("Tabs")!.GetValue(group)!;
                 var bar = Assert.Single(tabs.GetVisualDescendants().OfType<Border>(), border => border.Name == "TabBar");
-                var actions = Assert.IsType<StackPanel>(tabs.HeaderActions);
+                var actions = Assert.IsAssignableFrom<Panel>(tabs.HeaderActions);
                 await HeadlessTests.WaitForAsync(() => bar.Bounds.Width > 500 && bar.Bounds.Height > 0
                     && tabs.Items.OfType<TabItem>().Any(item => item.Bounds.Width > 0));
 
@@ -242,6 +327,24 @@ public sealed class MainWindowTabDoubleClickTests
         window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+        window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+        window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+    }
+
+    private static void ScrollToLastRow(Window window, ScrollViewer viewport)
+    {
+        var point = viewport.TranslatePoint(new Point(10, WorkspaceTabs.HeaderRowHeight / 2), window)!.Value;
+        window.MouseWheel(point, new Vector(0, -viewport.ScrollBarMaximum.Y / WorkspaceTabs.HeaderRowHeight));
+        window.UpdateLayout();
+        Assert.Equal(viewport.ScrollBarMaximum.Y, viewport.Offset.Y);
+    }
+
+    private static void ClickTabClose(Window window, TabItem item)
+    {
+        var close = Assert.Single(item.GetVisualDescendants().OfType<Button>(),
+            button => Equals(ToolTip.GetTip(button), "Закрыть вкладку"));
+        var point = close.TranslatePoint(new Rect(close.Bounds.Size).Center, window)!.Value;
+        window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
     }

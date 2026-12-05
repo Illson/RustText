@@ -1507,7 +1507,8 @@ public partial class MainWindow
         public string? CustomTitle { get; set; }
         public TextBlock LineCountLabel { get; } = new()
         {
-            FontSize = 11, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center, IsVisible = false
+            FontSize = 11, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
         };
         public TextBlock Label { get; set; } = null!;
         public Control DirtyMark { get; set; } = null!;
