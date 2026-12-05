@@ -38,9 +38,12 @@ public sealed class WorkspaceTabsScrollTests
             await HeadlessTests.WaitForAsync(() => tabs.HeaderViewport is
                 { Viewport.Width: > 0, Viewport.Height: > 0 } && firstTab.Bounds.Height > 0);
             var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+            var position = tabs.GetVisualDescendants().OfType<Track>()
+                .SingleOrDefault(track => track.Name == "TabScrollPosition");
             var oneRowHeight = viewport.Viewport.Height;
             Assert.Equal(0, viewport.ScrollBarMaximum.Y);
             Assert.DoesNotContain(viewport.GetVisualDescendants().OfType<ScrollBar>(), bar => bar.IsVisible);
+            Assert.False(position?.IsVisible ?? false);
 
             for (var index = 2; index <= 24; index++)
                 AddTab(tabs, $"Tab {index}", new TextBlock { Text = $"Content {index}" });
@@ -49,6 +52,7 @@ public sealed class WorkspaceTabsScrollTests
             await HeadlessTests.WaitForAsync(() => viewport.ScrollBarMaximum.Y > 0 && lastTab.Bounds.Height > 0);
             Assert.Equal(oneRowHeight * maxRows, viewport.Viewport.Height, precision: 3);
             Assert.Equal(0, viewport.ScrollBarMaximum.X);
+            Assert.Equal(maxRows == 1, position?.IsVisible ?? false);
             if (maxRows == 1) Assert.Empty(VisibleVerticalScrollBars(viewport));
             else Assert.Single(VisibleVerticalScrollBars(viewport));
             Assert.DoesNotContain(viewport.GetVisualDescendants().OfType<ScrollBar>(),
@@ -74,6 +78,16 @@ public sealed class WorkspaceTabsScrollTests
             var actionsAfterScroll = CenterInWindow(actions, window);
             if (maxRows == 1)
             {
+                Assert.NotNull(position);
+                Assert.False(position.IsHitTestVisible);
+                Assert.Equal(2, position.Bounds.Height);
+                Assert.Equal(viewport.ScrollBarMaximum.Y, position.Maximum);
+                Assert.Equal(oneRowHeight, position.ViewportSize);
+                Assert.Equal(offset, position.Value);
+                var thumb = Assert.IsType<Thumb>(position.Thumb);
+                Assert.True(thumb.Bounds.X > 0);
+                Assert.NotEmpty(HeadlessTests.FindColorRows(thumb, (int)(thumb.Bounds.Width / 2), FocusTheme.Muted.Color));
+
                 Assert.Equal(actionsBeforeScroll, actionsAfterScroll);
                 window.MouseWheel(actionsAfterScroll, new Vector(0, -1));
                 Assert.Equal(offset, viewport.Offset.Y);
@@ -110,17 +124,21 @@ public sealed class WorkspaceTabsScrollTests
 
             if (maxRows == 1)
             {
+                Assert.NotNull(position);
+                Assert.Equal(position.Maximum, position.Value);
                 tabs.MaxTabRows = 2;
                 await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == 2 * oneRowHeight
                     && IsInViewport(lastTab, viewport));
                 Assert.True(viewport.ScrollBarMaximum.Y > 0);
                 Assert.Single(VisibleVerticalScrollBars(viewport));
+                Assert.False(position.IsVisible);
 
                 tabs.MaxTabRows = 1;
                 await HeadlessTests.WaitForAsync(() => viewport.Viewport.Height == oneRowHeight
                     && IsInViewport(lastTab, viewport));
                 Assert.True(viewport.ScrollBarMaximum.Y > 0);
                 Assert.Empty(VisibleVerticalScrollBars(viewport));
+                Assert.True(position.IsVisible);
                 Assert.Same(lastTab, tabs.SelectedItem);
             }
             else
@@ -139,6 +157,7 @@ public sealed class WorkspaceTabsScrollTests
             await HeadlessTests.WaitForAsync(() => viewport.ScrollBarMaximum.Y == 0
                 && viewport.Viewport.Height == oneRowHeight);
             Assert.DoesNotContain(viewport.GetVisualDescendants().OfType<ScrollBar>(), bar => bar.IsVisible);
+            Assert.False(position?.IsVisible ?? false);
         }
         finally
         {
