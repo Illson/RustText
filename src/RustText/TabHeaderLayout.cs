@@ -47,11 +47,15 @@ internal sealed class TabHeaderLayout : Panel
         presenter.ApplyTemplate();
         var rows = presenter.Panel as TabHeaderRows;
         const double rowHeight = WorkspaceTabs.HeaderRowHeight;
+        var maxRows = VisibleRowLimit(0);
+        var inlineWidth = availableSize.Width - actions.Width;
+        if (maxRows > 1 && viewport.FindResource("ScrollBarSize") is double scrollBarWidth)
+            inlineWidth -= scrollBarWidth;
+        // With multiple visible rows, tabs after the first can wrap below the toolbar.
         var separateActions = actions.Height > rowHeight || actions.Width > 0 && rows is not null
-            && availableSize.Width - actions.Width < rows.MeasureTabs(availableSize.Width);
+            && inlineWidth < rows.MeasureTabs(availableSize.Width, firstOnly: maxRows > 1);
         _separateActionsHeight = separateActions ? actions.Height : 0;
-        var rowsThatFit = Math.Max(1, Math.Floor((_groupHeight - _separateActionsHeight - MinimumContentHeight) / rowHeight));
-        var maxRows = _maxTabRows == 0 ? rowsThatFit : Math.Min(_maxTabRows, rowsThatFit);
+        if (separateActions) maxRows = VisibleRowLimit(actions.Height);
         viewport.MaxHeight = maxRows * rowHeight;
         viewport.VerticalScrollBarVisibility = maxRows == 1 ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
         _keepActionsFixed = maxRows == 1 || separateActions;
@@ -60,6 +64,12 @@ internal sealed class TabHeaderLayout : Panel
         viewport.Measure(availableSize.WithHeight(Math.Max(0, availableSize.Height - _separateActionsHeight)));
         return new Size(Math.Max(viewport.DesiredSize.Width, actions.Width),
             Math.Max(viewport.DesiredSize.Height + _separateActionsHeight, actions.Height));
+    }
+
+    private double VisibleRowLimit(double actionsHeight)
+    {
+        var fit = Math.Max(1, Math.Floor((_groupHeight - actionsHeight - MinimumContentHeight) / WorkspaceTabs.HeaderRowHeight));
+        return _maxTabRows == 0 ? fit : Math.Min(_maxTabRows, fit);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -93,7 +103,7 @@ internal sealed class TabHeaderRows : StackPanel
         InvalidateMeasure();
     }
 
-    public double MeasureTabs(double availableWidth)
+    public double MeasureTabs(double availableWidth, bool firstOnly = false)
     {
         var widest = 0d;
         var constraint = new Size(availableWidth, WorkspaceTabs.HeaderRowHeight);
@@ -101,6 +111,7 @@ internal sealed class TabHeaderRows : StackPanel
         {
             child.Measure(constraint);
             widest = Math.Max(widest, PreferredWidth(child));
+            if (firstOnly) break;
         }
         return widest;
     }
