@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
@@ -9,6 +10,7 @@ namespace RustText.Demo.Editor;
 
 internal sealed class EditorSelection : Control
 {
+    private const int LongWrappedLineThreshold = 128;
     private readonly TextArea _area;
     private readonly TextView _view;
 
@@ -86,7 +88,7 @@ internal sealed class EditorSelection : Control
             // The caret renderer already paints collapsed ranges. They have no selected text.
             if (multipleCarets && segment.Length == 0) continue;
             Rect pending = default;
-            foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(_view, segment, selection.EnableVirtualSpace))
+            foreach (var rect in GetSelectionRectangles(_view, segment, selection.EnableVirtualSpace))
             {
                 if (rect.Height <= 0) continue;
                 // The wrapped text and its trailing selection padding can arrive as touching rectangles.
@@ -160,5 +162,118 @@ internal sealed class EditorSelection : Control
         }
 
         double Snap(double position, double offset) => PixelSnapHelpers.Round(position - offset, pixel) + offset;
+    }
+
+    internal static IEnumerable<Rect> GetSelectionRectangles(TextView view, SelectionSegment segment, bool extendToFullWidth)
+    {
+        if (!view.VisualLines.Any(line => line.TextLines.Count > LongWrappedLineThreshold))
+            return BackgroundGeometryBuilder.GetRectsForSegment(view, segment, extendToFullWidth);
+
+        return GetViewportSelectionRectangles(view, segment, extendToFullWidth);
+    }
+
+    private static IEnumerable<Rect> GetViewportSelectionRectangles(TextView view, SelectionSegment segment, bool extendToFullWidth)
+    {
+        foreach (var line in view.VisualLines)
+        {
+            var startOffset = line.FirstDocumentLine.Offset;
+            var endOffset = line.LastDocumentLine.EndOffset;
+            if (startOffset > segment.EndOffset) yield break;
+            if (endOffset < segment.StartOffset) continue;
+
+            var start = segment.StartOffset < startOffset ? 0
+                : line.ValidateVisualColumn(segment.StartOffset, segment.StartVisualColumn, extendToFullWidth);
+            var end = segment.EndOffset > endOffset ? (extendToFullWidth ? int.MaxValue : line.VisualLengthWithEndOfLineMarker)
+                : line.ValidateVisualColumn(segment.EndOffset, segment.EndVisualColumn, extendToFullWidth);
+            var rectangles = line.TextLines.Count > LongWrappedLineThreshold
+                ? GetWrappedLineRectangles(view, line, start, end)
+                : BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, line, start, end);
+            foreach (var rect in rectangles) yield return rect;
+        }
+    }
+
+    // Rectangle calculations adapted from AvaloniaEdit's BackgroundGeometryBuilder.
+    // Copyright (c) 2014 AlphaSierraPapa for the SharpDevelop Team
+    //
+    // Permission is hereby granted, free of charge, to any person obtaining a copy of this
+    // software and associated documentation files (the "Software"), to deal in the Software
+    // without restriction, including without limitation the rights to use, copy, modify, merge,
+    // publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+    // to whom the Software is furnished to do so, subject to the following conditions:
+    //
+    // The above copyright notice and this permission notice shall be included in all copies or
+    // substantial portions of the Software.
+    //
+    // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+    // INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+    // PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+    // FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+    // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    // DEALINGS IN THE SOFTWARE.
+    private static IEnumerable<Rect> GetWrappedLineRectangles(TextView view, VisualLine line, int selectionStart, int selectionEnd)
+    {
+        // AvaloniaEdit recomputes both row coordinates from the start of the line for each rectangle.
+        // Advance the coordinates together and retain adjacent offscreen rows for the selection outline.
+        var rows = line.TextLines;
+        var scrollOffset = view.ScrollOffset;
+        var defaultHeight = view.DefaultLineHeight;
+        var viewportEnd = view.Bounds.Height + defaultHeight;
+        var scrollable = (ILogicalScrollable)view;
+        var rightEdge = Math.Max(scrollable.Extent.Width, scrollable.Viewport.Width);
+        var rowTop = line.VisualTop;
+        var rowStart = 0;
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            var height = Math.Max(row.Height, defaultHeight);
+            var top = rowTop - scrollOffset.Y;
+            if (top > viewportEnd || selectionEnd < rowStart) yield break;
+
+            var isLast = index == rows.Count - 1;
+            var contentStart = rowStart;
+            rowStart += row.Length;
+            var contentEnd = rowStart - (isLast ? 1 : row.TrailingWhitespaceLength);
+            var start = Math.Max(selectionStart, contentStart);
+            var end = Math.Min(selectionEnd, contentEnd);
+            rowTop += height;
+            if (top + height < -defaultHeight || (!isLast && selectionStart > contentEnd)) continue;
+
+            Rect last = default;
+            if (start == end)
+            {
+                // A wrap boundary can map to both rows. Keep only the rectangle on the selected side.
+                if (!isLast && end == contentEnd && selectionEnd > end && row.TrailingWhitespaceLength == 0) continue;
+                if (index > 0 && start == contentStart && selectionStart < start && rows[index - 1].TrailingWhitespaceLength == 0) continue;
+                last = new Rect(line.GetTextLineVisualXPosition(row, start) - scrollOffset.X, top,
+                    view.EmptyLineSelectionWidth, height);
+            }
+            else if (start <= contentEnd)
+            {
+                foreach (var bounds in row.GetTextBounds(start, end - start))
+                {
+                    if (last != default) yield return last;
+                    last = HorizontalBounds(bounds.Rectangle.Left, bounds.Rectangle.Right, top, height);
+                }
+            }
+
+            if (selectionEnd > contentEnd)
+            {
+                var left = selectionStart > line.VisualLengthWithEndOfLineMarker
+                    ? line.GetTextLineVisualXPosition(rows[^1], selectionStart)
+                    : isLast ? row.WidthIncludingTrailingWhitespace : row.Width;
+                var right = !isLast || selectionEnd == int.MaxValue ? rightEdge : line.GetTextLineVisualXPosition(row, selectionEnd);
+                var padding = HorizontalBounds(left, right, top, height);
+                if (last != default && last.Intersects(padding)) last = last.Union(padding);
+                else
+                {
+                    if (last != default) yield return last;
+                    last = padding;
+                }
+            }
+            if (last != default) yield return last;
+        }
+
+        Rect HorizontalBounds(double left, double right, double top, double height) =>
+            new(Math.Min(left, right) - scrollOffset.X, top, Math.Abs(right - left), height);
     }
 }
