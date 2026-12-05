@@ -194,14 +194,15 @@ public partial class MainWindow : Window
         });
         ToolTip.SetTip(group.LevelFilterButton, "Уровни…");
         AutomationProperties.SetName(group.LevelFilterButton, "Уровни…");
-        group.LevelFilterButton.IsVisible = false;
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        group.LevelFilterButton.IsEnabled = false;
+        var tools = new WrapPanel { ItemSpacing = 2 };
         foreach (var button in new[] { add, restore, across, below, group.CloseButton, search, group.LevelFilterButton })
         {
             button.Classes.Add("focus-icon");
             tools.Children.Add(button);
         }
 
+        group.Tabs.MaxTabRows = Settings.MaxTabRows;
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
@@ -213,7 +214,7 @@ public partial class MainWindow : Window
                 {
                     ActivateTab(selected);
                 }
-                group.LevelFilterButton.IsVisible = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
+                group.LevelFilterButton.IsEnabled = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
         group.View.AddHandler(PointerPressedEvent, (_, _) =>
@@ -244,7 +245,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (inTabBar)
+            if (inTabBar && !new Rect(tools.Bounds.Size).Contains(e.GetPosition(tools)))
             {
                 _active = group;
                 NewTab();
@@ -281,8 +282,7 @@ public partial class MainWindow : Window
         close.Classes.Add("focus-icon");
         AutomationProperties.SetName(close, "Закрыть вкладку");
         ToolTip.SetTip(close, "Закрыть вкладку");
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 5 };
-        header.Children.Add(label);
+        var header = new DockPanel { HorizontalSpacing = 5 };
         var loadMark = new TextBlock
         {
             IsVisible = false, FontSize = 12, Foreground = FocusTheme.Accent,
@@ -292,12 +292,13 @@ public partial class MainWindow : Window
         var marks = new Grid { Width = 13, Background = Brushes.Transparent };
         marks.Children.Add(dirtyMark);
         marks.Children.Add(loadMark);
-        Grid.SetColumn(tab.LineCountLabel, 1);
-        header.Children.Add(tab.LineCountLabel);
-        Grid.SetColumn(marks, 2);
-        header.Children.Add(marks);
-        Grid.SetColumn(close, 3);
+        DockPanel.SetDock(close, Dock.Right);
+        DockPanel.SetDock(marks, Dock.Right);
+        DockPanel.SetDock(tab.LineCountLabel, Dock.Right);
         header.Children.Add(close);
+        header.Children.Add(marks);
+        header.Children.Add(tab.LineCountLabel);
+        header.Children.Add(label);
         tab.Label = label;
         tab.DirtyMark = dirtyMark;
         tab.LoadMark = loadMark;
@@ -358,7 +359,7 @@ public partial class MainWindow : Window
         {
             if (IsWithin(e.Source as Visual, close)) return;
             e.Handled = true;
-            if (_draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
+            if (Settings.CloseTabOnDoubleClick && _draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
         };
         tabs.Add(tab.Id, tab);
         try { group.Tabs.Items.Add(tab.Item); }
@@ -513,6 +514,7 @@ public partial class MainWindow : Window
         _splitGrids.Clear();
         foreach (var group in Groups())
         {
+            group.Tabs.MaxTabRows = Settings.MaxTabRows;
             group.CloseButton.IsEnabled = !ReferenceEquals(group, _root);
             group.CloseButton.IsVisible = group.CloseButton.IsEnabled;
         }
@@ -573,6 +575,11 @@ public partial class MainWindow : Window
         split.Children.Add(splitter);
         split.Children.Add(second);
         return split;
+    }
+
+    private void ApplyTabRowLimit()
+    {
+        foreach (var group in Groups()) group.Tabs.MaxTabRows = Settings.MaxTabRows;
     }
 
     private IEnumerable<Group> Groups(Group? node = null)

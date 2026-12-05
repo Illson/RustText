@@ -1270,7 +1270,7 @@ public partial class MainWindow
         tab.Label.Text = title;
         tab.RefreshHeaderMark();
         if (ReferenceEquals(SelectedIn(tab.Group), tab))
-            tab.Group.LevelFilterButton.IsVisible = tab.Editor is not null && LogLevels.IsLogPath(tab.Path);
+            tab.Group.LevelFilterButton.IsEnabled = tab.Editor is not null && LogLevels.IsLogPath(tab.Path);
         AutomationProperties.SetName(tab.Item, title + (tab.Dirty ? ", изменено" : ""));
         ToolTip.SetTip(tab.Label, tab.Path ?? title);
         if (ReferenceEquals(tab, ActiveTab))
@@ -1507,7 +1507,8 @@ public partial class MainWindow
         public string? CustomTitle { get; set; }
         public TextBlock LineCountLabel { get; } = new()
         {
-            FontSize = 11, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center, IsVisible = false
+            FontSize = 11, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
         };
         public TextBlock Label { get; set; } = null!;
         public Control DirtyMark { get; set; } = null!;

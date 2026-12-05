@@ -68,6 +68,12 @@ public sealed class SettingsSidebarTests
             var fontSize = FindControl<TextBox>(dialog, "SettingsFontSize");
             fontSize.Text = "19";
 
+            SelectSection(dialog, "SettingsSectionTabs");
+            FindControl<TextBox>(dialog, "SettingsMaxTabRows").Text = "4";
+            var closeTabOnDoubleClick = FindControl<CheckBox>(dialog, "SettingsCloseTabOnDoubleClick");
+            Assert.True(closeTabOnDoubleClick.IsChecked);
+            closeTabOnDoubleClick.IsChecked = false;
+
             SelectSection(dialog, "SettingsSectionUpdates");
             var autoUpdates = FindControl<CheckBox>(dialog, "SettingsAutoUpdates");
             var expectedAutoUpdates = autoUpdates.IsChecked != true;
@@ -83,12 +89,60 @@ public sealed class SettingsSidebarTests
 
             var saved = await StorageService.OpenForTesting(profile).LoadSettingsAsync();
             Assert.Equal(19, saved.FontSize);
+            Assert.Equal(4, saved.MaxTabRows);
+            Assert.False(saved.CloseTabOnDoubleClick);
             Assert.Equal(expectedAutoUpdates, saved.AutoCheckUpdates);
             Assert.True(saved.OpenLargeFilesAsLog);
             Assert.Equal(WorkspaceStartupMode.Specific, saved.WorkspaceStartupMode);
             Assert.Equal(namedWorkspace.Id, saved.StartupWorkspaceId);
             Assert.Equal(12, saved.ArchiveClosedDraftAfterMinutes);
             Assert.Equal(21, saved.ArchivedDraftRetentionDays);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(2, false)]
+    public Task TabRowSettingAcceptsOneOrUnlimited(int? savedLimit, bool enableUnlimited) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        if (savedLimit is { } value)
+            await storage.SaveSettingsAsync(new UserSettings { MaxTabRows = value });
+        else
+            await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":12}");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
+                .Any(dialog => AutomationProperties.GetAutomationId(dialog) == "SettingsDialog"));
+            var dialog = window.OwnedWindows.OfType<Window>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
+            SelectSection(dialog, "SettingsSectionTabs");
+            var limit = FindControl<TextBox>(dialog, "SettingsMaxTabRows");
+            var unlimited = FindControl<CheckBox>(dialog, "SettingsUnlimitedTabRows");
+            var save = FindControl<Button>(dialog, "SettingsSave");
+            Assert.Equal((savedLimit ?? 1).ToString(CultureInfo.CurrentCulture), limit.Text);
+            Assert.True(limit.IsEnabled);
+            Assert.Same(limit.Parent, unlimited.Parent);
+            Assert.True(Grid.GetColumn(unlimited) > Grid.GetColumn(limit));
+
+            limit.Text = "0";
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dialog.IsVisible);
+            Assert.Equal(savedLimit ?? 1, (await storage.LoadSettingsAsync()).MaxTabRows);
+
+            if (!enableUnlimited) limit.Text = "1";
+            unlimited.IsChecked = enableUnlimited;
+            Assert.Equal(!enableUnlimited, limit.IsEnabled);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showSettings;
+            Assert.Equal(enableUnlimited ? 0 : 1, (await storage.LoadSettingsAsync()).MaxTabRows);
         }
         finally
         {

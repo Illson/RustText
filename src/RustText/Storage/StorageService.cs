@@ -1292,6 +1292,7 @@ internal static class SettingsExtensions
         GlassIntensity = settings.GlassEnabled == false ? 0 : Math.Clamp(settings.GlassIntensity, 0, 100),
         GlassEnabled = null,
         UntitledTabLimit = Math.Clamp(settings.UntitledTabLimit, 1, 200),
+        MaxTabRows = settings.MaxTabRows == 0 ? 0 : Math.Max(UserSettings.MinimumTabRows, settings.MaxTabRows),
         RecentFileLimit = Math.Clamp(settings.RecentFileLimit, 1, 100),
         VersionFileLimitBytes = Math.Clamp(settings.VersionFileLimitBytes, 0, 50 * 1024 * 1024),
         VersionTotalLimitBytes = Math.Clamp(settings.VersionTotalLimitBytes, 0, 1024L * 1024 * 1024),

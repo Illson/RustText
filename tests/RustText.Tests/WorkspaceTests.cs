@@ -3215,15 +3215,15 @@ public sealed class WorkspaceTests
             var label = Read<TextBlock>(tab, "Label");
             var count = Read<TextBlock>(tab, "LineCountLabel");
             var mark = Read<Avalonia.Controls.Shapes.Ellipse>(tab, "DirtyMark");
-            var header = Assert.IsType<Grid>(Read<TabItem>(tab, "Item").Header);
-            var close = Assert.Single(header.Children.OfType<Button>());
-            var icon = Assert.IsType<Avalonia.Controls.Shapes.Path>(close.Content);
+            var item = Read<TabItem>(tab, "Item");
 
             Assert.Equal(0, mark.Opacity);
             var editor = Read<TextEditor>(tab, "Editor");
             editor.Document.Insert(0, "first line\nsecond line");
             window.UpdateLayout();
 
+            var close = Assert.Single(item.GetVisualDescendants().OfType<Button>());
+            var icon = Assert.IsType<Avalonia.Controls.Shapes.Path>(close.Content);
             Assert.True(count.IsVisible);
             Assert.Equal("2 стр.", count.Text);
             Assert.Equal(1, mark.Opacity);
@@ -5331,7 +5331,7 @@ public sealed class WorkspaceTests
 
     private static Button GroupButton(object group, string name)
     {
-        var tools = Assert.IsType<StackPanel>(Read<WorkspaceTabs>(group, "Tabs").HeaderActions);
+        var tools = Assert.IsAssignableFrom<Panel>(Read<WorkspaceTabs>(group, "Tabs").HeaderActions);
         return Assert.Single(tools.Children.OfType<Button>(), button => Equals(button.Content, name)
             || string.Equals(Avalonia.Automation.AutomationProperties.GetName(button), name, StringComparison.Ordinal));
     }
