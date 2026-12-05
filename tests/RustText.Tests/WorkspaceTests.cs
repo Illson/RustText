@@ -2513,6 +2513,8 @@ public sealed class WorkspaceTests
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
             var view = editor.TextArea.TextView;
             var original = editor.FontSize;
+            var lineNumbers = Assert.Single(editor.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>());
+            var originalLineNumberWidth = lineNumbers.Bounds.Width;
             var point = editor.TranslatePoint(new Point(12, 12), window)!.Value;
 
             window.MouseWheel(point, new Vector(0, -1));
@@ -2524,6 +2526,9 @@ public sealed class WorkspaceTests
             window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.Control);
             window.UpdateLayout();
             Assert.Equal(original + 1, editor.FontSize);
+            Assert.Equal(editor.FontSize, lineNumbers.GetValue(TextBlock.FontSizeProperty));
+            Assert.True(lineNumbers.Bounds.Width > originalLineNumberWidth,
+                $"Line number width stayed at {lineNumbers.Bounds.Width} DIP after zooming from {originalLineNumberWidth} DIP.");
             Assert.Equal(100, view.VisualLines[0].FirstDocumentLine.LineNumber);
 
             var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
@@ -2531,6 +2536,8 @@ public sealed class WorkspaceTests
             window.MouseWheel(mapPoint, new Vector(0, -1), RawInputModifiers.Control);
             window.UpdateLayout();
             Assert.Equal(original, editor.FontSize);
+            Assert.Equal(original, lineNumbers.GetValue(TextBlock.FontSizeProperty));
+            Assert.Equal(originalLineNumberWidth, lineNumbers.Bounds.Width);
             Assert.Equal(100, view.VisualLines[0].FirstDocumentLine.LineNumber);
 
             var openLog = (Task?)Invoke(window, "OpenPathAsync", path, true, null);

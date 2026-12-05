@@ -1,10 +1,12 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -56,6 +58,51 @@ public sealed class GroupedLineNumberMarginTests
         });
 
     [Fact]
+    public Task NumbersUseNewFontSizeWhenTheTextViewIsLaidOutFirst() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor
+        {
+            FontFamily = FocusTheme.DefaultEditorFont,
+            FontSize = 8,
+            Background = Brushes.Black,
+            LineNumbersForeground = Brushes.White,
+            ShowLineNumbers = true,
+            Text = "first\nsecond"
+        };
+        var margin = GroupedLineNumberMargin.ReplaceExisting(editor)!;
+        var window = new Window { Width = 600, Height = 400, Content = editor };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => margin.Bounds.Width > 0 && view.VisualLinesValid);
+            editor.FontSize = 48;
+            window.UpdateLayout();
+            editor.FontSize = 8;
+            view.Measure(view.Bounds.Size);
+            Assert.True(view.VisualLinesValid);
+            var lastLine = view.VisualLines[^1];
+            var textBottom = (int)Math.Ceiling(lastLine.VisualTop + lastLine.Height - view.VerticalOffset);
+
+            var size = new PixelSize((int)margin.Bounds.Width, (int)margin.Bounds.Height);
+            using var bitmap = new RenderTargetBitmap(size);
+            bitmap.Render(margin);
+            var stride = size.Width * 4;
+            var pixels = new byte[stride * size.Height];
+            var pinned = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+            try { bitmap.CopyPixels(new PixelRect(size), pinned.AddrOfPinnedObject(), pixels.Length, stride); }
+            finally { pinned.Free(); }
+
+            Assert.Contains(pixels.Take(textBottom * stride), pixel => pixel != 0);
+            Assert.DoesNotContain(pixels.Skip(textBottom * stride), pixel => pixel != 0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task LargeLogPageNumbersFitAndWheelCanMoveBackAcrossThePreviousPage() => HeadlessTests.RunAsync(async profile =>
     {
         const int totalLines = 376_146;
@@ -96,6 +143,15 @@ public sealed class GroupedLineNumberMarginTests
             var expectedWidth = label.Width;
             Assert.True(margin.Bounds.Width >= expectedWidth,
                 $"Line-number margin is {margin.Bounds.Width:F1} DIP wide, but {lastLabel} needs {expectedWidth:F1} DIP.");
+
+            var originalSize = editor.FontSize;
+            var originalWidth = margin.Bounds.Width;
+            log.SetFont(null, 48);
+            window.UpdateLayout();
+            Assert.True(margin.Bounds.Width > originalWidth);
+            log.SetFont(null, originalSize);
+            window.UpdateLayout();
+            Assert.Equal(originalWidth, margin.Bounds.Width);
 
             var scroll = Field<ScrollViewer>(log, "_logScrollViewer");
             await HeadlessTests.WaitForAsync(() => scroll.Extent.Height > scroll.Viewport.Height + 1);
