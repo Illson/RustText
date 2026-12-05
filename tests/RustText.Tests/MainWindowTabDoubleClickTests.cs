@@ -429,14 +429,7 @@ public sealed class MainWindowTabDoubleClickTests
             var activeGroup = Field<object>(window, "_active");
             var right = (WorkspaceTabs)Property(activeGroup, "Tabs")!;
             Assert.Same(items[2], Assert.Single(right.Items));
-            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            items[0].BringIntoView();
-            window.UpdateLayout();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-
-            var header = Assert.Single(items[0].GetVisualDescendants().OfType<Border>(), b => b.Name == "TabSurface");
-            var point = header.TranslatePoint(new Point(header.Bounds.Width / 2, 1), window)!.Value;
-            Assert.Same(items[0], window.GetVisualAt(point)?.FindAncestorOfType<TabItem>(includeSelf: true));
+            var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, items[0]);
             window.MouseDown(point, MouseButton.Middle);
             window.MouseUp(point, MouseButton.Middle);
             await HeadlessTests.WaitForAsync(() => TabCount(window) == 2);

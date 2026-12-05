@@ -3247,7 +3247,7 @@ public sealed class WorkspaceTests
             }
             var active = ActiveTab(window);
             Assert.Equal(split, !ReferenceEquals(group, Read<object>(active, "Group")));
-            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            window.UpdateLayout();
 
             var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
             var tint = TabBorder(item, "TabTint");
@@ -3255,7 +3255,7 @@ public sealed class WorkspaceTests
             Assert.Null(tint.Background);
             Assert.Null(otherTint.Background);
 
-            ChooseColor("Красный");
+            await ChooseColorAsync("Красный");
             var brush = Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background);
             Assert.Equal(Color.Parse("#F18A83"), brush.Color);
             Assert.True(brush.Opacity > 0);
@@ -3271,19 +3271,14 @@ public sealed class WorkspaceTests
             Assert.True(TabBorder(item, "SelectedUnderline").IsVisible);
             Assert.Equal(Color.Parse("#F18A83"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
 
-            ChooseColor("Сбросить цвет");
+            await ChooseColorAsync("Сбросить цвет");
             Assert.Null(tint.Background);
             Assert.Null(otherTint.Background);
             Assert.Same(tab, ActiveTab(window));
 
-            void ChooseColor(string label)
+            async Task ChooseColorAsync(string label)
             {
-                item.BringIntoView();
-                window.UpdateLayout();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-                var surface = TabSurface(item);
-                var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2), window)!.Value;
-                Assert.Same(item, window.GetVisualAt(point)?.FindAncestorOfType<TabItem>(includeSelf: true));
+                var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, item);
                 window.MouseDown(point, MouseButton.Right);
                 window.MouseUp(point, MouseButton.Right);
                 Assert.True(menu.IsOpen);
