@@ -82,13 +82,18 @@ internal sealed class EditorSelection : Control
         List<Rect>? rowAbove = null;
         var splitRow = false;
         var adjacentRows = false;
+        bool? limitToViewport = null;
         branched = false;
         foreach (var segment in segments)
         {
             // The caret renderer already paints collapsed ranges. They have no selected text.
             if (multipleCarets && segment.Length == 0) continue;
+            limitToViewport ??= _view.VisualLines.Any(line => line.TextLines.Count > LongWrappedLineThreshold);
+            var rectangles = limitToViewport.Value
+                ? GetViewportSelectionRectangles(_view, segment, selection.EnableVirtualSpace)
+                : BackgroundGeometryBuilder.GetRectsForSegment(_view, segment, selection.EnableVirtualSpace);
             Rect pending = default;
-            foreach (var rect in GetSelectionRectangles(_view, segment, selection.EnableVirtualSpace))
+            foreach (var rect in rectangles)
             {
                 if (rect.Height <= 0) continue;
                 // The wrapped text and its trailing selection padding can arrive as touching rectangles.
@@ -164,15 +169,7 @@ internal sealed class EditorSelection : Control
         double Snap(double position, double offset) => PixelSnapHelpers.Round(position - offset, pixel) + offset;
     }
 
-    internal static IEnumerable<Rect> GetSelectionRectangles(TextView view, SelectionSegment segment, bool extendToFullWidth)
-    {
-        if (!view.VisualLines.Any(line => line.TextLines.Count > LongWrappedLineThreshold))
-            return BackgroundGeometryBuilder.GetRectsForSegment(view, segment, extendToFullWidth);
-
-        return GetViewportSelectionRectangles(view, segment, extendToFullWidth);
-    }
-
-    private static IEnumerable<Rect> GetViewportSelectionRectangles(TextView view, SelectionSegment segment, bool extendToFullWidth)
+    internal static IEnumerable<Rect> GetViewportSelectionRectangles(TextView view, SelectionSegment segment, bool extendToFullWidth)
     {
         foreach (var line in view.VisualLines)
         {

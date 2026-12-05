@@ -997,7 +997,14 @@ public sealed class WorkspaceTests
                 if (++requests == 1)
                     throw new HttpRequestException("GitHub недоступен");
                 return Task.FromResult<IReadOnlyList<ReleaseNotes>>([
-                    new("0.2.2", new Uri("https://github.com/Illson/RustText/releases/tag/v0.2.2"), "## Исправлены черновики"),
+                    new("2.8.13", new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.13"),
+                        "## Цветные и закреплённые вкладки\n\n[Скачать ZIP](https://example.com/download)"),
+                    new("2.8.12", new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.12"),
+                        "**[Скачать RustText для Windows x64](https://example.com/download)**\r\n\r\nРаспакуйте ZIP и запустите `rusttext.exe`.\r\n\r\n### Что нового\r\n\r\n- Вкладки переносятся на следующий ряд. По умолчанию виден один ряд."),
+                    new("2.8.6", new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.6"),
+                        "## Что нового\n\n- **Списки команд в CMD и PowerShell.** Вставьте команды по одной на строку."),
+                    new("2.7.0", new Uri("https://github.com/Illson/RustText/releases/tag/v2.7.0"),
+                        "## Что нового\n\nПри наборе курсор плавно мигает в паузах."),
                     new("0.2.1", new Uri("https://github.com/Illson/RustText/releases/tag/v0.2.1"), null)
                 ]);
             };
@@ -1007,14 +1014,20 @@ public sealed class WorkspaceTests
                 .Any(button => Equals(button.Content, "Повторить")));
             var retry = dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Повторить"));
             retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<Expander>().Count() == 2);
+            await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<Expander>().Count() == 5);
             var versions = dialog.GetVisualDescendants().OfType<Expander>().ToArray();
-            Assert.StartsWith("0.2.2", Assert.IsType<TextBlock>(versions[0].Header).Text);
-            Assert.StartsWith("0.2.1", Assert.IsType<TextBlock>(versions[1].Header).Text);
+            Assert.Equal(new[]
+            {
+                "2.8.13    Цветные и закреплённые вкладки",
+                "2.8.12    Вкладки переносятся на следующий ряд",
+                "2.8.6    Списки команд в CMD и PowerShell",
+                "2.7.0    При наборе курсор плавно мигает в паузах",
+                "0.2.1"
+            }, versions.Select(item => Assert.IsType<TextBlock>(item.Header).Text));
             Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, "Скачать и перезапустить"));
-            versions[1].IsExpanded = true;
-            await HeadlessTests.WaitForAsync(() => versions[1].GetVisualDescendants().OfType<TextBlock>()
+            versions[^1].IsExpanded = true;
+            await HeadlessTests.WaitForAsync(() => versions[^1].GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text == "Описание изменений пока не опубликовано."));
             dialog.Close(false);
             Assert.False(await pending);
@@ -3234,7 +3247,7 @@ public sealed class WorkspaceTests
             }
             var active = ActiveTab(window);
             Assert.Equal(split, !ReferenceEquals(group, Read<object>(active, "Group")));
-            window.UpdateLayout();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
             var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
             var tint = TabBorder(item, "TabTint");
@@ -3265,8 +3278,12 @@ public sealed class WorkspaceTests
 
             void ChooseColor(string label)
             {
+                item.BringIntoView();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
                 var surface = TabSurface(item);
                 var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2), window)!.Value;
+                Assert.Same(item, window.GetVisualAt(point)?.FindAncestorOfType<TabItem>(includeSelf: true));
                 window.MouseDown(point, MouseButton.Right);
                 window.MouseUp(point, MouseButton.Right);
                 Assert.True(menu.IsOpen);

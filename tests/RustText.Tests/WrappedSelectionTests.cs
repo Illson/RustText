@@ -46,7 +46,7 @@ public sealed class WrappedSelectionTests
             Check(full, virtualSpace: true);
             Check(new SelectionSegment(middleOffset - 10, middleOffset + 70));
             Check(new SelectionSegment(middleOffset, middleOffset + rows[middleRow].Length));
-            Assert.Empty(EditorSelection.GetSelectionRectangles(view, new SelectionSegment(2, 45), false));
+            Assert.Empty(EditorSelection.GetViewportSelectionRectangles(view, new SelectionSegment(2, 45), false));
 
             ScrollTo(line.GetTextLineVisualYPosition(rows[^2], VisualYPosition.LineTop));
             Check(full);
@@ -69,7 +69,7 @@ public sealed class WrappedSelectionTests
                 var expected = BackgroundGeometryBuilder.GetRectsForSegment(view, segment, virtualSpace)
                     .Where(rect => rect.Height > 0 && rect.Bottom >= -height && rect.Top <= view.Bounds.Height + height)
                     .ToArray();
-                var actual = EditorSelection.GetSelectionRectangles(view, segment, virtualSpace)
+                var actual = EditorSelection.GetViewportSelectionRectangles(view, segment, virtualSpace)
                     .Where(rect => rect.Height > 0).ToArray();
 
                 Assert.NotEmpty(expected);
