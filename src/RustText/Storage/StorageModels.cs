@@ -29,6 +29,8 @@ internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? Clo
 public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit = 100, int VersionFileLimitBytes = 5 * 1024 * 1024, long VersionTotalLimitBytes = 100L * 1024 * 1024)
 {
     internal const int MinimumTabRows = 1;
+    internal const int DefaultWorkspaceHistoryLimit = 10;
+    internal const int MaximumWorkspaceHistoryLimit = 200;
 
     public string Theme { get; init; } = "focus";
     public string EditorFont { get; init; } = "default";
@@ -50,7 +52,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public double? FontSize { get; init; }
     public WorkspaceStartupMode WorkspaceStartupMode { get; init; } = WorkspaceStartupMode.LastUsed;
     public string? StartupWorkspaceId { get; init; }
-    public int WorkspaceHistoryLimit { get; init; } = 10;
+    public int WorkspaceHistoryLimit { get; init; } = DefaultWorkspaceHistoryLimit;
 }
 internal sealed record RecentFileEntry(
     string Path,

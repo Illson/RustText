@@ -159,6 +159,51 @@ public sealed class SettingsSidebarTests
         }
     });
 
+    [Theory]
+    [InlineData(null, -1)]
+    [InlineData(-1, 0)]
+    [InlineData(42, 200)]
+    public Task WorkspaceHistorySettingAcceptsCountsOrUnlimited(int? savedLimit, int newLimit) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        if (savedLimit is { } value)
+            await storage.SaveSettingsAsync(new UserSettings { WorkspaceHistoryLimit = value });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
+                .Any(dialog => AutomationProperties.GetAutomationId(dialog) == "SettingsDialog"));
+            var dialog = window.OwnedWindows.OfType<Window>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
+            SelectSection(dialog, "SettingsSectionWorkspaces");
+            var limit = FindControl<TextBox>(dialog, "SettingsWorkspaceHistoryLimit");
+            var unlimited = FindControl<CheckBox>(dialog, "SettingsUnlimitedWorkspaceHistory");
+            var save = FindControl<Button>(dialog, "SettingsSave");
+            Assert.Equal(savedLimit >= 0 ? savedLimit.Value.ToString(CultureInfo.CurrentCulture) : "10", limit.Text);
+            Assert.Equal(savedLimit == -1, unlimited.IsChecked);
+            Assert.Equal(savedLimit != -1, limit.IsEnabled);
+
+            unlimited.IsChecked = false;
+            limit.Text = "201";
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dialog.IsVisible);
+            Assert.Equal(savedLimit ?? 10, (await storage.LoadSettingsAsync()).WorkspaceHistoryLimit);
+
+            unlimited.IsChecked = newLimit == -1;
+            Assert.Equal(newLimit >= 0, limit.IsEnabled);
+            if (newLimit >= 0) limit.Text = newLimit.ToString(CultureInfo.CurrentCulture);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showSettings;
+            Assert.Equal(newLimit, (await storage.LoadSettingsAsync()).WorkspaceHistoryLimit);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
     [Fact]
     public Task SettingsSidebarCancelDiscardsPendingChanges() => HeadlessTests.RunAsync(async profile =>
     {

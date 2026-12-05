@@ -189,15 +189,8 @@ public partial class MainWindow : Window
         });
         ToolTip.SetTip(search, "Найти (Ctrl+F)");
         AutomationProperties.SetName(search, "Найти");
-        group.LevelFilterButton = Button("Уровни…", () =>
-        {
-            if (SelectedIn(group) is { } tab) ShowEditorLevelFilter(tab);
-        });
-        ToolTip.SetTip(group.LevelFilterButton, "Уровни…");
-        AutomationProperties.SetName(group.LevelFilterButton, "Уровни…");
-        group.LevelFilterButton.IsEnabled = false;
         var tools = new WrapPanel { ItemSpacing = 2 };
-        foreach (var button in new[] { add, restore, across, below, group.CloseButton, search, group.LevelFilterButton })
+        foreach (var button in new[] { add, restore, across, below, group.CloseButton, search })
         {
             button.Classes.Add("focus-icon");
             tools.Children.Add(button);
@@ -216,7 +209,6 @@ public partial class MainWindow : Window
                     if (selected is not null) ActivateTab(selected);
                     else RefreshToolbar(null);
                 }
-                group.LevelFilterButton.IsEnabled = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
         group.View.AddHandler(PointerPressedEvent, (_, e) =>
@@ -328,7 +320,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             Run(() => CloseTabAsync(tab));
         }, RoutingStrategies.Tunnel);
-        var filter = Command("Уровни…", () => Run(() => OpenTabLevelFilterAsync(tab)));
+        var filter = Command("Фильтр по уровню…", () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
         autoRefresh.ToggleType = MenuItemToggleType.CheckBox;
@@ -929,7 +921,6 @@ public partial class MainWindow : Window
         public Grid View { get; } = new();
         public WorkspaceTabs Tabs { get; } = new();
         public Button CloseButton { get; set; } = null!;
-        public Button LevelFilterButton { get; set; } = null!;
         public Orientation? Axis { get; init; }
         public Group? First { get; set; }
         public Group? Second { get; set; }

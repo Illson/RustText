@@ -3189,7 +3189,7 @@ public sealed class WorkspaceTests
 
             var item = Read<TabItem>(tab, "Item");
             var menu = item.ContextMenu!;
-            var command = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Уровни…"));
+            var command = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Фильтр по уровню…"));
             OpenLevels();
             if (unloaded) await HeadlessTests.WaitForAsync(() => Property(tab, "Deferred") is null);
             Assert.Same(tab, ActiveTab(window));
@@ -5218,7 +5218,7 @@ public sealed class WorkspaceTests
             editor.Select(0, 3);
             var document = editor.Document;
             var command = Read<TabItem>(tab, "Item").ContextMenu!.Items.OfType<MenuItem>()
-                .Single(item => Equals(item.Header, "Уровни…"));
+                .Single(item => Equals(item.Header, "Фильтр по уровню…"));
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var panel = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>());
             Assert.Empty(window.OwnedWindows);

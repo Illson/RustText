@@ -1300,7 +1300,9 @@ internal static class SettingsExtensions
         ArchivedDraftRetentionDays = Math.Clamp(settings.ArchivedDraftRetentionDays, 0, 3650),
         FontSize = settings.FontSize is { } fontSize ? Math.Clamp(fontSize, 8, 48) : null,
         WorkspaceStartupMode = Enum.IsDefined(settings.WorkspaceStartupMode) ? settings.WorkspaceStartupMode : WorkspaceStartupMode.LastUsed,
-        WorkspaceHistoryLimit = settings.WorkspaceHistoryLimit < -1 ? 10 : Math.Clamp(settings.WorkspaceHistoryLimit, -1, 200),
+        WorkspaceHistoryLimit = settings.WorkspaceHistoryLimit < -1
+            ? UserSettings.DefaultWorkspaceHistoryLimit
+            : Math.Clamp(settings.WorkspaceHistoryLimit, -1, UserSettings.MaximumWorkspaceHistoryLimit),
         StartupWorkspaceId = string.IsNullOrWhiteSpace(settings.StartupWorkspaceId) ? null : settings.StartupWorkspaceId
     };
 }
