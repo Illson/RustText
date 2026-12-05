@@ -357,6 +357,7 @@ public partial class MainWindow
             DraftLogMode = editor is null ? null : false,
             CustomTitle = tab.CustomTitle,
             TabColor = color,
+            IsPinned = tab.IsPinned,
             UntitledName = tab.Path is null ? UntitledName(tab) : null
         };
     }
@@ -687,6 +688,7 @@ public partial class MainWindow
     {
         tab.CustomTitle = saved.CustomTitle;
         ApplyTabColor(tab, saved.TabColor is { } hex && Color.TryParse(hex, out var color) ? color : null);
+        tab.IsPinned = saved.IsPinned;
         tab.Path = saved.Path;
         tab.Format = EditorFileFormat.From(saved.Encoding, saved.LineEnding,
             saved.LineEndingMap?.Select(value => (LineEndingKind)value));
@@ -1060,7 +1062,7 @@ public partial class MainWindow
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
-                        SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing) });
+                        SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
                         await ActivateDeferredAsync(existing);
                     }
                     else if (isLog)

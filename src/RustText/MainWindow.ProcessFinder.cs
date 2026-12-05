@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using Avalonia.Threading;
 
 namespace RustText.Demo;
@@ -21,10 +20,7 @@ public partial class MainWindow
             tab.IsTransient = true;
             tab.CustomTitle = "Поиск процессов";
             tab.Item.Content = new ProcessFinderView();
-            SetTabContextMenu(tab, new ContextMenu
-            {
-                Items = { Command("Закрыть", () => Run(() => CloseTabAsync(tab))) }
-            });
+            SetTabContextMenu(tab, CreateTabCloseMenu(tab));
             UpdateTab(tab);
         }
 

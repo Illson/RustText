@@ -14,6 +14,8 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
     public string? CustomTitle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TabColor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPinned { get; init; }
     public string? UntitledName { get; init; }
     public bool? DraftLogMode { get; init; }
     public long? DraftOffset { get; init; }
