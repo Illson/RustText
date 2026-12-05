@@ -10,8 +10,6 @@ namespace RustText.Demo;
 internal sealed class TabHeaderLayout : Panel
 {
     private const double MinimumContentHeight = 140;
-    // Leave room for the close button, tab padding and a possible vertical scrollbar.
-    private const double MinimumTabSlotWidth = 64;
 
     private double _groupHeight = double.PositiveInfinity;
     private int _maxTabRows = UserSettings.MinimumTabRows;
@@ -44,22 +42,20 @@ internal sealed class TabHeaderLayout : Panel
     {
         Actions.Measure(availableSize);
         var actions = Actions.DesiredSize;
-        var separateActions = actions.Height > WorkspaceTabs.HeaderRowHeight
-            || actions.Width > 0 && availableSize.Width - actions.Width < MinimumTabSlotWidth;
-        _separateActionsHeight = separateActions ? actions.Height : 0;
-
         var viewport = Viewport;
+        var presenter = (ItemsPresenter)viewport.Content!;
+        presenter.ApplyTemplate();
+        var rows = presenter.Panel as TabHeaderRows;
         const double rowHeight = WorkspaceTabs.HeaderRowHeight;
+        var separateActions = actions.Height > rowHeight || actions.Width > 0 && rows is not null
+            && availableSize.Width - actions.Width < rows.MeasureTabs(availableSize.Width);
+        _separateActionsHeight = separateActions ? actions.Height : 0;
         var rowsThatFit = Math.Max(1, Math.Floor((_groupHeight - _separateActionsHeight - MinimumContentHeight) / rowHeight));
         var maxRows = _maxTabRows == 0 ? rowsThatFit : Math.Min(_maxTabRows, rowsThatFit);
         viewport.MaxHeight = maxRows * rowHeight;
         viewport.VerticalScrollBarVisibility = maxRows == 1 ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
         _keepActionsFixed = maxRows == 1 || separateActions;
-
-        var presenter = (ItemsPresenter)viewport.Content!;
-        presenter.ApplyTemplate();
-        if (presenter.Panel is TabHeaderRows rows)
-            rows.SetActionsWidth(separateActions ? 0 : actions.Width, _keepActionsFixed);
+        rows?.SetActionsWidth(separateActions ? 0 : actions.Width, _keepActionsFixed);
 
         viewport.Measure(availableSize.WithHeight(Math.Max(0, availableSize.Height - _separateActionsHeight)));
         return new Size(Math.Max(viewport.DesiredSize.Width, actions.Width),
@@ -97,11 +93,21 @@ internal sealed class TabHeaderRows : StackPanel
         InvalidateMeasure();
     }
 
+    public double MeasureTabs(double availableWidth)
+    {
+        var widest = 0d;
+        var constraint = new Size(availableWidth, WorkspaceTabs.HeaderRowHeight);
+        foreach (var child in Children)
+        {
+            child.Measure(constraint);
+            widest = Math.Max(widest, PreferredWidth(child));
+        }
+        return widest;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        foreach (var child in Children)
-            child.Measure(new Size(availableSize.Width, WorkspaceTabs.HeaderRowHeight));
-
+        MeasureTabs(availableSize.Width);
         return LayoutRows(availableSize.Width, arrange: false);
     }
 

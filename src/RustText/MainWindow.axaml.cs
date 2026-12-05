@@ -194,7 +194,7 @@ public partial class MainWindow : Window
         });
         ToolTip.SetTip(group.LevelFilterButton, "Уровни…");
         AutomationProperties.SetName(group.LevelFilterButton, "Уровни…");
-        group.LevelFilterButton.IsVisible = false;
+        group.LevelFilterButton.IsEnabled = false;
         var tools = new WrapPanel { ItemSpacing = 2 };
         foreach (var button in new[] { add, restore, across, below, group.CloseButton, search, group.LevelFilterButton })
         {
@@ -214,7 +214,7 @@ public partial class MainWindow : Window
                 {
                     ActivateTab(selected);
                 }
-                group.LevelFilterButton.IsVisible = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
+                group.LevelFilterButton.IsEnabled = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
         group.View.AddHandler(PointerPressedEvent, (_, _) =>
@@ -245,7 +245,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (inTabBar)
+            if (inTabBar && !new Rect(tools.Bounds.Size).Contains(e.GetPosition(tools)))
             {
                 _active = group;
                 NewTab();

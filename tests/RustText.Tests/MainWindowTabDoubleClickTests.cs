@@ -157,9 +157,12 @@ public sealed class MainWindowTabDoubleClickTests
     });
 
     [Theory]
-    [InlineData(257)]
-    [InlineData(205)]
-    public Task CloseButtonClosesTabInsteadOfAddingOneInANarrowSplit(int width) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(205, 1)]
+    [InlineData(257, 1)]
+    [InlineData(270, 1)]
+    [InlineData(370, 1)]
+    [InlineData(270, 2)]
+    public Task NarrowSplitKeepsDraftTitleAndCloseButtonAccessible(int width, int maxRows) => HeadlessTests.RunAsync(async _ =>
     {
         var window = new MainWindow([]) { Width = 680, Height = 720 };
         window.Show();
@@ -167,12 +170,13 @@ public sealed class MainWindowTabDoubleClickTests
         try
         {
             for (var index = 1; index <= 14; index++)
-                Invoke(window, "NewTab", $"tab {index}");
+                Invoke(window, "NewTab", $"tab {index}" + (index == 13 ? new string('\n', 1000) : ""));
             var group = Field<object>(window, "_active");
             var tabs = Assert.IsType<WorkspaceTabs>(Property(group, "Tabs"));
             Invoke(window, "SplitGroup", group, Orientation.Horizontal);
             var split = Assert.IsType<Grid>(Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>()).Parent);
             split.ColumnDefinitions[0].Width = new GridLength(width);
+            tabs.MaxTabRows = maxRows;
             tabs.SelectedIndex = 0;
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
@@ -180,6 +184,15 @@ public sealed class MainWindowTabDoubleClickTests
             Assert.Equal(width, tabs.Bounds.Width);
             Assert.Equal(13, tabs.Items.Count);
             ScrollToLastRow(window, viewport);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+
+            var title = Assert.Single(last.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "tab 13");
+            Assert.Equal(title.Text, ToolTip.GetTip(title));
+            var titlePoint = title.TranslatePoint(new Point(3, title.Bounds.Height / 2), window)!.Value;
+            Assert.Same(title, window.InputHitTest(titlePoint));
+            Assert.False(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
+            var count = Assert.Single(last.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.EndsWith(" стр.") == true);
+            Assert.False(Assert.Single(count.TextLayout.TextLines).HasCollapsed);
 
             ClickTabClose(window, last);
             await HeadlessTests.WaitForAsync(() => tabs.Items.Count != 13);
@@ -269,6 +282,12 @@ public sealed class MainWindowTabDoubleClickTests
                 DoubleClick(window, restorePoint);
                 await Task.Delay(60);
                 Assert.Equal(afterBlankDoubleClick, TabCount(window));
+
+                var levels = Assert.IsType<Button>(Property(group, "LevelFilterButton"));
+                Assert.False(levels.IsEnabled);
+                DoubleClick(window, levels.TranslatePoint(new Rect(levels.Bounds.Size).Center, window)!.Value);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.Equal(afterBlankDoubleClick, TabCount(window));
             }
             finally
             {
@@ -278,21 +297,24 @@ public sealed class MainWindowTabDoubleClickTests
         });
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task DoubleClickOnTabPaddingHonorsCloseSetting(bool closeOnDoubleClick) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 2)]
+    public Task DoubleClickOnLogTabPaddingHonorsCloseSettingAfterLayout(bool closeOnDoubleClick, int maxRows) => HeadlessTests.RunAsync(async profile =>
     {
-        var window = new MainWindow([]) { Width = 1100, Height = 760 };
+        var window = new MainWindow([]) { Width = 680, Height = 720 };
         window.Show();
         await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
         try
         {
-            Invoke(window, "NewTab", "first tab");
-            Invoke(window, "NewTab", "second tab");
+            var paths = Enumerable.Range(0, 12).Select(i => Path.Combine(profile, i == 3 ? "f03.log" : $"f{i:00}.txt")).ToArray();
+            foreach (var path in paths) await File.WriteAllTextAsync(path, "sample");
+            await (Task)Invoke(window, "OpenPathsAsync", paths, false, null)!;
             var group = Field<object>(window, "_active");
-            var tabs = (WorkspaceTabs)group.GetType().GetProperty("Tabs")!.GetValue(group)!;
-            await HeadlessTests.WaitForAsync(() => tabs.Items.OfType<TabItem>().Count() == 2
-                && tabs.Items.OfType<TabItem>().All(item => item.Bounds.Width > 0));
+            var tabs = Assert.IsType<WorkspaceTabs>(Property(group, "Tabs"));
+            var levels = Assert.IsType<Button>(Property(group, "LevelFilterButton"));
+            tabs.MaxTabRows = maxRows;
 
             var workspace = Field<object>(window, "_workspace");
             var settings = (UserSettings)Property(workspace, "Settings")!;
@@ -300,20 +322,25 @@ public sealed class MainWindowTabDoubleClickTests
                 settings with { CloseTabOnDoubleClick = closeOnDoubleClick });
 
             var original = tabs.Items.OfType<TabItem>().ToArray();
-            var surface = Assert.Single(original[0].GetVisualDescendants().OfType<Border>(), border => border.Name == "TabSurface");
-            var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, 1), window)!.Value;
-            DoubleClick(window, point);
+            var log = original[3];
+            tabs.SelectedItem = original[0];
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.False(levels.IsEnabled);
+            log.BringIntoView();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            var point = log.TranslatePoint(new Point(log.Bounds.Width / 3, 7), window)!.Value;
+            Click(window, point);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            Assert.Same(log, tabs.SelectedItem);
+            Assert.True(levels.IsEffectivelyVisible && levels.IsEffectivelyEnabled);
+            Assert.Equal(point, log.TranslatePoint(new Point(log.Bounds.Width / 3, 7), window)!.Value);
+            Click(window, point);
 
-            if (closeOnDoubleClick)
-            {
-                await HeadlessTests.WaitForAsync(() => TabCount(window) == 1);
-                Assert.Same(original[1], Assert.Single(tabs.Items));
-            }
-            else
-            {
-                await Task.Delay(60);
-                Assert.Equal(original, tabs.Items.OfType<TabItem>());
-            }
+            if (closeOnDoubleClick) await HeadlessTests.WaitForAsync(() => TabCount(window) < original.Length);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(original.Where(item => !closeOnDoubleClick || item != log), tabs.Items.OfType<TabItem>());
         }
         finally
         {
@@ -324,9 +351,13 @@ public sealed class MainWindowTabDoubleClickTests
 
     private static void DoubleClick(Window window, Point point)
     {
+        Click(window, point);
+        Click(window, point);
+    }
+
+    private static void Click(Window window, Point point)
+    {
         window.MouseMove(point);
-        window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
-        window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
         window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
     }
@@ -344,9 +375,7 @@ public sealed class MainWindowTabDoubleClickTests
         var close = Assert.Single(item.GetVisualDescendants().OfType<Button>(),
             button => Equals(ToolTip.GetTip(button), "Закрыть вкладку"));
         var point = close.TranslatePoint(new Rect(close.Bounds.Size).Center, window)!.Value;
-        window.MouseMove(point);
-        window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
-        window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+        Click(window, point);
     }
 
     private static int TabCount(MainWindow window) => ((System.Collections.IDictionary)Field<object>(window, "_tabs")).Count;
