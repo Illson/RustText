@@ -256,6 +256,16 @@ public sealed class SettingsSidebarTests
             Assert.Equal(2, Grid.GetColumn(Assert.IsType<Grid>(below.Parent)));
             AssertTabSplitButtons(window, visible: false);
 
+            await CallAsync(window, "ShowHomeAsync");
+            var splitAcross = FindControl<Button>(window, "ToolbarSplitAcross");
+            var splitBelow = FindControl<Button>(window, "ToolbarSplitBelow");
+            Assert.False(splitAcross.IsEnabled);
+            Assert.False(splitBelow.IsEnabled);
+            window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "К вкладкам"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(splitAcross.IsEnabled);
+            Assert.True(splitBelow.IsEnabled);
+
             await CloseAsync(window);
             window = await OpenWorkspaceAsync();
             AssertTabSplitButtons(window, visible: false);
@@ -266,6 +276,41 @@ public sealed class SettingsSidebarTests
         {
             if (window.IsVisible) await CloseAsync(window);
         }
+    });
+
+    [Theory]
+    [InlineData("ToolbarSplitAcross")]
+    [InlineData("ToolbarSplitBelow")]
+    public Task ToolbarSplitKeepsTypingInTheMovedEditor(string command) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        var first = Path.Combine(profile, "first.txt");
+        var second = Path.Combine(profile, "second.txt");
+        await File.WriteAllTextAsync(first, "first");
+        await File.WriteAllTextAsync(second, "second");
+        var window = await OpenWorkspaceAsync(first, second);
+        try
+        {
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal("second", editor.Text);
+            editor.CaretOffset = editor.Text.Length;
+            Assert.True(editor.TextArea.Focus());
+
+            var button = FindControl<Button>(window, command);
+            window.UpdateLayout();
+            await HeadlessTests.WaitForAsync(() =>
+                button.TranslatePoint(new Rect(button.Bounds.Size).Center, window) is { } point
+                && window.InputHitTest(point) is Visual hit && (hit == button || button.IsVisualAncestorOf(hit)));
+            ClickToolbar(window, button);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+
+            Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>());
+            Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("!");
+            Assert.Equal("second!", editor.Text);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextEditor>(), other => other.Text == "first");
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]

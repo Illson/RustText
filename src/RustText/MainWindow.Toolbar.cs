@@ -74,9 +74,9 @@ public partial class MainWindow
         wrap.Bind(ToggleButton.IsCheckedProperty, _wordWrapMenu.GetObservable(MenuItem.IsCheckedProperty, value => (bool?)value));
         wrap.Click += (_, _) => ToggleWrap();
         AddDivider();
-        AddButton("SplitAcross", SplitAcrossLabel, "M 1.5,2.5 H 14.5 V 13.5 H 1.5 Z M 8,2.5 V 13.5",
+        var splitAcross = AddButton("SplitAcross", SplitAcrossLabel, "M 1.5,2.5 H 14.5 V 13.5 H 1.5 Z M 8,2.5 V 13.5",
             () => SplitGroup(_active, Orientation.Horizontal));
-        AddButton("SplitBelow", SplitBelowLabel, "M 1.5,2.5 H 14.5 V 13.5 H 1.5 Z M 1.5,8 H 14.5",
+        var splitBelow = AddButton("SplitBelow", SplitBelowLabel, "M 1.5,2.5 H 14.5 V 13.5 H 1.5 Z M 1.5,8 H 14.5",
             () => SplitGroup(_active, Orientation.Vertical));
 
         _refreshToolbar = Refresh;
@@ -107,6 +107,7 @@ public partial class MainWindow
             close.IsEnabled = tab is { CheckingSession: false };
             find.IsEnabled = tab?.IsTool != true;
             replace.IsEnabled = tab?.Editor is not null;
+            splitAcross.IsEnabled = splitBelow.IsEnabled = !_home;
             UpdateEditingButtons();
         }
 

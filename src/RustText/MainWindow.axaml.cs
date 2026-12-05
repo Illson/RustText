@@ -416,20 +416,23 @@ public partial class MainWindow : Window
 
     private void SplitGroup(Group group, Orientation orientation)
     {
-        if (group.Axis is not null)
+        if (_home || _closing || _closed || _workspaceSwitchPending || group.Axis is not null)
         {
             return;
         }
 
-        var previous = group;
+        var movedTab = group.Tabs.Items.Count > 1 ? SelectedIn(group) : null;
+        var focused = FocusManager?.GetFocusedElement() as Control;
+        var restoreFocus = movedTab?.Item.Content is Visual content && IsWithin(focused, content);
         var second = MakeGroup();
-        var split = new Group(NextId()) { Axis = orientation, First = previous, Second = second };
+        var split = new Group(NextId()) { Axis = orientation, First = group, Second = second };
         _root = ReplaceGroup(_root, group, split);
         _active = second;
         ShowGroups();
-        if (SelectedIn(previous) is { } tab && previous.Tabs.Items.Count > 1)
+        if (movedTab is not null)
         {
-            MoveTab(tab, second, null);
+            MoveTab(movedTab, second, null);
+            if (restoreFocus) QueueTabFocus(movedTab, focused, () => focused);
         }
         else
         {
