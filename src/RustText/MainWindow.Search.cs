@@ -287,6 +287,7 @@ public partial class MainWindow
     private void RefreshSearchForLevelFilter(WorkTab tab)
     {
         if (_closing || tab.Closing) return;
+        if (ToolbarHost.IsVisible && ReferenceEquals(tab, ActiveTab)) RefreshToolbar(tab);
         if (ReferenceEquals(tab, ActiveTab) && tab.Log is null || PanelHost.IsVisible && _allTabs.IsChecked == true)
             ScheduleSearch();
     }
