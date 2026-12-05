@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sublime Text Alternative for Windows: RustText vs Notepad++</title>
+  <meta name="description" content="Compare RustText, Sublime Text, and Notepad++ on Windows: portable downloads, unsaved tabs, draft recovery, and multi-cursor editing.">
+  <link rel="canonical" href="https://illson.github.io/RustText/sublime-text-alternative-windows/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="A Sublime Text alternative for Windows">
+  <meta property="og:description" content="Compare RustText, Sublime Text, and Notepad++ for portable editing and draft recovery.">
+  <meta property="og:url" content="https://illson.github.io/RustText/sublime-text-alternative-windows/">
+  <meta property="og:image" content="https://illson.github.io/RustText/assets/editor.png">
+  <link rel="icon" href="../assets/rusttext.ico">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header wrap">
+    <a class="brand" href="../"><img src="../assets/rusttext.ico" width="32" height="32" alt="">RustText</a>
+    <nav aria-label="Main navigation"><a href="../#guides">All guides</a><a href="https://github.com/Illson/RustText">GitHub</a></nav>
+  </header>
+  <main class="wrap article">
+    <article>
+      <p class="eyebrow">Editor comparison</p>
+      <h1>A Sublime Text alternative for Windows</h1>
+      <p class="lead">Consider RustText when you want Sublime-style multiple selections, a portable EXE, and a local archive that keeps closed drafts, including notes you never saved to a file.</p>
+
+      <h2>RustText, Sublime Text, and Notepad++</h2>
+      <dl class="comparison">
+        <dt>RustText</dt>
+        <dd>One self-contained Windows x64 EXE. Workspaces restore tabs and layouts; closed unsaved tabs remain in a local draft history with configurable archival and retention. By default, drafts and settings live in your Windows user profile. Use <kbd>Ctrl</kbd>+<kbd>D</kbd> to add the next match and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> to select all exact matches.</dd>
+        <dt>Sublime Text</dt>
+        <dd>Offers a <a href="https://www.sublimetext.com/download">portable Windows build</a>, session restoration with <a href="https://www.sublimetext.com/docs/settings.html">hot exit</a>, and <a href="https://www.sublimetext.com/docs/multiple_selection_with_the_keyboard.html">Quick Add Next</a> on <kbd>Ctrl</kbd>+<kbd>D</kbd>. It is a good fit if you rely on its package ecosystem or work across operating systems.</dd>
+        <dt>Notepad++</dt>
+        <dd>Offers <a href="https://notepad-plus-plus.org/downloads/">portable packages</a>, recovery of unsaved tabs with <a href="https://npp-user-manual.org/docs/preferences/#backup">session snapshot and periodic backup</a>, and <a href="https://npp-user-manual.org/docs/editing/#multi-editing">multi-editing</a> with <kbd>Ctrl</kbd>-click. Its plugins and Windows editing tools are useful if you already have a Notepad++ workflow.</dd>
+      </dl>
+
+      <h2>Try a multi-cursor edit</h2>
+      <p>Place the caret inside a repeated word. Press <kbd>Ctrl</kbd>+<kbd>D</kbd> to select it, then repeat to add exact matches one at a time. Type the replacement once, or press <kbd>Esc</kbd> to return to a single caret.</p>
+      <img class="screen" src="../assets/multi-cursor.gif" width="960" height="500" loading="lazy" alt="Three occurrences are selected with Ctrl+D and replaced in a single edit">
+
+      <h2>Switch from editing to reading a large log</h2>
+      <p>RustText has a separate <a href="../open-large-log-files-windows/">paged log viewer</a> with full-file search, severity filters, and live tailing. In a <a href="https://github.com/Illson/RustText/blob/main/docs/performance-runs/2026-11-28-sublime-text.md">Windows comparison with a 256 MiB log</a>, Sublime Text's window responded sooner; the RustText process used about 55% less resident memory in log mode. The comparison used RustText 2.8.4 and Sublime Text 4 build 4215 and covered different opening modes.</p>
+    </article>
+    <p class="actions"><a class="button" href="../download/rusttext.exe" download>Download RustText (EXE)</a><a href="../#guides">More guides</a></p>
+  </main>
+</body>
+</html>
