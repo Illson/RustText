@@ -12,6 +12,10 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
     public LegacyFileStamp? LegacyStamp { get; init; }
     public bool SelectionUsesUtf8 { get; init; }
     public string? CustomTitle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TabColor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPinned { get; init; }
     public string? UntitledName { get; init; }
     public bool? DraftLogMode { get; init; }
     public long? DraftOffset { get; init; }
@@ -41,6 +45,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public int ArchiveClosedDraftAfterMinutes { get; init; } = 300;
     public int ArchivedDraftRetentionDays { get; init; } = 30;
     public bool ShowArchivedDrafts { get; init; } = true;
+    public bool ShowToolbar { get; init; }
     public bool? WordWrap { get; init; }
     public double? FontSize { get; init; }
     public WorkspaceStartupMode WorkspaceStartupMode { get; init; } = WorkspaceStartupMode.LastUsed;

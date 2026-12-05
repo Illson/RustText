@@ -597,6 +597,8 @@ public partial class MainWindow
             _workspace.Settings = settings;
             if (settings.MaxTabRows != previous.MaxTabRows)
                 foreach (var window in _workspace.Windows) window.ApplyTabRowLimit();
+            if (settings.ShowToolbar != previous.ShowToolbar)
+                foreach (var window in _workspace.Windows) window.ApplyToolbarVisibility();
             if (settings.UntitledTabLimit != previous.UntitledTabLimit
                 || settings.ShowDraftLineCount != previous.ShowDraftLineCount)
             {

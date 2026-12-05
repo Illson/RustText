@@ -997,7 +997,14 @@ public sealed class WorkspaceTests
                 if (++requests == 1)
                     throw new HttpRequestException("GitHub недоступен");
                 return Task.FromResult<IReadOnlyList<ReleaseNotes>>([
-                    new("0.2.2", new Uri("https://github.com/Illson/RustText/releases/tag/v0.2.2"), "## Исправлены черновики"),
+                    new("2.8.13", new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.13"),
+                        "## Цветные и закреплённые вкладки\n\n[Скачать ZIP](https://example.com/download)"),
+                    new("2.8.12", new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.12"),
+                        "**[Скачать RustText для Windows x64](https://example.com/download)**\r\n\r\nРаспакуйте ZIP и запустите `rusttext.exe`.\r\n\r\n### Что нового\r\n\r\n- Вкладки переносятся на следующий ряд. По умолчанию виден один ряд."),
+                    new("2.8.6", new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.6"),
+                        "## Что нового\n\n- **Списки команд в CMD и PowerShell.** Вставьте команды по одной на строку."),
+                    new("2.7.0", new Uri("https://github.com/Illson/RustText/releases/tag/v2.7.0"),
+                        "## Что нового\n\nПри наборе курсор плавно мигает в паузах."),
                     new("0.2.1", new Uri("https://github.com/Illson/RustText/releases/tag/v0.2.1"), null)
                 ]);
             };
@@ -1007,14 +1014,20 @@ public sealed class WorkspaceTests
                 .Any(button => Equals(button.Content, "Повторить")));
             var retry = dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Повторить"));
             retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<Expander>().Count() == 2);
+            await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<Expander>().Count() == 5);
             var versions = dialog.GetVisualDescendants().OfType<Expander>().ToArray();
-            Assert.StartsWith("0.2.2", Assert.IsType<TextBlock>(versions[0].Header).Text);
-            Assert.StartsWith("0.2.1", Assert.IsType<TextBlock>(versions[1].Header).Text);
+            Assert.Equal(new[]
+            {
+                "2.8.13    Цветные и закреплённые вкладки",
+                "2.8.12    Вкладки переносятся на следующий ряд",
+                "2.8.6    Списки команд в CMD и PowerShell",
+                "2.7.0    При наборе курсор плавно мигает в паузах",
+                "0.2.1"
+            }, versions.Select(item => Assert.IsType<TextBlock>(item.Header).Text));
             Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, "Скачать и перезапустить"));
-            versions[1].IsExpanded = true;
-            await HeadlessTests.WaitForAsync(() => versions[1].GetVisualDescendants().OfType<TextBlock>()
+            versions[^1].IsExpanded = true;
+            await HeadlessTests.WaitForAsync(() => versions[^1].GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text == "Описание изменений пока не опубликовано."));
             dialog.Close(false);
             Assert.False(await pending);
@@ -2513,6 +2526,8 @@ public sealed class WorkspaceTests
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
             var view = editor.TextArea.TextView;
             var original = editor.FontSize;
+            var lineNumbers = Assert.Single(editor.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>());
+            var originalLineNumberWidth = lineNumbers.Bounds.Width;
             var point = editor.TranslatePoint(new Point(12, 12), window)!.Value;
 
             window.MouseWheel(point, new Vector(0, -1));
@@ -2524,6 +2539,9 @@ public sealed class WorkspaceTests
             window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.Control);
             window.UpdateLayout();
             Assert.Equal(original + 1, editor.FontSize);
+            Assert.Equal(editor.FontSize, lineNumbers.GetValue(TextBlock.FontSizeProperty));
+            Assert.True(lineNumbers.Bounds.Width > originalLineNumberWidth,
+                $"Line number width stayed at {lineNumbers.Bounds.Width} DIP after zooming from {originalLineNumberWidth} DIP.");
             Assert.Equal(100, view.VisualLines[0].FirstDocumentLine.LineNumber);
 
             var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
@@ -2531,6 +2549,8 @@ public sealed class WorkspaceTests
             window.MouseWheel(mapPoint, new Vector(0, -1), RawInputModifiers.Control);
             window.UpdateLayout();
             Assert.Equal(original, editor.FontSize);
+            Assert.Equal(original, lineNumbers.GetValue(TextBlock.FontSizeProperty));
+            Assert.Equal(originalLineNumberWidth, lineNumbers.Bounds.Width);
             Assert.Equal(100, view.VisualLines[0].FirstDocumentLine.LineNumber);
 
             var openLog = (Task?)Invoke(window, "OpenPathAsync", path, true, null);
@@ -3202,6 +3222,117 @@ public sealed class WorkspaceTests
             }
         }
         finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TabContextMenuAppliesAndClearsColorOnTheRightClickedTab(bool split) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "NewTab", "first tab");
+            var tab = ActiveTab(window);
+            var item = Read<TabItem>(tab, "Item");
+            Invoke(window, "NewTab", "second tab");
+            var other = ActiveTab(window);
+            var otherItem = Read<TabItem>(other, "Item");
+            var group = Read<object>(tab, "Group");
+            if (split)
+            {
+                Invoke(window, "NewTab", "right tab");
+                Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+                Read<TabControl>(group, "Tabs").SelectedItem = otherItem;
+            }
+            var active = ActiveTab(window);
+            Assert.Equal(split, !ReferenceEquals(group, Read<object>(active, "Group")));
+            window.UpdateLayout();
+
+            var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+            var tint = TabBorder(item, "TabTint");
+            var otherTint = TabBorder(otherItem, "TabTint");
+            Assert.Null(tint.Background);
+            Assert.Null(otherTint.Background);
+
+            await ChooseColorAsync("Красный");
+            var brush = Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background);
+            Assert.Equal(Color.Parse("#F18A83"), brush.Color);
+            Assert.True(brush.Opacity > 0);
+            Assert.True(tint.IsEffectivelyVisible);
+            Assert.True(tint.Bounds.Width > 0);
+            Assert.Null(otherTint.Background);
+            Assert.Same(active, ActiveTab(window));
+            Assert.False(TabBorder(item, "SelectedUnderline").IsVisible);
+            Assert.True(TabBorder(otherItem, "SelectedUnderline").IsVisible);
+
+            Invoke(window, "Select", tab);
+            window.UpdateLayout();
+            Assert.True(TabBorder(item, "SelectedUnderline").IsVisible);
+            Assert.Equal(Color.Parse("#F18A83"), Assert.IsAssignableFrom<ISolidColorBrush>(tint.Background).Color);
+
+            await ChooseColorAsync("Сбросить цвет");
+            Assert.Null(tint.Background);
+            Assert.Null(otherTint.Background);
+            Assert.Same(tab, ActiveTab(window));
+
+            async Task ChooseColorAsync(string label)
+            {
+                var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, item);
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                Assert.True(menu.IsOpen);
+                var colors = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Применить цвет к вкладке"));
+                colors.IsSubMenuOpen = true;
+                var choice = Assert.Single(colors.Items.OfType<MenuItem>(), entry => Equals(entry.Header, label));
+                Assert.True(choice.IsEnabled);
+                choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                window.UpdateLayout();
+            }
+        }
+        finally { await CloseAsync(window); }
+
+        static Border TabBorder(TabItem tab, string name) =>
+            Assert.Single(tab.GetVisualDescendants().OfType<Border>(), border => border.Name == name);
+    });
+
+    [Fact]
+    public Task TabColorPersistsAcrossSessionsAndCanBeResetBeforeLoadingTheFile() => HeadlessTests.RunAsync(async profile =>
+    {
+        var firstPath = Path.Combine(profile, "color-one.txt");
+        var secondPath = Path.Combine(profile, "color-two.txt");
+        await File.WriteAllTextAsync(firstPath, "first document");
+        await File.WriteAllTextAsync(secondPath, "second document");
+        var color = Color.Parse("#75A9FF");
+        var window = await OpenWorkspaceAsync(firstPath, secondPath);
+        try
+        {
+            await CallAsync(window, "ChangeTabColorAsync", FindTab(window, firstPath), color);
+            Assert.Equal(secondPath, Read<string>(ActiveTab(window), "Path"));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            var tab = FindTab(window, firstPath);
+            Assert.NotNull(Property(tab, "Deferred"));
+            Assert.Equal(color, WorkspaceTabs.GetTabTint(Read<TabItem>(tab, "Item"))?.Color);
+            await CallAsync(window, "ChangeTabColorAsync", tab, null);
+            Assert.NotNull(Property(tab, "Deferred"));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            Assert.Null(WorkspaceTabs.GetTabTint(Read<TabItem>(FindTab(window, firstPath), "Item")));
+        }
+        finally { await CloseAsync(window); }
+
+        static object FindTab(MainWindow window, string path) =>
+            Tabs(window).Single(tab => Read<string?>(tab, "Path") == path);
     });
 
     [Fact]

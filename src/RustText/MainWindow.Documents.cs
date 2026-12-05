@@ -742,7 +742,7 @@ public partial class MainWindow
         log.SetFont(SelectedFont, _fontSize);
         tab.Log = log;
         if (console is not null) tab.IsTransient = true;
-        if (_closing) log.SetWindowCloseInputBlocked(true);
+        if (_closing || tab.Closing) log.SetWindowCloseInputBlocked(true);
         if (draftName is null)
         {
             tab.Encoding = log.DetectedEncoding;
@@ -769,6 +769,7 @@ public partial class MainWindow
             if (tab.Path is null && ReferenceEquals(tab.Log, log)) UpdateDraftLineCount(tab);
             if (ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.Log, log))
             {
+                RefreshToolbar(tab);
                 UpdateLogPosition(tab);
             }
         };
@@ -1105,28 +1106,40 @@ public partial class MainWindow
             && ReferenceEquals(SessionStorage, storage) && !source.IsCancellationRequested;
     }
 
-    private async Task CloseTabAsync(WorkTab tab)
+    private Task CloseTabAsync(WorkTab tab) => _closingTabBatch ? Task.CompletedTask : TryCloseTabAsync(tab);
+
+    private async Task<bool> TryCloseTabAsync(WorkTab tab)
     {
-        if (_closing || _workspaceSwitchPending || !_tabs.ContainsKey(tab.Id)
+        if (_closing || _closed || _workspaceSwitchPending || !IsOpenTab(tab)
             || _confirmingTabClose || tab.Closing || tab.CheckingSession)
         {
-            return;
+            return false;
+        }
+
+        // A restoring draft can become dirty while the close waits to record its history.
+        if (tab is { Loading: true, Deferred.DraftRef: not null })
+        {
+            SetStatus("Дождитесь восстановления черновика и повторите закрытие.");
+            return false;
         }
 
         if (tab.Saving || tab.Log?.IsWritingPage == true)
         {
             Select(tab);
             SetStatus("Завершите сохранение или отмените правки страницы перед закрытием.");
-            return;
+            return false;
         }
 
         tab.Closing = true;
         var editor = tab.Editor;
+        var focusNeighbor = editor?.TextArea.IsKeyboardFocusWithin == true && ReferenceEquals(tab, ActiveTab)
+            ? CaptureEditorFocusRequest() : null;
         var editorWasEnabled = editor?.IsEnabled == true;
         if (editor is not null) editor.IsEnabled = false;
+        tab.Log?.SetWindowCloseInputBlocked(true);
         try
         {
-            if (!await ResolvePendingPageAsync(tab)) return;
+            if (!await ResolvePendingPageAsync(tab)) return false;
             if (tab is { Dirty: true, Path: { } path, Recovery: null })
             {
                 var body = DialogPanel(new TextBlock
@@ -1145,7 +1158,7 @@ public partial class MainWindow
                 {
                     if (!await dialog.ShowDialog<bool>(this))
                     {
-                        return;
+                        return false;
                     }
                 }
                 finally
@@ -1154,15 +1167,14 @@ public partial class MainWindow
                 }
             }
 
-            if (!_tabs.ContainsKey(tab.Id) || _closing)
-            {
-                return;
-            }
+            if (!IsOpenTab(tab) || _closing || _closed) return false;
 
             await RememberClosedAsync(tab);
             var recentWarning = await RecordRecentAsync(tab);
+            if (!IsOpenTab(tab) || _closing || _closed) return false;
 
             var tabs = tab.Group.Tabs;
+            var wasActive = ReferenceEquals(tab, ActiveTab);
             if (ReferenceEquals(tabs.SelectedItem, tab.Item) && tabs.Items.Count > 1)
             {
                 var index = tabs.SelectedIndex;
@@ -1170,17 +1182,23 @@ public partial class MainWindow
             }
 
             RemoveTab(tab);
+            if (wasActive && ActiveTab is { } next) focusNeighbor?.Invoke(next);
             if (_tabs.Count == 0)
             {
                 await ShowHomeAsync();
             }
             if (recentWarning is not null) SetStatus(recentWarning);
+            return true;
         }
         finally
         {
             tab.Closing = false;
-            if (!_closing && ReferenceEquals(tab.Editor, editor) && editor is not null)
-                editor.IsEnabled = editorWasEnabled;
+            if (!_closing)
+            {
+                tab.Log?.SetWindowCloseInputBlocked(false);
+                if (ReferenceEquals(tab.Editor, editor) && editor is not null)
+                    editor.IsEnabled = editorWasEnabled;
+            }
         }
     }
 
@@ -1218,17 +1236,22 @@ public partial class MainWindow
 
     private void QueueEditorFocus(WorkTab tab, IInputElement? previouslyFocused)
     {
-        if (tab.Editor is not { } editor) return;
-        // Let the selected tab's content attach before focusing its text area.
+        if (tab.Editor is { } editor)
+            QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Editor, editor) ? editor.TextArea : null);
+    }
+
+    private void QueueTabFocus(WorkTab tab, IInputElement? previouslyFocused, Func<Control?> focusTarget)
+    {
+        // Let the selected tab's content attach before moving focus.
         Dispatcher.UIThread.Post(() =>
         {
-            if (_closing || _closed || !IsActive || tab.Closing || !ReferenceEquals(tab, ActiveTab)
-                || !ReferenceEquals(tab.Editor, editor) || !editor.IsEffectivelyVisible) return;
+            if (_closing || _closed || !IsActive || tab.Closing || !ReferenceEquals(tab, ActiveTab)) return;
             var focused = FocusManager?.GetFocusedElement();
             // Async loading must not take focus back from a control the user moved to.
-            if (focused is null || ReferenceEquals(focused, this)
+            if ((focused is null || ReferenceEquals(focused, this)
                 || ReferenceEquals(focused, previouslyFocused) || ReferenceEquals(focused, tab.Item))
-                editor.TextArea.Focus();
+                && focusTarget() is { IsEffectivelyVisible: true } target)
+                target.Focus();
         }, DispatcherPriority.Loaded);
     }
 
@@ -1271,7 +1294,8 @@ public partial class MainWindow
         tab.RefreshHeaderMark();
         if (ReferenceEquals(SelectedIn(tab.Group), tab))
             tab.Group.LevelFilterButton.IsEnabled = tab.Editor is not null && LogLevels.IsLogPath(tab.Path);
-        AutomationProperties.SetName(tab.Item, title + (tab.Dirty ? ", изменено" : ""));
+        tab.PinMark.IsVisible = tab.IsPinned;
+        AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? ", закреплено" : "") + (tab.Dirty ? ", изменено" : ""));
         ToolTip.SetTip(tab.Label, tab.Path ?? title);
         if (ReferenceEquals(tab, ActiveTab))
         {
@@ -1324,6 +1348,7 @@ public partial class MainWindow
 
     private void UpdateStatus(WorkTab tab)
     {
+        RefreshToolbar(tab);
         SetCaption(tab.Label.Text);
         if (tab.Editor is { } editor)
         {
@@ -1505,6 +1530,17 @@ public partial class MainWindow
         public ProcessFinderView? ProcessFinder => Item.Content as ProcessFinderView;
         public bool IsTool => ProxyChecker is not null || ProcessFinder is not null;
         public string? CustomTitle { get; set; }
+        public bool IsPinned
+        {
+            get;
+            set
+            {
+                if (field == value) return;
+                field = value;
+                if (Deferred is { } pending) Deferred = pending with { IsPinned = value };
+                if (Recovery is { } recovered) Recovery = recovered with { IsPinned = value };
+            }
+        }
         public TextBlock LineCountLabel { get; } = new()
         {
             FontSize = 11, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center,
@@ -1512,6 +1548,7 @@ public partial class MainWindow
         };
         public TextBlock Label { get; set; } = null!;
         public Control DirtyMark { get; set; } = null!;
+        public Control PinMark { get; set; } = null!;
         public TextBlock LoadMark { get; set; } = null!;
         public Control HeaderMarks { get; set; } = null!;
         public string? Path { get; set; }
@@ -1530,8 +1567,12 @@ public partial class MainWindow
         public bool OpensAsLog => IsLog && !(Log?.EditsPagesByDefault
             ?? Deferred?.Log?.EditPages ?? PendingFileOpenMode == FileOpenMode.PagedEditor);
         public FileOpenMode? PendingFileOpenMode { get; set; }
-        public SessionTab? Deferred { get => field; set { field = value; RefreshHeaderMark(); } }
-        public SessionTab? Recovery { get; set; }
+        public SessionTab? Deferred { get => field; set { field = WithCurrentPinState(value); RefreshHeaderMark(); } }
+        public SessionTab? Recovery { get => field; set => field = WithCurrentPinState(value); }
+
+        private SessionTab? WithCurrentPinState(SessionTab? saved) =>
+            saved is not null && saved.IsPinned != IsPinned ? saved with { IsPinned = IsPinned } : saved;
+
         public EditorFileFormat Format { get; set; } = new(TextEncodingKind.Utf8,
             OperatingSystem.IsWindows() ? LineEndingKind.CrLf : LineEndingKind.Lf);
         public TextEncodingKind Encoding { get => Format.Encoding; set => Format = Format with { Encoding = value }; }

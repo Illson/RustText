@@ -264,7 +264,7 @@ public partial class MainWindow
         {
             Header = new TextBlock
             {
-                Text = release.Version + "    " + ReleaseSummary(release.Body),
+                Text = ReleaseHistoryTitle(release),
                 Foreground = FocusTheme.Text,
                 TextTrimming = TextTrimming.CharacterEllipsis
             },
@@ -298,14 +298,25 @@ public partial class MainWindow
         };
     }
 
-    private static string ReleaseSummary(string? markdown)
+    private static string ReleaseHistoryTitle(ReleaseNotes release)
     {
-        if (string.IsNullOrWhiteSpace(markdown))
-            return "Выпуск";
-        var line = markdown.Split('\n')
-            .Select(value => value.Trim().TrimStart('#', '-', '*', ' '))
-            .FirstOrDefault(value => value.Length > 0) ?? "Выпуск";
-        return line.Length > 70 ? line[..67] + "…" : line;
+        IEnumerable<string> lines = (release.Body ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // Older notes put a ZIP link and installation instructions before the changelog.
+        if (lines.FirstOrDefault()?.TrimStart('*').StartsWith('[') == true)
+            lines = lines.SkipWhile(line => !line.StartsWith('#') && !line.StartsWith("- ")
+                && !line.StartsWith("* ") && !line.StartsWith("+ "));
+
+        foreach (var source in lines)
+        {
+            var line = source.TrimStart('#', '-', '*', '+', ' ').Replace("**", "");
+            if (line is "" or "Что нового" or "Что исправлено" or "Новые возможности" or "Выпуск для Windows x64."
+                || line == "RustText " + release.Version) continue;
+
+            var text = MarkdownLine(line, 13).Inlines!.Text!;
+            var end = text.IndexOf(". ", StringComparison.Ordinal);
+            return release.Version + "    " + (end < 0 ? text.TrimEnd('.') : text[..end]);
+        }
+        return release.Version;
     }
 
     private static StackPanel RenderMarkdown(string? markdown)

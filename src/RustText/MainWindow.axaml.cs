@@ -128,6 +128,7 @@ public partial class MainWindow : Window
         if (!_restoreWorkspace)
         {
             _wordWrapMenu.IsChecked = _wordWrap;
+            ApplyToolbarVisibility();
             RefreshHistoryMenusLocal();
             _restoreFinished = true;
             RefreshWorkspaceButton();
@@ -210,23 +211,29 @@ public partial class MainWindow : Window
             if (ReferenceEquals(args.Source, group.Tabs))
             {
                 var selected = SelectedIn(group);
-                if (selected is not null && ReferenceEquals(group, _active))
+                if (ReferenceEquals(group, _active))
                 {
-                    ActivateTab(selected);
+                    if (selected is not null) ActivateTab(selected);
+                    else RefreshToolbar(null);
                 }
                 group.LevelFilterButton.IsEnabled = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
-        group.View.AddHandler(PointerPressedEvent, (_, _) =>
+        group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (!ReferenceEquals(_active, group))
+            if (ReferenceEquals(_active, group)) return;
+            var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
+            if (kind is PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed
+                && e.Source is Visual source
+                && source.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
+                && group.Tabs.Items.Contains(header))
             {
-                _active = group;
-                if (SelectedIn(group) is { } tab)
-                {
-                    ActivateTab(tab);
-                }
+                return;
             }
+
+            _active = group;
+            if (SelectedIn(group) is { } tab) ActivateTab(tab);
+            else RefreshToolbar(null);
         }, RoutingStrategies.Tunnel);
         group.Tabs.DoubleTapped += (_, e) =>
         {
@@ -283,6 +290,15 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(close, "Закрыть вкладку");
         ToolTip.SetTip(close, "Закрыть вкладку");
         var header = new DockPanel { HorizontalSpacing = 5 };
+        var title = new DockPanel();
+        var pinMark = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 12, Height = 12, Data = Geometry.Parse("M 3,2 L 9,2 M 4,2 L 4,6 L 2,8 L 10,8 L 8,6 L 8,2 M 6,8 L 6,11"),
+            Stroke = FocusTheme.Accent, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0), IsVisible = false, IsHitTestVisible = false
+        };
+        title.Children.Add(pinMark);
+        title.Children.Add(label);
         var loadMark = new TextBlock
         {
             IsVisible = false, FontSize = 12, Foreground = FocusTheme.Accent,
@@ -298,13 +314,20 @@ public partial class MainWindow : Window
         header.Children.Add(close);
         header.Children.Add(marks);
         header.Children.Add(tab.LineCountLabel);
-        header.Children.Add(label);
+        header.Children.Add(title);
         tab.Label = label;
+        tab.PinMark = pinMark;
         tab.DirtyMark = dirtyMark;
         tab.LoadMark = loadMark;
         tab.HeaderMarks = marks;
         tab.Item.Classes.Add("focus-tab");
         tab.Item.Header = header;
+        tab.Item.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.MiddleButtonPressed) return;
+            e.Handled = true;
+            Run(() => CloseTabAsync(tab));
+        }, RoutingStrategies.Tunnel);
         var filter = Command("Уровни…", () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
@@ -314,21 +337,9 @@ public partial class MainWindow : Window
         var reveal = Command("Показать в Проводнике", () => RevealTab(tab));
         var copyPath = Command("Скопировать путь", () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command("Переместить в новое окно", () => OpenTabWindow(tab));
-        var context = new ContextMenu
-        {
-            Items =
-            {
-                Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
-                reveal,
-                copyPath,
-                filter,
-                saveCopy,
-                logMode,
-                autoRefresh,
-                moveWindow,
-                Command("Закрыть", () => Run(() => CloseTabAsync(tab)))
-            }
-        };
+        var context = CreateTabCloseMenu(tab,
+            Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
+            reveal, copyPath, filter, saveCopy, logMode, autoRefresh, moveWindow);
         context.Opening += (_, _) =>
         {
             reveal.IsVisible = copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
@@ -345,7 +356,7 @@ public partial class MainWindow : Window
             autoRefresh.IsEnabled = !tab.Loading;
             autoRefresh.IsChecked = TabAutoRefresh(tab);
         };
-        tab.Item.ContextMenu = context;
+        SetTabContextMenu(tab, context);
         RegisterTabDrag(tab, close);
         tab.Item.AddHandler(PointerReleasedEvent, (_, e) =>
         {
@@ -519,7 +530,9 @@ public partial class MainWindow : Window
             group.CloseButton.IsVisible = group.CloseButton.IsEnabled;
         }
         WorkspaceHost.Content = BuildGroupView(_root);
-        SetCaption(SelectedIn(_active)?.Label.Text);
+        var selected = SelectedIn(_active);
+        SetCaption(selected?.Label.Text);
+        RefreshToolbar(selected);
     }
 
     private Control BuildGroupView(Group group)

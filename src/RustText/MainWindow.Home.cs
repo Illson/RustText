@@ -15,6 +15,7 @@ public partial class MainWindow
     private async Task ShowHomeAsync()
     {
         _home = true;
+        RefreshToolbar(null);
         WorkspaceHost.Background = FocusTheme.Editor;
         SetCaption(null);
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
