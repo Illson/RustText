@@ -2,9 +2,7 @@ name: GitHub Pages
 
 on:
   push:
-    branches:
-      - main
-      - 'codex/github-pages-seo'
+    branches: [main]
     paths:
       - '.github/workflows/pages.yml'
       - 'site/**'
