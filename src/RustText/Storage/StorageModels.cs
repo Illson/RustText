@@ -41,6 +41,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public bool ShowDraftLineCount { get; init; } = true;
     public int MaxTabRows { get; init; } = MinimumTabRows;
     public bool CloseTabOnDoubleClick { get; init; } = true;
+    public bool ShowTabSplitButtons { get; init; } = true;
     public bool AutoCheckUpdates { get; init; } = true;
     public bool AutoCheckUpdatesChoiceMade { get; init; }
     public bool? OpenLargeFilesAsLog { get; init; }

@@ -17,6 +17,9 @@ namespace RustText.Demo;
 
 public partial class MainWindow : Window
 {
+    private const string SplitAcrossLabel = "Разделить слева и справа";
+    private const string SplitBelowLabel = "Разделить сверху и снизу";
+
     private readonly string[] _startupPaths;
     private readonly List<Grid> _splitGrids = [];
     private Dictionary<long, WorkTab> _tabs = [];
@@ -171,32 +174,23 @@ public partial class MainWindow : Window
         ToolTip.SetTip(add, "Новая вкладка");
         var restore = Button("↶", () => Run(RestoreLastClosedAsync));
         ToolTip.SetTip(restore, "Восстановить закрытую вкладку");
-        var across = Button("│", () => SplitGroup(group, Orientation.Horizontal));
-        ToolTip.SetTip(across, "Разделить слева и справа");
-        var below = Button("─", () => SplitGroup(group, Orientation.Vertical));
-        ToolTip.SetTip(below, "Разделить сверху и снизу");
+        var across = group.SplitAcrossButton = Button("│", () => SplitGroup(group, Orientation.Horizontal));
+        ToolTip.SetTip(across, SplitAcrossLabel);
+        AutomationProperties.SetName(across, SplitAcrossLabel);
+        var below = group.SplitBelowButton = Button("─", () => SplitGroup(group, Orientation.Vertical));
+        ToolTip.SetTip(below, SplitBelowLabel);
+        AutomationProperties.SetName(below, SplitBelowLabel);
         group.CloseButton = Button("×", () => CloseGroup(group));
         ToolTip.SetTip(group.CloseButton, "Закрыть группу");
         AutomationProperties.SetName(group.CloseButton, "Закрыть группу");
-        var search = Button("⌕", () =>
-        {
-            if (SelectedIn(group) is { } tab)
-            {
-                ActivateTab(tab);
-            }
-
-            OpenSearchPanel();
-        });
-        ToolTip.SetTip(search, "Найти (Ctrl+F)");
-        AutomationProperties.SetName(search, "Найти");
         var tools = new WrapPanel { ItemSpacing = 2 };
-        foreach (var button in new[] { add, restore, across, below, group.CloseButton, search })
+        foreach (var button in new[] { add, restore, across, below, group.CloseButton })
         {
             button.Classes.Add("focus-icon");
             tools.Children.Add(button);
         }
 
-        group.Tabs.MaxTabRows = Settings.MaxTabRows;
+        ApplyTabHeaderSettings(group);
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
@@ -414,20 +408,23 @@ public partial class MainWindow : Window
 
     private void SplitGroup(Group group, Orientation orientation)
     {
-        if (group.Axis is not null)
+        if (_home || _closing || _closed || _workspaceSwitchPending || group.Axis is not null)
         {
             return;
         }
 
-        var previous = group;
+        var movedTab = group.Tabs.Items.Count > 1 ? SelectedIn(group) : null;
+        var focused = FocusManager?.GetFocusedElement() as Control;
+        var restoreFocus = movedTab?.Item.Content is Visual content && IsWithin(focused, content);
         var second = MakeGroup();
-        var split = new Group(NextId()) { Axis = orientation, First = previous, Second = second };
+        var split = new Group(NextId()) { Axis = orientation, First = group, Second = second };
         _root = ReplaceGroup(_root, group, split);
         _active = second;
         ShowGroups();
-        if (SelectedIn(previous) is { } tab && previous.Tabs.Items.Count > 1)
+        if (movedTab is not null)
         {
-            MoveTab(tab, second, null);
+            MoveTab(movedTab, second, null);
+            if (restoreFocus) QueueTabFocus(movedTab, focused, () => focused);
         }
         else
         {
@@ -517,7 +514,7 @@ public partial class MainWindow : Window
         _splitGrids.Clear();
         foreach (var group in Groups())
         {
-            group.Tabs.MaxTabRows = Settings.MaxTabRows;
+            ApplyTabHeaderSettings(group);
             group.CloseButton.IsEnabled = !ReferenceEquals(group, _root);
             group.CloseButton.IsVisible = group.CloseButton.IsEnabled;
         }
@@ -582,9 +579,15 @@ public partial class MainWindow : Window
         return split;
     }
 
-    private void ApplyTabRowLimit()
+    private void ApplyTabHeaderSettings()
     {
-        foreach (var group in Groups()) group.Tabs.MaxTabRows = Settings.MaxTabRows;
+        foreach (var group in Groups()) ApplyTabHeaderSettings(group);
+    }
+
+    private void ApplyTabHeaderSettings(Group group)
+    {
+        group.Tabs.MaxTabRows = Settings.MaxTabRows;
+        group.SplitAcrossButton.IsVisible = group.SplitBelowButton.IsVisible = Settings.ShowTabSplitButtons;
     }
 
     private IEnumerable<Group> Groups(Group? node = null)
@@ -920,6 +923,8 @@ public partial class MainWindow : Window
         public long Id { get; } = id;
         public Grid View { get; } = new();
         public WorkspaceTabs Tabs { get; } = new();
+        public Button SplitAcrossButton { get; set; } = null!;
+        public Button SplitBelowButton { get; set; } = null!;
         public Button CloseButton { get; set; } = null!;
         public Orientation? Axis { get; init; }
         public Group? First { get; set; }

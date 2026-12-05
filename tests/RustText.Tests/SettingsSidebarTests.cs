@@ -253,7 +253,7 @@ public sealed class SettingsSidebarTests
             Assert.False(Toolbar(other).IsVisible);
             var originalTop = WorkspaceTop(window);
 
-            await ChangeToolbarAsync(window, enabled: true);
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsShowToolbar", enabled: true);
             Assert.True(Toolbar(window).IsVisible);
             Assert.True(Toolbar(other).IsVisible);
             Assert.True(WorkspaceTop(window) > originalTop);
@@ -263,7 +263,7 @@ public sealed class SettingsSidebarTests
             await CloseAsync(window);
             window = await OpenWorkspaceAsync();
             Assert.True(Toolbar(window).IsVisible);
-            await ChangeToolbarAsync(window, enabled: false);
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsShowToolbar", enabled: false);
             Assert.False(Toolbar(window).IsVisible);
             Assert.Equal(originalTop, WorkspaceTop(window));
             Assert.False((await storage.LoadSettingsAsync()).ShowToolbar);
@@ -273,6 +273,89 @@ public sealed class SettingsSidebarTests
             if (other is { IsVisible: true }) await CloseAsync(other);
             if (window.IsVisible) await CloseAsync(window);
         }
+    });
+
+    [Fact]
+    public Task ToolbarSplitCommandsAreIndependentOfTabSplitButtonVisibility() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"show_toolbar\":true}");
+        var path = Path.Combine(profile, "split.txt");
+        await File.WriteAllTextAsync(path, "example");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            window.Width = window.MinWidth;
+            AssertTabSplitButtons(window, visible: true);
+
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarSplitAcross"));
+            var across = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>());
+            Assert.Equal(GridResizeDirection.Columns, across.ResizeDirection);
+
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionTabs", "SettingsShowTabSplitButtons", enabled: false);
+            AssertTabSplitButtons(window, visible: false);
+
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarSplitBelow"));
+            var below = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
+                splitter => splitter.ResizeDirection == GridResizeDirection.Rows);
+            Assert.Equal(2, Grid.GetColumn(Assert.IsType<Grid>(below.Parent)));
+            AssertTabSplitButtons(window, visible: false);
+
+            await CallAsync(window, "ShowHomeAsync");
+            var splitAcross = FindControl<Button>(window, "ToolbarSplitAcross");
+            var splitBelow = FindControl<Button>(window, "ToolbarSplitBelow");
+            Assert.False(splitAcross.IsEnabled);
+            Assert.False(splitBelow.IsEnabled);
+            window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "К вкладкам"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(splitAcross.IsEnabled);
+            Assert.True(splitBelow.IsEnabled);
+
+            await CloseAsync(window);
+            window = await OpenWorkspaceAsync();
+            AssertTabSplitButtons(window, visible: false);
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionTabs", "SettingsShowTabSplitButtons", enabled: true);
+            AssertTabSplitButtons(window, visible: true);
+        }
+        finally
+        {
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData("ToolbarSplitAcross")]
+    [InlineData("ToolbarSplitBelow")]
+    public Task ToolbarSplitKeepsTypingInTheMovedEditor(string command) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        var first = Path.Combine(profile, "first.txt");
+        var second = Path.Combine(profile, "second.txt");
+        await File.WriteAllTextAsync(first, "first");
+        await File.WriteAllTextAsync(second, "second");
+        var window = await OpenWorkspaceAsync(first, second);
+        try
+        {
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal("second", editor.Text);
+            editor.CaretOffset = editor.Text.Length;
+            Assert.True(editor.TextArea.Focus());
+
+            var button = FindControl<Button>(window, command);
+            window.UpdateLayout();
+            await HeadlessTests.WaitForAsync(() =>
+                button.TranslatePoint(new Rect(button.Bounds.Size).Center, window) is { } point
+                && window.InputHitTest(point) is Visual hit && (hit == button || button.IsVisualAncestorOf(hit)));
+            ClickToolbar(window, button);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+
+            Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>());
+            Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("!");
+            Assert.Equal("second!", editor.Text);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextEditor>(), other => other.Text == "first");
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]
@@ -439,7 +522,20 @@ public sealed class SettingsSidebarTests
         window.MouseUp(point, MouseButton.Left);
     }
 
-    private static async Task ChangeToolbarAsync(MainWindow window, bool enabled)
+    private static void AssertTabSplitButtons(MainWindow window, bool visible)
+    {
+        var groups = window.GetVisualDescendants().OfType<WorkspaceTabs>().ToArray();
+        Assert.NotEmpty(groups);
+        foreach (var tabs in groups)
+        {
+            var buttons = Assert.IsAssignableFrom<Panel>(tabs.HeaderActions).Children.OfType<Button>();
+            foreach (var glyph in new[] { "│", "─" })
+                Assert.Equal(visible, Assert.Single(buttons, button => Equals(button.Content, glyph)).IsVisible);
+            Assert.DoesNotContain(buttons, button => AutomationProperties.GetName(button) == "Найти");
+        }
+    }
+
+    private static async Task ChangeSettingsCheckBoxAsync(MainWindow window, string section, string id, bool enabled)
     {
         var showSettings = CallAsync(window, "ShowSettingsAsync");
         await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
@@ -448,7 +544,8 @@ public sealed class SettingsSidebarTests
             .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
         try
         {
-            var flag = FindControl<CheckBox>(dialog, "SettingsShowToolbar");
+            SelectSection(dialog, section);
+            var flag = FindControl<CheckBox>(dialog, id);
             Assert.Equal(!enabled, flag.IsChecked);
             flag.IsChecked = enabled;
             FindControl<Button>(dialog, "SettingsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

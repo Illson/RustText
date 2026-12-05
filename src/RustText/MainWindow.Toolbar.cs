@@ -73,6 +73,11 @@ public partial class MainWindow
         AddIcon(wrap, "WordWrap", "Перенос строк", "M 2,2 H 14 M 2,6 H 11.5 A 2.5,2.5 0 0 1 11.5,11 H 7 M 9.5,8.5 L 7,11 L 9.5,13.5 M 2,11 H 4");
         wrap.Bind(ToggleButton.IsCheckedProperty, _wordWrapMenu.GetObservable(MenuItem.IsCheckedProperty, value => (bool?)value));
         wrap.Click += (_, _) => ToggleWrap();
+        AddDivider();
+        var splitAcross = AddButton("SplitAcross", SplitAcrossLabel, "M 1.5,2.5 H 14.5 V 13.5 H 1.5 Z M 8,2.5 V 13.5",
+            () => SplitGroup(_active, Orientation.Horizontal));
+        var splitBelow = AddButton("SplitBelow", SplitBelowLabel, "M 1.5,2.5 H 14.5 V 13.5 H 1.5 Z M 1.5,8 H 14.5",
+            () => SplitGroup(_active, Orientation.Vertical));
 
         _refreshToolbar = Refresh;
         Closed += (_, _) => Refresh(null);
@@ -102,6 +107,7 @@ public partial class MainWindow
             close.IsEnabled = tab is { CheckingSession: false };
             find.IsEnabled = tab?.IsTool != true;
             replace.IsEnabled = tab?.Editor is not null;
+            splitAcross.IsEnabled = splitBelow.IsEnabled = !_home;
             UpdateEditingButtons();
         }
 
