@@ -186,24 +186,25 @@ public sealed class MainWindowTabDoubleClickTests
             var last = Assert.IsType<TabItem>(tabs.Items[^1]);
             Assert.Equal(width, tabs.Bounds.Width);
             Assert.Equal(13, tabs.Items.Count);
-            AssertDraftHeader(Assert.IsType<TabItem>(tabs.Items[0]), "I");
+            await AssertDraftHeaderAsync(Assert.IsType<TabItem>(tabs.Items[0]), "I");
             ScrollToLastRow(window, viewport);
-            AssertDraftHeader(last, "13");
+            await AssertDraftHeaderAsync(last, "13");
 
             ClickTabClose(window, last);
             await HeadlessTests.WaitForAsync(() => tabs.Items.Count != 13);
             Assert.Equal(12, tabs.Items.Count);
             Assert.DoesNotContain(last, tabs.Items);
 
-            void AssertDraftHeader(TabItem item, string expectedTitle)
+            async Task AssertDraftHeaderAsync(TabItem item, string expectedTitle)
             {
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
                 var labels = item.GetVisualDescendants().OfType<TextBlock>();
                 var title = Assert.Single(labels, text => text.Text == expectedTitle);
                 Assert.Equal(expectedTitle, ToolTip.GetTip(title));
                 Assert.False(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-                var titlePoint = title.TranslatePoint(new Point(1, title.Bounds.Height / 2), window)!.Value;
-                Assert.Same(title, window.InputHitTest(titlePoint));
+                await HeadlessTests.WaitForAsync(() =>
+                    title.TranslatePoint(new Point(1, title.Bounds.Height / 2), window) is { } point
+                    && ReferenceEquals(title, window.InputHitTest(point)));
                 var count = Assert.Single(labels, text => text.Text?.EndsWith(" стр.") == true);
                 Assert.False(Assert.Single(count.TextLayout.TextLines).HasCollapsed);
             }
