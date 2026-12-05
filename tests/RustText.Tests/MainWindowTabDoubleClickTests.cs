@@ -186,24 +186,25 @@ public sealed class MainWindowTabDoubleClickTests
             var last = Assert.IsType<TabItem>(tabs.Items[^1]);
             Assert.Equal(width, tabs.Bounds.Width);
             Assert.Equal(13, tabs.Items.Count);
-            AssertDraftHeader(Assert.IsType<TabItem>(tabs.Items[0]), "I");
+            await AssertDraftHeaderAsync(Assert.IsType<TabItem>(tabs.Items[0]), "I");
             ScrollToLastRow(window, viewport);
-            AssertDraftHeader(last, "13");
+            await AssertDraftHeaderAsync(last, "13");
 
             ClickTabClose(window, last);
             await HeadlessTests.WaitForAsync(() => tabs.Items.Count != 13);
             Assert.Equal(12, tabs.Items.Count);
             Assert.DoesNotContain(last, tabs.Items);
 
-            void AssertDraftHeader(TabItem item, string expectedTitle)
+            async Task AssertDraftHeaderAsync(TabItem item, string expectedTitle)
             {
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
                 var labels = item.GetVisualDescendants().OfType<TextBlock>();
                 var title = Assert.Single(labels, text => text.Text == expectedTitle);
                 Assert.Equal(expectedTitle, ToolTip.GetTip(title));
                 Assert.False(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-                var titlePoint = title.TranslatePoint(new Point(1, title.Bounds.Height / 2), window)!.Value;
-                Assert.Same(title, window.InputHitTest(titlePoint));
+                await HeadlessTests.WaitForAsync(() =>
+                    title.TranslatePoint(new Point(1, title.Bounds.Height / 2), window) is { } point
+                    && ReferenceEquals(title, window.InputHitTest(point)));
                 var count = Assert.Single(labels, text => text.Text?.EndsWith(" стр.") == true);
                 Assert.False(Assert.Single(count.TextLayout.TextLines).HasCollapsed);
             }
@@ -292,11 +293,7 @@ public sealed class MainWindowTabDoubleClickTests
                 await Task.Delay(60);
                 Assert.Equal(afterBlankDoubleClick, TabCount(window));
 
-                var levels = Assert.IsType<Button>(Property(group, "LevelFilterButton"));
-                Assert.False(levels.IsEnabled);
-                DoubleClick(window, levels.TranslatePoint(new Rect(levels.Bounds.Size).Center, window)!.Value);
-                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                Assert.Equal(afterBlankDoubleClick, TabCount(window));
+                Assert.DoesNotContain(actions.Children.OfType<Button>(), button => Equals(button.Content, "Уровни…"));
             }
             finally
             {
@@ -322,7 +319,7 @@ public sealed class MainWindowTabDoubleClickTests
             await (Task)Invoke(window, "OpenPathsAsync", paths, false, null)!;
             var group = Field<object>(window, "_active");
             var tabs = Assert.IsType<WorkspaceTabs>(Property(group, "Tabs"));
-            var levels = Assert.IsType<Button>(Property(group, "LevelFilterButton"));
+            var actions = Assert.IsAssignableFrom<Panel>(tabs.HeaderActions);
             tabs.MaxTabRows = maxRows;
 
             var workspace = Field<object>(window, "_workspace");
@@ -334,7 +331,6 @@ public sealed class MainWindowTabDoubleClickTests
             var log = original[3];
             tabs.SelectedItem = original[0];
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Assert.False(levels.IsEnabled);
             log.BringIntoView();
             window.UpdateLayout();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
@@ -343,7 +339,7 @@ public sealed class MainWindowTabDoubleClickTests
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
             Assert.Same(log, tabs.SelectedItem);
-            Assert.True(levels.IsEffectivelyVisible && levels.IsEffectivelyEnabled);
+            Assert.DoesNotContain(actions.Children.OfType<Button>(), button => Equals(button.Content, "Уровни…"));
             Assert.Equal(point, log.TranslatePoint(new Point(log.Bounds.Width / 3, 7), window)!.Value);
             Click(window, point);
 

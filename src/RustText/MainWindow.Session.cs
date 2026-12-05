@@ -81,7 +81,7 @@ public partial class MainWindow
         {
             _workspaceId = WorkspaceCatalogStore.DefaultWorkspaceId;
         }
-        ApplyTabRowLimit();
+        ApplyTabHeaderSettings();
         ApplyWorkspaceTheme();
         _closedTabs = _workspace.GetClosedTabs(SessionStorage);
         await LoadArchivedHistoryAsync();

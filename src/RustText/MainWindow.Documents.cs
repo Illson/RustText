@@ -1292,8 +1292,6 @@ public partial class MainWindow
         UpdateDraftLineCount(tab);
         tab.Label.Text = title;
         tab.RefreshHeaderMark();
-        if (ReferenceEquals(SelectedIn(tab.Group), tab))
-            tab.Group.LevelFilterButton.IsEnabled = tab.Editor is not null && LogLevels.IsLogPath(tab.Path);
         tab.PinMark.IsVisible = tab.IsPinned;
         AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? ", закреплено" : "") + (tab.Dirty ? ", изменено" : ""));
         ToolTip.SetTip(tab.Label, tab.Path ?? title);
