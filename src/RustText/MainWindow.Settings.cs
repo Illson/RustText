@@ -57,6 +57,11 @@ public partial class MainWindow
             Content = "Закрывать вкладку двойным щелчком",
             IsChecked = initial.CloseTabOnDoubleClick
         }, "SettingsCloseTabOnDoubleClick");
+        var showTabSplitButtons = SettingsControl(new CheckBox
+        {
+            Content = "Показывать кнопки разделения рядом с вкладками",
+            IsChecked = initial.ShowTabSplitButtons
+        }, "SettingsShowTabSplitButtons");
         var startupMode = SettingsControl(new ComboBox
         {
             ItemsSource = new[] { "Последнее пространство", "Выбранное пространство", "Пустое окно" },
@@ -105,7 +110,7 @@ public partial class MainWindow
         rowLimitFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
         Grid.SetColumn(unlimitedTabRows, 2);
         rowLimitFields.Children.Add(unlimitedTabRows);
-        var tabs = SettingsPage("Вкладки", rowLimitFields, closeTabOnDoubleClick);
+        var tabs = SettingsPage("Вкладки", rowLimitFields, closeTabOnDoubleClick, showTabSplitButtons);
         var files = SettingsPage("Файлы и версии", SettingsRow("Файлы больше 100 МиБ", largeFiles),
             SettingsRow("Лимит снимка файла, МиБ", perFile), SettingsRow("Общий лимит снимков, МиБ", total));
         var workspace = SettingsPage("Рабочие пространства", SettingsRow("Открывать при запуске", startupMode),
@@ -217,6 +222,7 @@ public partial class MainWindow
                 ShowDraftLineCount = Changed(initial.ShowDraftLineCount, edited.ShowDraftLineCount, current.ShowDraftLineCount),
                 MaxTabRows = Changed(initial.MaxTabRows, edited.MaxTabRows, current.MaxTabRows),
                 CloseTabOnDoubleClick = Changed(initial.CloseTabOnDoubleClick, edited.CloseTabOnDoubleClick, current.CloseTabOnDoubleClick),
+                ShowTabSplitButtons = Changed(initial.ShowTabSplitButtons, edited.ShowTabSplitButtons, current.ShowTabSplitButtons),
                 AutoCheckUpdates = Changed(initial.AutoCheckUpdates, edited.AutoCheckUpdates, current.AutoCheckUpdates),
                 AutoCheckUpdatesChoiceMade = true,
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
@@ -310,6 +316,7 @@ public partial class MainWindow
                 ShowDraftLineCount = draftLines.IsChecked == true,
                 MaxTabRows = tabRowLimit,
                 CloseTabOnDoubleClick = closeTabOnDoubleClick.IsChecked == true,
+                ShowTabSplitButtons = showTabSplitButtons.IsChecked == true,
                 AutoCheckUpdates = autoUpdate.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
                 ShowToolbar = showToolbar.IsChecked == true,
