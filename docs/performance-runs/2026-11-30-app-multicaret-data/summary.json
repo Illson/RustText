@@ -1,0 +1,6082 @@
+[
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 3.66485,
+      "P95": 5.5387,
+      "Min": 3.187,
+      "Max": 5.5387
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 28088,
+      "P95": 28120,
+      "Min": 28088,
+      "Max": 28120
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09705,
+      "P95": 0.1724,
+      "Min": 0.0886,
+      "Max": 0.1724
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 3.3868,
+          "P95": 5.5387,
+          "Min": 3.187,
+          "Max": 5.5387
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 28088,
+          "P95": 28088,
+          "Min": 28088,
+          "Max": 28088
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09585,
+          "P95": 0.1724,
+          "Min": 0.0937,
+          "Max": 0.1724
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 3.72035,
+          "P95": 3.885,
+          "Min": 3.6352,
+          "Max": 3.885
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 28088,
+          "P95": 28120,
+          "Min": 28088,
+          "Max": 28120
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09965,
+          "P95": 0.1088,
+          "Min": 0.0886,
+          "Max": 0.1088
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 3.7261,
+      "P95": 4.4569,
+      "Min": 3.3416,
+      "Max": 4.4569
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 28088,
+      "P95": 28088,
+      "Min": 28088,
+      "Max": 28088
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09945,
+      "P95": 0.1435,
+      "Min": 0.0913,
+      "Max": 0.1435
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 3.9543,
+          "P95": 4.4569,
+          "Min": 3.3416,
+          "Max": 4.4569
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 28088,
+          "P95": 28088,
+          "Min": 28088,
+          "Max": 28088
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.11875,
+          "P95": 0.1435,
+          "Min": 0.0947,
+          "Max": 0.1435
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 3.7261,
+          "P95": 4.0138,
+          "Min": 3.5635,
+          "Max": 4.0138
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 28088,
+          "P95": 28088,
+          "Min": 28088,
+          "Max": 28088
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.0983,
+          "P95": 0.1025,
+          "Min": 0.0913,
+          "Max": 0.1025
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.11575,
+      "P95": 5.8982,
+      "Min": 4.8334,
+      "Max": 5.8982
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 94584,
+      "P95": 94832,
+      "Min": 94584,
+      "Max": 94832
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.1351,
+      "P95": 0.2345,
+      "Min": 0.1227,
+      "Max": 0.2345
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.12595,
+          "P95": 5.8982,
+          "Min": 5.0151,
+          "Max": 5.8982
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 94584,
+          "P95": 94832,
+          "Min": 94584,
+          "Max": 94832
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.13924999999999998,
+          "P95": 0.2345,
+          "Min": 0.1227,
+          "Max": 0.2345
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.05335,
+          "P95": 5.8338,
+          "Min": 4.8334,
+          "Max": 5.8338
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 94584,
+          "P95": 94584,
+          "Min": 94584,
+          "Max": 94584
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.1343,
+          "P95": 0.1388,
+          "Min": 0.1268,
+          "Max": 0.1388
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 4.89735,
+      "P95": 8.1876,
+      "Min": 4.3169,
+      "Max": 8.1876
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 94616,
+      "P95": 94616,
+      "Min": 94304,
+      "Max": 94616
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.12905,
+      "P95": 0.245,
+      "Min": 0.1238,
+      "Max": 0.245
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 4.9627,
+          "P95": 8.1876,
+          "Min": 4.3169,
+          "Max": 8.1876
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 94616,
+          "P95": 94616,
+          "Min": 94304,
+          "Max": 94616
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.12969999999999998,
+          "P95": 0.245,
+          "Min": 0.1243,
+          "Max": 0.245
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 4.8704,
+          "P95": 5.6233,
+          "Min": 4.6345,
+          "Max": 5.6233
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 94616,
+          "P95": 94616,
+          "Min": 94616,
+          "Max": 94616
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.12815,
+          "P95": 0.1788,
+          "Min": 0.1238,
+          "Max": 0.1788
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 4.9998000000000005,
+      "P95": 7.382,
+      "Min": 4.8366,
+      "Max": 7.382
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 108064,
+      "P95": 108312,
+      "Min": 107752,
+      "Max": 108312
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09634999999999999,
+      "P95": 0.178,
+      "Min": 0.0894,
+      "Max": 0.178
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.0171,
+          "P95": 7.382,
+          "Min": 4.8383,
+          "Max": 7.382
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 108064,
+          "P95": 108312,
+          "Min": 107752,
+          "Max": 108312
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.10235,
+          "P95": 0.178,
+          "Min": 0.0938,
+          "Max": 0.178
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 4.95535,
+          "P95": 5.1248,
+          "Min": 4.8366,
+          "Max": 5.1248
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 108064,
+          "P95": 108064,
+          "Min": 107752,
+          "Max": 108064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09495,
+          "P95": 0.1005,
+          "Min": 0.0894,
+          "Max": 0.1005
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.0088,
+      "P95": 6.4661,
+      "Min": 4.5192,
+      "Max": 6.4661
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 108064,
+      "P95": 108064,
+      "Min": 107752,
+      "Max": 108064
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09475,
+      "P95": 0.1718,
+      "Min": 0.0895,
+      "Max": 0.1718
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.0550999999999995,
+          "P95": 6.4661,
+          "Min": 4.5192,
+          "Max": 6.4661
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 107908,
+          "P95": 108064,
+          "Min": 107752,
+          "Max": 108064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.0974,
+          "P95": 0.1718,
+          "Min": 0.0907,
+          "Max": 0.1718
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.0088,
+          "P95": 5.1738,
+          "Min": 4.7428,
+          "Max": 5.1738
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 108064,
+          "P95": 108064,
+          "Min": 108064,
+          "Max": 108064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.094,
+          "P95": 0.1,
+          "Min": 0.0895,
+          "Max": 0.1
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.055,
+      "P95": 6.9,
+      "Min": 4.6099,
+      "Max": 6.9
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 98376,
+      "P95": 98936,
+      "Min": 98376,
+      "Max": 98936
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09040000000000001,
+      "P95": 0.174,
+      "Min": 0.0867,
+      "Max": 0.174
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.13405,
+          "P95": 6.9,
+          "Min": 4.6099,
+          "Max": 6.9
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 98376,
+          "P95": 98936,
+          "Min": 98376,
+          "Max": 98936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.0891,
+          "P95": 0.174,
+          "Min": 0.0867,
+          "Max": 0.174
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.013,
+          "P95": 5.4465,
+          "Min": 4.7664,
+          "Max": 5.4465
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 98376,
+          "P95": 98936,
+          "Min": 98376,
+          "Max": 98936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09125,
+          "P95": 0.0959,
+          "Min": 0.0871,
+          "Max": 0.0959
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.0842,
+      "P95": 5.806,
+      "Min": 4.5957,
+      "Max": 5.806
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 98688,
+      "P95": 98936,
+      "Min": 98376,
+      "Max": 98936
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09445,
+      "P95": 0.1311,
+      "Min": 0.0865,
+      "Max": 0.1311
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.1518,
+          "P95": 5.806,
+          "Min": 4.5957,
+          "Max": 5.806
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 98688,
+          "P95": 98936,
+          "Min": 98376,
+          "Max": 98936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.0942,
+          "P95": 0.1311,
+          "Min": 0.0882,
+          "Max": 0.1311
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.0842,
+          "P95": 5.7295,
+          "Min": 4.9039,
+          "Max": 5.7295
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 98376,
+          "P95": 98688,
+          "Min": 98376,
+          "Max": 98688
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09445,
+          "P95": 0.1146,
+          "Min": 0.0865,
+          "Max": 0.1146
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 4.907,
+      "P95": 7.2743,
+      "Min": 4.4714,
+      "Max": 7.2743
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 102616,
+      "P95": 102616,
+      "Min": 102056,
+      "Max": 102616
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.09515,
+      "P95": 0.1245,
+      "Min": 0.0905,
+      "Max": 0.1245
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 4.82255,
+          "P95": 7.2743,
+          "Min": 4.4714,
+          "Max": 7.2743
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 102492,
+          "P95": 102616,
+          "Min": 102056,
+          "Max": 102616
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09515,
+          "P95": 0.1245,
+          "Min": 0.0905,
+          "Max": 0.1245
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 4.9346,
+          "P95": 5.6194,
+          "Min": 4.7813,
+          "Max": 5.6194
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 102616,
+          "P95": 102616,
+          "Min": 102056,
+          "Max": 102616
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.09615,
+          "P95": 0.1223,
+          "Min": 0.0908,
+          "Max": 0.1223
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.22325,
+      "P95": 9.6452,
+      "Min": 4.7656,
+      "Max": 9.6452
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 102368,
+      "P95": 102616,
+      "Min": 102056,
+      "Max": 102616
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.10195,
+      "P95": 0.2399,
+      "Min": 0.0884,
+      "Max": 0.2399
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.2916,
+          "P95": 9.6452,
+          "Min": 4.7656,
+          "Max": 9.6452
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 102368,
+          "P95": 102616,
+          "Min": 102368,
+          "Max": 102616
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.1011,
+          "P95": 0.2399,
+          "Min": 0.0898,
+          "Max": 0.2399
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.2183,
+          "P95": 6.3825,
+          "Min": 4.895,
+          "Max": 6.3825
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 102492,
+          "P95": 102616,
+          "Min": 102056,
+          "Max": 102616
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.11135,
+          "P95": 0.1537,
+          "Min": 0.0884,
+          "Max": 0.1537
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.07680000000000001,
+      "P95": 0.1289,
+      "Min": 0.0737,
+      "Max": 0.1289
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 34104,
+      "P95": 34104,
+      "Min": 34104,
+      "Max": 34104
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.52545,
+      "P95": 0.7409,
+      "Min": 0.4931,
+      "Max": 0.7409
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.07669999999999999,
+          "P95": 0.1289,
+          "Min": 0.0748,
+          "Max": 0.1289
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 34104,
+          "P95": 34104,
+          "Min": 34104,
+          "Max": 34104
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5322,
+          "P95": 0.7409,
+          "Min": 0.5107,
+          "Max": 0.7409
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.077,
+          "P95": 0.0968,
+          "Min": 0.0737,
+          "Max": 0.0968
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 34104,
+          "P95": 34104,
+          "Min": 34104,
+          "Max": 34104
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.52345,
+          "P95": 0.5766,
+          "Min": 0.4931,
+          "Max": 0.5766
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.07635,
+      "P95": 0.1042,
+      "Min": 0.0745,
+      "Max": 0.1042
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 34104,
+      "P95": 34104,
+      "Min": 34104,
+      "Max": 34104
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.52875,
+      "P95": 0.7353,
+      "Min": 0.4864,
+      "Max": 0.7353
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.0814,
+          "P95": 0.1042,
+          "Min": 0.075,
+          "Max": 0.1042
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 34104,
+          "P95": 34104,
+          "Min": 34104,
+          "Max": 34104
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5353,
+          "P95": 0.7353,
+          "Min": 0.5091,
+          "Max": 0.7353
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.07555,
+          "P95": 0.0977,
+          "Min": 0.0745,
+          "Max": 0.0977
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 34104,
+          "P95": 34104,
+          "Min": 34104,
+          "Max": 34104
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5224,
+          "P95": 0.5511,
+          "Min": 0.4864,
+          "Max": 0.5511
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.14555,
+      "P95": 0.1689,
+      "Min": 0.1401,
+      "Max": 0.1689
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 59072,
+      "P95": 59072,
+      "Min": 59072,
+      "Max": 59072
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.1764,
+      "P95": 0.2088,
+      "Min": 0.1676,
+      "Max": 0.2088
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1452,
+          "P95": 0.1688,
+          "Min": 0.1401,
+          "Max": 0.1688
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 59072,
+          "P95": 59072,
+          "Min": 59072,
+          "Max": 59072
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.17409999999999998,
+          "P95": 0.1988,
+          "Min": 0.1676,
+          "Max": 0.1988
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1464,
+          "P95": 0.1689,
+          "Min": 0.1433,
+          "Max": 0.1689
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 59072,
+          "P95": 59072,
+          "Min": 59072,
+          "Max": 59072
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.18275000000000002,
+          "P95": 0.2088,
+          "Min": 0.1722,
+          "Max": 0.2088
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.14805000000000001,
+      "P95": 0.1687,
+      "Min": 0.1409,
+      "Max": 0.1687
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 59072,
+      "P95": 59072,
+      "Min": 59072,
+      "Max": 59072
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.17835,
+      "P95": 0.2427,
+      "Min": 0.1676,
+      "Max": 0.2427
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1593,
+          "P95": 0.1665,
+          "Min": 0.1411,
+          "Max": 0.1665
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 59072,
+          "P95": 59072,
+          "Min": 59072,
+          "Max": 59072
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.18180000000000002,
+          "P95": 0.2427,
+          "Min": 0.1701,
+          "Max": 0.2427
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.14425,
+          "P95": 0.1687,
+          "Min": 0.1409,
+          "Max": 0.1687
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 59072,
+          "P95": 59072,
+          "Min": 59072,
+          "Max": 59072
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.17575000000000002,
+          "P95": 0.1994,
+          "Min": 0.1676,
+          "Max": 0.1994
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.13845,
+      "P95": 0.1412,
+      "Min": 0.1343,
+      "Max": 0.1412
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 58600,
+      "P95": 58600,
+      "Min": 58600,
+      "Max": 58600
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.14545,
+      "P95": 0.1583,
+      "Min": 0.1369,
+      "Max": 0.1583
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1391,
+          "P95": 0.1412,
+          "Min": 0.1354,
+          "Max": 0.1412
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 58600,
+          "P95": 58600,
+          "Min": 58600,
+          "Max": 58600
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.14545,
+          "P95": 0.1583,
+          "Min": 0.1441,
+          "Max": 0.1583
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.13779999999999998,
+          "P95": 0.1399,
+          "Min": 0.1343,
+          "Max": 0.1399
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 58600,
+          "P95": 58600,
+          "Min": 58600,
+          "Max": 58600
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.14255,
+          "P95": 0.1536,
+          "Min": 0.1369,
+          "Max": 0.1536
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.13695000000000002,
+      "P95": 0.1968,
+      "Min": 0.1311,
+      "Max": 0.1968
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 58600,
+      "P95": 58600,
+      "Min": 58600,
+      "Max": 58600
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.1456,
+      "P95": 0.2087,
+      "Min": 0.1362,
+      "Max": 0.2087
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1357,
+          "P95": 0.1968,
+          "Min": 0.1311,
+          "Max": 0.1968
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 58600,
+          "P95": 58600,
+          "Min": 58600,
+          "Max": 58600
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.14479999999999998,
+          "P95": 0.2087,
+          "Min": 0.1381,
+          "Max": 0.2087
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.13755,
+          "P95": 0.1618,
+          "Min": 0.1335,
+          "Max": 0.1618
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 58600,
+          "P95": 58600,
+          "Min": 58600,
+          "Max": 58600
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.1518,
+          "P95": 0.1886,
+          "Min": 0.1362,
+          "Max": 0.1886
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.782450000000001,
+      "P95": 7.4484,
+      "Min": 5.2835,
+      "Max": 7.4484
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 278608,
+      "P95": 278608,
+      "Min": 278048,
+      "Max": 278608
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.22525,
+      "P95": 0.312,
+      "Min": 0.2055,
+      "Max": 0.312
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.6991499999999995,
+          "P95": 7.4484,
+          "Min": 5.2835,
+          "Max": 7.4484
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 278328,
+          "P95": 278608,
+          "Min": 278048,
+          "Max": 278608
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.25105,
+          "P95": 0.312,
+          "Min": 0.2055,
+          "Max": 0.312
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.889950000000001,
+          "P95": 6.6803,
+          "Min": 5.6713,
+          "Max": 6.6803
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 278608,
+          "P95": 278608,
+          "Min": 278048,
+          "Max": 278608
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.22525,
+          "P95": 0.267,
+          "Min": 0.2058,
+          "Max": 0.267
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.84795,
+      "P95": 6.5028,
+      "Min": 5.1564,
+      "Max": 6.5028
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 278008,
+      "P95": 278008,
+      "Min": 277448,
+      "Max": 278008
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.20865,
+      "P95": 0.3373,
+      "Min": 0.1961,
+      "Max": 0.3373
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.53595,
+          "P95": 6.2738,
+          "Min": 5.1564,
+          "Max": 6.2738
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 278008,
+          "P95": 278008,
+          "Min": 278008,
+          "Max": 278008
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.20865,
+          "P95": 0.3373,
+          "Min": 0.1993,
+          "Max": 0.3373
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.0253499999999995,
+          "P95": 6.5028,
+          "Min": 5.4864,
+          "Max": 6.5028
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 278008,
+          "P95": 278008,
+          "Min": 277448,
+          "Max": 278008
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.21175,
+          "P95": 0.2555,
+          "Min": 0.1961,
+          "Max": 0.2555
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.5169,
+      "P95": 7.1437,
+      "Min": 4.9826,
+      "Max": 7.1437
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 261712,
+      "P95": 261712,
+      "Min": 261152,
+      "Max": 261712
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.20435,
+      "P95": 0.2847,
+      "Min": 0.1955,
+      "Max": 0.2847
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.42605,
+          "P95": 5.9889,
+          "Min": 4.9826,
+          "Max": 5.9889
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 261712,
+          "P95": 261712,
+          "Min": 261152,
+          "Max": 261712
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.21275,
+          "P95": 0.2847,
+          "Min": 0.1955,
+          "Max": 0.2847
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.6848,
+          "P95": 7.1437,
+          "Min": 5.3956,
+          "Max": 7.1437
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 261712,
+          "P95": 261712,
+          "Min": 261152,
+          "Max": 261712
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.20435,
+          "P95": 0.2406,
+          "Min": 0.2013,
+          "Max": 0.2406
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.6198,
+      "P95": 7.1769,
+      "Min": 5.2871,
+      "Max": 7.1769
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 260832,
+      "P95": 261112,
+      "Min": 260552,
+      "Max": 261112
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.21234999999999998,
+      "P95": 0.2956,
+      "Min": 0.1937,
+      "Max": 0.2956
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.40285,
+          "P95": 7.1769,
+          "Min": 5.2871,
+          "Max": 7.1769
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 260832,
+          "P95": 261112,
+          "Min": 260552,
+          "Max": 261112
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.20675,
+          "P95": 0.2956,
+          "Min": 0.1942,
+          "Max": 0.2956
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.72875,
+          "P95": 6.6774,
+          "Min": 5.3831,
+          "Max": 6.6774
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 260832,
+          "P95": 261112,
+          "Min": 260552,
+          "Max": 261112
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.2164,
+          "P95": 0.2946,
+          "Min": 0.1937,
+          "Max": 0.2946
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.66695,
+      "P95": 7.3291,
+      "Min": 5.254,
+      "Max": 7.3291
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 294000,
+      "P95": 294560,
+      "Min": 294000,
+      "Max": 294560
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.20765,
+      "P95": 0.2826,
+      "Min": 0.1989,
+      "Max": 0.2826
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.981,
+          "P95": 7.3291,
+          "Min": 5.254,
+          "Max": 7.3291
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 294000,
+          "P95": 294560,
+          "Min": 294000,
+          "Max": 294560
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.21284999999999998,
+          "P95": 0.2826,
+          "Min": 0.2022,
+          "Max": 0.2826
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.6167,
+          "P95": 5.9436,
+          "Min": 5.2613,
+          "Max": 5.9436
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 294000,
+          "P95": 294560,
+          "Min": 294000,
+          "Max": 294560
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.20765,
+          "P95": 0.2184,
+          "Min": 0.1989,
+          "Max": 0.2184
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.8368,
+      "P95": 6.3905,
+      "Min": 5.3103,
+      "Max": 6.3905
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 293400,
+      "P95": 293960,
+      "Min": 293400,
+      "Max": 293960
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.21055000000000001,
+      "P95": 0.3084,
+      "Min": 0.1972,
+      "Max": 0.3084
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.59435,
+          "P95": 6.0163,
+          "Min": 5.3103,
+          "Max": 6.0163
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 293680,
+          "P95": 293960,
+          "Min": 293400,
+          "Max": 293960
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.21055000000000001,
+          "P95": 0.2175,
+          "Min": 0.1985,
+          "Max": 0.2175
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.1105,
+          "P95": 6.3905,
+          "Min": 5.5683,
+          "Max": 6.3905
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 293400,
+          "P95": 293960,
+          "Min": 293400,
+          "Max": 293960
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.2123,
+          "P95": 0.3084,
+          "Min": 0.1972,
+          "Max": 0.3084
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.5874500000000005,
+      "P95": 6.277,
+      "Min": 5.139,
+      "Max": 6.277
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 259184,
+      "P95": 259744,
+      "Min": 259184,
+      "Max": 259744
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.1869,
+      "P95": 0.2075,
+      "Min": 0.1761,
+      "Max": 0.2075
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.6128,
+          "P95": 5.8911,
+          "Min": 5.139,
+          "Max": 5.8911
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 259184,
+          "P95": 259744,
+          "Min": 259184,
+          "Max": 259744
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.19035,
+          "P95": 0.2075,
+          "Min": 0.1781,
+          "Max": 0.2075
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.5874500000000005,
+          "P95": 6.277,
+          "Min": 5.2942,
+          "Max": 6.277
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 259184,
+          "P95": 259744,
+          "Min": 259184,
+          "Max": 259744
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.18065,
+          "P95": 0.1934,
+          "Min": 0.1761,
+          "Max": 0.1934
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.54815,
+      "P95": 6.2256,
+      "Min": 5.3021,
+      "Max": 6.2256
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 257984,
+      "P95": 258544,
+      "Min": 257664,
+      "Max": 258544
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.18314999999999998,
+      "P95": 0.2645,
+      "Min": 0.1699,
+      "Max": 0.2645
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.4392499999999995,
+          "P95": 6.2256,
+          "Min": 5.3275,
+          "Max": 6.2256
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 258264,
+          "P95": 258544,
+          "Min": 257984,
+          "Max": 258544
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.1985,
+          "P95": 0.2645,
+          "Min": 0.1744,
+          "Max": 0.2645
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.62205,
+          "P95": 6.0174,
+          "Min": 5.3021,
+          "Max": 6.0174
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 257984,
+          "P95": 258544,
+          "Min": 257664,
+          "Max": 258544
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.18125,
+          "P95": 0.1858,
+          "Min": 0.1699,
+          "Max": 0.1858
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.6652000000000005,
+      "P95": 6.5729,
+      "Min": 5.3223,
+      "Max": 6.5729
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 283040,
+      "P95": 283600,
+      "Min": 283040,
+      "Max": 283600
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.20305,
+      "P95": 0.3266,
+      "Min": 0.1899,
+      "Max": 0.3266
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.6652000000000005,
+          "P95": 6.5162,
+          "Min": 5.3223,
+          "Max": 6.5162
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 283040,
+          "P95": 283600,
+          "Min": 283040,
+          "Max": 283600
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.19455,
+          "P95": 0.3266,
+          "Min": 0.1899,
+          "Max": 0.3266
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.677,
+          "P95": 6.5729,
+          "Min": 5.4346,
+          "Max": 6.5729
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 283040,
+          "P95": 283600,
+          "Min": 283040,
+          "Max": 283600
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.21995,
+          "P95": 0.2666,
+          "Min": 0.1903,
+          "Max": 0.2666
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 5.8457,
+      "P95": 6.5091,
+      "Min": 5.3909,
+      "Max": 6.5091
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 281840,
+      "P95": 282400,
+      "Min": 281840,
+      "Max": 282400
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.1922,
+      "P95": 0.3296,
+      "Min": 0.1829,
+      "Max": 0.3296
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.8457,
+          "P95": 6.0494,
+          "Min": 5.3909,
+          "Max": 6.0494
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 282120,
+          "P95": 282400,
+          "Min": 281840,
+          "Max": 282400
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.1912,
+          "P95": 0.2269,
+          "Min": 0.1875,
+          "Max": 0.2269
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 5.82745,
+          "P95": 6.5091,
+          "Min": 5.4162,
+          "Max": 6.5091
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 281840,
+          "P95": 282400,
+          "Min": 281840,
+          "Max": 282400
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.19440000000000002,
+          "P95": 0.3296,
+          "Min": 0.1829,
+          "Max": 0.3296
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.16804999999999998,
+      "P95": 0.2561,
+      "Min": 0.1651,
+      "Max": 0.2561
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 70968,
+      "P95": 70968,
+      "Min": 70968,
+      "Max": 70968
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.319,
+      "P95": 1.8342,
+      "Min": 1.2878,
+      "Max": 1.8342
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.16775,
+          "P95": 0.2561,
+          "Min": 0.1651,
+          "Max": 0.2561
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 70968,
+          "P95": 70968,
+          "Min": 70968,
+          "Max": 70968
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.3084,
+          "P95": 1.8342,
+          "Min": 1.2878,
+          "Max": 1.8342
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1683,
+          "P95": 0.1889,
+          "Min": 0.1662,
+          "Max": 0.1889
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 70968,
+          "P95": 70968,
+          "Min": 70968,
+          "Max": 70968
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.3399999999999999,
+          "P95": 1.3872,
+          "Min": 1.3078,
+          "Max": 1.3872
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.16785,
+      "P95": 0.2386,
+      "Min": 0.1636,
+      "Max": 0.2386
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 70368,
+      "P95": 70368,
+      "Min": 70368,
+      "Max": 70368
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.30815,
+      "P95": 1.4888,
+      "Min": 1.2747,
+      "Max": 1.4888
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.16785,
+          "P95": 0.2386,
+          "Min": 0.1642,
+          "Max": 0.2386
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 70368,
+          "P95": 70368,
+          "Min": 70368,
+          "Max": 70368
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.29145,
+          "P95": 1.4888,
+          "Min": 1.2747,
+          "Max": 1.4888
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.16735,
+          "P95": 0.1858,
+          "Min": 0.1636,
+          "Max": 0.1858
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 70368,
+          "P95": 70368,
+          "Min": 70368,
+          "Max": 70368
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.34355,
+          "P95": 1.4362,
+          "Min": 1.2865,
+          "Max": 1.4362
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.16625,
+      "P95": 0.3261,
+      "Min": 0.1605,
+      "Max": 0.3261
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 69280,
+      "P95": 69280,
+      "Min": 69280,
+      "Max": 69280
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.5137,
+      "P95": 1.2975,
+      "Min": 0.4796,
+      "Max": 1.2975
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.16765000000000002,
+          "P95": 0.3261,
+          "Min": 0.1605,
+          "Max": 0.3261
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 69280,
+          "P95": 69280,
+          "Min": 69280,
+          "Max": 69280
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5203,
+          "P95": 1.2975,
+          "Min": 0.4796,
+          "Max": 1.2975
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.16625,
+          "P95": 0.1901,
+          "Min": 0.1638,
+          "Max": 0.1901
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 69280,
+          "P95": 69280,
+          "Min": 69280,
+          "Max": 69280
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5077499999999999,
+          "P95": 0.569,
+          "Min": 0.4937,
+          "Max": 0.569
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.17595,
+      "P95": 0.204,
+      "Min": 0.163,
+      "Max": 0.204
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 69280,
+      "P95": 69280,
+      "Min": 69280,
+      "Max": 69280
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.51145,
+      "P95": 0.6386,
+      "Min": 0.4878,
+      "Max": 0.6386
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.1811,
+          "P95": 0.1861,
+          "Min": 0.163,
+          "Max": 0.1861
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 69280,
+          "P95": 69280,
+          "Min": 69280,
+          "Max": 69280
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.52715,
+          "P95": 0.5534,
+          "Min": 0.4878,
+          "Max": 0.5534
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.17175,
+          "P95": 0.204,
+          "Min": 0.1644,
+          "Max": 0.204
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 69280,
+          "P95": 69280,
+          "Min": 69280,
+          "Max": 69280
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.50025,
+          "P95": 0.6386,
+          "Min": 0.4917,
+          "Max": 0.6386
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.14855000000000002,
+      "P95": 0.2163,
+      "Min": 0.1427,
+      "Max": 0.2163
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 63944,
+      "P95": 63944,
+      "Min": 63944,
+      "Max": 63944
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.5072,
+      "P95": 0.7023,
+      "Min": 0.4731,
+      "Max": 0.7023
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.148,
+          "P95": 0.2163,
+          "Min": 0.1427,
+          "Max": 0.2163
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 63944,
+          "P95": 63944,
+          "Min": 63944,
+          "Max": 63944
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5072,
+          "P95": 0.7023,
+          "Min": 0.4837,
+          "Max": 0.7023
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.14950000000000002,
+          "P95": 0.192,
+          "Min": 0.1457,
+          "Max": 0.192
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 63944,
+          "P95": 63944,
+          "Min": 63944,
+          "Max": 63944
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5042500000000001,
+          "P95": 0.5428,
+          "Min": 0.4731,
+          "Max": 0.5428
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.14705000000000001,
+      "P95": 0.2111,
+      "Min": 0.1427,
+      "Max": 0.2111
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 63944,
+      "P95": 63944,
+      "Min": 63944,
+      "Max": 63944
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.49595,
+      "P95": 0.8223,
+      "Min": 0.4748,
+      "Max": 0.8223
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.14705000000000001,
+          "P95": 0.2111,
+          "Min": 0.1427,
+          "Max": 0.2111
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 63944,
+          "P95": 63944,
+          "Min": 63944,
+          "Max": 63944
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.4921,
+          "P95": 0.7555,
+          "Min": 0.4748,
+          "Max": 0.7555
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.14845000000000003,
+          "P95": 0.1744,
+          "Min": 0.1433,
+          "Max": 0.1744
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 63944,
+          "P95": 63944,
+          "Min": 63944,
+          "Max": 63944
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.5004,
+          "P95": 0.8223,
+          "Min": 0.4772,
+          "Max": 0.8223
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 7.1327,
+      "P95": 13.422,
+      "Min": 6.2656,
+      "Max": 13.422
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 668368,
+      "P95": 668928,
+      "Min": 668368,
+      "Max": 668928
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.3923,
+      "P95": 0.582,
+      "Min": 0.3682,
+      "Max": 0.582
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.8873,
+          "P95": 13.422,
+          "Min": 6.2656,
+          "Max": 13.422
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 668368,
+          "P95": 668928,
+          "Min": 668368,
+          "Max": 668928
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.38385,
+          "P95": 0.582,
+          "Min": 0.3682,
+          "Max": 0.582
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 7.2839,
+          "P95": 8.7852,
+          "Min": 7.0051,
+          "Max": 8.7852
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 668368,
+          "P95": 668928,
+          "Min": 668368,
+          "Max": 668928
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.39480000000000004,
+          "P95": 0.4139,
+          "Min": 0.3747,
+          "Max": 0.4139
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.957000000000001,
+      "P95": 7.7465,
+      "Min": 6.3019,
+      "Max": 7.7465
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 665800,
+      "P95": 666080,
+      "Min": 665520,
+      "Max": 666080
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.38134999999999997,
+      "P95": 0.5006,
+      "Min": 0.3621,
+      "Max": 0.5006
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 7.2844,
+          "P95": 7.7465,
+          "Min": 6.3019,
+          "Max": 7.7465
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 665800,
+          "P95": 666080,
+          "Min": 665520,
+          "Max": 666080
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.3849,
+          "P95": 0.5006,
+          "Min": 0.3727,
+          "Max": 0.5006
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.8886,
+          "P95": 7.4543,
+          "Min": 6.3964,
+          "Max": 7.4543
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 665800,
+          "P95": 666080,
+          "Min": 665520,
+          "Max": 666080
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.37405,
+          "P95": 0.3935,
+          "Min": 0.3621,
+          "Max": 0.3935
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.81035,
+      "P95": 7.6744,
+      "Min": 6.2479,
+      "Max": 7.6744
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 620136,
+      "P95": 620384,
+      "Min": 619824,
+      "Max": 620384
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.3967,
+      "P95": 0.4303,
+      "Min": 0.3752,
+      "Max": 0.4303
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.7235,
+          "P95": 7.6744,
+          "Min": 6.2479,
+          "Max": 7.6744
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 620136,
+          "P95": 620384,
+          "Min": 619824,
+          "Max": 620384
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.4133,
+          "P95": 0.4303,
+          "Min": 0.3752,
+          "Max": 0.4303
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.8924,
+          "P95": 7.2714,
+          "Min": 6.6948,
+          "Max": 7.2714
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 620136,
+          "P95": 620136,
+          "Min": 619824,
+          "Max": 620136
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.39105,
+          "P95": 0.4018,
+          "Min": 0.3824,
+          "Max": 0.4018
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.728,
+      "P95": 8.668,
+      "Min": 6.2987,
+      "Max": 8.668
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 617424,
+      "P95": 617984,
+      "Min": 617424,
+      "Max": 617984
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.40225,
+      "P95": 0.5079,
+      "Min": 0.3791,
+      "Max": 0.5079
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.9454,
+          "P95": 8.668,
+          "Min": 6.4835,
+          "Max": 8.668
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 617424,
+          "P95": 617984,
+          "Min": 617424,
+          "Max": 617984
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.42395000000000005,
+          "P95": 0.4582,
+          "Min": 0.3816,
+          "Max": 0.4582
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.6856,
+          "P95": 7.5566,
+          "Min": 6.2987,
+          "Max": 7.5566
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 617580,
+          "P95": 617736,
+          "Min": 617424,
+          "Max": 617736
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.39715,
+          "P95": 0.5079,
+          "Min": 0.3791,
+          "Max": 0.5079
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.90735,
+      "P95": 7.3385,
+      "Min": 6.5763,
+      "Max": 7.3385
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 732652,
+      "P95": 732776,
+      "Min": 732216,
+      "Max": 732776
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.38275,
+      "P95": 0.4492,
+      "Min": 0.3718,
+      "Max": 0.4492
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.853350000000001,
+          "P95": 7.3385,
+          "Min": 6.5763,
+          "Max": 7.3385
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 732528,
+          "P95": 732776,
+          "Min": 732216,
+          "Max": 732776
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.38275,
+          "P95": 0.4492,
+          "Min": 0.3757,
+          "Max": 0.4492
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.9758,
+          "P95": 7.3374,
+          "Min": 6.6587,
+          "Max": 7.3374
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 732776,
+          "P95": 732776,
+          "Min": 732528,
+          "Max": 732776
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.37975000000000003,
+          "P95": 0.3924,
+          "Min": 0.3718,
+          "Max": 0.3924
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.8009,
+      "P95": 9.0731,
+      "Min": 6.5092,
+      "Max": 9.0731
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 730128,
+      "P95": 730376,
+      "Min": 729816,
+      "Max": 730376
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.37065000000000003,
+      "P95": 0.491,
+      "Min": 0.3649,
+      "Max": 0.491
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 7.13095,
+          "P95": 9.0731,
+          "Min": 6.5894,
+          "Max": 9.0731
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 730128,
+          "P95": 730376,
+          "Min": 729816,
+          "Max": 730376
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.37765,
+          "P95": 0.491,
+          "Min": 0.3649,
+          "Max": 0.491
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.7017500000000005,
+          "P95": 7.3248,
+          "Min": 6.5092,
+          "Max": 7.3248
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 730128,
+          "P95": 730376,
+          "Min": 729816,
+          "Max": 730376
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.37065000000000003,
+          "P95": 0.4235,
+          "Min": 0.367,
+          "Max": 0.4235
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.51005,
+      "P95": 7.5215,
+      "Min": 6.1429,
+      "Max": 7.5215
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 646488,
+      "P95": 646736,
+      "Min": 646176,
+      "Max": 646736
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.32035,
+      "P95": 0.3522,
+      "Min": 0.3133,
+      "Max": 0.3522
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.372249999999999,
+          "P95": 6.8626,
+          "Min": 6.1429,
+          "Max": 6.8626
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 646488,
+          "P95": 646736,
+          "Min": 646176,
+          "Max": 646736
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.3188,
+          "P95": 0.327,
+          "Min": 0.3164,
+          "Max": 0.327
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.6964500000000005,
+          "P95": 7.5215,
+          "Min": 6.3887,
+          "Max": 7.5215
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 646332,
+          "P95": 646736,
+          "Min": 646176,
+          "Max": 646736
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.32594999999999996,
+          "P95": 0.3522,
+          "Min": 0.3133,
+          "Max": 0.3522
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.26755,
+      "P95": 8.1033,
+      "Min": 5.9556,
+      "Max": 8.1033
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 641688,
+      "P95": 641936,
+      "Min": 641376,
+      "Max": 641936
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.31984999999999997,
+      "P95": 0.355,
+      "Min": 0.3094,
+      "Max": 0.355
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.24455,
+          "P95": 8.1033,
+          "Min": 5.9556,
+          "Max": 8.1033
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 641688,
+          "P95": 641936,
+          "Min": 641376,
+          "Max": 641936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.32505,
+          "P95": 0.3482,
+          "Min": 0.3125,
+          "Max": 0.3482
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.26755,
+          "P95": 6.8057,
+          "Min": 6.1537,
+          "Max": 6.8057
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 641532,
+          "P95": 641936,
+          "Min": 641376,
+          "Max": 641936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.31865,
+          "P95": 0.355,
+          "Min": 0.3094,
+          "Max": 0.355
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.84725,
+      "P95": 9.3014,
+      "Min": 6.4699,
+      "Max": 9.3014
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 700464,
+      "P95": 700712,
+      "Min": 700152,
+      "Max": 700712
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.34975,
+      "P95": 0.4719,
+      "Min": 0.3438,
+      "Max": 0.4719
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.89725,
+          "P95": 9.3014,
+          "Min": 6.4699,
+          "Max": 9.3014
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 700588,
+          "P95": 700712,
+          "Min": 700152,
+          "Max": 700712
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.3528,
+          "P95": 0.4198,
+          "Min": 0.3438,
+          "Max": 0.4198
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.79225,
+          "P95": 7.4689,
+          "Min": 6.5523,
+          "Max": 7.4689
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 700464,
+          "P95": 700712,
+          "Min": 700152,
+          "Max": 700712
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.34975,
+          "P95": 0.4719,
+          "Min": 0.3464,
+          "Max": 0.4719
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 6.52305,
+      "P95": 7.4318,
+      "Min": 6.2539,
+      "Max": 7.4318
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 695664,
+      "P95": 695912,
+      "Min": 695352,
+      "Max": 695912
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.35109999999999997,
+      "P95": 0.4156,
+      "Min": 0.3433,
+      "Max": 0.4156
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.52305,
+          "P95": 7.4318,
+          "Min": 6.2539,
+          "Max": 7.4318
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 695788,
+          "P95": 695912,
+          "Min": 695352,
+          "Max": 695912
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.34814999999999996,
+          "P95": 0.4156,
+          "Min": 0.3433,
+          "Max": 0.4156
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 6.58255,
+          "P95": 7.2463,
+          "Min": 6.4172,
+          "Max": 7.2463
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 695352,
+          "P95": 695912,
+          "Min": 695352,
+          "Max": 695912
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.35255000000000003,
+          "P95": 0.3565,
+          "Min": 0.3451,
+          "Max": 0.3565
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.28364999999999996,
+      "P95": 0.4068,
+      "Min": 0.275,
+      "Max": 0.4068
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 171792,
+      "P95": 171792,
+      "Min": 171792,
+      "Max": 171792
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 2.0103,
+      "P95": 2.2494,
+      "Min": 1.9296,
+      "Max": 2.2494
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.29905000000000004,
+          "P95": 0.4068,
+          "Min": 0.275,
+          "Max": 0.4068
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 171792,
+          "P95": 171792,
+          "Min": 171792,
+          "Max": 171792
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.0029,
+          "P95": 2.1225,
+          "Min": 1.9296,
+          "Max": 2.1225
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.28364999999999996,
+          "P95": 0.2955,
+          "Min": 0.2783,
+          "Max": 0.2955
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 171792,
+          "P95": 171792,
+          "Min": 171792,
+          "Max": 171792
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.0103,
+          "P95": 2.2494,
+          "Min": 1.955,
+          "Max": 2.2494
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.2797,
+      "P95": 0.5062,
+      "Min": 0.2719,
+      "Max": 0.5062
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 169392,
+      "P95": 169392,
+      "Min": 169392,
+      "Max": 169392
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.98095,
+      "P95": 2.3374,
+      "Min": 1.9216,
+      "Max": 2.3374
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.27935,
+          "P95": 0.3012,
+          "Min": 0.2719,
+          "Max": 0.3012
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 169392,
+          "P95": 169392,
+          "Min": 169392,
+          "Max": 169392
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.0868,
+          "P95": 2.2782,
+          "Min": 1.9284,
+          "Max": 2.2782
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.28315,
+          "P95": 0.5062,
+          "Min": 0.2747,
+          "Max": 0.5062
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 169392,
+          "P95": 169392,
+          "Min": 169392,
+          "Max": 169392
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.9662000000000002,
+          "P95": 2.3374,
+          "Min": 1.9216,
+          "Max": 2.3374
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.27675000000000005,
+      "P95": 0.3605,
+      "Min": 0.2536,
+      "Max": 0.3605
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 135344,
+      "P95": 135344,
+      "Min": 135344,
+      "Max": 135344
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.0552000000000001,
+      "P95": 1.4632,
+      "Min": 0.9632,
+      "Max": 1.4632
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.27495,
+          "P95": 0.3605,
+          "Min": 0.2536,
+          "Max": 0.3605
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 135344,
+          "P95": 135344,
+          "Min": 135344,
+          "Max": 135344
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.0244499999999999,
+          "P95": 1.4632,
+          "Min": 0.9799,
+          "Max": 1.4632
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.28355,
+          "P95": 0.3113,
+          "Min": 0.2537,
+          "Max": 0.3113
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 135344,
+          "P95": 135344,
+          "Min": 135344,
+          "Max": 135344
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.0674000000000001,
+          "P95": 1.141,
+          "Min": 0.9632,
+          "Max": 1.141
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.27149999999999996,
+      "P95": 0.3823,
+      "Min": 0.2545,
+      "Max": 0.3823
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 135344,
+      "P95": 135344,
+      "Min": 135344,
+      "Max": 135344
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 0.9951,
+      "P95": 1.3998,
+      "Min": 0.9631,
+      "Max": 1.3998
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.26849999999999996,
+          "P95": 0.2743,
+          "Min": 0.2545,
+          "Max": 0.2743
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 135344,
+          "P95": 135344,
+          "Min": 135344,
+          "Max": 135344
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 0.9951,
+          "P95": 1.1015,
+          "Min": 0.9631,
+          "Max": 1.1015
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.27435,
+          "P95": 0.3823,
+          "Min": 0.257,
+          "Max": 0.3823
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 135344,
+          "P95": 135344,
+          "Min": 135344,
+          "Max": 135344
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.01845,
+          "P95": 1.3998,
+          "Min": 0.9645,
+          "Max": 1.3998
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 100,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.21635,
+      "P95": 0.2276,
+      "Min": 0.2119,
+      "Max": 0.2276
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 127168,
+      "P95": 127168,
+      "Min": 127168,
+      "Max": 127168
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.068,
+      "P95": 1.5327,
+      "Min": 1.0103,
+      "Max": 1.5327
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.2217,
+          "P95": 0.2276,
+          "Min": 0.2154,
+          "Max": 0.2276
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 127168,
+          "P95": 127168,
+          "Min": 127168,
+          "Max": 127168
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.0499999999999998,
+          "P95": 1.3811,
+          "Min": 1.0114,
+          "Max": 1.3811
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.21455000000000002,
+          "P95": 0.217,
+          "Min": 0.2119,
+          "Max": 0.217
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 127168,
+          "P95": 127168,
+          "Min": 127168,
+          "Max": 127168
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.1035,
+          "P95": 1.5327,
+          "Min": 1.0103,
+          "Max": 1.5327
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 100,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 0.21425,
+      "P95": 0.3227,
+      "Min": 0.2089,
+      "Max": 0.3227
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 127168,
+      "P95": 127168,
+      "Min": 127168,
+      "Max": 127168
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.04455,
+      "P95": 1.5763,
+      "Min": 0.9983,
+      "Max": 1.5763
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.21755000000000002,
+          "P95": 0.3227,
+          "Min": 0.2125,
+          "Max": 0.3227
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 127168,
+          "P95": 127168,
+          "Min": 127168,
+          "Max": 127168
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.0642,
+          "P95": 1.5763,
+          "Min": 1.006,
+          "Max": 1.5763
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 0.21265,
+          "P95": 0.2675,
+          "Min": 0.2089,
+          "Max": 0.2675
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 127168,
+          "P95": 127168,
+          "Min": 127168,
+          "Max": 127168
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.0297,
+          "P95": 1.0893,
+          "Min": 0.9983,
+          "Max": 1.0893
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.1267,
+      "P95": 12.1424,
+      "Min": 8.4752,
+      "Max": 12.1424
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 1603104,
+      "P95": 1603104,
+      "Min": 1603104,
+      "Max": 1603104
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.3003,
+      "P95": 2.1273,
+      "Min": 1.2586,
+      "Max": 2.1273
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.3848,
+          "P95": 12.1424,
+          "Min": 8.4752,
+          "Max": 12.1424
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1603104,
+          "P95": 1603104,
+          "Min": 1603104,
+          "Max": 1603104
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.49075,
+          "P95": 2.0177,
+          "Min": 1.2586,
+          "Max": 2.0177
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.01595,
+          "P95": 9.4925,
+          "Min": 8.6634,
+          "Max": 9.4925
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1603104,
+          "P95": 1603104,
+          "Min": 1603104,
+          "Max": 1603104
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.29715,
+          "P95": 2.1273,
+          "Min": 1.2612,
+          "Max": 2.1273
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.03185,
+      "P95": 10.0863,
+      "Min": 8.5874,
+      "Max": 10.0863
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 1582256,
+      "P95": 1582816,
+      "Min": 1582256,
+      "Max": 1582816
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.32215,
+      "P95": 1.7232,
+      "Min": 1.2549,
+      "Max": 1.7232
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.35445,
+          "P95": 10.0863,
+          "Min": 8.5874,
+          "Max": 10.0863
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1582256,
+          "P95": 1582816,
+          "Min": 1582256,
+          "Max": 1582816
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.3331,
+          "P95": 1.7232,
+          "Min": 1.2897,
+          "Max": 1.7232
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.03185,
+          "P95": 9.4698,
+          "Min": 8.6757,
+          "Max": 9.4698
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1582256,
+          "P95": 1582256,
+          "Min": 1582256,
+          "Max": 1582256
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.3105,
+          "P95": 1.3962,
+          "Min": 1.2549,
+          "Max": 1.3962
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.237200000000001,
+      "P95": 11.3793,
+      "Min": 8.5008,
+      "Max": 11.3793
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 1637376,
+      "P95": 1637376,
+      "Min": 1636816,
+      "Max": 1637376
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.34365,
+      "P95": 1.6329,
+      "Min": 1.2766,
+      "Max": 1.6329
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.558,
+          "P95": 11.3793,
+          "Min": 8.5008,
+          "Max": 11.3793
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1637376,
+          "P95": 1637376,
+          "Min": 1636816,
+          "Max": 1637376
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.3144,
+          "P95": 1.3498,
+          "Min": 1.2766,
+          "Max": 1.3498
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.2135,
+          "P95": 9.7663,
+          "Min": 8.7302,
+          "Max": 9.7663
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1637376,
+          "P95": 1637376,
+          "Min": 1637376,
+          "Max": 1637376
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.49195,
+          "P95": 1.6329,
+          "Min": 1.2822,
+          "Max": 1.6329
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 8.93695,
+      "P95": 9.925,
+      "Min": 8.2901,
+      "Max": 9.925
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 1616976,
+      "P95": 1616976,
+      "Min": 1616416,
+      "Max": 1616976
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.3000500000000001,
+      "P95": 1.5456,
+      "Min": 1.2717,
+      "Max": 1.5456
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.0958,
+          "P95": 9.925,
+          "Min": 8.4377,
+          "Max": 9.925
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1616976,
+          "P95": 1616976,
+          "Min": 1616416,
+          "Max": 1616976
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.30975,
+          "P95": 1.5456,
+          "Min": 1.2717,
+          "Max": 1.5456
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 8.842849999999999,
+          "P95": 9.5053,
+          "Min": 8.2901,
+          "Max": 9.5053
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1616976,
+          "P95": 1616976,
+          "Min": 1616976,
+          "Max": 1616976
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2876,
+          "P95": 1.3383,
+          "Min": 1.2734,
+          "Max": 1.3383
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.7715,
+      "P95": 12.8116,
+      "Min": 9.4599,
+      "Max": 12.8116
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 2605800,
+      "P95": 2605800,
+      "Min": 2605240,
+      "Max": 2605800
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.2938999999999998,
+      "P95": 1.8307,
+      "Min": 1.2529,
+      "Max": 1.8307
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.7312,
+          "P95": 12.8116,
+          "Min": 9.4599,
+          "Max": 12.8116
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2605800,
+          "P95": 2605800,
+          "Min": 2605240,
+          "Max": 2605800
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.38475,
+          "P95": 1.8307,
+          "Min": 1.2866,
+          "Max": 1.8307
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.80625,
+          "P95": 12.1823,
+          "Min": 9.4879,
+          "Max": 12.1823
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2605520,
+          "P95": 2605800,
+          "Min": 2605240,
+          "Max": 2605800
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.26875,
+          "P95": 1.3012,
+          "Min": 1.2529,
+          "Max": 1.3012
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.8935,
+      "P95": 11.1251,
+      "Min": 9.3082,
+      "Max": 11.1251
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 2585400,
+      "P95": 2585400,
+      "Min": 2584840,
+      "Max": 2585400
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.27095,
+      "P95": 1.6014,
+      "Min": 1.2478,
+      "Max": 1.6014
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 10.1345,
+          "P95": 11.1251,
+          "Min": 9.5728,
+          "Max": 11.1251
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2585400,
+          "P95": 2585400,
+          "Min": 2584840,
+          "Max": 2585400
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2814999999999999,
+          "P95": 1.5002,
+          "Min": 1.2478,
+          "Max": 1.5002
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.4901,
+          "P95": 11.0481,
+          "Min": 9.3082,
+          "Max": 11.0481
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2585400,
+          "P95": 2585400,
+          "Min": 2584840,
+          "Max": 2585400
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2544499999999998,
+          "P95": 1.6014,
+          "Min": 1.2514,
+          "Max": 1.6014
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.70215,
+      "P95": 16.0158,
+      "Min": 9.4181,
+      "Max": 16.0158
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 2451984,
+      "P95": 2451984,
+      "Min": 2451424,
+      "Max": 2451984
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.2494,
+      "P95": 1.4404,
+      "Min": 1.2038,
+      "Max": 1.4404
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.59035,
+          "P95": 16.0158,
+          "Min": 9.4596,
+          "Max": 16.0158
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2451984,
+          "P95": 2451984,
+          "Min": 2451424,
+          "Max": 2451984
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.27095,
+          "P95": 1.4404,
+          "Min": 1.2038,
+          "Max": 1.4404
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.7299,
+          "P95": 9.9986,
+          "Min": 9.4181,
+          "Max": 9.9986
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2451984,
+          "P95": 2451984,
+          "Min": 2451984,
+          "Max": 2451984
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.23125,
+          "P95": 1.2899,
+          "Min": 1.2039,
+          "Max": 1.2899
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.92265,
+      "P95": 12.0609,
+      "Min": 9.237,
+      "Max": 12.0609
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 2411184,
+      "P95": 2411184,
+      "Min": 2410624,
+      "Max": 2411184
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.2384,
+      "P95": 2.1726,
+      "Min": 1.2002,
+      "Max": 2.1726
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.6649,
+          "P95": 12.0609,
+          "Min": 9.237,
+          "Max": 12.0609
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2410904,
+          "P95": 2411184,
+          "Min": 2410624,
+          "Max": 2411184
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2224,
+          "P95": 2.1726,
+          "Min": 1.2095,
+          "Max": 2.1726
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 10.30985,
+          "P95": 11.5129,
+          "Min": 9.4774,
+          "Max": 11.5129
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2411184,
+          "P95": 2411184,
+          "Min": 2410624,
+          "Max": 2411184
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2699500000000001,
+          "P95": 1.4218,
+          "Min": 1.2002,
+          "Max": 1.4218
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.959900000000001,
+      "P95": 13.8988,
+      "Min": 9.3422,
+      "Max": 13.8988
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 2469352,
+      "P95": 2469352,
+      "Min": 2468792,
+      "Max": 2469352
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.26465,
+      "P95": 1.4507,
+      "Min": 1.2405,
+      "Max": 1.4507
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.85225,
+          "P95": 13.8988,
+          "Min": 9.3422,
+          "Max": 13.8988
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2469352,
+          "P95": 2469352,
+          "Min": 2468792,
+          "Max": 2469352
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2782499999999999,
+          "P95": 1.4507,
+          "Min": 1.2413,
+          "Max": 1.4507
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 10.1064,
+          "P95": 10.5514,
+          "Min": 9.5772,
+          "Max": 10.5514
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2469352,
+          "P95": 2469352,
+          "Min": 2469352,
+          "Max": 2469352
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2527,
+          "P95": 1.4239,
+          "Min": 1.2405,
+          "Max": 1.4239
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 9.74395,
+      "P95": 10.6936,
+      "Min": 9.3884,
+      "Max": 10.6936
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 2428552,
+      "P95": 2428552,
+      "Min": 2427992,
+      "Max": 2428552
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 1.2482,
+      "P95": 1.3858,
+      "Min": 1.2277,
+      "Max": 1.3858
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.67025,
+          "P95": 10.0925,
+          "Min": 9.3884,
+          "Max": 10.0925
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2428552,
+          "P95": 2428552,
+          "Min": 2427992,
+          "Max": 2428552
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.2532,
+          "P95": 1.3035,
+          "Min": 1.2289,
+          "Max": 1.3035
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.804400000000001,
+          "P95": 10.6936,
+          "Min": 9.4036,
+          "Max": 10.6936
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 2428552,
+          "P95": 2428552,
+          "Min": 2427992,
+          "Max": 2428552
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 1.24615,
+          "P95": 1.3858,
+          "Min": 1.2277,
+          "Max": 1.3858
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 1.24505,
+      "P95": 1.4491,
+      "Min": 1.1982,
+      "Max": 1.4491
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 1275040,
+      "P95": 1275040,
+      "Min": 1275040,
+      "Max": 1275040
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 3.1213,
+      "P95": 3.764,
+      "Min": 3.0768,
+      "Max": 3.764
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.26305,
+          "P95": 1.4491,
+          "Min": 1.1982,
+          "Max": 1.4491
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1275040,
+          "P95": 1275040,
+          "Min": 1275040,
+          "Max": 1275040
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 3.127,
+          "P95": 3.764,
+          "Min": 3.0768,
+          "Max": 3.764
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.24185,
+          "P95": 1.2615,
+          "Min": 1.2233,
+          "Max": 1.2615
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1275040,
+          "P95": 1275040,
+          "Min": 1275040,
+          "Max": 1275040
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 3.1213,
+          "P95": 3.3586,
+          "Min": 3.1012,
+          "Max": 3.3586
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 1.1819000000000002,
+      "P95": 1.5167,
+      "Min": 1.1435,
+      "Max": 1.5167
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 1254640,
+      "P95": 1254640,
+      "Min": 1254640,
+      "Max": 1254640
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 3.184,
+      "P95": 3.4673,
+      "Min": 3.1002,
+      "Max": 3.4673
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.1844000000000001,
+          "P95": 1.5167,
+          "Min": 1.1761,
+          "Max": 1.5167
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1254640,
+          "P95": 1254640,
+          "Min": 1254640,
+          "Max": 1254640
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 3.24395,
+          "P95": 3.3702,
+          "Min": 3.1067,
+          "Max": 3.3702
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.1774499999999999,
+          "P95": 1.2334,
+          "Min": 1.1435,
+          "Max": 1.2334
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 1254640,
+          "P95": 1254640,
+          "Min": 1254640,
+          "Max": 1254640
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 3.184,
+          "P95": 3.4673,
+          "Min": 3.1002,
+          "Max": 3.4673
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 1.1695,
+      "P95": 1.6382,
+      "Min": 1.1245,
+      "Max": 1.6382
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 842064,
+      "P95": 842064,
+      "Min": 842064,
+      "Max": 842064
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 2.2468,
+      "P95": 4.1829,
+      "Min": 2.1645,
+      "Max": 4.1829
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.19355,
+          "P95": 1.2594,
+          "Min": 1.1599,
+          "Max": 1.2594
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 842064,
+          "P95": 842064,
+          "Min": 842064,
+          "Max": 842064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.2468,
+          "P95": 2.4446,
+          "Min": 2.1948,
+          "Max": 2.4446
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.1480000000000001,
+          "P95": 1.6382,
+          "Min": 1.1245,
+          "Max": 1.6382
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 842064,
+          "P95": 842064,
+          "Min": 842064,
+          "Max": 842064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.2808,
+          "P95": 4.1829,
+          "Min": 2.1645,
+          "Max": 4.1829
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 1.1518000000000002,
+      "P95": 1.4939,
+      "Min": 1.1262,
+      "Max": 1.4939
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 842064,
+      "P95": 842064,
+      "Min": 842064,
+      "Max": 842064
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 2.2405,
+      "P95": 2.767,
+      "Min": 2.1539,
+      "Max": 2.767
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.17605,
+          "P95": 1.2138,
+          "Min": 1.1262,
+          "Max": 1.2138
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 842064,
+          "P95": 842064,
+          "Min": 842064,
+          "Max": 842064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.25345,
+          "P95": 2.5672,
+          "Min": 2.1596,
+          "Max": 2.5672
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.14955,
+          "P95": 1.4939,
+          "Min": 1.1364,
+          "Max": 1.4939
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 842064,
+          "P95": 842064,
+          "Min": 842064,
+          "Max": 842064
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.2114000000000003,
+          "P95": 2.767,
+          "Min": 2.1539,
+          "Max": 2.767
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 1000,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 1.0241,
+      "P95": 1.3067,
+      "Min": 0.9858,
+      "Max": 1.3067
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 946416,
+      "P95": 946416,
+      "Min": 946416,
+      "Max": 946416
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 2.3095999999999997,
+      "P95": 2.819,
+      "Min": 2.2219,
+      "Max": 2.819
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.01635,
+          "P95": 1.0465,
+          "Min": 1.0038,
+          "Max": 1.0465
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 946416,
+          "P95": 946416,
+          "Min": 946416,
+          "Max": 946416
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.3095999999999997,
+          "P95": 2.356,
+          "Min": 2.2276,
+          "Max": 2.356
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.0590000000000002,
+          "P95": 1.3067,
+          "Min": 0.9858,
+          "Max": 1.3067
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 946416,
+          "P95": 946416,
+          "Min": 946416,
+          "Max": 946416
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.32375,
+          "P95": 2.819,
+          "Min": 2.2219,
+          "Max": 2.819
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 1000,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 1.0286499999999998,
+      "P95": 1.1333,
+      "Min": 0.9925,
+      "Max": 1.1333
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 946416,
+      "P95": 946416,
+      "Min": 946416,
+      "Max": 946416
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 2.32795,
+      "P95": 3.5195,
+      "Min": 2.2068,
+      "Max": 3.5195
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.0286499999999998,
+          "P95": 1.0522,
+          "Min": 1.0001,
+          "Max": 1.0522
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 946416,
+          "P95": 946416,
+          "Min": 946416,
+          "Max": 946416
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.36155,
+          "P95": 3.5195,
+          "Min": 2.248,
+          "Max": 3.5195
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 1.02285,
+          "P95": 1.1333,
+          "Min": 0.9925,
+          "Max": 1.1333
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 946416,
+          "P95": 946416,
+          "Min": 946416,
+          "Max": 946416
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 2.23255,
+          "P95": 3.0147,
+          "Min": 2.2068,
+          "Max": 3.0147
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 36.7584,
+      "P95": 46.9058,
+      "Min": 35.958,
+      "Max": 46.9058
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 11377352,
+      "P95": 11377352,
+      "Min": 11377352,
+      "Max": 11377352
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.3466,
+      "P95": 14.1781,
+      "Min": 11.8868,
+      "Max": 14.1781
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 36.6176,
+          "P95": 46.9058,
+          "Min": 35.958,
+          "Max": 46.9058
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11377352,
+          "P95": 11377352,
+          "Min": 11377352,
+          "Max": 11377352
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.3466,
+          "P95": 14.1781,
+          "Min": 11.8868,
+          "Max": 14.1781
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 37.0328,
+          "P95": 38.5625,
+          "Min": 36.4207,
+          "Max": 38.5625
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11377352,
+          "P95": 11377352,
+          "Min": 11377352,
+          "Max": 11377352
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.3322,
+          "P95": 13.0061,
+          "Min": 12.0612,
+          "Max": 13.0061
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "left",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 37.097449999999995,
+      "P95": 40.2783,
+      "Min": 34.7493,
+      "Max": 40.2783
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 11176504,
+      "P95": 11176504,
+      "Min": 11176504,
+      "Max": 11176504
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.54685,
+      "P95": 15.4923,
+      "Min": 11.9935,
+      "Max": 15.4923
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 38.0701,
+          "P95": 40.2783,
+          "Min": 34.7493,
+          "Max": 40.2783
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11176504,
+          "P95": 11176504,
+          "Min": 11176504,
+          "Max": 11176504
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.60505,
+          "P95": 15.4923,
+          "Min": 11.9935,
+          "Max": 15.4923
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 37.097449999999995,
+          "P95": 38.4469,
+          "Min": 35.7162,
+          "Max": 38.4469
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11176504,
+          "P95": 11176504,
+          "Min": 11176504,
+          "Max": 11176504
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.4728,
+          "P95": 14.0492,
+          "Min": 12.1316,
+          "Max": 14.0492
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 37.8755,
+      "P95": 41.8359,
+      "Min": 35.8256,
+      "Max": 41.8359
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 11855336,
+      "P95": 11855336,
+      "Min": 11855336,
+      "Max": 11855336
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.258849999999999,
+      "P95": 13.9332,
+      "Min": 11.8871,
+      "Max": 13.9332
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 38.45375,
+          "P95": 39.9882,
+          "Min": 35.8256,
+          "Max": 39.9882
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11855336,
+          "P95": 11855336,
+          "Min": 11855336,
+          "Max": 11855336
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.26215,
+          "P95": 13.9332,
+          "Min": 12.0435,
+          "Max": 13.9332
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 37.792,
+          "P95": 41.8359,
+          "Min": 37.1709,
+          "Max": 41.8359
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11855336,
+          "P95": 11855336,
+          "Min": 11855336,
+          "Max": 11855336
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.2531,
+          "P95": 12.9379,
+          "Min": 11.8871,
+          "Max": 12.9379
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "shift-right",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 38.8063,
+      "P95": 43.621,
+      "Min": 36.2757,
+      "Max": 43.621
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 11654936,
+      "P95": 11654936,
+      "Min": 11654936,
+      "Max": 11654936
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.68285,
+      "P95": 15.3365,
+      "Min": 12.001,
+      "Max": 15.3365
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 40.6011,
+          "P95": 43.621,
+          "Min": 36.9007,
+          "Max": 43.621
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11654936,
+          "P95": 11654936,
+          "Min": 11654936,
+          "Max": 11654936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.97645,
+          "P95": 15.3365,
+          "Min": 12.1085,
+          "Max": 15.3365
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 37.96185,
+          "P95": 41.2555,
+          "Min": 36.2757,
+          "Max": 41.2555
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 11654936,
+          "P95": 11654936,
+          "Min": 11654936,
+          "Max": 11654936
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.4207,
+          "P95": 13.4009,
+          "Min": 12.001,
+          "Max": 13.4009
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 46.893299999999996,
+      "P95": 59.9424,
+      "Min": 45.1202,
+      "Max": 59.9424
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 22555720,
+      "P95": 22555720,
+      "Min": 22555720,
+      "Max": 22555720
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.57915,
+      "P95": 16.3769,
+      "Min": 12.1261,
+      "Max": 16.3769
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 47.2093,
+          "P95": 59.9424,
+          "Min": 45.1202,
+          "Max": 59.9424
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 22555720,
+          "P95": 22555720,
+          "Min": 22555720,
+          "Max": 22555720
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.57915,
+          "P95": 16.3769,
+          "Min": 12.1261,
+          "Max": 16.3769
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 46.453050000000005,
+          "P95": 48.498,
+          "Min": 45.5586,
+          "Max": 48.498
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 22555720,
+          "P95": 22555720,
+          "Min": 22555720,
+          "Max": 22555720
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.49585,
+          "P95": 15.6847,
+          "Min": 12.1757,
+          "Max": 15.6847
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "insert",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 46.11495,
+      "P95": 52.7886,
+      "Min": 44.6657,
+      "Max": 52.7886
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 22355320,
+      "P95": 22355320,
+      "Min": 22355320,
+      "Max": 22355320
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.2632,
+      "P95": 14.6968,
+      "Min": 11.89,
+      "Max": 14.6968
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 45.635450000000006,
+          "P95": 52.7886,
+          "Min": 44.8415,
+          "Max": 52.7886
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 22355320,
+          "P95": 22355320,
+          "Min": 22355320,
+          "Max": 22355320
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.165,
+          "P95": 14.6968,
+          "Min": 12.1237,
+          "Max": 14.6968
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 46.47775,
+          "P95": 46.8604,
+          "Min": 44.6657,
+          "Max": 46.8604
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 22355320,
+          "P95": 22355320,
+          "Min": 22355320,
+          "Max": 22355320
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.3821,
+          "P95": 13.0404,
+          "Min": 11.89,
+          "Max": 13.0404
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 49.5492,
+      "P95": 63.5545,
+      "Min": 47.8864,
+      "Max": 63.5545
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 21833480,
+      "P95": 21833480,
+      "Min": 21833480,
+      "Max": 21833480
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.2203,
+      "P95": 16.8934,
+      "Min": 11.8794,
+      "Max": 16.8934
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 49.6435,
+          "P95": 63.5545,
+          "Min": 48.6179,
+          "Max": 63.5545
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21833480,
+          "P95": 21833480,
+          "Min": 21833480,
+          "Max": 21833480
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.6709,
+          "P95": 16.8934,
+          "Min": 12.0309,
+          "Max": 16.8934
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 49.4908,
+          "P95": 52.3894,
+          "Min": 47.8864,
+          "Max": 52.3894
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21833480,
+          "P95": 21833480,
+          "Min": 21833480,
+          "Max": 21833480
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.131499999999999,
+          "P95": 13.3745,
+          "Min": 11.8794,
+          "Max": 13.3745
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "delete",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 47.6287,
+      "P95": 49.6175,
+      "Min": 46.9277,
+      "Max": 49.6175
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 21432680,
+      "P95": 21432680,
+      "Min": 21432680,
+      "Max": 21432680
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.2212,
+      "P95": 14.2195,
+      "Min": 11.8824,
+      "Max": 14.2195
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 48.030550000000005,
+          "P95": 49.5879,
+          "Min": 47.1979,
+          "Max": 49.5879
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21432680,
+          "P95": 21432680,
+          "Min": 21432680,
+          "Max": 21432680
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.2212,
+          "P95": 14.2195,
+          "Min": 11.8824,
+          "Max": 14.2195
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 47.55685,
+          "P95": 49.6175,
+          "Min": 46.9277,
+          "Max": 49.6175
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21432680,
+          "P95": 21432680,
+          "Min": 21432680,
+          "Max": 21432680
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.1911,
+          "P95": 13.6756,
+          "Min": 11.9433,
+          "Max": 13.6756
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 48.7552,
+      "P95": 54.9686,
+      "Min": 47.9001,
+      "Max": 54.9686
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 21479928,
+      "P95": 21479928,
+      "Min": 21479928,
+      "Max": 21479928
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.42065,
+      "P95": 13.5476,
+      "Min": 11.9242,
+      "Max": 13.5476
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 51.22239999999999,
+          "P95": 54.9686,
+          "Min": 47.9001,
+          "Max": 54.9686
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21479928,
+          "P95": 21479928,
+          "Min": 21479928,
+          "Max": 21479928
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.3448,
+          "P95": 13.5476,
+          "Min": 12.1225,
+          "Max": 13.5476
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 48.6331,
+          "P95": 49.7851,
+          "Min": 47.985,
+          "Max": 49.7851
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21479928,
+          "P95": 21479928,
+          "Min": 21479928,
+          "Max": 21479928
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.4458,
+          "P95": 12.7196,
+          "Min": 11.9242,
+          "Max": 12.7196
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "backspace",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 47.48505,
+      "P95": 53.7847,
+      "Min": 46.7169,
+      "Max": 53.7847
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 21079128,
+      "P95": 21079128,
+      "Min": 21079128,
+      "Max": 21079128
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 12.2164,
+      "P95": 14.0782,
+      "Min": 11.9628,
+      "Max": 14.0782
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 50.0079,
+          "P95": 53.7847,
+          "Min": 46.7169,
+          "Max": 53.7847
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21079128,
+          "P95": 21079128,
+          "Min": 21079128,
+          "Max": 21079128
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.21045,
+          "P95": 14.0782,
+          "Min": 12.0713,
+          "Max": 14.0782
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 47.19025,
+          "P95": 47.9576,
+          "Min": 46.726,
+          "Max": 47.9576
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 21079128,
+          "P95": 21079128,
+          "Min": 21079128,
+          "Max": 21079128
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 12.24095,
+          "P95": 13.212,
+          "Min": 11.9628,
+          "Max": 13.212
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 12.628,
+      "P95": 15.8716,
+      "Min": 11.8828,
+      "Max": 15.8716
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 13587896,
+      "P95": 13587896,
+      "Min": 13587896,
+      "Max": 13587896
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 18.10765,
+      "P95": 24.4454,
+      "Min": 16.8299,
+      "Max": 24.4454
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 12.5523,
+          "P95": 15.8716,
+          "Min": 11.8828,
+          "Max": 15.8716
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 13587896,
+          "P95": 13587896,
+          "Min": 13587896,
+          "Max": 13587896
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 17.984,
+          "P95": 24.4454,
+          "Min": 17.1233,
+          "Max": 24.4454
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 12.73415,
+          "P95": 14.0754,
+          "Min": 12.2006,
+          "Max": 14.0754
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 13587896,
+          "P95": 13587896,
+          "Min": 13587896,
+          "Max": 13587896
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 18.25425,
+          "P95": 19.5793,
+          "Min": 16.8299,
+          "Max": 19.5793
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "paste-lines",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 11.4159,
+      "P95": 12.6829,
+      "Min": 11.0458,
+      "Max": 12.6829
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 13387496,
+      "P95": 13387496,
+      "Min": 13387496,
+      "Max": 13387496
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 17.7434,
+      "P95": 19.9623,
+      "Min": 17.0624,
+      "Max": 19.9623
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 11.61795,
+          "P95": 12.6829,
+          "Min": 11.0458,
+          "Max": 12.6829
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 13387496,
+          "P95": 13387496,
+          "Min": 13387496,
+          "Max": 13387496
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 17.462,
+          "P95": 18.8076,
+          "Min": 17.0624,
+          "Max": 18.8076
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 11.30245,
+          "P95": 11.8106,
+          "Min": 11.1592,
+          "Max": 11.8106
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 13387496,
+          "P95": 13387496,
+          "Min": 13387496,
+          "Max": 13387496
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 18.070500000000003,
+          "P95": 19.9623,
+          "Min": 17.094,
+          "Max": 19.9623
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 11.64995,
+      "P95": 12.0422,
+      "Min": 11.4936,
+      "Max": 12.0422
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 9237464,
+      "P95": 9237464,
+      "Min": 9237464,
+      "Max": 9237464
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 16.46985,
+      "P95": 17.2495,
+      "Min": 16.0649,
+      "Max": 17.2495
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 11.7514,
+          "P95": 11.9466,
+          "Min": 11.4936,
+          "Max": 11.9466
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 9237464,
+          "P95": 9237464,
+          "Min": 9237464,
+          "Max": 9237464
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.519199999999998,
+          "P95": 17.2495,
+          "Min": 16.0649,
+          "Max": 17.2495
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 11.6344,
+          "P95": 12.0422,
+          "Min": 11.5116,
+          "Max": 12.0422
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 9237464,
+          "P95": 9237464,
+          "Min": 9237464,
+          "Max": 9237464
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.46985,
+          "P95": 16.6111,
+          "Min": 16.0941,
+          "Max": 16.6111
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "undo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 11.785499999999999,
+      "P95": 14.0998,
+      "Min": 11.4266,
+      "Max": 14.0998
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 9237464,
+      "P95": 9237464,
+      "Min": 9237464,
+      "Max": 9237464
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 16.4215,
+      "P95": 24.9651,
+      "Min": 15.806,
+      "Max": 24.9651
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 12.00895,
+          "P95": 14.0998,
+          "Min": 11.4266,
+          "Max": 14.0998
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 9237464,
+          "P95": 9237464,
+          "Min": 9237464,
+          "Max": 9237464
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.42975,
+          "P95": 24.9651,
+          "Min": 15.806,
+          "Max": 24.9651
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 11.77825,
+          "P95": 11.9709,
+          "Min": 11.5667,
+          "Max": 11.9709
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 9237464,
+          "P95": 9237464,
+          "Min": 9237464,
+          "Max": 9237464
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.4215,
+          "P95": 16.8865,
+          "Min": 16.0686,
+          "Max": 16.8865
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "baseline",
+    "K": 10000,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 10.1903,
+      "P95": 12.8033,
+      "Min": 9.6927,
+      "Max": 12.8033
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 10187824,
+      "P95": 10187824,
+      "Min": 10187824,
+      "Max": 10187824
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 16.546349999999997,
+      "P95": 21.0162,
+      "Min": 15.8703,
+      "Max": 21.0162
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 10.2713,
+          "P95": 12.8033,
+          "Min": 9.6927,
+          "Max": 12.8033
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 10187824,
+          "P95": 10187824,
+          "Min": 10187824,
+          "Max": 10187824
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.705599999999997,
+          "P95": 21.0162,
+          "Min": 15.9026,
+          "Max": 21.0162
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 10.11295,
+          "P95": 10.8909,
+          "Min": 10.0055,
+          "Max": 10.8909
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 10187824,
+          "P95": 10187824,
+          "Min": 10187824,
+          "Max": 10187824
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.42935,
+          "P95": 17.5781,
+          "Min": 15.8703,
+          "Max": 17.5781
+        }
+      }
+    ]
+  },
+  {
+    "Variant": "candidate",
+    "K": 10000,
+    "Command": "redo",
+    "InputCallMs": {
+      "N": 12,
+      "Median": 10.073799999999999,
+      "P95": 11.6987,
+      "Min": 9.766,
+      "Max": 11.6987
+    },
+    "ManagedBytes": {
+      "N": 12,
+      "Median": 10187824,
+      "P95": 10187824,
+      "Min": 10187824,
+      "Max": 10187824
+    },
+    "HeadlessUpdateRenderMs": {
+      "N": 12,
+      "Median": 16.36465,
+      "P95": 17.1978,
+      "Min": 15.8575,
+      "Max": 17.1978
+    },
+    "Series": [
+      {
+        "Series": 1,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 10.151299999999999,
+          "P95": 11.6987,
+          "Min": 9.9951,
+          "Max": 11.6987
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 10187824,
+          "P95": 10187824,
+          "Min": 10187824,
+          "Max": 10187824
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.37445,
+          "P95": 17.1847,
+          "Min": 15.8575,
+          "Max": 17.1847
+        }
+      },
+      {
+        "Series": 2,
+        "InputCallMs": {
+          "N": 6,
+          "Median": 9.996099999999998,
+          "P95": 10.342,
+          "Min": 9.766,
+          "Max": 10.342
+        },
+        "ManagedBytes": {
+          "N": 6,
+          "Median": 10187824,
+          "P95": 10187824,
+          "Min": 10187824,
+          "Max": 10187824
+        },
+        "HeadlessUpdateRenderMs": {
+          "N": 6,
+          "Median": 16.26905,
+          "P95": 17.1978,
+          "Min": 15.9881,
+          "Max": 17.1978
+        }
+      }
+    ]
+  }
+]

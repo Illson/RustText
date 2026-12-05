@@ -1,0 +1,25 @@
+{
+  "supported": true,
+  "platform": "Windows-10-10.0.22621-SP0",
+  "python": "3.10.1",
+  "currentDisplayMode": {
+    "width": 2560,
+    "height": 1440,
+    "bitsPerPixel": 32,
+    "frequencyHz": 144,
+    "flags": 0,
+    "physicalPresentationProved": false
+  },
+  "windowStation": "WinSta0",
+  "threadDesktop": "CodexSandboxDesktop-09560e40bd415bd27e8c91f6712b5386",
+  "inputDesktopName": "Default",
+  "openInputDesktopError": 0,
+  "createDesktopAccessMask": "0xc3",
+  "createDesktopSucceeded": true,
+  "createDesktopError": 0,
+  "createDesktopErrorMessage": null,
+  "createdDesktopClosed": true,
+  "appLaunched": false,
+  "inputDesktopSwitched": false,
+  "gpuPresentationTested": false
+}

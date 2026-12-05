@@ -1,0 +1,92 @@
+{
+  "series": [
+    {
+      "status": "complete",
+      "baseSha": "99cf1ddbdbfa47b7f17abed308733ca0f5de5c44",
+      "probeCommit": "e39274ec0e25bf6fcdc7ae574a12d7a8833bd0a7",
+      "instructionSet": "native",
+      "sdk": "11.0.100",
+      "os": "Microsoft Windows 10.0.22621",
+      "processor": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "logicalProcessors": 16,
+      "sources": [
+        {
+          "path": "tools/Performance/Ideas/Ideas.csproj",
+          "sha256": "21E2F28B1EFFE1BB58A1501FE567165CEF6D71690E5A73066E3E30434F937D21"
+        },
+        {
+          "path": "tools/Performance/Ideas/Program.cs",
+          "sha256": "5C72D0A91219D53CBC94F47DF01BB82A89310BAEF4D4D7721EBCA0C1F1DA5683"
+        },
+        {
+          "path": "tools/Performance/Ideas/Platform.cs",
+          "sha256": "4C398CF8DE67D14603EE2883FAF72E9D09EFA956159EBABEE50791A850107A03"
+        },
+        {
+          "path": "tools/Performance/Ideas/Run.ps1",
+          "sha256": "A557EDE399C77A502FA31855190FA18CFEA578028D9EA697897669E50BD1B745"
+        }
+      ],
+      "executableSha256": "8CED01DA56DE39814538A1B45807D58B1C618E29B788714F144AC0E1F16452A6",
+      "executableBytes": 52187648,
+      "coreExit": 0,
+      "headlessExit": null,
+      "cleanupComplete": true
+    },
+    {
+      "status": "complete",
+      "baseSha": "99cf1ddbdbfa47b7f17abed308733ca0f5de5c44",
+      "probeCommit": "e39274ec0e25bf6fcdc7ae574a12d7a8833bd0a7",
+      "instructionSet": "native",
+      "sdk": "11.0.100",
+      "os": "Microsoft Windows 10.0.22621",
+      "processor": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "logicalProcessors": 16,
+      "sources": [
+        {
+          "path": "tools/Performance/Ideas/Ideas.csproj",
+          "sha256": "21E2F28B1EFFE1BB58A1501FE567165CEF6D71690E5A73066E3E30434F937D21"
+        },
+        {
+          "path": "tools/Performance/Ideas/Program.cs",
+          "sha256": "5C72D0A91219D53CBC94F47DF01BB82A89310BAEF4D4D7721EBCA0C1F1DA5683"
+        },
+        {
+          "path": "tools/Performance/Ideas/Platform.cs",
+          "sha256": "4C398CF8DE67D14603EE2883FAF72E9D09EFA956159EBABEE50791A850107A03"
+        },
+        {
+          "path": "tools/Performance/Ideas/Run.ps1",
+          "sha256": "A557EDE399C77A502FA31855190FA18CFEA578028D9EA697897669E50BD1B745"
+        }
+      ],
+      "executableSha256": "8CED01DA56DE39814538A1B45807D58B1C618E29B788714F144AC0E1F16452A6",
+      "executableBytes": 52187648,
+      "coreExit": 0,
+      "headlessExit": null,
+      "cleanupComplete": true
+    }
+  ],
+  "scannerFixtures": [
+    {
+      "name": "dense-crlf",
+      "bytes": 4194304,
+      "sha256": "5A4F13BDE76EB74B52D9EAC048952A97BFBD662152BD32F40B5E37D45E169B85"
+    },
+    {
+      "name": "sparse",
+      "bytes": 4194304,
+      "sha256": "BF0A714B2160BA4C9B93A3997CE63B287793C3005F3DA220340134A7AA79CFB9"
+    },
+    {
+      "name": "none",
+      "bytes": 4194304,
+      "sha256": "299285FC41A44CDB038B9FDAF494C76CA9D0C866672B2B266C1A0C17DDA60A05"
+    },
+    {
+      "name": "mixed",
+      "bytes": 4194304,
+      "sha256": "A7C664A197F33DDE9BEB3422EA04FB4CCE27286D5448C7F075B909AC6BFCC8CD"
+    }
+  ]
+}

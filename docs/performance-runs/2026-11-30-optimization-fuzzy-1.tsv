@@ -1,0 +1,135 @@
+runtime	.NET 11.0.0	X64	Avx2=False	DynamicCode=False
+sample	scenario	variant	pair	order	iterations	ms_per_op	allocated_bytes_per_op	checksum
+fuzzy-greedy-rank	bXdk	0	1	410
+fuzzy-greedy-rank	bXdk	1	2	409
+fuzzy-greedy-rank	bXdk	2	0	351
+fuzzy-greedy-rank	bXdk	3	3	351
+fuzzy-greedy-rank	bXdk	4	11	337
+fuzzy-rank	bXdk	1	c3JjXG1haW5fd2luZG93X2RvY3MuY3M=	68	4:1,9:1,16:1
+fuzzy-rank	bXdk	2	ZG9jc1xtYWluLXdpbmRvdy1kZXNpZ24ubWQ=	68	5:1,10:1,17:1
+fuzzy-rank	bXdk	0	c3JjXE1haW5XaW5kb3cuRG9jdW1lbnRzLmNz	66	4:1,8:1,15:1
+fuzzy-rank	bXdk	11	YW5vdGhlclxkaXJlY3RvcnlcTWFpbldpbmRvd0RvY3VtZW50LmNz	64	18:1,22:1,28:1
+fuzzy-rank	bXdk	3	c3JjXE1haW5XaW5kb3cuY3M=	62	4:1,8:1,11:1
+fuzzy-greedy-rank	TVdE	0	0	407
+fuzzy-greedy-rank	TVdE	1	11	334
+fuzzy-rank	TVdE	0	c3JjXE1haW5XaW5kb3cuRG9jdW1lbnRzLmNz	66	4:1,8:1,15:1
+fuzzy-rank	TVdE	11	YW5vdGhlclxkaXJlY3RvcnlcTWFpbldpbmRvd0RvY3VtZW50LmNz	64	18:1,22:1,28:1
+fuzzy-greedy-rank	Y2FmZQ==	0	6	456
+fuzzy-greedy-rank	Y2FmZQ==	1	7	456
+fuzzy-rank	Y2FmZQ==	6	c3JjXENhZsOpLmNz	109	4:1,5:1,6:1,7:1
+fuzzy-rank	Y2FmZQ==	7	c3JjXENhZmXMgS5jcw==	109	4:1,5:1,6:1,7:2
+fuzzy-greedy-rank	0LrQuNGA	0	5	416
+fuzzy-rank	0LrQuNGA	5	c3JjXNCa0LjRgNC40LvQu9C40YbQsC5jcw==	84	4:1,5:1,6:1
+fuzzy-greedy-rank	8J+Zgg==	0	8	156
+fuzzy-rank	8J+Zgg==	8	c3JjXPCfmYJub3Rlcy5jcw==	32	4:2
+fuzzy-greedy-rank	ZmFt	0	9	349
+fuzzy-rank	ZmFt	9	c3JjXPCfkajigI3wn5Gp4oCN8J+Rp+KAjfCfkaZmYW1pbHkuY3M=	80	15:1,16:1,17:1
+fuzzy-greedy-rank	c2Nl	0	6	355
+fuzzy-greedy-rank	c2Nl	1	7	355
+fuzzy-greedy-rank	c2Nl	2	8	354
+fuzzy-greedy-rank	c2Nl	3	10	354
+fuzzy-greedy-rank	c2Nl	4	0	342
+fuzzy-rank	c2Nl	10	c3JjXHNuYWtlX2Nhc2VfZXhhbXBsZS5jcw==	69	4:1,10:1,15:1
+fuzzy-rank	c2Nl	6	c3JjXENhZsOpLmNz	66	0:1,4:1,7:1
+fuzzy-rank	c2Nl	7	c3JjXENhZmXMgS5jcw==	66	0:1,4:1,7:2
+fuzzy-rank	c2Nl	8	c3JjXPCfmYJub3Rlcy5jcw==	56	0:1,2:1,9:1
+fuzzy-rank	c2Nl	0	c3JjXE1haW5XaW5kb3cuRG9jdW1lbnRzLmNz	44	0:1,2:1,20:1
+fuzzy-greedy-rank		0	0	0
+fuzzy-greedy-rank		1	1	0
+fuzzy-greedy-rank		2	2	0
+fuzzy-greedy-rank		3	3	0
+fuzzy-greedy-rank		4	4	0
+fuzzy-greedy-rank		5	5	0
+fuzzy-greedy-rank		6	6	0
+fuzzy-greedy-rank		7	7	0
+fuzzy-greedy-rank		8	8	0
+fuzzy-greedy-rank		9	9	0
+fuzzy-greedy-rank		10	10	0
+fuzzy-greedy-rank		11	11	0
+fuzzy-rank		0	c3JjXE1haW5XaW5kb3cuRG9jdW1lbnRzLmNz	0	-
+fuzzy-rank		1	c3JjXG1haW5fd2luZG93X2RvY3MuY3M=	0	-
+fuzzy-rank		2	ZG9jc1xtYWluLXdpbmRvdy1kZXNpZ24ubWQ=	0	-
+fuzzy-rank		3	c3JjXE1haW5XaW5kb3cuY3M=	0	-
+fuzzy-rank		4	bG9nc1wyMDI2LTExLTMwLmxvZw==	0	-
+fuzzy-rank		5	c3JjXNCa0LjRgNC40LvQu9C40YbQsC5jcw==	0	-
+fuzzy-rank		6	c3JjXENhZsOpLmNz	0	-
+fuzzy-rank		7	c3JjXENhZmXMgS5jcw==	0	-
+fuzzy-rank		8	c3JjXPCfmYJub3Rlcy5jcw==	0	-
+fuzzy-rank		9	c3JjXPCfkajigI3wn5Gp4oCN8J+Rp+KAjfCfkaZmYW1pbHkuY3M=	0	-
+fuzzy-rank		10	c3JjXHNuYWtlX2Nhc2VfZXhhbXBsZS5jcw==	0	-
+fuzzy-rank		11	YW5vdGhlclxkaXJlY3RvcnlcTWFpbldpbmRvd0RvY3VtZW50LmNz	0	-
+fuzzy-preprocess	10000	1.415500	720016	788650
+fuzzy-result	10000	mwd	sort	1	1	1.078733	0	2	131
+fuzzy-result	10000	mwd	heap	1	2	1.020177	0	2	131
+fuzzy-result	10000	mwd	heap	2	1	1.031443	0	2	131
+fuzzy-result	10000	mwd	sort	2	2	1.077747	0	2	131
+fuzzy-result	10000	mwd	sort	3	1	1.123617	0	2	131
+fuzzy-result	10000	mwd	heap	3	2	1.066333	0	2	131
+fuzzy-result	10000	mwd	heap	4	1	1.035210	0	2	131
+fuzzy-result	10000	mwd	sort	4	2	1.080967	0	2	131
+fuzzy-result	10000	mwd	sort	5	1	1.101043	0	2	131
+fuzzy-result	10000	mwd	heap	5	2	1.021597	0	2	131
+fuzzy-result	10000	mwd	heap	6	1	1.012097	0	2	131
+fuzzy-result	10000	mwd	sort	6	2	1.076917	0	2	131
+fuzzy-result	10000	mwd9	sort	1	1	0.769807	0	2	132
+fuzzy-result	10000	mwd9	heap	1	2	0.730553	0	2	132
+fuzzy-result	10000	mwd9	heap	2	1	0.740413	0	2	132
+fuzzy-result	10000	mwd9	sort	2	2	0.805280	0	2	132
+fuzzy-result	10000	mwd9	sort	3	1	0.763540	0	2	132
+fuzzy-result	10000	mwd9	heap	3	2	0.792247	0	2	132
+fuzzy-result	10000	mwd9	heap	4	1	0.733697	0	2	132
+fuzzy-result	10000	mwd9	sort	4	2	0.776883	0	2	132
+fuzzy-result	10000	mwd9	sort	5	1	0.766723	0	2	132
+fuzzy-result	10000	mwd9	heap	5	2	0.729417	0	2	132
+fuzzy-result	10000	mwd9	heap	6	1	0.736753	0	2	132
+fuzzy-result	10000	mwd9	sort	6	2	0.777167	0	2	132
+fuzzy-result	10000	ABSENT_QUERY	sort	1	1	0.152710	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	heap	1	2	0.151247	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	heap	2	1	0.145950	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	sort	2	2	0.149203	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	sort	3	1	0.154523	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	heap	3	2	0.150170	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	heap	4	1	0.153377	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	sort	4	2	0.161690	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	sort	5	1	0.149733	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	heap	5	2	0.147297	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	heap	6	1	0.145903	0	2	140
+fuzzy-result	10000	ABSENT_QUERY	sort	6	2	0.157770	0	2	140
+fuzzy-preprocess	100000	13.976600	7200016	6675708
+fuzzy-result	100000	mwd	sort	1	1	11.097800	0	2	131
+fuzzy-result	100000	mwd	heap	1	2	10.668433	0	2	131
+fuzzy-result	100000	mwd	heap	2	1	10.069133	0	2	131
+fuzzy-result	100000	mwd	sort	2	2	11.365967	0	2	131
+fuzzy-result	100000	mwd	sort	3	1	10.960133	0	2	131
+fuzzy-result	100000	mwd	heap	3	2	12.153733	0	2	131
+fuzzy-result	100000	mwd	heap	4	1	10.252833	0	2	131
+fuzzy-result	100000	mwd	sort	4	2	11.545833	0	2	131
+fuzzy-result	100000	mwd	sort	5	1	11.265333	0	2	131
+fuzzy-result	100000	mwd	heap	5	2	10.287633	0	2	131
+fuzzy-result	100000	mwd	heap	6	1	10.383133	0	2	131
+fuzzy-result	100000	mwd	sort	6	2	11.357833	0	2	131
+fuzzy-result	100000	mwd9	sort	1	1	8.852067	0	2	132
+fuzzy-result	100000	mwd9	heap	1	2	8.547667	0	2	132
+fuzzy-result	100000	mwd9	heap	2	1	8.513533	0	2	132
+fuzzy-result	100000	mwd9	sort	2	2	9.397167	0	2	132
+fuzzy-result	100000	mwd9	sort	3	1	9.158267	0	2	132
+fuzzy-result	100000	mwd9	heap	3	2	8.765933	0	2	132
+fuzzy-result	100000	mwd9	heap	4	1	8.244233	0	2	132
+fuzzy-result	100000	mwd9	sort	4	2	9.348000	0	2	132
+fuzzy-result	100000	mwd9	sort	5	1	8.929133	0	2	132
+fuzzy-result	100000	mwd9	heap	5	2	8.431267	0	2	132
+fuzzy-result	100000	mwd9	heap	6	1	8.482533	0	2	132
+fuzzy-result	100000	mwd9	sort	6	2	9.424933	0	2	132
+fuzzy-result	100000	ABSENT_QUERY	sort	1	1	1.486867	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	heap	1	2	1.515133	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	heap	2	1	1.513433	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	sort	2	2	1.590233	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	sort	3	1	1.516533	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	heap	3	2	1.486333	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	heap	4	1	1.544633	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	sort	4	2	1.534900	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	sort	5	1	1.505300	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	heap	5	2	1.534533	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	heap	6	1	1.575300	0	2	140
+fuzzy-result	100000	ABSENT_QUERY	sort	6	2	1.578767	0	2	140
+verified	fuzzy-native-retained=0	upstream=8c16d47	utf16-highlight/topK/cancel

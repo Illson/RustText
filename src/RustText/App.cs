@@ -20,7 +20,9 @@ internal sealed class App : Application
 
     public override void Initialize()
     {
+        StartupAudit.Mark("application-xaml-start");
         AvaloniaXamlLoader.Load(this);
+        StartupAudit.Mark("application-xaml-ready");
         Resources["TextControlBackground"] = FocusTheme.Field;
         Resources["TextControlBackgroundPointerOver"] = FocusTheme.Field;
         Resources["TextControlBackgroundFocused"] = FocusTheme.Field;
@@ -40,12 +42,14 @@ internal sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        StartupAudit.Mark("framework-initialized");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var window = new MainWindow(desktop.Args ?? []);
             _window = window;
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
             desktop.MainWindow = window;
+            StartupAudit.Mark("main-window-assigned");
             TrackWindow(window);
         }
 

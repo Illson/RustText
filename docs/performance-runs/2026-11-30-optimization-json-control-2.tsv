@@ -1,0 +1,41 @@
+runtime	.NET 11.0.0	X64	Avx2=False	DynamicCode=False
+sample	scenario	variant	pair	order	iterations	ms_per_op	allocated_bytes_per_op	checksum
+fixture	json-current-1	utf16=1048531	sha256=864FB56C8E54DA396394B3E792EE490D11AFCF4C822BBBF839A34A1C9472B743
+json-control	1	fold	1	1.991300	256	1
+json-control	1	validate	1	2.675700	32	1
+json-control	1	validate	2	2.539700	32	1
+json-control	1	fold	2	1.957400	216	1
+json-control	1	fold	3	2.319500	216	1
+json-control	1	validate	3	2.676500	32	1
+json-control	1	validate	4	2.599000	32	1
+json-control	1	fold	4	1.990900	216	1
+json-control	1	fold	5	2.424800	216	1
+json-control	1	validate	5	2.877000	32	1
+json-control	1	validate	6	2.559500	32	1
+json-control	1	fold	6	2.021100	216	1
+fixture	json-current-10	utf16=10485755	sha256=FA149ECEFECC8E3C293C3DC70CE9EB257CB12251BC14E90D685016391CACFE0B
+json-control	10	fold	1	20.618100	216	1
+json-control	10	validate	1	29.755900	10485816	1
+json-control	10	validate	2	30.540300	10485816	1
+json-control	10	fold	2	20.074100	216	1
+json-control	10	fold	3	20.104200	216	1
+json-control	10	validate	3	29.782600	10485816	1
+json-control	10	validate	4	29.232800	10485816	1
+json-control	10	fold	4	20.136100	216	1
+json-control	10	fold	5	20.385900	216	1
+json-control	10	validate	5	28.728700	10485816	1
+json-control	10	validate	6	29.580800	10485816	1
+json-control	10	fold	6	19.938000	216	1
+fixture	json-current-40	utf16=41942996	sha256=3FE4B152BDB0C30B93342BE135EDFBF0F25503D230FCE35853392FC8DDD7D0B1
+json-control	40	fold	1	81.178400	216	1
+json-control	40	validate	1	112.624400	41943056	1
+json-control	40	validate	2	112.390500	41943056	1
+json-control	40	fold	2	79.402100	216	1
+json-control	40	fold	3	80.965900	216	1
+json-control	40	validate	3	108.221200	41943056	1
+json-control	40	validate	4	112.294000	41943056	1
+json-control	40	fold	4	81.857600	216	1
+json-control	40	fold	5	80.841400	216	1
+json-control	40	validate	5	117.215100	41943056	1
+json-control	40	validate	6	108.906700	41943056	1
+json-control	40	fold	6	81.376800	216	1

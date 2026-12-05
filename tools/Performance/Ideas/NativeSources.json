@@ -1,0 +1,506 @@
+[
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "LICENSE",
+    "gitBlob": "971b81f9a86c0c91827e225aeac9159a13bfd3c1",
+    "local": "tree-sitter/LICENSE"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/include/tree_sitter/api.h",
+    "gitBlob": "4ee66bee1d4762ea56c6bca6b737817ec828e441",
+    "local": "tree-sitter/lib/include/tree_sitter/api.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/alloc.c",
+    "gitBlob": "e5cb1d5eab4b1832b00b09263e14615f944192d0",
+    "local": "tree-sitter/lib/src/alloc.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/alloc.h",
+    "gitBlob": "392c58d7c379d541ebfce2eaf17f35f863627c51",
+    "local": "tree-sitter/lib/src/alloc.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/array.h",
+    "gitBlob": "8f11a3792c3c037ce19e1252e3594b1afc2a3bde",
+    "local": "tree-sitter/lib/src/array.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/atomic.h",
+    "gitBlob": "e680b60e521fe1060eb0b1c8deb6c8598e9c38d9",
+    "local": "tree-sitter/lib/src/atomic.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/attributes.h",
+    "gitBlob": "e697ae6ee1c9a14f8335aa5667fb60097f0b8dcb",
+    "local": "tree-sitter/lib/src/attributes.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/error_costs.h",
+    "gitBlob": "32d3666a661c97da0a1e95e69f201d2caff5079d",
+    "local": "tree-sitter/lib/src/error_costs.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/get_changed_ranges.c",
+    "gitBlob": "d03ded7ff168a93b79ef50662c4a6a4d11983d99",
+    "local": "tree-sitter/lib/src/get_changed_ranges.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/get_changed_ranges.h",
+    "gitBlob": "c6116adee0106724dea93dd0c9f2fceba74a285c",
+    "local": "tree-sitter/lib/src/get_changed_ranges.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/host.h",
+    "gitBlob": "a07e9f8949535189f05a3f93bb8757abdb9e210e",
+    "local": "tree-sitter/lib/src/host.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/language.c",
+    "gitBlob": "2397c42222e22e07f886b5b87c5135bd1e795999",
+    "local": "tree-sitter/lib/src/language.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/language.h",
+    "gitBlob": "63053eb7c77604898a2b41ebb31765ad5ca9b101",
+    "local": "tree-sitter/lib/src/language.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/length.h",
+    "gitBlob": "446f6e25bf9e9b695b6b14f59a92f580e5550aea",
+    "local": "tree-sitter/lib/src/length.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/lexer.c",
+    "gitBlob": "294972355cc0f5030f50030bfe3296d64f04d5fa",
+    "local": "tree-sitter/lib/src/lexer.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/lexer.h",
+    "gitBlob": "747881630643b88c7d68c991bbd14ec53fc0c2bf",
+    "local": "tree-sitter/lib/src/lexer.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/lib.c",
+    "gitBlob": "c94719f806caefe4de7a30cda496584167679c03",
+    "local": "tree-sitter/lib/src/lib.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/node.c",
+    "gitBlob": "4957582bd851138480048f290cc09fe1e0b1e1d3",
+    "local": "tree-sitter/lib/src/node.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/parser.c",
+    "gitBlob": "4e9a587db4f8265997ead561108dd9c294823595",
+    "local": "tree-sitter/lib/src/parser.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/parser.h",
+    "gitBlob": "111c0898e35573ed5774d356df2f96c70f7f12a1",
+    "local": "tree-sitter/lib/src/parser.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/point.c",
+    "gitBlob": "da46f61b9f865f74274d037bff8f513d767788ce",
+    "local": "tree-sitter/lib/src/point.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/point.h",
+    "gitBlob": "c267fa32db3e30ee11a006c413301daa5fab07d6",
+    "local": "tree-sitter/lib/src/point.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/portable/endian.h",
+    "gitBlob": "70df2c874ca8d510e42a70c8a3ed922ab413482f",
+    "local": "tree-sitter/lib/src/portable/endian.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/query.c",
+    "gitBlob": "0a8feb4ff2153ad5dde3ffa046d5544a50800acd",
+    "local": "tree-sitter/lib/src/query.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/reduce_action.h",
+    "gitBlob": "096f989558cb21d7fa5fcc46d878a70dd1942c9c",
+    "local": "tree-sitter/lib/src/reduce_action.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/reusable_node.h",
+    "gitBlob": "63fe3c1a36c7b3780f47c6c9fe951072f168b085",
+    "local": "tree-sitter/lib/src/reusable_node.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/stack.c",
+    "gitBlob": "b5b85c9e4e6244b5f9e51643ccb0e09a1e1c28ac",
+    "local": "tree-sitter/lib/src/stack.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/stack.h",
+    "gitBlob": "be231aeaedf4788e37b5fb057688cb38a8632776",
+    "local": "tree-sitter/lib/src/stack.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/subtree.c",
+    "gitBlob": "878775917ef3ffc9337d2c32fd83f1ef85efeee2",
+    "local": "tree-sitter/lib/src/subtree.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/subtree.h",
+    "gitBlob": "c6da2c95feb20d36f9719da5afa7a72d9331d4f5",
+    "local": "tree-sitter/lib/src/subtree.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/tree.c",
+    "gitBlob": "95c174d80832e462970d1acee052ed70f2d044cf",
+    "local": "tree-sitter/lib/src/tree.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/tree.h",
+    "gitBlob": "d3c0acb06722697f54cd5cda360e6a99fe48f426",
+    "local": "tree-sitter/lib/src/tree.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/tree_cursor.c",
+    "gitBlob": "bae26cf6053b58b84d65ed050a27f20b11fa1367",
+    "local": "tree-sitter/lib/src/tree_cursor.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/tree_cursor.h",
+    "gitBlob": "5a74493ed82b8fe6a1c1805f333c85821a82dee9",
+    "local": "tree-sitter/lib/src/tree_cursor.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/tree_sitter.def",
+    "gitBlob": "772593332e5aedf98284deb512d9ce26e7493c06",
+    "local": "tree-sitter/lib/src/tree_sitter.def"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/tree_sitter_wasm.def",
+    "gitBlob": "5db1d37c8cee2d7fd6025eafd4a93571438c8722",
+    "local": "tree-sitter/lib/src/tree_sitter_wasm.def"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/ts_assert.h",
+    "gitBlob": "4cb8f36a122522b73151dca8e3c6e41e940d6133",
+    "local": "tree-sitter/lib/src/ts_assert.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode.h",
+    "gitBlob": "196c6bf416b6bf7c2e4efcd67a5ef083a90f49ab",
+    "local": "tree-sitter/lib/src/unicode.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/LICENSE",
+    "gitBlob": "2e01e368768a4b992e22f98c05ead747134492a6",
+    "local": "tree-sitter/lib/src/unicode/LICENSE"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/ptypes.h",
+    "gitBlob": "ac79ad0f983d054e3d53930b52a7e91ab2f61817",
+    "local": "tree-sitter/lib/src/unicode/ptypes.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/umachine.h",
+    "gitBlob": "9195824d5b9959a985779da9081d259b7a6e841c",
+    "local": "tree-sitter/lib/src/unicode/umachine.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/urename.h",
+    "gitBlob": "ac79ad0f983d054e3d53930b52a7e91ab2f61817",
+    "local": "tree-sitter/lib/src/unicode/urename.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/utf.h",
+    "gitBlob": "ac79ad0f983d054e3d53930b52a7e91ab2f61817",
+    "local": "tree-sitter/lib/src/unicode/utf.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/utf16.h",
+    "gitBlob": "9fd7d5c8a7727979c172dc781a7c6a4ee3fc839a",
+    "local": "tree-sitter/lib/src/unicode/utf16.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/unicode/utf8.h",
+    "gitBlob": "bb001303747efec58edf0e60c18561e225467a05",
+    "local": "tree-sitter/lib/src/unicode/utf8.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/wasm_store.c",
+    "gitBlob": "c4de34ff1f2fc8fadd03fad6aa7eefc70b6420ef",
+    "local": "tree-sitter/lib/src/wasm_store.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter",
+    "ref": "b5c74b4d907e2b9b8fdc88f914d7abe9144486a1",
+    "path": "lib/src/wasm_store.h",
+    "gitBlob": "5e5ba43fabdade2b26d8d0715d071891a7d84329",
+    "local": "tree-sitter/lib/src/wasm_store.h"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "LICENSE",
+    "gitBlob": "a612ad9813b006ce81d1ee438dd784da99a54007",
+    "local": "nucleo/LICENSE"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "README.md",
+    "gitBlob": "e617cfa0e175f89e2f5e7aa1e57d58c28e47ddbf",
+    "local": "nucleo/README.md"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/Cargo.toml",
+    "gitBlob": "4b90ddbb035ae2a8169f997fa6de371f9ca50520",
+    "local": "nucleo/matcher/Cargo.toml"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/chars.rs",
+    "gitBlob": "d13a246616dd9e72d538450ac6a31e8d15d3caa4",
+    "local": "nucleo/matcher/src/chars.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/chars/case_fold.rs",
+    "gitBlob": "aacbe46141a51f018a70f599028346a74c185cc3",
+    "local": "nucleo/matcher/src/chars/case_fold.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/chars/normalize.rs",
+    "gitBlob": "3de501aaae6ceaec2921c11ddc92ba11a3bbde1c",
+    "local": "nucleo/matcher/src/chars/normalize.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/config.rs",
+    "gitBlob": "eca7ae388da845d93892737e060b6cc29fe287db",
+    "local": "nucleo/matcher/src/config.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/debug.rs",
+    "gitBlob": "b8369f32dc6b79a6629adf221d1981d1535af708",
+    "local": "nucleo/matcher/src/debug.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/exact.rs",
+    "gitBlob": "3cb3ceb2025c5baa193b3c0a4224d0565ea114ad",
+    "local": "nucleo/matcher/src/exact.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/fuzzy_greedy.rs",
+    "gitBlob": "8215bf31fda7015123755a43d8b27d9a16d4a60c",
+    "local": "nucleo/matcher/src/fuzzy_greedy.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/fuzzy_optimal.rs",
+    "gitBlob": "5d53ecfb76f3d1265fe9a4b0e4af36c59f5c5585",
+    "local": "nucleo/matcher/src/fuzzy_optimal.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/lib.rs",
+    "gitBlob": "c546239b2f4358924a185fe574923b7ecc52a3b9",
+    "local": "nucleo/matcher/src/lib.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/matrix.rs",
+    "gitBlob": "a91ed95f5beda8d9decc5c615cf5384bfbda4d5b",
+    "local": "nucleo/matcher/src/matrix.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/pattern.rs",
+    "gitBlob": "495feede30e9a3ce754fade159c5e7ad798463f6",
+    "local": "nucleo/matcher/src/pattern.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/pattern/tests.rs",
+    "gitBlob": "88880ba91df4da12d6e2f8f5952352c5e9666446",
+    "local": "nucleo/matcher/src/pattern/tests.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/prefilter.rs",
+    "gitBlob": "1e79cc2c70efcc8521aa05281b61caddf963fe03",
+    "local": "nucleo/matcher/src/prefilter.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/score.rs",
+    "gitBlob": "c934a8ef49891bddd658d6eb1d221392bfa89f49",
+    "local": "nucleo/matcher/src/score.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/tests.rs",
+    "gitBlob": "32a024036d6d05fdcbf8e37b13e6d8c0f3131a62",
+    "local": "nucleo/matcher/src/tests.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/utf32_str.rs",
+    "gitBlob": "664dae7a834d6e66b441652ed7436ae9d0b338fa",
+    "local": "nucleo/matcher/src/utf32_str.rs"
+  },
+  {
+    "repo": "helix-editor/nucleo",
+    "ref": "8c16d47cdfa9607d3e44df5f81c635c6f43c65ee",
+    "path": "matcher/src/utf32_str/tests.rs",
+    "gitBlob": "a38c887584cf257a6ebd4a5dfdebd93f18fad8b3",
+    "local": "nucleo/matcher/src/utf32_str/tests.rs"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter-json",
+    "ref": "254c42a6476413b776221e03982ac8ae159eeb72",
+    "path": "LICENSE",
+    "gitBlob": "4b52d191cead337b11e274b79459a86f1b5a7779",
+    "local": "tree-sitter-json/LICENSE"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter-json",
+    "ref": "254c42a6476413b776221e03982ac8ae159eeb72",
+    "path": "src/parser.c",
+    "gitBlob": "521fce0f9608d69c0c7fb8e29adf3ae57fff7cc5",
+    "local": "tree-sitter-json/src/parser.c"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter-json",
+    "ref": "254c42a6476413b776221e03982ac8ae159eeb72",
+    "path": "src/tree_sitter/alloc.h",
+    "gitBlob": "1abdd1201578605b8d05a3001f01ebc0d58826d9",
+    "local": "tree-sitter-json/src/tree_sitter/alloc.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter-json",
+    "ref": "254c42a6476413b776221e03982ac8ae159eeb72",
+    "path": "src/tree_sitter/array.h",
+    "gitBlob": "15a3b233bbb8760a5d87089b259fe0122da75c8a",
+    "local": "tree-sitter-json/src/tree_sitter/array.h"
+  },
+  {
+    "repo": "tree-sitter/tree-sitter-json",
+    "ref": "254c42a6476413b776221e03982ac8ae159eeb72",
+    "path": "src/tree_sitter/parser.h",
+    "gitBlob": "799f599bd4e292e95565f90733c59fa422899eae",
+    "local": "tree-sitter-json/src/tree_sitter/parser.h"
+  }
+]

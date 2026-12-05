@@ -1,0 +1,17 @@
+[package]
+name = "rusttext-ideas-native"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+nucleo-matcher = { path = "../../../../target/validation/native-src/nucleo/matcher" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

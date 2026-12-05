@@ -1,0 +1,19 @@
+Plain final publish: exit0; PE32+ AMD64 CLR header absent; smoke and final A/B exit0.
+  RustText -> <TASK_ROOT>\src\RustText\bin\Release\net11.0\win-x64\rusttext.dll
+  ShapingWrapProbe -> <TASK_ROOT>\tools\Performance\ShapingWrapProbe\bin\Release\net11.0\win-x64\RustText.Tests.dll
+  Generating native code
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  ShapingWrapProbe -> <TASK_ROOT>\target\shaping\plain-aot\
+Trace final publish: exit0; PE32+ AMD64 CLR header absent; smoke and final trace exit0.
+  RustText -> <TASK_ROOT>\src\RustText\bin\Release\net11.0\win-x64\rusttext.dll
+  ShapingWrapProbe -> <TASK_ROOT>\tools\Performance\ShapingWrapProbe\bin\Release\net11.0\win-x64\RustText.Tests.dll
+  Generating native code
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDesktopDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  ILC: Method '[Avalonia.Win32]Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(void*,native int,bool,void**)' will always throw because: UnmanagedCallersOnly attribute specified on method with non-blittable parameters 'Int32 Avalonia.Win32.DComposition.Impl.__MicroComIDCompositionDeviceVTable.CreateTargetForHwnd(Void*, IntPtr, Boolean, Void**)'
+  ShapingWrapProbe -> <TASK_ROOT>\target\shaping\trace-aot\
+Scratch instrumentation:
+instrumented	original=19139C40AD9674BC74B1A6513726452C619722093267A8FCAAAC456852F10FA9	copy=C790733F264DCF0C41ADB1A0028833E449A6FA7F8E39D91C82A03444A1040810	method=Avalonia.Media.TextFormatting.ShapedBuffer Avalonia.Media.TextFormatting.TextShaper::ShapeText(System.ReadOnlyMemory`1<System.Char>,Avalonia.Media.TextFormatting.TextShaperOptions)
+PE validation after final publication:
+plain-aot	AMD64	CLR=0	DF93FBE1109C91AA70B13F4EFAC9E56D4E5CEEF1939E432017EC06609F5EB64B
+trace-aot	AMD64	CLR=0	A536C450D94E05EA0AFA7CAD72C5F77602458CA4C5A360F537F89A969E5042A5
