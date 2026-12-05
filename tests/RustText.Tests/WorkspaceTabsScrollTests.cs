@@ -141,11 +141,8 @@ public sealed class WorkspaceTabsScrollTests
         var step = horizontal ? 96 : WorkspaceTabs.HeaderRowHeight;
         double OnAxis(Vector value) => horizontal ? value.X : value.Y;
 
-        var tabs = new WorkspaceTabs { Width = 640, Height = 360, MaxTabRows = maxRows };
-        for (var index = 1; index <= 32; index++)
-            AddTab(tabs, $"Tab {index}", new TextBlock { Text = $"Content {index}" });
+        var tabs = CreateOverflowingTabs(maxRows);
         var firstTab = Assert.IsType<TabItem>(tabs.Items[0]);
-        tabs.SelectedItem = firstTab;
 
         var window = new Window { Width = 640, Height = 360, Content = tabs };
         try
@@ -200,12 +197,98 @@ public sealed class WorkspaceTabsScrollTests
                 Assert.True(expectedOffset < maximum);
             }
 
-            var frames = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ => frames.SetResult()));
-            await frames.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await NextFrameAsync(window);
+            await NextFrameAsync(window);
             Assert.Equal(expectedOffset, OnAxis(viewport.Offset));
             if (horizontal) Assert.True(IsInViewport(lastTab, viewport));
             else Assert.Same(firstTab, tabs.SelectedItem);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public Task ContinuousWheelInputMovesBeforeTheLastEvent(int maxRows) => HeadlessTests.RunAsync(async _ =>
+    {
+        var tabs = CreateOverflowingTabs(maxRows);
+        var window = new Window { Width = 640, Height = 360, Content = tabs };
+        try
+        {
+            window.Show();
+            var target = maxRows == 1 ? new Vector(288, 0) : new Vector(0, 105);
+            await HeadlessTests.WaitForAsync(() => tabs.HeaderViewport is { } viewport
+                && viewport.ScrollBarMaximum.X >= target.X && viewport.ScrollBarMaximum.Y >= target.Y);
+            var header = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+            var point = CenterInWindow(header, window);
+            var pointer = new Pointer(0, PointerType.Mouse, true);
+            var beforeLastInput = new TaskCompletionSource<Vector>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inputCount = 0;
+            window.RequestAnimationFrame(SendWheelInput);
+
+            var offset = await beforeLastInput.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotEqual(default, offset);
+            Assert.InRange(maxRows == 1 ? offset.X : offset.Y, 0, maxRows == 1 ? target.X : target.Y);
+            await HeadlessTests.WaitForAsync(() => header.Offset == target);
+            Assert.Same(tabs.Items[0], tabs.SelectedItem);
+
+            void SendWheelInput(TimeSpan _)
+            {
+                var previous = header.Offset;
+                // Raise the event without flushing the headless renderer between inputs.
+                header.RaiseEvent(new PointerWheelEventArgs(header, pointer, window, point, 0,
+                    PointerPointProperties.None, KeyModifiers.None, new Vector(0, -0.25)));
+                if (++inputCount == 12) beforeLastInput.SetResult(previous);
+                else window.RequestAnimationFrame(SendWheelInput);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public Task HoldingScrollThumbStopsWheelAnimationBeforeDragging(int maxRows) => HeadlessTests.RunAsync(async _ =>
+    {
+        var tabs = CreateOverflowingTabs(maxRows);
+        var window = new Window { Width = 640, Height = 360, Content = tabs };
+        try
+        {
+            window.Show();
+            await HeadlessTests.WaitForAsync(() => tabs.HeaderViewport is { } header
+                && header.ScrollBarMaximum != default && VisibleScrollBars(header).Any());
+            var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+            var thumb = Assert.Single(Assert.Single(VisibleScrollBars(viewport)).GetVisualDescendants().OfType<Thumb>());
+            var point = CenterInWindow(thumb, window);
+            Vector? capturedOffset = null;
+            thumb.DragStarted += (_, _) => capturedOffset = viewport.Offset;
+
+            window.MouseWheel(point, new Vector(0, -0.5));
+            window.MouseDown(point, MouseButton.Left);
+            Assert.NotNull(capturedOffset);
+            var horizontal = maxRows == 1;
+            var offsetAtCapture = capturedOffset.Value;
+            Assert.True(horizontal ? offsetAtCapture.X < 48 : offsetAtCapture.Y < WorkspaceTabs.HeaderRowHeight / 2);
+            var thumbAtCapture = CenterInWindow(thumb, window);
+
+            var frame = await NextFrameAsync(window);
+            var holdUntil = frame + TimeSpan.FromMilliseconds(200);
+            while (frame < holdUntil) frame = await NextFrameAsync(window);
+
+            Assert.Equal(offsetAtCapture, viewport.Offset);
+            Assert.Equal(thumbAtCapture, CenterInWindow(thumb, window));
+            var end = horizontal ? point.WithX(point.X + 12) : point.WithY(point.Y + 12);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.True(horizontal ? viewport.Offset.X > offsetAtCapture.X : viewport.Offset.Y > offsetAtCapture.Y);
+            Assert.Same(tabs.Items[0], tabs.SelectedItem);
         }
         finally
         {
@@ -339,6 +422,22 @@ public sealed class WorkspaceTabsScrollTests
             window.Close();
         }
     });
+
+    private static WorkspaceTabs CreateOverflowingTabs(int maxRows)
+    {
+        var tabs = new WorkspaceTabs { Width = 640, Height = 360, MaxTabRows = maxRows };
+        for (var index = 1; index <= 40; index++)
+            AddTab(tabs, $"Tab {index}", new TextBlock { Text = $"Content {index}" });
+        tabs.SelectedIndex = 0;
+        return tabs;
+    }
+
+    private static Task<TimeSpan> NextFrameAsync(Window window)
+    {
+        var frame = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.RequestAnimationFrame(frame.SetResult);
+        return frame.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    }
 
     private static TabItem AddTab(WorkspaceTabs tabs, string name, Control content)
     {

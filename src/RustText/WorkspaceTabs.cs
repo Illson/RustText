@@ -18,7 +18,7 @@ internal sealed class WorkspaceTabs : TabControl
     private const double HeaderScrollDurationMs = 140;
     private static readonly CubicEaseOut HeaderScrollEasing = new();
     private int _maxTabRows = UserSettings.MinimumTabRows;
-    private (Vector From, Vector Target, TimeSpan? StartedAt)? _headerScroll;
+    private (Vector From, Vector Target, TimeSpan? StartedAt, TimeSpan? LastFrameAt)? _headerScroll;
     private bool _headerFrameQueued;
     private bool _advancingHeaderScroll;
     private bool _revealQueued;
@@ -46,6 +46,7 @@ internal sealed class WorkspaceTabs : TabControl
         if (HeaderViewport is { } previous)
         {
             previous.RemoveHandler(PointerWheelChangedEvent, OnHeaderWheelChanged);
+            previous.RemoveHandler(Thumb.DragStartedEvent, OnHeaderThumbDragStarted);
             previous.PropertyChanged -= OnHeaderViewportPropertyChanged;
             previous.ScrollChanged -= OnHeaderScrollChanged;
             previous.LayoutUpdated -= OnHeaderLayoutUpdated;
@@ -59,6 +60,7 @@ internal sealed class WorkspaceTabs : TabControl
         if (HeaderViewport is { } viewport)
         {
             viewport.AddHandler(PointerWheelChangedEvent, OnHeaderWheelChanged, RoutingStrategies.Tunnel);
+            viewport.AddHandler(Thumb.DragStartedEvent, OnHeaderThumbDragStarted, RoutingStrategies.Bubble, handledEventsToo: true);
             viewport.PropertyChanged += OnHeaderViewportPropertyChanged;
             viewport.ScrollChanged += OnHeaderScrollChanged;
             viewport.LayoutUpdated += OnHeaderLayoutUpdated;
@@ -138,6 +140,8 @@ internal sealed class WorkspaceTabs : TabControl
         if (ScrollHeaderByWheel(e.Delta, animate: true)) e.Handled = true;
     }
 
+    private void OnHeaderThumbDragStarted(object? sender, VectorEventArgs e) => _headerScroll = null;
+
     public bool ScrollHeaderByWheel(Vector delta, bool animate)
     {
         if (HeaderViewport is not { } viewport) return false;
@@ -156,7 +160,9 @@ internal sealed class WorkspaceTabs : TabControl
         if (animate && target != viewport.Offset && TopLevel.GetTopLevel(this) is { } root
             && (root.TryGetPlatformHandle()?.HandleDescriptor != "HWND" || WindowsMotionSettings.AnimationsEnabled))
         {
-            _headerScroll = (viewport.Offset, target, null);
+            // Start the new segment at the last frame so successive input cannot postpone movement.
+            var lastFrameAt = pendingScroll?.LastFrameAt;
+            _headerScroll = (viewport.Offset, target, lastFrameAt, lastFrameAt);
             if (!_headerFrameQueued)
             {
                 _headerFrameQueued = true;
@@ -197,6 +203,7 @@ internal sealed class WorkspaceTabs : TabControl
             return;
         }
 
+        scroll.LastFrameAt = now;
         _headerScroll = scroll;
         var eased = HeaderScrollEasing.Ease(progress);
         _advancingHeaderScroll = true;
