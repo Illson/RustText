@@ -106,9 +106,10 @@ public sealed class MainWindowTabDoubleClickTests
     });
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public Task DraggingBetweenRowsInsertsBeforeTheTargetTab(int maxRows) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public Task DraggingBetweenRowsInsertsBeforeTheTargetTab(int maxRows, bool scrollBeforeDrag) => HeadlessTests.RunAsync(async _ =>
     {
         var window = new MainWindow([]) { Width = 680, Height = 720 };
         window.Show();
@@ -138,10 +139,16 @@ public sealed class MainWindowTabDoubleClickTests
             var drop = InWindow(target, new Point(target.Bounds.Width / 4, target.Bounds.Height / 2));
             if (maxRows == 1) drop = drop.WithY(drop.Y - WorkspaceTabs.HeaderRowHeight);
             window.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
+            if (scrollBeforeDrag)
+            {
+                window.MouseWheel(drop, new Vector(0, -1), RawInputModifiers.LeftMouseButton);
+                Assert.Equal(0, viewport.Offset.Y);
+            }
             window.MouseMove(drop, RawInputModifiers.LeftMouseButton);
             if (maxRows == 1)
             {
-                window.MouseWheel(drop, new Vector(0, -1), RawInputModifiers.LeftMouseButton);
+                if (!scrollBeforeDrag)
+                    window.MouseWheel(drop, new Vector(0, -1), RawInputModifiers.LeftMouseButton);
                 window.UpdateLayout();
                 Assert.Equal(WorkspaceTabs.HeaderRowHeight, viewport.Offset.Y);
                 var marker = Assert.Single(tabs.GetVisualDescendants().OfType<Border>(), border => border.Name == "TabDropMarker");
@@ -187,7 +194,7 @@ public sealed class MainWindowTabDoubleClickTests
             Assert.Equal(width, tabs.Bounds.Width);
             Assert.Equal(13, tabs.Items.Count);
             await AssertDraftHeaderAsync(Assert.IsType<TabItem>(tabs.Items[0]), "I");
-            ScrollToLastRow(window, viewport);
+            await ScrollToLastRowAsync(window, viewport);
             await AssertDraftHeaderAsync(last, "13");
 
             ClickTabClose(window, last);
@@ -229,7 +236,7 @@ public sealed class MainWindowTabDoubleClickTests
                 var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
                 var items = tabs.Items.OfType<TabItem>().ToArray();
                 var lastRow = items.Where(item => item.Bounds.Y == items[^1].Bounds.Y).Reverse().ToArray();
-                ScrollToLastRow(window, viewport);
+                await ScrollToLastRowAsync(window, viewport);
                 var bottom = viewport.Offset.Y;
                 Assert.True(bottom > WorkspaceTabs.HeaderRowHeight);
 
@@ -454,12 +461,12 @@ public sealed class MainWindowTabDoubleClickTests
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
     }
 
-    private static void ScrollToLastRow(Window window, ScrollViewer viewport)
+    private static async Task ScrollToLastRowAsync(Window window, ScrollViewer viewport)
     {
         var point = viewport.TranslatePoint(new Point(10, WorkspaceTabs.HeaderRowHeight / 2), window)!.Value;
         window.MouseWheel(point, new Vector(0, -viewport.ScrollBarMaximum.Y / WorkspaceTabs.HeaderRowHeight));
+        await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == viewport.ScrollBarMaximum.Y);
         window.UpdateLayout();
-        Assert.Equal(viewport.ScrollBarMaximum.Y, viewport.Offset.Y);
     }
 
     private static void ClickTabClose(Window window, TabItem item)

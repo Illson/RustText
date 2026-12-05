@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -6,14 +7,19 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using RustText.Demo.Platform;
 
 namespace RustText.Demo;
 
 internal sealed class WorkspaceTabs : TabControl
 {
     public const double HeaderRowHeight = 35;
+    private const double HeaderScrollDurationMs = 140;
+    private static readonly CubicEaseOut HeaderScrollEasing = new();
     private int _maxTabRows = UserSettings.MinimumTabRows;
     private double _wheelRemainder;
+    private (double From, double Target, TimeSpan? StartedAt)? _headerScroll;
+    private bool _headerFrameQueued;
     private bool _revealQueued;
     private (double RowTop, double ViewportHeight)? _visibleHeaderLayout;
     private Border? _dropMarker;
@@ -58,6 +64,12 @@ internal sealed class WorkspaceTabs : TabControl
         QueueSelectedHeaderReveal();
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        FinishHeaderScroll();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         _headerLayout?.SetRowConstraints(availableSize.Height, MaxTabRows);
@@ -92,20 +104,23 @@ internal sealed class WorkspaceTabs : TabControl
     private void OnHeaderScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (HeaderViewport is not { } viewport || !ReferenceEquals(e.Source, viewport)) return;
-        if (e.OffsetDelta.Y != 0 || e.ViewportDelta.X != 0) _headerLayout?.InvalidateArrange();
+        if (e.ViewportDelta.X != 0 || e.OffsetDelta.Y != 0 && viewport.MaxHeight != HeaderRowHeight)
+            _headerLayout?.InvalidateArrange();
         if (e.ViewportDelta.Y != 0)
         {
             _wheelRemainder = 0;
+            var target = _headerScroll?.Target ?? viewport.Offset.Y;
+            _headerScroll = null;
             if (viewport.MaxHeight == HeaderRowHeight)
             {
-                var aligned = Math.Min(NearestRowOffset(viewport.Offset.Y), viewport.ScrollBarMaximum.Y);
-                viewport.SetCurrentValue(ScrollViewer.OffsetProperty, viewport.Offset.WithY(aligned));
+                SetHeaderOffset(viewport, NearestRowOffset(target));
             }
         }
     }
 
     private void QueueSelectedHeaderReveal()
     {
+        _headerScroll = null;
         if (_revealQueued || HeaderViewport is null) return;
         _revealQueued = true;
         Dispatcher.UIThread.Post(() =>
@@ -118,23 +133,27 @@ internal sealed class WorkspaceTabs : TabControl
 
     private void OnHeaderWheelChanged(object? sender, PointerWheelEventArgs e)
     {
-        if (ScrollHeaderByWheel(e.Delta.Y)) e.Handled = true;
+        if (ScrollHeaderByWheel(e.Delta.Y, animate: true)) e.Handled = true;
     }
 
-    public bool ScrollHeaderByWheel(double delta)
+    public bool ScrollHeaderByWheel(double delta, bool animate)
     {
         if (HeaderViewport is not { } viewport || delta == 0) return false;
-        var offset = viewport.Offset;
         var maximum = viewport.ScrollBarMaximum.Y;
-        if (delta > 0 ? offset.Y <= 0 : offset.Y >= maximum)
+        var pendingScroll = _headerScroll;
+        var previousY = Math.Min(pendingScroll?.Target ?? viewport.Offset.Y, maximum);
+        if (!animate) FinishHeaderScroll();
+
+        if (delta > 0 ? previousY <= 0 : previousY >= maximum)
         {
             _wheelRemainder = 0;
-            return false;
+            // While easing to the edge, don't let the ScrollViewer jump ahead of us.
+            return pendingScroll is not null;
         }
 
-        var previousY = offset.Y;
+        var singleRow = viewport.MaxHeight == HeaderRowHeight;
         var rows = -delta;
-        if (viewport.MaxHeight == HeaderRowHeight)
+        if (singleRow)
         {
             var accumulated = _wheelRemainder + rows;
             rows = Math.Truncate(Math.Round(accumulated, 10));
@@ -145,9 +164,59 @@ internal sealed class WorkspaceTabs : TabControl
 
         var y = Math.Clamp(previousY + rows * HeaderRowHeight, 0, maximum);
         if (y == 0 || y == maximum) _wheelRemainder = 0;
-        viewport.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(y));
+
+        if (animate && singleRow && y != viewport.Offset.Y && TopLevel.GetTopLevel(this) is { } root
+            && (root.TryGetPlatformHandle()?.HandleDescriptor != "HWND" || WindowsMotionSettings.AnimationsEnabled))
+        {
+            _headerScroll = (viewport.Offset.Y, y, null);
+            if (!_headerFrameQueued)
+            {
+                _headerFrameQueued = true;
+                root.RequestAnimationFrame(AdvanceHeaderScroll);
+            }
+        }
+        else
+        {
+            _headerScroll = null;
+            SetHeaderOffset(viewport, y);
+        }
         return true;
     }
+
+    public bool FinishHeaderScroll()
+    {
+        if (_headerScroll is not { } scroll || HeaderViewport is not { } viewport) return false;
+        _headerScroll = null;
+        SetHeaderOffset(viewport, scroll.Target);
+        return true;
+    }
+
+    private void AdvanceHeaderScroll(TimeSpan now)
+    {
+        if (_headerScroll is not { } scroll || HeaderViewport is not { } viewport
+            || TopLevel.GetTopLevel(this) is not { } root)
+        {
+            _headerFrameQueued = false;
+            return;
+        }
+
+        scroll.StartedAt ??= now;
+        var progress = (now - scroll.StartedAt.Value).TotalMilliseconds / HeaderScrollDurationMs;
+        if (progress >= 1)
+        {
+            _headerFrameQueued = false;
+            FinishHeaderScroll();
+            return;
+        }
+
+        _headerScroll = scroll;
+        var eased = HeaderScrollEasing.Ease(progress);
+        SetHeaderOffset(viewport, scroll.From + (scroll.Target - scroll.From) * eased);
+        root.RequestAnimationFrame(AdvanceHeaderScroll);
+    }
+
+    private static void SetHeaderOffset(ScrollViewer viewport, double y) =>
+        viewport.SetCurrentValue(ScrollViewer.OffsetProperty, viewport.Offset.WithY(Math.Min(y, viewport.ScrollBarMaximum.Y)));
 
     private static double NearestRowOffset(double offset) =>
         Math.Round(offset / HeaderRowHeight, MidpointRounding.AwayFromZero) * HeaderRowHeight;

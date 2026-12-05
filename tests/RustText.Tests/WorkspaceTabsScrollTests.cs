@@ -70,8 +70,8 @@ public sealed class WorkspaceTabsScrollTests
                 Assert.True(IsInViewport(firstTab, viewport));
             }
             window.MouseWheel(headerPoint, wheelDelta);
+            await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == oneRowHeight);
             window.UpdateLayout();
-            Assert.Equal(oneRowHeight, viewport.Offset.Y);
             Assert.Same(firstTab, tabs.SelectedItem);
             var offset = viewport.Offset.Y;
 
@@ -102,7 +102,7 @@ public sealed class WorkspaceTabsScrollTests
             Assert.Equal(offset, viewport.Offset.Y);
 
             window.MouseWheel(headerPoint, new Vector(0, 1));
-            Assert.True(viewport.Offset.Y < offset);
+            await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == 0);
             Assert.Same(firstTab, tabs.SelectedItem);
             Assert.False(IsInViewport(lastTab, viewport));
 
@@ -158,6 +158,64 @@ public sealed class WorkspaceTabsScrollTests
                 && viewport.Viewport.Height == oneRowHeight);
             Assert.DoesNotContain(viewport.GetVisualDescendants().OfType<ScrollBar>(), bar => bar.IsVisible);
             Assert.False(position?.IsVisible ?? false);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task SingleRowWheelScrollInterpolatesAndAccumulatesRapidInput() => HeadlessTests.RunAsync(async _ =>
+    {
+        var tabs = new WorkspaceTabs { Width = 640, Height = 360 };
+        for (var index = 1; index <= 24; index++)
+            AddTab(tabs, $"Tab {index}", new TextBlock { Text = $"Content {index}" });
+        var firstTab = Assert.IsType<TabItem>(tabs.Items[0]);
+        tabs.SelectedItem = firstTab;
+
+        var window = new Window { Width = 640, Height = 360, Content = tabs };
+        try
+        {
+            window.Show();
+            const double row = WorkspaceTabs.HeaderRowHeight;
+            await HeadlessTests.WaitForAsync(() => tabs.HeaderViewport is { } header
+                && header.ScrollBarMaximum.Y >= 3 * row);
+            var viewport = Assert.IsType<ScrollViewer>(tabs.HeaderViewport);
+            var offsets = new List<double>();
+            viewport.ScrollChanged += (_, change) =>
+            {
+                if (ReferenceEquals(change.Source, viewport) && change.OffsetDelta.Y != 0)
+                    offsets.Add(viewport.Offset.Y);
+            };
+
+            var point = CenterInWindow(viewport, window);
+            window.MouseWheel(point, new Vector(0, -1));
+            window.MouseWheel(point, new Vector(0, -1));
+            window.MouseWheel(point, new Vector(0, -1));
+            window.MouseWheel(point, new Vector(0, 1));
+            await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == 2 * row);
+            Assert.Contains(offsets, offset => offset > 0 && offset < 2 * row && offset % row != 0);
+            Assert.Same(firstTab, tabs.SelectedItem);
+
+            offsets.Clear();
+            var maximum = viewport.ScrollBarMaximum.Y;
+            window.MouseWheel(point, new Vector(0, -maximum / row));
+            // An extra event headed past the pending end must not bypass the animation.
+            window.MouseWheel(point, new Vector(0, -1));
+            await HeadlessTests.WaitForAsync(() => viewport.Offset.Y == maximum);
+            Assert.Contains(offsets, offset => offset > 2 * row && offset < maximum && offset % row != 0);
+            Assert.Same(firstTab, tabs.SelectedItem);
+
+            offsets.Clear();
+            window.MouseWheel(point, new Vector(0, 1));
+            var lastTab = Assert.IsType<TabItem>(tabs.Items[^1]);
+            tabs.SelectedItem = lastTab;
+            var frames = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ => frames.SetResult()));
+            await frames.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.All(offsets, offset => Assert.Equal(maximum, offset));
+            Assert.True(IsInViewport(lastTab, viewport));
         }
         finally
         {
