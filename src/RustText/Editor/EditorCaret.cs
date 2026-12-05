@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
+using RustText.Demo.Platform;
 
 namespace RustText.Demo.Editor;
 
@@ -127,15 +128,11 @@ internal sealed partial class EditorCaret : Control
 
     private void RefreshMotion()
     {
-        const uint getClientAreaAnimation = 0x1042;
-        const uint getCaretTimeout = 0x2022;
-        var effects = !OperatingSystem.IsWindows() ||
-            SystemParametersInfo(getClientAreaAnimation, 0, out var enabled, 0) == 0 || enabled != 0;
+        var effects = WindowsMotionSettings.AnimationsEnabled;
         MotionEnabled = effects && _window?.GetValue(SmoothProperty) != false;
         var blink = OperatingSystem.IsWindows() ? GetCaretBlinkTime() : 0;
         _blinkInterval = !effects || blink == uint.MaxValue ? 0 : blink == 0 ? DefaultBlinkInterval : blink;
-        _blinkTimeout = OperatingSystem.IsWindows() && SystemParametersInfo(getCaretTimeout, 0, out var timeout, 0) != 0 && timeout > 0
-            ? timeout : double.PositiveInfinity;
+        _blinkTimeout = WindowsMotionSettings.CaretTimeout;
         Restart();
     }
 
@@ -269,9 +266,6 @@ internal sealed partial class EditorCaret : Control
         var width = Math.Ceiling(CaretWidth * scale) / scale;
         return new Rect(x, y, width, Math.Max(0, bottom - y));
     }
-
-    [LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
-    private static partial int SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetCaretBlinkTime();

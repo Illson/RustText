@@ -105,7 +105,7 @@ public partial class MainWindow
         if (DropWindowAt(screenPoint) is not { _home: false } window) return false;
         var point = window.PointToClient(screenPoint);
         var group = window.Groups().FirstOrDefault(candidate => window.TabHeaderAt(candidate, point).HasValue);
-        if (group?.Tabs.ScrollHeaderByWheel(e.Delta.Y) != true) return false;
+        if (group?.Tabs.ScrollHeaderByWheel(e.Delta, animate: false) != true) return false;
 
         window.UpdateLayout();
         UpdateTabDrag(drag, screenPoint);
@@ -141,6 +141,7 @@ public partial class MainWindow
         var point = this.PointToClient(screenPoint);
         var group = Groups().FirstOrDefault(candidate => BoundsInWindow(candidate.View).Contains(point));
         if (group is null) return null;
+        if (group.Tabs.FinishHeaderScroll()) UpdateLayout();
         if (TabHeaderAt(group, point) is not { } contentBounds)
             return ReferenceEquals(group, source.Group) ? null : new(this, group, null);
 
@@ -164,7 +165,8 @@ public partial class MainWindow
         }
 
         Point? marker = null;
-        if (rowTop is { } top && group.Tabs.HeaderViewport is { Extent.Height: > WorkspaceTabs.HeaderRowHeight })
+        if (rowTop is { } top && group.Tabs.HeaderViewport is { } header
+            && (header.Extent.Height > WorkspaceTabs.HeaderRowHeight || header.ScrollBarMaximum.X > 0))
         {
             var x = Math.Clamp(insertionX - contentBounds.Left, 0, Math.Max(0, contentBounds.Width - 2));
             marker = new Point(x, top - contentBounds.Top);

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -6,16 +7,22 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using RustText.Demo.Platform;
 
 namespace RustText.Demo;
 
 internal sealed class WorkspaceTabs : TabControl
 {
     public const double HeaderRowHeight = 35;
+    private const double HorizontalWheelStep = 96;
+    private const double HeaderScrollDurationMs = 140;
+    private static readonly CubicEaseOut HeaderScrollEasing = new();
     private int _maxTabRows = UserSettings.MinimumTabRows;
-    private double _wheelRemainder;
+    private (Vector From, Vector Target, TimeSpan? StartedAt, TimeSpan? LastFrameAt)? _headerScroll;
+    private bool _headerFrameQueued;
+    private bool _advancingHeaderScroll;
     private bool _revealQueued;
-    private (double RowTop, double ViewportHeight)? _visibleHeaderLayout;
+    private (Rect Bounds, Size Viewport)? _visibleHeaderLayout;
     private Border? _dropMarker;
     private TabHeaderLayout? _headerLayout;
 
@@ -39,11 +46,12 @@ internal sealed class WorkspaceTabs : TabControl
         if (HeaderViewport is { } previous)
         {
             previous.RemoveHandler(PointerWheelChangedEvent, OnHeaderWheelChanged);
+            previous.RemoveHandler(Thumb.DragStartedEvent, OnHeaderThumbDragStarted);
+            previous.PropertyChanged -= OnHeaderViewportPropertyChanged;
             previous.ScrollChanged -= OnHeaderScrollChanged;
             previous.LayoutUpdated -= OnHeaderLayoutUpdated;
         }
 
-        _wheelRemainder = 0;
         _visibleHeaderLayout = null;
         HeaderViewport = e.NameScope.Find<ScrollViewer>("TabHeaderScroll");
         HeaderBar = e.NameScope.Find<Border>("TabBar");
@@ -52,10 +60,18 @@ internal sealed class WorkspaceTabs : TabControl
         if (HeaderViewport is { } viewport)
         {
             viewport.AddHandler(PointerWheelChangedEvent, OnHeaderWheelChanged, RoutingStrategies.Tunnel);
+            viewport.AddHandler(Thumb.DragStartedEvent, OnHeaderThumbDragStarted, RoutingStrategies.Bubble, handledEventsToo: true);
+            viewport.PropertyChanged += OnHeaderViewportPropertyChanged;
             viewport.ScrollChanged += OnHeaderScrollChanged;
             viewport.LayoutUpdated += OnHeaderLayoutUpdated;
         }
         QueueSelectedHeaderReveal();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        FinishHeaderScroll();
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -68,7 +84,6 @@ internal sealed class WorkspaceTabs : TabControl
     {
         base.OnPropertyChanged(change);
         if (change.Property != SelectedItemProperty) return;
-        _wheelRemainder = 0;
         _visibleHeaderLayout = null;
         QueueSelectedHeaderReveal();
     }
@@ -79,33 +94,37 @@ internal sealed class WorkspaceTabs : TabControl
             || selected.Bounds.Height == 0 || !viewport.IsVisualAncestorOf(selected)) return;
 
         var bounds = selected.Bounds;
-        var height = viewport.Viewport.Height;
-        var offset = viewport.Offset.Y;
-        var visible = bounds.Top >= offset - .5 && bounds.Bottom <= offset + height + .5;
-        var layout = (bounds.Top, height);
+        var offset = viewport.Offset;
+        var visible = new Rect(new Point(offset.X, offset.Y), viewport.Viewport).Inflate(.5).Contains(bounds);
+        var layout = (bounds, viewport.Viewport);
         // After reflow, keep a previously visible selection in view without undoing manual scrolling.
         if (!visible && _visibleHeaderLayout is { } previous && previous != layout)
             QueueSelectedHeaderReveal();
         _visibleHeaderLayout = visible ? layout : null;
     }
 
+    private void OnHeaderViewportPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == ScrollViewer.HorizontalScrollBarVisibilityProperty && sender is ScrollViewer viewport)
+        {
+            _visibleHeaderLayout = null;
+            SetHeaderOffset(viewport, default);
+            QueueSelectedHeaderReveal();
+        }
+        else if (change.Property == ScrollViewer.OffsetProperty && !_advancingHeaderScroll)
+            _headerScroll = null;
+    }
+
     private void OnHeaderScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (HeaderViewport is not { } viewport || !ReferenceEquals(e.Source, viewport)) return;
-        if (e.OffsetDelta.Y != 0 || e.ViewportDelta.X != 0) _headerLayout?.InvalidateArrange();
-        if (e.ViewportDelta.Y != 0)
-        {
-            _wheelRemainder = 0;
-            if (viewport.MaxHeight == HeaderRowHeight)
-            {
-                var aligned = Math.Min(NearestRowOffset(viewport.Offset.Y), viewport.ScrollBarMaximum.Y);
-                viewport.SetCurrentValue(ScrollViewer.OffsetProperty, viewport.Offset.WithY(aligned));
-            }
-        }
+        if (e.ViewportDelta.X != 0 || e.OffsetDelta.Y != 0)
+            _headerLayout?.InvalidateArrange();
     }
 
     private void QueueSelectedHeaderReveal()
     {
+        _headerScroll = null;
         if (_revealQueued || HeaderViewport is null) return;
         _revealQueued = true;
         Dispatcher.UIThread.Post(() =>
@@ -118,39 +137,95 @@ internal sealed class WorkspaceTabs : TabControl
 
     private void OnHeaderWheelChanged(object? sender, PointerWheelEventArgs e)
     {
-        if (ScrollHeaderByWheel(e.Delta.Y)) e.Handled = true;
+        if (ScrollHeaderByWheel(e.Delta, animate: true)) e.Handled = true;
     }
 
-    public bool ScrollHeaderByWheel(double delta)
+    private void OnHeaderThumbDragStarted(object? sender, VectorEventArgs e) => _headerScroll = null;
+
+    public bool ScrollHeaderByWheel(Vector delta, bool animate)
     {
-        if (HeaderViewport is not { } viewport || delta == 0) return false;
-        var offset = viewport.Offset;
-        var maximum = viewport.ScrollBarMaximum.Y;
-        if (delta > 0 ? offset.Y <= 0 : offset.Y >= maximum)
-        {
-            _wheelRemainder = 0;
-            return false;
-        }
+        if (HeaderViewport is not { } viewport) return false;
+        var step = viewport.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled
+            ? new Vector(-(delta.X == 0 ? delta.Y : delta.X) * HorizontalWheelStep, 0)
+            : new Vector(0, -delta.Y * HeaderRowHeight);
+        if (step == default) return false;
 
-        var previousY = offset.Y;
-        var rows = -delta;
-        if (viewport.MaxHeight == HeaderRowHeight)
-        {
-            var accumulated = _wheelRemainder + rows;
-            rows = Math.Truncate(Math.Round(accumulated, 10));
-            _wheelRemainder = accumulated - rows;
-            if (rows == 0) return true;
-            previousY = NearestRowOffset(previousY);
-        }
+        var pendingScroll = _headerScroll;
+        if (!animate) FinishHeaderScroll();
+        var previous = ClampHeaderOffset(viewport, pendingScroll?.Target ?? viewport.Offset);
+        var target = ClampHeaderOffset(viewport, previous + step);
+        // While easing to the edge, don't let the ScrollViewer jump ahead of us.
+        if (target == previous) return pendingScroll is not null;
 
-        var y = Math.Clamp(previousY + rows * HeaderRowHeight, 0, maximum);
-        if (y == 0 || y == maximum) _wheelRemainder = 0;
-        viewport.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithY(y));
+        if (animate && target != viewport.Offset && TopLevel.GetTopLevel(this) is { } root
+            && (root.TryGetPlatformHandle()?.HandleDescriptor != "HWND" || WindowsMotionSettings.AnimationsEnabled))
+        {
+            // Start the new segment at the last frame so successive input cannot postpone movement.
+            var lastFrameAt = pendingScroll?.LastFrameAt;
+            _headerScroll = (viewport.Offset, target, lastFrameAt, lastFrameAt);
+            if (!_headerFrameQueued)
+            {
+                _headerFrameQueued = true;
+                root.RequestAnimationFrame(AdvanceHeaderScroll);
+            }
+        }
+        else
+        {
+            _headerScroll = null;
+            SetHeaderOffset(viewport, target);
+        }
         return true;
     }
 
-    private static double NearestRowOffset(double offset) =>
-        Math.Round(offset / HeaderRowHeight, MidpointRounding.AwayFromZero) * HeaderRowHeight;
+    public bool FinishHeaderScroll()
+    {
+        if (_headerScroll is not { } scroll || HeaderViewport is not { } viewport) return false;
+        _headerScroll = null;
+        SetHeaderOffset(viewport, scroll.Target);
+        return true;
+    }
+
+    private void AdvanceHeaderScroll(TimeSpan now)
+    {
+        if (_headerScroll is not { } scroll || HeaderViewport is not { } viewport
+            || TopLevel.GetTopLevel(this) is not { } root)
+        {
+            _headerFrameQueued = false;
+            return;
+        }
+
+        scroll.StartedAt ??= now;
+        var progress = (now - scroll.StartedAt.Value).TotalMilliseconds / HeaderScrollDurationMs;
+        if (progress >= 1)
+        {
+            _headerFrameQueued = false;
+            FinishHeaderScroll();
+            return;
+        }
+
+        scroll.LastFrameAt = now;
+        _headerScroll = scroll;
+        var eased = HeaderScrollEasing.Ease(progress);
+        _advancingHeaderScroll = true;
+        try
+        {
+            SetHeaderOffset(viewport, scroll.From + (scroll.Target - scroll.From) * eased);
+        }
+        finally
+        {
+            _advancingHeaderScroll = false;
+        }
+        root.RequestAnimationFrame(AdvanceHeaderScroll);
+    }
+
+    private static void SetHeaderOffset(ScrollViewer viewport, Vector offset) =>
+        viewport.SetCurrentValue(ScrollViewer.OffsetProperty, ClampHeaderOffset(viewport, offset));
+
+    private static Vector ClampHeaderOffset(ScrollViewer viewport, Vector offset)
+    {
+        var maximum = viewport.ScrollBarMaximum;
+        return new Vector(Math.Clamp(offset.X, 0, maximum.X), Math.Clamp(offset.Y, 0, maximum.Y));
+    }
 
     public void ShowTabDropMarker(Point? position)
     {
