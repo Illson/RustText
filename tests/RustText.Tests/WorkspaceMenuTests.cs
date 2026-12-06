@@ -20,6 +20,35 @@ public sealed class WorkspaceMenuTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    [Fact]
+    public Task AltAloneKeepsEditorFocus() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWindowAsync();
+        try
+        {
+            window.KeyPress(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
+            window.KeyRelease(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
+            var editor = Assert.IsType<TextEditor>(ActiveEditor(window));
+            Assert.True(editor.TextArea.Focus());
+
+            PressAlt(Key.LeftAlt, PhysicalKey.AltLeft);
+            window.KeyTextInput("one");
+            PressAlt(Key.RightAlt, PhysicalKey.AltRight);
+            window.KeyTextInput("two");
+            Assert.Equal("onetwo", editor.Text);
+
+            void PressAlt(Key key, PhysicalKey physicalKey)
+            {
+                window.KeyPress(key, RawInputModifiers.Alt, physicalKey, null);
+                Assert.True(editor.TextArea.IsFocused);
+                window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+                Assert.True(editor.TextArea.IsFocused);
+                Assert.False(window.FindControl<Menu>("TopMenu")!.IsOpen);
+            }
+        }
+        finally { await CloseWindowAsync(window); }
+    });
+
     [Theory]
     [InlineData(false, "#BAA0F3")]
     [InlineData(true, "#377562")]
