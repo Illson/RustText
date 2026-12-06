@@ -43,7 +43,15 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, WorkspaceViewState> _workspaceViews = new(StringComparer.Ordinal);
     private UserSettings Settings => _workspace.Settings;
 
-
+    static MainWindow()
+    {
+        // Run before Avalonia's access-key handler can arm menu activation on Alt release.
+        KeyDownEvent.AddClassHandler<MainWindow>(static (window, e) =>
+        {
+            if (e.Key is Key.LeftAlt or Key.RightAlt && !window.TopMenu.IsOpen)
+                e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
 
     public MainWindow() : this([])
     {
