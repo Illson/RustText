@@ -43,7 +43,15 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, WorkspaceViewState> _workspaceViews = new(StringComparer.Ordinal);
     private UserSettings Settings => _workspace.Settings;
 
-
+    static MainWindow()
+    {
+        // Run before Avalonia's access-key handler can arm menu activation on Alt release.
+        KeyDownEvent.AddClassHandler<MainWindow>(static (window, e) =>
+        {
+            if (e.Key is Key.LeftAlt or Key.RightAlt && !window.TopMenu.IsOpen)
+                e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
 
     public MainWindow() : this([])
     {
@@ -550,7 +558,6 @@ public partial class MainWindow : Window
                 new(new GridLength(1 - group.Ratio, GridUnitType.Star))
             };
             Grid.SetColumn(splitter, 1);
-            Grid.SetColumn(second, 2);
         }
         else
         {
@@ -561,8 +568,13 @@ public partial class MainWindow : Window
                 new(new GridLength(1 - group.Ratio, GridUnitType.Star))
             };
             Grid.SetRow(splitter, 1);
-            Grid.SetRow(second, 2);
         }
+
+        // Reused group views retain the attached coordinates from their previous split.
+        Grid.SetColumn(first, 0);
+        Grid.SetRow(first, 0);
+        Grid.SetColumn(second, horizontal ? 2 : 0);
+        Grid.SetRow(second, horizontal ? 0 : 2);
 
         splitter.DragCompleted += (_, _) =>
         {
