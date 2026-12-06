@@ -550,7 +550,6 @@ public partial class MainWindow : Window
                 new(new GridLength(1 - group.Ratio, GridUnitType.Star))
             };
             Grid.SetColumn(splitter, 1);
-            Grid.SetColumn(second, 2);
         }
         else
         {
@@ -561,8 +560,13 @@ public partial class MainWindow : Window
                 new(new GridLength(1 - group.Ratio, GridUnitType.Star))
             };
             Grid.SetRow(splitter, 1);
-            Grid.SetRow(second, 2);
         }
+
+        // Reused group views retain the attached coordinates from their previous split.
+        Grid.SetColumn(first, 0);
+        Grid.SetRow(first, 0);
+        Grid.SetColumn(second, horizontal ? 2 : 0);
+        Grid.SetRow(second, horizontal ? 0 : 2);
 
         splitter.DragCompleted += (_, _) =>
         {
