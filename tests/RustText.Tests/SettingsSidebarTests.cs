@@ -324,6 +324,46 @@ public sealed class SettingsSidebarTests
     });
 
     [Theory]
+    [InlineData("ToolbarSplitAcross", "ToolbarSplitBelow")]
+    [InlineData("ToolbarSplitBelow", "ToolbarSplitAcross")]
+    public Task RepeatedToolbarSplitsFillTheWorkspace(string firstSplit, string repeatedSplit) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+            var path = Path.Combine(profile, "split.txt");
+            await File.WriteAllTextAsync(path, "example");
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                ClickToolbar(window, FindControl<Button>(window, firstSplit));
+                var button = FindControl<Button>(window, repeatedSplit);
+                ClickToolbar(window, button);
+                ClickToolbar(window, button);
+                window.UpdateLayout();
+
+                Assert.Equal(4, window.GetVisualDescendants().OfType<WorkspaceTabs>().Count());
+                var splitters = window.GetVisualDescendants().OfType<GridSplitter>().ToArray();
+                Assert.Equal(3, splitters.Length);
+                foreach (var splitter in splitters)
+                {
+                    var split = Assert.IsType<Grid>(splitter.Parent);
+                    var first = split.Children[0].Bounds;
+                    var second = split.Children[2].Bounds;
+                    var divider = splitter.Bounds;
+                    var vertical = splitter.ResizeDirection == GridResizeDirection.Rows;
+                    Assert.Equal(default, first.TopLeft);
+                    Assert.True(first.Width > 0 && first.Height > 0);
+                    Assert.True(second.Width > 0 && second.Height > 0);
+                    // Avalonia can round adjacent bounds independently.
+                    Assert.InRange(vertical ? divider.Top - first.Bottom : divider.Left - first.Right, -1, 1);
+                    Assert.InRange(vertical ? second.Top - divider.Bottom : second.Left - divider.Right, -1, 1);
+                    Assert.InRange(vertical ? split.Bounds.Height - second.Bottom : split.Bounds.Width - second.Right, -1, 1);
+                }
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    [Theory]
     [InlineData("ToolbarSplitAcross")]
     [InlineData("ToolbarSplitBelow")]
     public Task ToolbarSplitKeepsTypingInTheMovedEditor(string command) => HeadlessTests.RunAsync(async profile =>
