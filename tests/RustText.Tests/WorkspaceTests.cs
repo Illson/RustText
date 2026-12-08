@@ -1635,6 +1635,36 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Fact]
+    public Task FindAllSelectsAndEditsLargeJsonLines() => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 31_328;
+        const string value = "abcdefghijklmnopqrstuvwxyz0123";
+        const string replacement = "redacted";
+        var line = $$"""{"message":"{{new string('x', 330)}}","oauth":"{{value}}","id":123}""" + "\n";
+        var original = string.Concat(Enumerable.Repeat(line, lines));
+        var path = Path.Combine(profile, "find-all.jsonl");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = """(?<=oauth":")[^"]{30}""";
+
+            await CallAsync(window, "FindMatchesAsync", true, false);
+
+            Assert.Equal(lines, MultiCaretEditing.Count(editor.TextArea));
+            Assert.True(editor.TextArea.IsKeyboardFocusWithin);
+            window.KeyTextInput(replacement);
+            Assert.Equal(original.Replace(value, replacement, StringComparison.Ordinal), editor.Text);
+            editor.Undo();
+            Assert.Equal(original, editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -2951,7 +2981,7 @@ public sealed class WorkspaceTests
     public Task CtrlClicksAboveCaretLimitKeepExistingSelections(bool doubleClick, bool column) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "ctrl-click-limit.txt");
-        var rows = MultiCaretEditing.MaxCarets + (column ? 1 : 0);
+        var rows = column ? MultiCaretEditing.MaxColumnCarets + 1 : MultiCaretEditing.MaxCarets;
         await File.WriteAllTextAsync(path, "a b\n" + string.Join('\n', Enumerable.Repeat("a", rows - 1)));
         var window = await OpenWorkspaceAsync(path);
         try

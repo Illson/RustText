@@ -22,7 +22,8 @@ internal readonly record struct CaretEdit(CaretRange Range, string Text);
 
 internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
 {
-    internal const int MaxCarets = 10_000;
+    internal const int MaxCarets = 50_000;
+    internal const int MaxColumnCarets = 10_000;
     private readonly TextArea _area;
     private readonly Func<IReadOnlyList<CaretEdit>, bool> _canEdit;
     private readonly Action<string> _status;
@@ -165,9 +166,9 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
                 var documentPoint = point + view.ScrollOffset;
                 if (view.GetPosition(documentPoint) is not { } position) return;
                 var (ranges, primary) = ClickRanges();
-                if (ranges.Length > MaxCarets)
+                if (_area.Selection is RectangleSelection && ranges.Length > MaxColumnCarets)
                 {
-                    ReportCaretLimit();
+                    ReportCaretLimit(MaxColumnCarets);
                     e.Handled = e.KeyModifiers == KeyModifiers.Control;
                     return;
                 }
@@ -225,14 +226,14 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         if (_area.Selection is RectangleSelection column)
         {
             var backwards = column.EndPosition.VisualColumn < column.StartPosition.VisualColumn;
-            var ranges = column.Segments.Take(MaxCarets + 1).Select(s => backwards
+            var ranges = column.Segments.Take(MaxColumnCarets + 1).Select(s => backwards
                 ? new CaretRange(s.EndOffset, s.StartOffset) : new CaretRange(s.StartOffset, s.EndOffset)).ToArray();
             if (ranges.Length > 0) return (ranges, column.EndPosition.Line < column.StartPosition.Line ? 0 : ranges.Length - 1);
         }
         return ([Primary(_area)], 0);
     }
 
-    private void ReportCaretLimit() => _status($"Слишком много курсоров. Допустимо до {LineNumbers.Format(MaxCarets)}.");
+    private void ReportCaretLimit(int limit = MaxCarets) => _status($"Слишком много курсоров. Допустимо до {LineNumbers.Format(limit)}.");
 
     private void ToggleCaret(CaretClick click)
     {
