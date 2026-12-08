@@ -22,7 +22,7 @@ internal readonly record struct CaretEdit(CaretRange Range, string Text);
 
 internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
 {
-    internal const int MaxCarets = 50_000;
+    internal const int MaxCarets = 100_000;
     internal const int MaxColumnCarets = 10_000;
     private readonly TextArea _area;
     private readonly Func<IReadOnlyList<CaretEdit>, bool> _canEdit;
