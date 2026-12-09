@@ -391,6 +391,40 @@ public sealed class UpdaterTests
     }
 
     [Fact]
+    public void UpdateCleanupKeepsTheFileThatReplacesTheCheckedLock()
+    {
+        using var directory = new TempDirectory();
+        var lockPath = Path.Combine(directory.Path, ".rusttext-dotnet.update.lock");
+        var renamed = Path.Combine(directory.Path, "renamed.lock");
+        File.WriteAllText(lockPath, "");
+
+        UpdateService.CleanupUpdateLock(directory.Path, () =>
+        {
+            File.Move(lockPath, renamed);
+            File.WriteAllText(lockPath, "replacement");
+        });
+
+        Assert.Equal("replacement", File.ReadAllText(lockPath));
+        Assert.False(File.Exists(renamed));
+    }
+
+    [Fact]
+    public void UpdateCleanupDoesNotFollowLockLinks()
+    {
+        using var directory = new TempDirectory();
+        var lockPath = Path.Combine(directory.Path, ".rusttext-dotnet.update.lock");
+        var target = Path.Combine(directory.Path, "empty.txt");
+        File.WriteAllText(target, "");
+        try { File.CreateSymbolicLink(lockPath, target); }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException) { return; }
+
+        UpdateService.CleanupUpdateLock(directory.Path);
+
+        Assert.Equal(target, new FileInfo(lockPath).LinkTarget);
+        Assert.True(File.Exists(target));
+    }
+
+    [Fact]
     public async Task SingleExeBundleStagesAndUpdatesWithoutDeletingLegacySidecars()
     {
         using var directory = new TempDirectory();
