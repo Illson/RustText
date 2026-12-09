@@ -14,16 +14,18 @@ the actual MainWindow widgets. Probe timings are diagnostic instrumented timings
 Preparation in an isolated APPDATA/TEMP and profile (PowerShell from repo root):
 
 ```powershell
+git worktree add --detach ../rusttext-app-baseline 99cf1dd
+git worktree add --detach ../rusttext-app-candidate 74aebff
 tools/Performance/AppMulticaret/PrepareAppProbe.ps1
-tools/Performance/AppMulticaret/PrepareNormalization.ps1
-dotnet publish tools/Performance/AppMulticaret/AppMulticaret.csproj -c Release -r win-x64 -o target/app-multicaret/native
-dotnet publish tools/Performance/AppMulticaret/AppMulticaret.csproj -c Release -r win-x64 -p:AppSourceRoot=$((Get-Location).Path)/target/multicaret-candidate-source -o target/app-multicaret/native-candidate
+tools/Performance/AppMulticaret/PublishCommands.ps1 -BaselineRoot ../rusttext-app-baseline -CandidateRoot ../rusttext-app-candidate
 dotnet publish tools/Performance/AppMulticaret/Probe/AppProbe.csproj -c Release -r win-x64 -o target/app-multicaret/native-probe
 ```
 
-Offline sandbox builds additionally use a task `NuGet.Config` with no sources,
-`--configfile <path> -p:RestorePackagesPath=C:/Users/Invok/.nuget/packages/`
-and `-p:UsedAvaloniaProducts=`. No production HKCU file association tests run.
+`PublishCommands.ps1` verifies each MSBuild `ProjectReference` and the compiled
+`MultiCaretEditing.cs` blob against the pinned source. It saves the actual
+revision, input paths, blob and executable hash in `source.json` next to each
+binary. `RunAccepted.ps1` checks both records before measuring and copies them
+into `environment.json`. Use `NUGET_PACKAGES` for an alternate NuGet cache.
 
 After all preparation/builds stop and an exclusive measurement slot starts:
 

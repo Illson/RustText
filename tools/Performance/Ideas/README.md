@@ -6,13 +6,17 @@
 Windows x64, SDK .NET 11, Native AOT C++ toolchain. Из корня worktree:
 
 ```powershell
-./tools/Performance/Ideas/Run.ps1 -OutputDirectory target/ideas/run-1 -Headless
-./tools/Performance/Ideas/Run.ps1 -OutputDirectory target/ideas/run-2 -Headless
+git worktree add --detach ../rusttext-ideas-baseline 99cf1dd
+./tools/Performance/Ideas/Run.ps1 -AppSourceRoot ../rusttext-ideas-baseline -OutputDirectory target/ideas/run-1 -Headless
+./tools/Performance/Ideas/Run.ps1 -AppSourceRoot ../rusttext-ideas-baseline -OutputDirectory target/ideas/run-2 -Headless
 ```
 
 Каждый каталог должен быть новым. `Run.ps1` сохраняет manifest, исходные TSV,
 stderr и лог сборки; удаляет собственный work/профили после успеха и сбоя.
-`-Executable <path>` переиспользует ранее собранный EXE; `-ConfigFile` и
+Перед сборкой скрипт сверяет `ProjectReference` и blob фактического `Compile`
+элемента `MultiCaretEditing.cs`, затем записывает их и ревизию в manifest.
+`-Executable <path>` переиспользует ранее собранный EXE; его хеш записывается,
+а ревизия источников остаётся неизвестной. `-ConfigFile` и
 `-PackagesRoot` позволяют использовать разрешённый offline-кэш.
 `-InstructionSet native` — только отдельный аппаратно зависимый эксперимент;
 его результат нельзя молча переносить на стандартную поставку.
@@ -50,7 +54,8 @@ memchr 2.8.3 и unicode-segmentation 1.13.3 с SHA-256 опубликованн�
 Для offline-сборки нужен подготовленный Cargo cache; глобальную конфигурацию
 Cargo стенд не меняет. Полученные две DLL скопировать рядом с лабораторным EXE.
 
-Опубликовать `Ideas.csproj` в Release Native AOT для win-x64, отдельно стандартный
+Опубликовать `Ideas.csproj` в Release Native AOT для win-x64, указав
+`-p:AppSourceRoot=<абсолютный путь к worktree 99cf1dd>`, отдельно стандартный
 и `-p:IlcInstructionSet=native` варианты, затем выполнить:
 
 ```powershell

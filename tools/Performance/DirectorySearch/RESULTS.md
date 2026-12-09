@@ -41,7 +41,18 @@ These are median ranges across both process series and both patterns. CPU includ
 
 The candidate's C# path/event capacities stayed <=64 and retained hits <=1,000 while processing all 100,000 matches. The storage contract is bounded; the measured combined process memory still grew with the corpus and includes rg's own traversal. A strict total process-memory ceiling is not established. Fresh per-file readers/buffers and per-line strings make cumulative allocation especially expensive for small files; the experiment does not attribute the entire regression to any single component.
 
-Cancellation is requested 20ms after the first published hit. All 24 runs observed cancellation and reaped the owned child. Tail latency from request to completion: candidate series medians **8.265 / 7.246ms**, reference **8.323 / 8.949ms**. Observed candidate range **6.173–14.391ms**, reference **6.130–15.094ms**. These callback/worker measurements do not establish Avalonia dispatcher responsiveness.
+Cancellation is scheduled 20ms after the first published hit. All 24 archived runs observed cancellation and reaped the owned child. Their reported interval starts inside a token callback (possibly after child termination has begun) and ends after collecting counters and printing results. The archived medians and ranges are **not request-to-return latency** and cannot be converted: the raw records lack both boundary timestamps. The corrected probe measures from immediately before `Cancel()` to immediately after awaiting `SearchAsync`, excluding counters and output. Neither metric measures Avalonia dispatcher responsiveness.
+
+The corrected cancellation series used Windows x64, Release Native AOT EXE SHA-256
+`8B666B04EC324C8B279C662AED69AAD52B3C6BDA8CC933A173B917806B1CEB6F`,
+the same pinned rg 15.1.0, and a synthetic corpus of 100,000 short files. There
+were two series of six alternating pairs, one process per observation. All 24
+observations returned `Canceled=True`. Only the cancellation series was repeated.
+
+| Series | Pipeline median (min–max), ms | rg median (min–max), ms |
+|---|---:|---:|
+| 1 | 48.851 (40.190–62.229) | 50.152 (47.733–63.030) |
+| 2 | 43.312 (35.277–44.969) | 52.642 (49.455–70.249) |
 
 ## Correctness evidence and open criteria
 
@@ -52,6 +63,11 @@ Post-run audit found two verification-fixture defects in the earlier 38-check ex
 The **post-measurement correctness-only executable** is separately identified: SHA256 `F0EDD2F90F57B35FE650E9EF93EB06DBA0FE2094023269BAB3979C026B675998`, again genuine AMD64 Native AOT; `Program.cs` SHA256 `6E5E6BD46EB9D26F421E03FC3ED9C90405E4338281879BFACE80EFBD90E56C83`. The timed `4108...` executable was preserved unchanged. `DirectoryPipeline.cs`, `RipgrepReference.cs` and `Resources.cs` hashes were checked against measured metadata and remained identical; only `Verify` changed, with `Measure` unchanged. Timing series were not rerun. The final verification ran alongside ordinary builds; its incidental cancellation print is functional evidence only. The build emits two inherited Avalonia Win32 ILC diagnostics for unused composition interop methods; none is called by this console fixture.
 
 Every complete performance pair matched total count and two order-independent fingerprints of path/logical line/start/length. Known totals were checked independently (1,000 / 100,000 / 3). No complete record had Partial/errors; no cancellation failed. Small-fixture differential checks compare every canonical hit rather than a fingerprint. Application searches and hotkeys were unchanged.
+
+The review build passed 43 checks in both managed and Native AOT runs. The added
+checks compare the complete hit list with and without a trailing separator,
+revalidate a fixture hit relative to the drive root, and reject a path escaping
+the selected subdirectory.
 
 Remaining limits: the first/last-byte+metadata witness is not an immutable snapshot protocol and can miss adversarial same-length/same-mtime interior edits; selected-line digest validation remains required. Full-file regex/multiline behavior, arbitrary regex dialect equivalence, global/ancestor ignore settings, a standalone managed ignore engine, physical I/O, total native allocation, and interactive Avalonia navigation/render responsiveness are outside this validated contract. The rg JSON reader is used only with bounded short benchmark lines; it is not a bounded parser for arbitrary huge JSON records. These results do not close all application integration criteria of #162.
 

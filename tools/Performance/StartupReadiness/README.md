@@ -73,6 +73,16 @@ as a final production-build optimization or a same-signal Sublime comparison.
 warm-cache observations. `summarize.py` also requires one diagnostic EXE SHA-256
 across all supplied observations.
 
+For the empty profile pair, both steps also verify the launch condition and
+the editor probe: `new` must reach Home and create its test tab, while
+`initialized` must use a copied profile and reach the existing editor without
+the `home-ready-before-test-command` fallback. A seed with DLLs but no saved tab
+is valid for a DLL-cache comparison, not for the restored-profile condition.
+The review probe on an inactive desktop accepted a new profile with warm DLLs
+and a genuinely restored tab in a copied profile. A copy containing only
+DLLs and settings loaded those DLLs, but was rejected for `initialized`.
+All 120 archived observations pass the strengthened gate with their original labels.
+
 The harness removes each synthetic source after shutdown, including failed probes.
 Profiles, captured raster and raw results are retained for validation until task
 cleanup. Remove only the verified task-owned output directory after preserving

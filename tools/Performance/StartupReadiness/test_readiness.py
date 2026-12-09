@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import unittest
 
 from historical_report import main as historical_report
+from matrix import check_observation
 from run import NATIVE_DLLS, passed_readiness
 from summarize import expected_cases, main, paired_ratios, process
 
@@ -51,6 +52,23 @@ class ReadinessGateTests(unittest.TestCase):
             path.write_text(json.dumps(raw), encoding="utf-8")
             output = root / "summary"
             with self.assertRaisesRegex(ValueError, r"result-\d+\.json: DLL cache.*valid"):
+                main(SimpleNamespace(input=[series], output=output))
+            self.assertFalse(output.exists())
+
+    def test_seed_with_dlls_but_no_restored_tab_is_rejected_at_launch_and_recalculation(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            series = self.write_ready_matrix(root / "series", "a" * 64)
+            manifest = json.loads((series / "manifest.json").read_text(encoding="utf-8"))
+            item = next(item for item in manifest["results"] if item["condition"] == "initialized")
+            path = series / item["result"]
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw["phases"].append(dict(name="home-ready-before-test-command", qpc=2))
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "startup tab.*initialized"):
+                check_observation(raw, "initialized", path)
+            output = root / "summary"
+            with self.assertRaisesRegex(ValueError, "startup tab.*initialized"):
                 main(SimpleNamespace(input=[series], output=output))
             self.assertFalse(output.exists())
 
@@ -109,11 +127,16 @@ class ReadinessGateTests(unittest.TestCase):
                 dict(name="ui-heartbeat-max-gap-ticks", qpc=6, value=1),
             ]
             phases.extend(dict(name=f"native-load-{name}-ready", qpc=2) for name in NATIVE_DLLS)
+            if condition == "new":
+                phases.append(dict(name="home-ready-before-test-command", qpc=2))
+            seeded = condition == "initialized"
             raw = dict(exeSha256="b" * 64 if change_last and index == len(cases) else exe_sha256,
-                       status="raster-confirmed", probeRestored=True, sourceUnchanged=True,
-                       normalClose=True, desktopClosed=True, exitCode=0, phases=phases,
-                       qpcFrequency=1000, launchQpc=0, rasterObservedQpc=5,
-                       resourceSamples=[resources], resourcesAtObservationEnd=resources, profileSeed=None,
+                        status="raster-confirmed", probeRestored=True, sourceUnchanged=True,
+                        normalClose=True, desktopClosed=True, exitCode=0, phases=phases,
+                        qpcFrequency=1000, launchQpc=0, rasterObservedQpc=5,
+                        resourceSamples=[resources], resourcesAtObservationEnd=resources, scenario=scenario,
+                        profileSeed="copied-profile" if seeded else None,
+                        profileState="initialized-copy" if seeded else "new-with-explicit-settings",
                        nativeCacheAtLaunch=[] if condition == "absent" else cache, nativeCacheAfter=cache)
             (root / filename).write_text(json.dumps(raw), encoding="utf-8")
             results.append(dict(result=filename, group=group, scenario=scenario, pair=pair, condition=condition))

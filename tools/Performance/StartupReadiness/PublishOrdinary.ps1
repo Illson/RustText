@@ -15,8 +15,8 @@ try {
     $env:APPDATA = $appData
     $arguments = @('publish', (Join-Path $repo 'src/RustText/RustText.csproj'), '-c', 'Release', '-r', 'win-x64',
         '-p:RustTextStartupAudit=false', '-p:UsedAvaloniaProducts=',
-        '-p:RestorePackagesPath=C:/Users/Invok/.nuget/packages/', '--nologo', '-v:minimal', '-o', $publish)
-    if ($NuGetConfig) { $arguments += @('--configfile', $NuGetConfig) } else { $arguments += '--no-restore' }
+        '--nologo', '-v:minimal', '-o', $publish)
+    if ($NuGetConfig) { $arguments += @('--configfile', $NuGetConfig) }
     & dotnet @arguments 2>&1 | Tee-Object -FilePath (Join-Path $publish 'publish.log')
     if ($LASTEXITCODE -ne 0) { throw "Ordinary Native AOT publish failed: $LASTEXITCODE" }
     if ($diagnosticHash -and (Get-FileHash -LiteralPath $diagnostic -Algorithm SHA256).Hash -cne $diagnosticHash) {

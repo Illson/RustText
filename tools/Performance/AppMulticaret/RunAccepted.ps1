@@ -4,22 +4,34 @@ $ErrorActionPreference = 'Stop'
 if (-not $OutputDirectory -or -not [IO.Path]::IsPathFullyQualified($OutputDirectory)) { throw 'Pass absolute output directory' }
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Output directory must be new' }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
+$baseline = Join-Path $repo 'target/app-multicaret/native/RustText.Tests.exe'
+$candidate = Join-Path $repo 'target/app-multicaret/native-candidate/RustText.Tests.exe'
+$probe = Join-Path $repo 'target/app-multicaret/native-probe/RustText.Tests.exe'
+function Read-BuildSource([string]$Executable, [string]$ExpectedRevision) {
+    $path = Join-Path (Split-Path -Parent $Executable) 'source.json'
+    $source = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    if ($source.revision -cne $ExpectedRevision -or
+        $source.executableSha256 -cne (Get-FileHash -LiteralPath $Executable).Hash) {
+        throw "$path does not match the pinned build; rerun PublishCommands.ps1"
+    }
+    $source
+}
+$baselineSource = Read-BuildSource $baseline '99cf1ddbdbfa47b7f17abed308733ca0f5de5c44'
+$candidateSource = Read-BuildSource $candidate '74aebff58fc9357bc616de4c3b740fb684bed8bf'
 $work = Join-Path $repo ('target/app-multicaret/accepted-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $OutputDirectory,$work -Force | Out-Null
 $env:APPDATA = Join-Path $work 'appdata'
 $env:TEMP = $env:TMP = Join-Path $work 'tmp'
 New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force | Out-Null
-$baseline = Join-Path $repo 'target/app-multicaret/native/RustText.Tests.exe'
-$candidate = Join-Path $repo 'target/app-multicaret/native-candidate/RustText.Tests.exe'
-$probe = Join-Path $repo 'target/app-multicaret/native-probe/RustText.Tests.exe'
 $metadata = [ordered]@{
-    StartedUtc = [DateTime]::UtcNow.ToString('O'); Baseline = '99cf1ddbdbfa47b7f17abed308733ca0f5de5c44';
-    Candidate = '74aebff58fc9357bc616de4c3b740fb684bed8bf'; OS = [Environment]::OSVersion.VersionString;
+    StartedUtc = [DateTime]::UtcNow.ToString('O'); Baseline = $baselineSource.revision;
+    Candidate = $candidateSource.revision; OS = [Environment]::OSVersion.VersionString;
+    BaselineSource = $baselineSource; CandidateSource = $candidateSource;
     LogicalProcessors = [Environment]::ProcessorCount; SeriesCount = $SeriesCount; ProcessRoundsPerSeries = $ProcessRounds;
     RepetitionsWithinProcess = $Repetitions; SessionHistoryBaselineRoundsPerSeries = 6; FunctionalRounds = 3;
     Mode = 'exclusive native AOT headless CPU command/update/render; no display presentation';
-    BaselineSha256 = (Get-FileHash -LiteralPath $baseline -Algorithm SHA256).Hash;
-    CandidateSha256 = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash;
+    BaselineSha256 = $baselineSource.executableSha256;
+    CandidateSha256 = $candidateSource.executableSha256;
     ProbeSha256 = (Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash;
 }
 $metadata | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory 'environment.json') -Encoding utf8

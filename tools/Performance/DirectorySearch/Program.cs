@@ -23,7 +23,12 @@ static async Task Measure(string root, string measureRg, string variant, string 
     using var resources = new Resources();
     var options = new DirectoryContract(root, measureRg, new(pattern, regex, true, false), ProcessHook: resources.Child);
     using var cancellation = new CancellationTokenSource();
-    long canceledAt = 0; using var registration = cancellation.Token.Register(() => canceledAt = Stopwatch.GetTimestamp());
+    long canceledAt = 0;
+    await using var timer = new Timer(_ =>
+    {
+        Volatile.Write(ref canceledAt, Stopwatch.GetTimestamp());
+        cancellation.Cancel();
+    });
     using var process = Process.GetCurrentProcess();
     GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
     var allocated = GC.GetTotalAllocatedBytes(true); var cpu = process.TotalProcessorTime; var first = -1.0;
@@ -31,19 +36,23 @@ static async Task Measure(string root, string measureRg, string variant, string 
     void Publish(IReadOnlyList<DirectoryHit> batch, string? invalidated)
     {
         if (batch.Count > 0 && first < 0)
-        { first = Stopwatch.GetElapsedTime(start).TotalMilliseconds; if (cancelRun) cancellation.CancelAfter(20); }
+        { first = Stopwatch.GetElapsedTime(start).TotalMilliseconds; if (cancelRun) timer.Change(20, Timeout.Infinite); }
     }
     var result = variant == "pipeline" ? await DirectoryPipeline.SearchAsync(options, cancellation.Token, publishBatch: Publish)
         : await RipgrepReference.SearchAsync(options, cancellation.Token, publish: Publish);
-    var ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    var completedAt = Stopwatch.GetTimestamp();
+    var requestedAt = Volatile.Read(ref canceledAt);
+    var ms = Stopwatch.GetElapsedTime(start, completedAt).TotalMilliseconds;
     var bytes = GC.GetTotalAllocatedBytes(true) - allocated; process.Refresh();
     var counters = resources.Finish();
     Console.WriteLine(FormattableString.Invariant($"directory-result\t{variant}\t{first:F6}\t{ms:F6}\t{bytes}\t{process.PrivateMemorySize64}\t{process.PeakWorkingSet64}\t{(process.TotalProcessorTime - cpu).TotalMilliseconds:F6}\t{result.Matches}\t{result.Sum}\t{result.Xor}\t{result.Files}\t{result.Bytes}\t{result.MaximumPaths}\t{result.MaximumResults}\t{result.Hits.Length}\t{result.Partial}\t{result.Errors}"));
     Console.WriteLine("resources\t" + JsonSerializer.Serialize(counters, ResourceJsonContext.Default.Snapshot));
     if (cancelRun)
     {
-        Console.WriteLine(FormattableString.Invariant($"cancellation\t{(canceledAt == 0 ? -1 : Stopwatch.GetElapsedTime(canceledAt).TotalMilliseconds):F6}\t{result.Canceled}"));
-        if (!result.Canceled) throw new InvalidOperationException("cancel case completed before cancellation");
+        if (!result.Canceled || requestedAt == 0 || requestedAt > completedAt)
+            throw new InvalidOperationException("cancel case completed before cancellation");
+        var cancelMs = Stopwatch.GetElapsedTime(requestedAt, completedAt).TotalMilliseconds;
+        Console.WriteLine(FormattableString.Invariant($"cancellation\t{cancelMs:F6}\t{result.Canceled}"));
     }
     else if (result.Partial || result.Canceled) throw new InvalidOperationException(string.Join(';', result.Messages));
 }
@@ -85,6 +94,18 @@ static async Task Verify(string directory, string rg)
         }
         var globs = new DirectoryContract(directory, rg, new("needle", false, true, false), Globs: ["*.txt", "!utf16*"], Hidden: true);
         Equal(await DirectoryPipeline.SearchAsync(globs), await RipgrepReference.SearchAsync(globs, canonicalizeMixedEndings: true), "user globs"); checks++;
+        var withSeparator = directory + Path.DirectorySeparatorChar;
+        var originalRoot = await DirectoryPipeline.SearchAsync(globs);
+        Equal(await DirectoryPipeline.SearchAsync(globs with { Root = withSeparator }), originalRoot, "trailing root separator"); checks++;
+        var driveRoot = Path.GetPathRoot(directory)!;
+        var hitAtDriveRoot = originalRoot.Hits.First() with
+        {
+            Path = Path.GetRelativePath(driveRoot, Path.Combine(directory, originalRoot.Hits.First().Path))
+        };
+        Require(DirectoryPipeline.Revalidate(driveRoot, hitAtDriveRoot), "drive-root containment"); checks++;
+        var subdirectory = Path.Combine(directory, "sub");
+        var outsideSubdirectory = originalRoot.Hits.First(hit => hit.Path == "keep.txt") with { Path = "../keep.txt" };
+        Require(!DirectoryPipeline.Revalidate(subdirectory, outsideSubdirectory), "path must stay inside root"); checks++;
         var cpDirectory = Path.Combine(directory, "cp-only"); Directory.CreateDirectory(cpDirectory);
         File.WriteAllBytes(Path.Combine(cpDirectory, "file.txt"), DocumentFiles.Encode("Кириллица needle50\n", TextEncodingKind.Windows1251, LineEndingKind.Lf));
         var cp = new DirectoryContract(cpDirectory, rg, new("needle", false, true, false), TextEncodingKind.Windows1251);
@@ -167,12 +188,10 @@ static async Task Verify(string directory, string rg)
         Require(oversized.Partial && oversized.LongLines == 1 && oversized.Hits.Any(h => h.Path == "oversized.txt" && h.Line == 2), "oversized line skip/resume"); checks++;
         using (var cancel = new CancellationTokenSource())
         {
-            var requested = 0L; using var registration = cancel.Token.Register(() => requested = Stopwatch.GetTimestamp());
             cancel.CancelAfter(30);
             var canceled = await DirectoryPipeline.SearchAsync(globs with { QueueCapacity = 1, Workers = 1 }, cancel.Token, (batch, _) => Thread.Sleep(5));
-            var tail = requested == 0 ? -1 : Stopwatch.GetElapsedTime(requested).TotalMilliseconds;
             Require(canceled.Canceled, "cancellation was not observed");
-            Console.WriteLine(FormattableString.Invariant($"cancel-observation\t{tail:F6}")); checks++;
+            checks++;
         }
         var junction = Path.Combine(directory, "cycle");
         var junctionInfo = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };

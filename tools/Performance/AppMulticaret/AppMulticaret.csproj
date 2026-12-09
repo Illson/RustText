@@ -7,7 +7,6 @@
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
-    <AppSourceRoot Condition="'$(AppSourceRoot)' == ''">$(MSBuildThisFileDirectory)../../..</AppSourceRoot>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
@@ -16,4 +15,7 @@
     <PackageReference Include="Avalonia.Headless" Version="12.1.6" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" />
   </ItemGroup>
+  <Target Name="RequireAppSourceRoot" BeforeTargets="PrepareForBuild" Condition="'$(AppSourceRoot)' == ''">
+    <Error Text="Set AppSourceRoot to the pinned RustText worktree; see README.md." />
+  </Target>
 </Project>

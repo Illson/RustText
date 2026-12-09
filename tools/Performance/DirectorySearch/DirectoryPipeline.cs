@@ -29,6 +29,7 @@ internal static class DirectoryPipeline
             throw new ArgumentOutOfRangeException(nameof(options));
         var root = Path.GetFullPath(options.Root);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
+        var rootPrefix = RootPrefix(root);
         var matcher = Matcher(options.Search);
         var paths = Channel.CreateBounded<string>(new BoundedChannelOptions(options.QueueCapacity) { FullMode = BoundedChannelFullMode.Wait, SingleWriter = true });
         var events = Channel.CreateBounded<Event>(new BoundedChannelOptions(options.QueueCapacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
@@ -57,10 +58,9 @@ internal static class DirectoryPipeline
                 {
                     long produced = 0;
                     ulong producedSum = 0, producedXor = 0;
-                    var path = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
                     try
                     {
-                        if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new IOException("Provider escaped root");
+                        var path = ResolveInsideRoot(rootPrefix, relative);
                         options.Hook?.Invoke(relative, "before-open");
                         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
                         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 16384, FileOptions.SequentialScan);
@@ -240,7 +240,7 @@ internal static class DirectoryPipeline
     {
         try
         {
-            var path = Path.Combine(root, hit.Path.Replace('/', Path.DirectorySeparatorChar));
+            var path = ResolveInsideRoot(RootPrefix(Path.GetFullPath(root)), hit.Path);
             using var file = File.OpenRead(path);
             var prefix = new byte[3]; var count = file.Read(prefix);
             file.Position = DocumentFiles.PreambleLength(prefix.AsSpan(0, count), hit.Encoding);
@@ -251,6 +251,18 @@ internal static class DirectoryPipeline
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException) { return false; }
     }
+
+    private static string RootPrefix(string root) =>
+        Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+
+    private static string ResolveInsideRoot(string rootPrefix, string relative)
+    {
+        var path = Path.GetFullPath(Path.Combine(rootPrefix, relative));
+        if (!path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Provider escaped root");
+        return path;
+    }
+
     internal static ulong Fingerprint(DirectoryHit hit)
     {
         var bytes = Encoding.UTF8.GetBytes($"{hit.Path}\0{hit.Line}\0{hit.Start}\0{hit.Length}");

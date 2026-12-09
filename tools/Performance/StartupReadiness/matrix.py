@@ -22,6 +22,14 @@ def check_observation(record, condition, path):
                      else run.reused_native_cache(record))
     if not cache_matches:
         raise ValueError(f"{path}: DLL cache does not match the {condition!r} condition")
+    if condition in ("new", "initialized"):
+        seeded = condition == "initialized"
+        phases = {phase["name"] for phase in record.get("phases", [])}
+        expected_state = "initialized-copy" if seeded else "new-with-explicit-settings"
+        if (record.get("scenario") != "empty" or record.get("profileState") != expected_state
+                or bool(record.get("profileSeed")) != seeded or "input-probe-accepted" not in phases
+                or ("home-ready-before-test-command" in phases) == seeded):
+            raise ValueError(f"{path}: startup tab does not match the {condition!r} profile condition")
 
 
 def execute(args):
