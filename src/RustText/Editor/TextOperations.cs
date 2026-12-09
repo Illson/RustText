@@ -22,6 +22,7 @@ internal static class TextOperations
     internal const int MaximumEditorCharacters = 8 * 1024 * 1024;
     internal const long AutomaticSearchMaxBytes = 1024L * 1024 * 1024;
     private static readonly TimeSpan SearchBudget = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan BulkOperationBudget = TimeSpan.FromSeconds(10);
 
     public static Regex BuildRegex(SearchOptions options, bool multiline = true)
     {
@@ -52,6 +53,7 @@ internal static class TextOperations
         cancellationToken.ThrowIfCancellationRequested();
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
         var carets = caretLimit > 0 ? new List<CaretRange>() : null;
+        var budget = carets is null ? SearchBudget : BulkOperationBudget;
         const int bucketsPerDimension = 1024;
         const int maxMinimapMarkers = 2 * bucketsPerDimension;
         var minimapOffsets = new List<int>();
@@ -74,7 +76,7 @@ internal static class TextOperations
                 if ((count & 63) == 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (Stopwatch.GetElapsedTime(started) >= SearchBudget)
+                    if (Stopwatch.GetElapsedTime(started) >= budget)
                         return Summary(timedOut: true);
                 }
 
@@ -120,7 +122,7 @@ internal static class TextOperations
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return Summary(Stopwatch.GetElapsedTime(started) >= SearchBudget);
+        return Summary(Stopwatch.GetElapsedTime(started) >= budget);
 
         SearchSummary Summary(bool timedOut) =>
             new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets);
@@ -155,7 +157,7 @@ internal static class TextOperations
         var count = 0;
         foreach (var match in matcher.Enumerate(text))
         {
-            if ((count++ & 63) == 0) CheckBudget(started);
+            if ((count++ & 63) == 0) CheckBudget(started, SearchBudget);
             if (match.Index < offset)
             {
                 previous = match;
@@ -215,6 +217,7 @@ internal static class TextOperations
             }
         }
 
+        CheckOperation();
         if (builder is null) return new ReplaceAllResult(text, 0, originalEndings);
         CheckLength((long)builder.Length + text.Length - previousEnd);
         builder.Append(text.AsSpan(previousEnd));
@@ -239,7 +242,7 @@ internal static class TextOperations
         void CheckOperation()
         {
             cancellationToken.ThrowIfCancellationRequested();
-            CheckBudget(started);
+            CheckBudget(started, BulkOperationBudget);
         }
     }
 
@@ -251,7 +254,7 @@ internal static class TextOperations
         {
             if ((count++ & 63) != 0) continue;
             token.ThrowIfCancellationRequested();
-            CheckBudget(started);
+            CheckBudget(started, BulkOperationBudget);
         }
         token.ThrowIfCancellationRequested();
         if (count == 0) return new(text, 0);
@@ -267,7 +270,7 @@ internal static class TextOperations
                 if ((written++ & 63) == 0)
                 {
                     state.token.ThrowIfCancellationRequested();
-                    CheckBudget(state.started);
+                    CheckBudget(state.started, BulkOperationBudget);
                 }
                 var unchanged = state.text.AsSpan(previousEnd, match.Index - previousEnd);
                 unchanged.CopyTo(destination);
@@ -278,7 +281,7 @@ internal static class TextOperations
             state.text.AsSpan(previousEnd).CopyTo(destination);
         });
         token.ThrowIfCancellationRequested();
-        CheckBudget(started);
+        CheckBudget(started, BulkOperationBudget);
         return new(result, count);
     }
 
@@ -288,9 +291,9 @@ internal static class TextOperations
             throw new InvalidDataException("Результат замены превышает лимит редактора. Замените текст частями.");
     }
 
-    private static void CheckBudget(long started)
+    private static void CheckBudget(long started, TimeSpan budget)
     {
-        if (Stopwatch.GetElapsedTime(started) >= SearchBudget)
+        if (Stopwatch.GetElapsedTime(started) >= budget)
         {
             throw new TimeoutException("Лимит времени операции истёк.");
         }

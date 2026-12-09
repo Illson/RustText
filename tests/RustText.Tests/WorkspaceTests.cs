@@ -1636,6 +1636,97 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FindAllPreservesFocusChangesWhileSearchingLargeJsonLines(bool moveFocus) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 31_328;
+        const string value = "abcdefghijklmnopqrstuvwxyz0123";
+        var line = $$"""{"message":"{{new string('x', 330)}}","oauth":"{{value}}","id":123}""" + "\n";
+        var original = string.Concat(Enumerable.Repeat(line, lines));
+        var path = Path.Combine(profile, "find-all.jsonl");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = """(?<=oauth":")[^"]{30}""";
+            var replacement = (TextBox)Field(window, "_replacement");
+            var button = (Button)Field(window, "_findAll");
+            Assert.True(button.Focus());
+
+            // Stay in this dispatcher turn until Q is entered, ahead of the search continuation.
+            var search = CallAsync(window, "FindMatchesAsync", true, false);
+            Assert.False(search.IsCompleted);
+            if (moveFocus)
+            {
+                Assert.True(replacement.Focus());
+                window.KeyTextInput("Q");
+                Assert.Equal("Q", replacement.Text);
+            }
+            await search;
+
+            Assert.Equal(lines, MultiCaretEditing.Count(editor.TextArea));
+            if (moveFocus)
+            {
+                Assert.True(replacement.IsKeyboardFocusWithin);
+                window.KeyTextInput("!");
+                Assert.Equal("Q!", replacement.Text);
+                Assert.Equal(original, editor.Text);
+                return;
+            }
+            Assert.True(editor.TextArea.IsKeyboardFocusWithin);
+            window.KeyTextInput("!");
+            Assert.Equal(original.Replace(value, "!", StringComparison.Ordinal), editor.Text);
+            Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z, "Z");
+            Assert.Equal(original, editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(100_000)]
+    [InlineData(100_001)]
+    public Task FindAllCaretLimitAppliesToTheWholeDocument(int matches) => HeadlessTests.RunAsync(async profile =>
+    {
+        var original = string.Concat(Enumerable.Repeat("needle keep\n", matches));
+        var path = Path.Combine(profile, "matches.txt");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "needle";
+            editor.Select(7, 4);
+
+            await CallAsync(window, "FindMatchesAsync", true, false);
+
+            if (matches > MultiCaretEditing.MaxCarets)
+            {
+                Assert.True(input.IsKeyboardFocusWithin);
+                Assert.Equal(1, MultiCaretEditing.Count(editor.TextArea));
+                Assert.Equal("keep", editor.SelectedText);
+                Assert.Contains("максимум", ((TextBlock)Field(window, "_searchStatus")).Text);
+                Assert.Equal(original, editor.Text);
+                return;
+            }
+
+            Assert.Equal(matches, MultiCaretEditing.Count(editor.TextArea));
+            editor.TextArea.TextView.EnsureVisualLines();
+            Assert.True(editor.TextArea.TextView.VisualLines.Count < matches);
+            window.KeyTextInput("!");
+            Assert.Equal(original.Replace("needle", "!", StringComparison.Ordinal), editor.Text);
+            Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z, "Z");
+            Assert.Equal(original, editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task LargeFileChoiceIsAppliedAndRememberedAcrossRestart(bool openAsLog) =>
@@ -2945,13 +3036,15 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public Task CtrlClicksAboveCaretLimitKeepExistingSelections(bool doubleClick, bool column) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 10_000)]
+    [InlineData(true, 10_001)]
+    public Task CtrlClicksAboveCaretLimitKeepExistingSelections(bool doubleClick, int columnRows) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "ctrl-click-limit.txt");
-        var rows = MultiCaretEditing.MaxCarets + (column ? 1 : 0);
+        var column = columnRows != 0;
+        var rows = column ? columnRows : MultiCaretEditing.MaxCarets;
         await File.WriteAllTextAsync(path, "a b\n" + string.Join('\n', Enumerable.Repeat("a", rows - 1)));
         var window = await OpenWorkspaceAsync(path);
         try

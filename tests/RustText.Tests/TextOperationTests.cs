@@ -41,6 +41,22 @@ public sealed class TextOperationTests
         Assert.Equal([0, 26], result.MinimapOffsets);
     }
 
+    [Fact]
+    public void ReplaceAllRegexWithLookbehindInLargeJsonLines()
+    {
+        const int lines = 31_328;
+        const string value = "abcdefghijklmnopqrstuvwxyz0123";
+        const string replacement = "redacted";
+        var line = $$"""{"message":"{{new string('x', 330)}}","oauth":"{{value}}","id":123}""" + "\n";
+        var input = string.Concat(Enumerable.Repeat(line, lines));
+        var matcher = new TextMatcher(new("""(?<=oauth":")[^"]{30}""", true, false, false));
+
+        var result = TextOperations.ReplaceAll(input, matcher, replacement, expandGroups: true);
+
+        Assert.Equal(lines, result.Count);
+        Assert.Equal(input.Replace(value, replacement, StringComparison.Ordinal), result.Text);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
