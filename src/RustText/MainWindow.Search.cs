@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using AvaloniaEdit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
@@ -344,6 +345,10 @@ public partial class MainWindow
         SearchSummary? selection = null;
         TextEditor? selectionEditor = null;
         long selectionRevision = 0;
+        var initialFocus = selectAll ? FocusManager?.GetFocusedElement() as InputElement : null;
+        var focusMoved = false;
+        void OnLostFocus(object? sender, RoutedEventArgs args) => focusMoved = true;
+        if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
         try
         {
             foreach (var tab in candidates)
@@ -416,7 +421,7 @@ public partial class MainWindow
                 var lineCount = minimap is null ? 0 : document.LineCount;
                 var result = await Task.Run(
                     () => TextOperations.Find(text, new TextMatcher(options, query), resultLimit, source.Token, caretLimit, lineCount),
-                    source.Token);
+                    source.Token).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
                 source.Token.ThrowIfCancellationRequested();
                 if (tab.Revision != revision || !ReferenceEquals(tab.SearchEditor?.Document, document))
                 {
@@ -487,13 +492,15 @@ public partial class MainWindow
             }
             if (selection.Carets is { Count: > 0 } ranges)
             {
-                multiCaret.SelectMatches(ranges);
+                multiCaret.SelectMatches(ranges, focusEditor: !focusMoved
+                    && ReferenceEquals(initialFocus, FocusManager?.GetFocusedElement()));
                 _searchStatus.Text = $"Выделено {MultiCaretEditing.Count(selectionEditor.TextArea):N0}";
             }
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         finally
         {
+            if (initialFocus is not null) initialFocus.LostFocus -= OnLostFocus;
             if (ReferenceEquals(_searchCancellation, source))
             {
                 _searchCancellation = null;

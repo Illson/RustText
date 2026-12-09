@@ -47,13 +47,14 @@ internal sealed class EditorSelection : Control
     {
         var selection = _area.Selection;
         var multipleCarets = MultiCaretEditing.Count(_area) > 1;
-        var path = BuildPath(selection.Segments, selection, multipleCarets, out var branched);
+        var segments = MultiCaretEditing.VisibleSelectionSegments(selection, _view);
+        var path = BuildPath(segments, selection, multipleCarets, out var branched);
         if (!branched || path is null) return path;
         if (!multipleCarets) return UniteFigures(path);
 
         // Keep independent selections outlined separately, even if their edges touch.
         var group = new GeometryGroup();
-        foreach (var segment in selection.Segments)
+        foreach (var segment in segments)
         {
             var part = BuildPath([segment], selection, multipleCarets, out var join);
             if (part is not null) group.Children.Add(join ? UniteFigures(part) : part);

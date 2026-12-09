@@ -12,6 +12,30 @@ namespace RustText.Tests;
 public sealed class MultiCaretCommandTests
 {
     [Fact]
+    public Task VisibleSelectionsIncludeRangesCrossingTheViewportEdges() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("abc\n", 200)) };
+        var area = editor.TextArea;
+        var view = area.TextView;
+        var window = new Window { Width = 640, Height = 400, Content = editor };
+        using var editing = new MultiCaretEditing(area, _ => true, _ => { });
+        window.Show();
+        try
+        {
+            editing.SelectMatches([new(0, 1), new(10, 250), new(260, 261), new(280, 598), new(610, 611)]);
+            editor.ScrollToLine(68);
+            view.EnsureVisualLines();
+            var visible = MultiCaretEditing.VisibleSelectionSegments(area.Selection, view)
+                .Select(segment => (segment.StartOffset, segment.EndOffset));
+
+            Assert.Equal(new[] { (10, 250), (260, 261), (280, 598) }, visible);
+            Assert.Equal(5, MultiCaretEditing.Count(area));
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task BackspaceMergesAdjacentCaretsAndUndoRestoresThePrimaryCaret() => HeadlessTests.RunAsync(_ =>
     {
         const string original = "A🙂BC--D";

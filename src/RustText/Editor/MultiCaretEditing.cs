@@ -79,7 +79,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         area.Selection = Selection.Create(area, primary.Anchor, primary.Caret);
     }
 
-    public void SelectMatches(IReadOnlyList<CaretRange> ranges)
+    public void SelectMatches(IReadOnlyList<CaretRange> ranges, bool focusEditor = true)
     {
         if (ranges.Count == 0) return;
         var primary = 0;
@@ -91,7 +91,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             break;
         }
         SetCarets(ranges, primary);
-        _area.Focus();
+        if (focusEditor) _area.Focus();
     }
 
     public void Paste(string text)
@@ -165,15 +165,17 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             {
                 var documentPoint = point + view.ScrollOffset;
                 if (view.GetPosition(documentPoint) is not { } position) return;
+                var offset = Document.GetOffset(position.Location);
                 var (ranges, primary) = ClickRanges();
-                if (_area.Selection is RectangleSelection && ranges.Length > MaxColumnCarets)
+                if (_area.Selection is RectangleSelection && (ranges.Length > MaxColumnCarets
+                    || ranges.Length == MaxColumnCarets && !ranges.Any(range => ContainsOffset(range, offset))))
                 {
                     ReportCaretLimit(MaxColumnCarets);
                     e.Handled = e.KeyModifiers == KeyModifiers.Control;
                     return;
                 }
                 // A weak version check avoids retaining the document's edit history between clicks.
-                _caretClick = new(e.Pointer, point, e.KeyModifiers, new(Document.Version), Document.GetOffset(position.Location),
+                _caretClick = new(e.Pointer, point, e.KeyModifiers, new(Document.Version), offset,
                     ranges, primary, e.KeyModifiers == KeyModifiers.Control ? view.GetPositionFloor(documentPoint) : null);
             }
 
@@ -235,10 +237,12 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
 
     private void ReportCaretLimit(int limit = MaxCarets) => _status($"Слишком много курсоров. Допустимо до {LineNumbers.Format(limit)}.");
 
+    private static bool ContainsOffset(CaretRange range, int offset) => offset >= range.Start && offset <= range.End;
+
     private void ToggleCaret(CaretClick click)
     {
         var ranges = click.Ranges;
-        var existing = Array.FindIndex(ranges, range => click.Offset >= range.Start && click.Offset <= range.End);
+        var existing = Array.FindIndex(ranges, range => ContainsOffset(range, click.Offset));
         if (existing < 0)
         {
             if (ranges.Length >= MaxCarets)
@@ -552,13 +556,18 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
 
     private void FocusChanged(object? sender, RoutedEventArgs args) => _area.TextView.InvalidateLayer(Layer);
 
+    internal static IEnumerable<SelectionSegment> VisibleSelectionSegments(Selection selection, TextView view) =>
+        selection is MultiSelection multi
+            ? multi.VisibleRangeIndices(view).Select(index => new SelectionSegment(multi.Ranges[index].Start, multi.Ranges[index].End))
+            : selection.Segments;
+
     public void Draw(TextView textView, DrawingContext drawingContext)
     {
         if (!_area.IsKeyboardFocusWithin || Current is not { } selection || !textView.VisualLinesValid) return;
         var scroll = textView.ScrollOffset;
         var scale = TopLevel.GetTopLevel(textView)?.RenderScaling ?? 1;
         var brush = FocusTheme.EditorCaret;
-        for (var index = 0; index < selection.Ranges.Length; index++)
+        foreach (var index in selection.VisibleRangeIndices(textView))
         {
             if (index == selection.PrimaryIndex) continue;
             var location = Document.GetLocation(selection.Ranges[index].Caret);
@@ -601,6 +610,39 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         public override int Length => Ranges.Sum(range => range.Length);
         public override ISegment SurroundingSegment => new SimpleSegment(Ranges[0].Start, Ranges[^1].End - Ranges[0].Start);
         public override IEnumerable<SelectionSegment> Segments => Ranges.Select(range => new SelectionSegment(range.Start, range.End));
+
+        public IEnumerable<int> VisibleRangeIndices(TextView view)
+        {
+            var lines = view.VisualLines;
+            if (lines.Count == 0) yield break;
+            var first = lines[0];
+            var last = lines[^1];
+            var margin = view.DefaultLineHeight; // Keep neighboring wrap rows for outline joins.
+            var start = OffsetAtRow(first, view.ScrollOffset.Y - margin, afterRow: false);
+            var end = OffsetAtRow(last, view.ScrollOffset.Y + view.Bounds.Height + margin, afterRow: true);
+
+            // Normalized ranges are non-overlapping: ends are ordered as well as starts.
+            var low = 0;
+            var high = Ranges.Length;
+            while (low < high)
+            {
+                var middle = low + (high - low) / 2;
+                if (Ranges[middle].End < start) low = middle + 1;
+                else high = middle;
+            }
+            for (var index = low; index < Ranges.Length && Ranges[index].Start <= end; index++)
+                yield return index;
+        }
+
+        private static int OffsetAtRow(VisualLine line, double y, bool afterRow)
+        {
+            if (line.TextLines.Count == 1)
+                return afterRow ? line.LastDocumentLine.EndOffset : line.FirstDocumentLine.Offset;
+            var row = line.GetTextLineByVisualYPosition(y);
+            var column = line.GetTextLineVisualStartColumn(row) + (afterRow ? row.Length : 0);
+            return line.FirstDocumentLine.Offset + line.GetRelativeOffset(column);
+        }
+
         public override string GetText() => string.Join('\n', Ranges.Select(range => owner.Document.GetText(range.Start, range.Length)));
         public override void ReplaceSelectionWithText(string newText) =>
             owner.Apply(this, Ranges.Select(range => new CaretEdit(range, newText)).ToArray());
