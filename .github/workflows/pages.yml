@@ -1,0 +1,72 @@
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pages.yml'
+      - 'site/**'
+      - 'assets/rusttext.ico'
+      - 'docs/images/**'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Windows CI']
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Windows CI publishes releases with GITHUB_TOKEN. Refresh after that run finishes.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_commit.message, 'Release v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare site and verify the stable release download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p public/assets public/download
+          cp -R site/. public/
+          cp assets/rusttext.ico public/assets/
+          cp docs/images/{editor.png,proxy-checker.png,multi-cursor.gif,large-log.gif} public/assets/
+
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er '.tag_name' <<< "$release")
+          asset=RustText.NET-win-x64.zip
+          digest=$(jq -er --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest' <<< "$release")
+          archive="$RUNNER_TEMP/$asset"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --strict
+          test "$(unzip -Z -1 "$archive")" = rusttext.exe
+          exe=public/download/rusttext.exe
+          unzip -p "$archive" rusttext.exe > "$exe"
+          test -s "$exe"
+          size=$(awk -v bytes="$(wc -c < "$exe")" 'BEGIN { printf "%.1f MiB", bytes / 1048576 }')
+          jq -n --arg size "$size" '{schemaVersion: 1, label: "portable EXE", message: $size, color: "blue"}' \
+            > public/download/size.json
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: public
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment

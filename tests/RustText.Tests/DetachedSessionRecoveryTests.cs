@@ -233,7 +233,7 @@ public sealed class DetachedSessionRecoveryTests
             {
                 Invoke(source, "NewTab", otherDraftText);
                 var sourceWindowId = (string)Field(source, "_windowId");
-                await CallAsync(primary, "RestartForUpdateAsync", (Func<Task>)(() => Task.CompletedTask));
+                await primary.RestartForUpdateAsync(() => Task.CompletedTask);
                 Assert.All(new[] { primary, source, detached }, window => Assert.False(window.IsVisible));
 
                 restarted = await OpenWindowAsync();
@@ -295,7 +295,7 @@ public sealed class DetachedSessionRecoveryTests
             if (failFirst)
             {
                 Func<Task> failInstaller = () => Task.FromException(new IOException("Simulated updater start failure"));
-                await Assert.ThrowsAsync<IOException>(() => CallAsync(primary, "RestartForUpdateAsync", failInstaller));
+                await Assert.ThrowsAsync<IOException>(() => primary.RestartForUpdateAsync(failInstaller));
                 Assert.True(primary.IsVisible && primary.IsEnabled);
                 Assert.True(detached.IsVisible && detached.IsEnabled);
                 Assert.Equal(draftText, ((TextEditor)Property(ActiveTab(detached), "Editor")!).Text);
@@ -313,7 +313,7 @@ public sealed class DetachedSessionRecoveryTests
                 helperRan = true;
                 return Task.CompletedTask;
             };
-            await CallAsync(primary, "RestartForUpdateAsync", startInstaller);
+            await primary.RestartForUpdateAsync(startInstaller);
             Assert.True(helperRan);
             Assert.False(primary.IsVisible);
             Assert.False(detached.IsVisible);
@@ -371,7 +371,7 @@ public sealed class DetachedSessionRecoveryTests
                     helperRan = true;
                     return Task.CompletedTask;
                 };
-                await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "RestartForUpdateAsync", helper));
+                await Assert.ThrowsAsync<IOException>(() => window.RestartForUpdateAsync(helper));
 
                 Assert.False(helperRan);
                 Assert.True(window.IsVisible && window.IsEnabled);

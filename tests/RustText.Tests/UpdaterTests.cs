@@ -52,6 +52,16 @@ public sealed class UpdaterTests
     public void AutomaticUpdateCheckCadenceIsOneHour() =>
         Assert.Equal(TimeSpan.FromHours(1), MainWindow.AutomaticUpdateCheckInterval);
 
+    [Theory]
+    [InlineData(false, true, null, true)]
+    [InlineData(false, true, "2.2.0", true)]
+    [InlineData(false, true, "2.3.0", false)]
+    [InlineData(false, false, null, false)]
+    [InlineData(true, true, null, false)]
+    public void BackgroundInstallationRequiresWindowsServerAndSkipsRolledBackRelease(
+        bool manual, bool isWindowsServer, string? rolledBackVersion, bool expected) =>
+        Assert.Equal(expected, MainWindow.ShouldInstallBackgroundUpdate(manual, isWindowsServer, "2.3.0", rolledBackVersion));
+
     [Fact]
     public void DismissedBackgroundReleaseStaysHiddenButNewerReleaseIsPresented()
     {

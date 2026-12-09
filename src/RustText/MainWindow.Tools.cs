@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
 using RustText.Demo.Editor;
 using RustText.Demo.Platform;
@@ -77,9 +78,11 @@ public partial class MainWindow
             MenuGroup("Форматирование и данные",
                 Command("Форматировать JSON   Ctrl+Shift+J", () => Run(FormatJsonAsync)),
                 Command("Включить проверку JSON", EnableJson),
+                Command("Перемешать строки", () => Run(() => FormatLinesAsync(removeDuplicates: false))),
+                Command("Удалить дубликаты", () => Run(() => FormatLinesAsync(removeDuplicates: true))),
                 new Separator(),
-                Command("Генератор строк…", () => Run(ShowGeneratorAsync)),
-                Command("Сравнить списки…", () => Run(ShowListComparisonAsync))),
+                Command("Генератор строк…", ShowGenerator),
+                Command("Сравнить списки…", ShowListComparison)),
             MenuGroup("Шифрование",
                 Command("Зашифровать копию вкладки…", () => Run(EncryptActiveTabAsync)),
                 Command("Расшифровать файл…", () => Run(DecryptTabFileAsync))),
@@ -170,6 +173,12 @@ public partial class MainWindow
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
+        if (ScrollTabDrag(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyModifiers != KeyModifiers.Control || e.Delta.Y == 0
             || e.Source is not Visual source)
         {
@@ -231,37 +240,41 @@ public partial class MainWindow
         if (size == _fontSize) return;
         foreach (var window in _workspace.Windows)
         {
-            Action? restore = null;
-            if (window.IsVisible && !window._home)
-            {
-                foreach (var tab in window.Groups().Select(window.SelectedIn).OfType<WorkTab>())
-                {
-                    var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor ?? tab.Log?.VisiblePageEditor;
-                    restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();
-                }
-            }
             window._fontSize = size;
-            window.ApplyTextAppearance(applyWrap: false);
-            if (restore is not null)
-            {
-                window.UpdateLayout();
-                restore();
-            }
+            window.ApplyTextAppearance(applyWrap: false, preserveScroll: true);
         }
         Run(() => SaveWorkspaceSettingsAsync(settings => settings with { FontSize = size }));
     }
 
-    private void ApplyTextAppearance(bool applyWrap = true)
+    private void ApplyTextAppearance(bool applyWrap = true, bool preserveScroll = false)
     {
+        Action? restore = null;
+        if (preserveScroll && IsVisible && !_home)
+        {
+            foreach (var tab in Groups().Select(SelectedIn).OfType<WorkTab>())
+            {
+                var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor ?? tab.Log?.VisiblePageEditor;
+                restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();
+            }
+        }
+
+        var font = SelectedFont;
+        var editorFont = font ?? FocusTheme.DefaultEditorFont;
         _wordWrapMenu.IsChecked = _wordWrap;
         foreach (var tab in _tabs.Values)
         {
             if (tab.Editor is { } editor) ApplyEditorAppearance(editor);
             if (tab.EditorLogFilter is { IsFiltering: true } filter) ApplyEditorAppearance(filter.VisibleEditor);
 
-            tab.Log?.SetTextSize(_fontSize);
+            tab.Log?.SetFont(font, _fontSize);
             if (applyWrap && tab.Log is { } log) log.WordWrap = _wordWrap;
-            if (tab.ConsoleText is { } console) console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap);
+            if (tab.ConsoleText is { } console)
+                console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap, font);
+        }
+        if (restore is not null)
+        {
+            UpdateLayout();
+            restore();
         }
 
         void ApplyEditorAppearance(TextEditor editor)
@@ -271,6 +284,7 @@ public partial class MainWindow
                 editor.WordWrap = _wordWrap;
                 editor.HorizontalScrollBarVisibility = _wordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             }
+            editor.FontFamily = editorFont;
             editor.FontSize = _fontSize;
         }
     }
@@ -310,6 +324,62 @@ public partial class MainWindow
         SelectText(tab, start, 0);
     }
 
+    private async Task FormatLinesAsync(bool removeDuplicates)
+    {
+        if (_closing || ActiveTab is not { Closing: false, Loading: false, Editor: { IsReadOnly: false, IsEnabled: true } editor } tab)
+        {
+            SetStatus(removeDuplicates
+                ? "Удаление дубликатов доступно в обычном редакторе."
+                : "Перемешивание строк доступно в обычном редакторе.");
+            return;
+        }
+
+        var selection = editor.TextArea.Selection;
+        if (tab.MultiCaret?.IsActive == true || selection is RectangleSelection)
+        {
+            SetStatus("Оставьте одно выделение или снимите его.");
+            return;
+        }
+
+        var document = editor.Document;
+        var hasSelection = editor.SelectionLength > 0;
+        var start = hasSelection ? editor.SelectionStart : 0;
+        var end = hasSelection ? start + editor.SelectionLength : document.TextLength;
+        if (start == end) return;
+
+        var first = document.GetLineByOffset(start);
+        var last = document.GetLineByOffset(end - 1);
+        if (first == last) return;
+        start = first.Offset;
+        end = last.Offset + last.TotalLength;
+        var length = end - start;
+        var snapshot = document.CreateSnapshot(start, length);
+        var firstLineIndex = first.LineNumber - 1;
+        var followedByLf = end < document.TextLength && document.GetCharAt(end) == '\n';
+        var revision = tab.Revision;
+        var format = tab.Format;
+        var token = _lifetime.Token;
+        var (formatted, endings) = await Task.Run(() => removeDuplicates
+            ? TextOperations.TryRemoveDuplicateLines(snapshot.Text, format.MixedEndings, firstLineIndex, followedByLf, token)
+            : (TextOperations.TryShuffleLines(snapshot.Text, token), null), token);
+        token.ThrowIfCancellationRequested();
+        if (_closing || tab.Closing || tab.Loading || !ReferenceEquals(tab, ActiveTab)
+            || !ReferenceEquals(editor, tab.Editor) || !ReferenceEquals(document, editor.Document)
+            || editor.IsReadOnly || !editor.IsEnabled) return;
+        if (tab.Revision != revision || tab.Format != format || !Equals(selection, editor.TextArea.Selection))
+            throw new InvalidOperationException("Текст, формат файла или выделение изменились во время обработки строк.");
+        if (formatted is null)
+        {
+            SetStatus(removeDuplicates ? "Дубликаты строк не найдены." : "Для перемешивания нужны хотя бы две разные непустые строки.");
+            return;
+        }
+
+        var caret = editor.CaretOffset;
+        if (endings is null) document.Replace(start, length, formatted);
+        else DocumentFormatHistory.For(document, format).Replace(start, length, formatted, format with { MixedEndings = endings });
+        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0);
+    }
+
     private async Task GoToLineAsync()
     {
         if (ActiveTab is not { Editor: { } editor } tab)
@@ -333,15 +403,35 @@ public partial class MainWindow
         SelectText(tab, editor.Document.GetLineByNumber(line).Offset, 0);
     }
 
-    private async Task ShowGeneratorAsync()
+    private bool ActivateOpenTool(string title)
     {
+        var tool = OwnedWindows.FirstOrDefault(window => window.Title == title);
+        tool?.Activate();
+        return tool is not null;
+    }
+
+    private string OpenToolResult(string text, StorageService destination, bool select = true)
+    {
+        if (_closing || _workspaceSwitchPending || destination != SessionStorage)
+            return "Окно закрывается или рабочее пространство сменилось. Повторите команду в нужном окне.";
+
+        AddUntitledTab(text, select);
+        return "Результат открыт в новой вкладке.";
+    }
+
+    private void ShowGenerator()
+    {
+        const string title = "Генератор строк";
+        if (_closing || ActivateOpenTool(title)) return;
+
         var template = new TextBox { Text = "{int_from_1} {guid} {rand_string_8}", AcceptsReturn = true, MinHeight = 90 };
         var count = new TextBox { Text = "1000", PlaceholderText = "Количество строк" };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var progress = new ProgressBar { Minimum = 0, Maximum = 1, IsVisible = false };
         var body = DialogPanel(new TextBlock { Text = "Шаблон" }, template, new TextBlock { Text = "Количество строк" }, count, progress, status);
-        var dialog = Dialog("Генератор строк", body, 560);
+        var dialog = Dialog(title, body, 560);
         CancellationTokenSource? source = null;
+        var closeOwnerWhenIdle = false;
         var generate = FocusButton(new Button { Content = "В новую вкладку" }, primary: true);
         var file = FocusButton(new Button { Content = "В файл…" });
         generate.Click += (_, _) => Generate(false);
@@ -352,13 +442,14 @@ public partial class MainWindow
             if (source is not null)
             {
                 e.Cancel = true;
+                if (e.CloseReason == WindowCloseReason.OwnerWindowClosing) closeOwnerWhenIdle = true;
                 source.Cancel();
             }
         };
 
         async void Generate(bool export)
         {
-            if (source is not null)
+            if (source is not null || _closing)
             {
                 return;
             }
@@ -388,16 +479,17 @@ public partial class MainWindow
                     if (selected?.TryGetLocalPath() is { } path)
                     {
                         EncryptedTabFile.EnsurePlaintextTarget(path);
-                        await Task.Run(() => generator.GenerateFileAsync(path, reporter, token), token);
+                        var expectedStamp = File.Exists(path) ? await DocumentFiles.GetStampAsync(path, token) : null;
+                        await Task.Run(() => generator.GenerateFileAsync(path, expectedStamp, reporter, token), token);
                         status.Text = $"Сохранено · {path}";
                     }
                 }
                 else
                 {
+                    var destination = SessionStorage;
                     var text = await Task.Run(() => generator.GenerateTextAsync(reporter, token), token);
                     token.ThrowIfCancellationRequested();
-                    NewTab(text);
-                    status.Text = "Результат открыт в новой вкладке.";
+                    status.Text = OpenToolResult(text, destination, select: dialog.IsActive);
                 }
             }
             catch (OperationCanceledException)
@@ -417,14 +509,22 @@ public partial class MainWindow
                 source.Dispose();
                 source = null;
                 generate.IsEnabled = file.IsEnabled = true;
+                if (closeOwnerWhenIdle)
+                {
+                    closeOwnerWhenIdle = false;
+                    Close();
+                }
             }
         }
 
-        await dialog.ShowDialog(this);
+        dialog.Show(this);
     }
 
-    private async Task ShowListComparisonAsync()
+    private void ShowListComparison()
     {
+        const string title = "Сравнение списков";
+        if (_closing || ActivateOpenTool(title)) return;
+
         var left = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = "Левый список" };
         var right = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = "Правый список" };
         var inputs = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
@@ -445,18 +545,43 @@ public partial class MainWindow
         }
 
         results.SelectedIndex = 0;
-        var body = DialogPanel(inputs, FocusButton(Button("Сравнить", () => Run(async () =>
+        string? SelectedResult() => tabs[Math.Max(0, results.SelectedIndex)].Text.Text;
+        var compare = FocusButton(new Button { Content = "Сравнить" }, primary: true);
+        var copy = FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(SelectedResult()))));
+        var open = FocusButton(Button("Открыть во вкладке", () => SetStatus(OpenToolResult(SelectedResult() ?? "", SessionStorage))), primary: true);
+        copy.IsEnabled = open.IsEnabled = false;
+        var dialog = Dialog(title, DialogPanel(inputs, compare, results, Row(copy, open)), 740);
+        CancellationTokenSource? activeComparison = null;
+        dialog.Closed += (_, _) => activeComparison?.Cancel();
+        compare.Click += (_, _) => Run(async () =>
         {
+            if (activeComparison is not null || _closing) return;
+            using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            activeComparison = source;
+            var token = source.Token;
             var a = left.Text ?? "";
             var b = right.Text ?? "";
-            var comparison = await Task.Run(() => TextOperations.CompareLists(a, b), _lifetime.Token);
-            tabs[0].Text.Text = comparison.Common;
-            tabs[1].Text.Text = comparison.LeftOnly;
-            tabs[2].Text.Text = comparison.RightOnly;
-        })), primary: true), results);
-        body.Children.Add(Row(FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(tabs[Math.Max(0, results.SelectedIndex)].Text.Text)))),
-            FocusButton(Button("Открыть во вкладке", () => NewTab(tabs[Math.Max(0, results.SelectedIndex)].Text.Text ?? "")), primary: true)));
-        await Dialog("Сравнение списков", body, 740).ShowDialog(this);
+            results.IsEnabled = copy.IsEnabled = open.IsEnabled = false;
+            compare.IsEnabled = false;
+            left.IsReadOnly = right.IsReadOnly = true;
+            try
+            {
+                var comparison = await Task.Run(() => TextOperations.CompareLists(a, b, token), token);
+                token.ThrowIfCancellationRequested();
+                tabs[0].Text.Text = comparison.Common;
+                tabs[1].Text.Text = comparison.LeftOnly;
+                tabs[2].Text.Text = comparison.RightOnly;
+                results.IsEnabled = copy.IsEnabled = open.IsEnabled = true;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally
+            {
+                activeComparison = null;
+                left.IsReadOnly = right.IsReadOnly = false;
+                compare.IsEnabled = true;
+            }
+        });
+        dialog.Show(this);
     }
 
     private async Task SaveWorkspaceSettingsAsync(Func<UserSettings, UserSettings> update)
@@ -470,6 +595,10 @@ public partial class MainWindow
 
             await _storage.SaveSettingsAsync(settings, _lifetime.Token);
             _workspace.Settings = settings;
+            if (settings.MaxTabRows != previous.MaxTabRows || settings.ShowTabSplitButtons != previous.ShowTabSplitButtons)
+                foreach (var window in _workspace.Windows) window.ApplyTabHeaderSettings();
+            if (settings.ShowToolbar != previous.ShowToolbar)
+                foreach (var window in _workspace.Windows) window.ApplyToolbarVisibility();
             if (settings.UntitledTabLimit != previous.UntitledTabLimit
                 || settings.ShowDraftLineCount != previous.ShowDraftLineCount)
             {
@@ -484,6 +613,14 @@ public partial class MainWindow
                 ApplyWorkspaceTheme();
             else if (settings.GlassIntensity != previous.GlassIntensity)
                 ApplyWorkspaceGlass();
+            if (settings.EditorFont != previous.EditorFont)
+            {
+                foreach (var window in _workspace.Windows)
+                {
+                    window.ApplyTextAppearance(applyWrap: false, preserveScroll: true);
+                    window.RefreshFontMenu();
+                }
+            }
             if (settings.SmoothCaret != previous.SmoothCaret)
                 foreach (var window in _workspace.Windows) window.RefreshThemeMenu();
         }

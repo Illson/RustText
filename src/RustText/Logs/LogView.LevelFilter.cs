@@ -16,7 +16,7 @@ internal sealed partial class LogView
         Classes = { "focus-log-editor" },
         IsReadOnly = true,
         AcceptsReturn = true,
-        FontFamily = new FontFamily("Consolas, monospace"),
+        FontFamily = FocusTheme.DefaultLogFont,
         FontSize = FocusTheme.EditorFontSize,
         IsInactiveSelectionHighlightEnabled = true,
         Padding = new Thickness(8, 6),
@@ -43,7 +43,7 @@ internal sealed partial class LogView
     private long _noFilteredMatchesBefore;
 
     private LogLevel SearchLevels => _levelFilterOpen ? _levelFilter!.SelectedLevels : LogLevel.All;
-    private TextBox VisibleLogText => SearchLevels == LogLevel.All ? _logText : _filteredLogText;
+    internal TextBox VisibleLogText => SearchLevels == LogLevel.All ? _logText : _filteredLogText;
 
     private sealed record FilterScroll(FilterPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep,
         Func<bool>? DragStillAtEdge);

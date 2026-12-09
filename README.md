@@ -1,53 +1,53 @@
-# RustText
+[Русский](README.ru.md)
 
-**Текстовый редактор для Windows с рабочими пространствами, архивом черновиков и локальной историей файлов.** В том же окне — большие логи, JSON, прокси-чекер и инструменты для работы со списками.
+# RustText — Portable Text Editor & Large Log Viewer for Windows
 
-**[Скачать для Windows x64 ↓](https://github.com/Illson/RustText/releases/latest/download/RustText.NET-win-x64.zip)** · [Что нового](https://github.com/Illson/RustText/releases/latest) · Портативный EXE
+[![GitHub release downloads](https://img.shields.io/github/downloads/Illson/RustText/total?label=release%20downloads)](https://github.com/Illson/RustText/releases)
+[![Latest stable release](https://img.shields.io/github/v/release/Illson/RustText?label=release)](https://github.com/Illson/RustText/releases/latest)
+![License: not declared](https://img.shields.io/badge/license-not%20declared-lightgrey)
+[![Portable EXE size](https://img.shields.io/endpoint?url=https%3A%2F%2Fillson.github.io%2FRustText%2Fdownload%2Fsize.json)](https://illson.github.io/RustText/download/rusttext.exe)
 
-![Главное окно RustText в теме Vice City: открыт gateway.json, выделено значение тайм-аута, слева видны сворачиваемые блоки, справа — миникарта](docs/images/editor.png)
+RustText is a portable Windows x64 editor built with C#, .NET, and Avalonia. Use multiple cursors to edit text, recover unsaved tabs from local draft history, and open multi-gigabyte logs in a viewer that reads one page at a time. Opening, paging, and jumping to the end have been [verified on a 20 GiB log](docs/verification.md#регрессии-паритета-rusttext-022).
 
-Ищете **альтернативу Sublime Text для Windows**? В RustText тоже можно править текст несколькими курсорами, переходить по миникарте и открывать файлы бок о бок. Удерживайте `Ctrl` и дважды щёлкайте по каждому слову, которое хотите добавить к выделению. Состояние переноса строк видно по галочке в меню «Инструменты → Редактор и просмотр».
+**[Download rusttext.exe for Windows x64](https://illson.github.io/RustText/download/rusttext.exe)** · [Download ZIP](https://github.com/Illson/RustText/releases/latest/download/RustText.NET-win-x64.zip) · [Release notes](https://github.com/Illson/RustText/releases/latest) · [Website](https://illson.github.io/RustText/)
 
-## Своя рабочая область для каждого проекта
+Run the EXE directly, or extract it from the ZIP first. No installer or separate .NET runtime is required. The current app interface is in Russian.
 
-«Продакшен», «Тестовый стенд» и «Заметки» могут быть открыты одновременно в разных окнах. У каждого пространства свои вкладки, черновики, раскладка панелей и тема. Пространство можно дублировать целиком, а удалённое — восстановить.
+![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
-![Управление рабочими пространствами RustText: три проекта с разными цветами и символами](docs/images/workspaces.png)
+## See it in action
 
-## Два вида истории: черновики и версии файлов
-
-**Черновики помнят даже текст, у которого не было имени.** Закрытая заметка остаётся в «Призрачных вкладках» своего пространства, затем переходит в сжатый архив. Вы выбираете, когда архивировать черновики, сколько их хранить и нужна ли архивация вообще. Если другая программа перезаписала открытый файл, RustText оставит ваши несохранённые правки в отдельном черновике.
-
-![Настройки черновиков: время до архивирования и срок хранения в архиве задаются отдельно](docs/images/draft-archive.png)
-
-**Версии файлов — как локальный Git для одного файла.** RustText хранит снимки на компьютере, без репозитория и ручных коммитов. Можно сравнить снимок даже с несохранённым текстом и вернуть прежнюю версию в редактор. Файл на диске изменится только после сохранения.
-
-![Сравнение версий service.ini: в истории видны прежний тайм-аут и его текущее значение](docs/images/file-history.png)
-
-## Инструменты внутри редактора
-
-| Инструмент | Что умеет |
+| Edit with multiple cursors | Read a 10 GiB log |
 | --- | --- |
-| **Прокси-чекер** | Параллельно проверяет HTTP, HTTPS и SOCKS5. Показывает задержку и ошибки, фильтрует результаты и копирует рабочие адреса. |
-| **Поиск процессов** | В одной вкладке ищет владельца локального TCP/UDP-порта или окно по заголовку и PID. Позволяет завершить владельца после подтверждения или вывести найденное окно на передний план. |
-| **Сравнение списков** | Разделяет два списка на общие строки и строки, которые есть только слева или только справа. Результат можно открыть во вкладке. |
-| **Генератор строк** | Создаёт данные по шаблону: порядковые номера, GUID, случайные строки. «В новую вкладку» открывает результат без сохранения. Если результат не помещается в память, исходная вкладка остаётся открытой. «В файл…» записывает строки на диск по мере генерации. |
-| **Инструменты Windows** | Находят окно процесса и позволяют читать вывод уже запущенной классической консоли во вкладке с поиском, до 256 МиБ за подключение. |
-| **Терминал** | Выполняет список команд в CMD или PowerShell, сохраняет историю между запусками и позволяет отправлять ответы без записи в историю. |
+| ![Press Ctrl+D to select three occurrences of the same word, then replace them together](docs/images/multi-cursor.gif) | ![Open a synthetic 10 GiB log in log mode, then jump to the last records](docs/images/large-log.gif) |
+| Add the next match with `Ctrl+D` and type once. | Open in log mode to read one page at a time. |
 
-![Вкладка прокси-чекера: исходные адреса слева, статус и задержка справа. Демонстрационные результаты](docs/images/proxy-checker.png)
+## What you can do
 
-## Большие логи и обычный текст
+- **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
+- **Keep workspaces and unsaved tabs:** restore layout and drafts, reopen closed untitled notes, and compare or restore local file versions.
+- **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation.
+- **Work with JSON and JSON Lines:** highlighting, folding, validation, and formatting for JSON, JSONC, and JSONL/NDJSON.
+- **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists, deduplicate lines, or generate text in the same app.
 
-- **Логи:** поиск по всему файлу с учётом выбранных уровней, переход по времени, слежение за новыми строками и ротацией. После прокрутки фильтра кнопка «Назад» показывает предыдущие совпадения. Открытие, постраничное чтение и переход в конец [проверены на файле 20 ГиБ](docs/verification.md).
-- **Текст:** постраничная правка больших файлов, несколько курсоров, колоночное выделение, поиск и замена по регулярным выражениям. `Ctrl+колёсико` меняет размер текста без прокрутки. «Заменить всё» не применяет результат, который превышает лимит редактора.
-- **Фильтр лога из меню вкладки:** щёлкните правой кнопкой по заголовку и выберите «Уровни…». RustText переключится на эту вкладку и при необходимости сначала загрузит её.
-- **Выделение мышью:** удерживайте левую кнопку за верхним или нижним краем текста — прокрутка и выделение продолжатся, даже если указатель не двигается.
-- **Быстрый поиск:** после `Ctrl+F` можно сразу печатать. В файлах меньше 1 ГиБ вид переходит к первому совпадению в текущей вкладке, не прерывая ввод.
-- **Оформление набора:** курсор мягко мигает в паузах и плавно скользит за набираемым текстом. Снимите флажок «Тема → Плавный курсор», чтобы вернуть обычное мигание и мгновенное перемещение. При отключённых эффектах Windows курсор не мигает.
-- **JSON и JSON Lines:** подсветка, форматирование и переход к ошибке. Для JSON Lines каждая запись проверяется отдельно.
-- **Подключённая консоль:** в текстовом режиме `Ctrl+F` ищет в видимой части вывода, в режиме лога — по всему захвату.
+## Guides
 
-[Руководство пользователя](docs/user-guide.md) · [Выпуски](https://github.com/Illson/RustText/releases) · [Сообщить о проблеме](https://github.com/Illson/RustText/issues)
+- [A Sublime Text or Notepad++ alternative for Windows](https://illson.github.io/RustText/sublime-text-alternative-windows/)
+- [Open and filter 10–20 GB log files on Windows](https://illson.github.io/RustText/open-large-log-files-windows/)
+- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/)
+- [User guide (Russian)](docs/user-guide.md) · [Report an issue](https://github.com/Illson/RustText/issues)
 
-Для разработки: [проверки](docs/verification.md) · [стенд замеров](docs/performance.md) · [история производительности](docs/performance-history.md).
+## Build from source
+
+Install the .NET 11 SDK. For a Windows x64 Native AOT publish, install the Visual Studio **Desktop development with C++** workload and a Windows SDK. Run from the repository root:
+
+```powershell
+dotnet run --project src/RustText -- 'C:\logs\example.log'
+dotnet build RustText.slnx
+dotnet test RustText.slnx
+dotnet publish src/RustText/RustText.csproj -c Release -r win-x64
+```
+
+The Native AOT build produces `src/RustText/bin/Release/net11.0/win-x64/publish/rusttext.exe`. Windows CI also publishes a preview EXE as an artifact for successful branch builds.
+
+[Development workflow (Russian)](docs/development.md) · [Performance tests and results (Russian)](docs/performance.md) · [Original Rust implementation](archive/README.md)

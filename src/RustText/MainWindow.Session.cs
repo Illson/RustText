@@ -63,6 +63,7 @@ public partial class MainWindow
             SetStatus(error.Message);
         }
 
+        ApplyToolbarVisibility();
         if (_windowId == WorkspaceCatalogStore.PrimaryWindowId
             && Settings.WorkspaceStartupMode == WorkspaceStartupMode.Specific
             && Settings.StartupWorkspaceId is { } preferred
@@ -80,6 +81,7 @@ public partial class MainWindow
         {
             _workspaceId = WorkspaceCatalogStore.DefaultWorkspaceId;
         }
+        ApplyTabHeaderSettings();
         ApplyWorkspaceTheme();
         _closedTabs = _workspace.GetClosedTabs(SessionStorage);
         await LoadArchivedHistoryAsync();
@@ -316,9 +318,10 @@ public partial class MainWindow
 
     private SessionTab CaptureTab(WorkTab tab)
     {
+        var color = TabColorHex(tab);
         if (tab.Deferred is { } pending)
         {
-            return pending;
+            return pending.TabColor == color ? pending : pending with { TabColor = color };
         }
 
         if (tab.Recovery is { } recovered)
@@ -327,9 +330,10 @@ public partial class MainWindow
                 ? recovered with
                 {
                     DraftOffset = preview.CurrentOffset ?? recovered.DraftOffset,
-                    LineCount = preview.KnownLineCount
+                    LineCount = preview.KnownLineCount,
+                    TabColor = color
                 }
-                : recovered;
+                : recovered with { TabColor = color };
         }
 
         var editor = tab.Editor;
@@ -353,6 +357,8 @@ public partial class MainWindow
             AutoRefresh = tab.AutoRefresh,
             DraftLogMode = editor is null ? null : false,
             CustomTitle = tab.CustomTitle,
+            TabColor = color,
+            IsPinned = tab.IsPinned,
             UntitledName = tab.Path is null ? UntitledName(tab) : null
         };
     }
@@ -565,6 +571,7 @@ public partial class MainWindow
                 .Select(item => (pair.Owner, Tab: byItem[item])).Where(entry => !entry.Tab.IsTransient);
         }).ToArray();
         var tabs = entries.Select(entry => entry.Tab).ToArray();
+        var deferredTabs = tabs.Select(tab => tab.Deferred).ToArray();
         var recoveries = tabs.Select(tab => tab.Recovery).ToArray();
         var state = entries.Select(entry => entry.Owner.CaptureTab(entry.Tab)).ToList();
         var selected = home.Tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, home.Active.Tabs.SelectedItem));
@@ -603,7 +610,8 @@ public partial class MainWindow
         for (var i = 0; i < tabs.Length; i++)
         {
             var saved = committed.Tabs[i];
-            if (ReferenceEquals(tabs[i].Deferred, state[i])) tabs[i].Deferred = saved;
+            if (deferredTabs[i] is { } deferred && ReferenceEquals(tabs[i].Deferred, deferred))
+                tabs[i].Deferred = saved;
             if (recoveries[i] is { } recovery && ReferenceEquals(tabs[i].Recovery, recovery)) tabs[i].Recovery = saved;
             if (saved.DraftRef is not null && live.TryGetValue(saved.Id, out var document))
                 existing.Add(saved.Id, new(new(document.Document), document.Revision, saved));
@@ -680,6 +688,8 @@ public partial class MainWindow
     private void SetDeferred(WorkTab tab, SessionTab saved)
     {
         tab.CustomTitle = saved.CustomTitle;
+        ApplyTabColor(tab, saved.TabColor is { } hex && Color.TryParse(hex, out var color) ? color : null);
+        tab.IsPinned = saved.IsPinned;
         tab.Path = saved.Path;
         tab.Format = EditorFileFormat.From(saved.Encoding, saved.LineEnding,
             saved.LineEndingMap?.Select(value => (LineEndingKind)value));
@@ -845,9 +855,13 @@ public partial class MainWindow
     {
         var state = saved.Log ?? new LogTabState(saved.Encoding, saved.LogOffset ?? 0, WordWrap: _wordWrap);
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
-        if (tab.AutoDetectEncoding) state = state with { Encoding = null };
-        AttachLog(tab, path, state.Encoding, state);
+        var encoding = SavedLogReadEncoding(saved);
+        if (state.Encoding != encoding) state = state with { Encoding = encoding };
+        AttachLog(tab, path, encoding, state);
     }
+
+    private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
+        SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
 
     private static bool SavedAutoDetectEncoding(SessionTab saved) =>
         saved.AutoDetectEncoding ?? (saved.Log?.Encoding is null && saved.Encoding != TextEncodingKind.Windows1251);
@@ -1049,7 +1063,7 @@ public partial class MainWindow
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
-                        SetDeferred(existing, saved with { Id = existing.Id });
+                        SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
                         await ActivateDeferredAsync(existing);
                     }
                     else if (isLog)
@@ -1153,7 +1167,7 @@ public partial class MainWindow
 
     private async Task OpenRecentAsync(RecentFileEntry entry)
     {
-        var encoding = entry.Log is { } bookmark ? bookmark.Encoding : entry.Encoding;
+        var encoding = RecentReadEncoding(entry);
         var tab = entry.Log?.EditPages == true
             ? await OpenSinglePathAsync(entry.Path, asLog: false, encoding, editPages: true)
             : await OpenSinglePathCoreAsync(entry.Path, entry.ViewAsLog, encoding, editPages: false, RestoreRecentEditor);
@@ -1190,6 +1204,9 @@ public partial class MainWindow
         }
     }
 
+    private static TextEncodingKind? RecentReadEncoding(RecentFileEntry entry) =>
+        entry.Log is { } bookmark ? bookmark.Encoding : entry.Encoding;
+
     private void RefreshHistoryMenus()
     {
         foreach (var window in _workspace.Windows.ToArray())
@@ -1208,8 +1225,9 @@ public partial class MainWindow
             recent.Items.Clear();
             foreach (var item in _recent.Take(16))
             {
-                recent.Items.Add(Command(Path.GetFileName(item.Path) + DescribeWork(item.LineCount, item.LastWorkedMs),
-                    () => Run(() => OpenRecentAsync(item))));
+                var name = Path.GetFileName(item.Path);
+                recent.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,
+                    () => Run(() => OpenRecentAsync(item)), token => ReadRecentPreviewAsync(item, token)));
             }
 
             recent.Items.Add(Command("Вся история", () => Run(ShowHomeAsync)));
@@ -1217,12 +1235,13 @@ public partial class MainWindow
 
         if (_closedFilesMenu is { } closedFiles)
         {
+            var storage = SessionStorage;
             closedFiles.Items.Clear();
             foreach (var item in _closedTabs.Where(item => item.Path is not null))
             {
                 var name = ClosedTabDisplayName(item);
-                closedFiles.Items.Add(Command(name + DescribeWork(item.LineCount, item.LastWorkedMs),
-                    () => Run(() => RestoreClosedAsync(item))));
+                closedFiles.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,
+                    () => Run(() => RestoreClosedAsync(item)), token => ReadClosedPreviewAsync(storage, item.Id, token)));
             }
         }
 
@@ -1237,8 +1256,12 @@ public partial class MainWindow
         var index = 0;
         foreach (var item in DraftHistory(storage).Take(ClosedDraftsMenuLimit))
         {
-            menu.Items.Insert(index++, Command(item.Label + DescribeWork(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs),
-                () => Run(() => item.Archive is { } entry ? RestoreArchivedDraftAsync(storage, entry) : RestoreClosedAsync(item.Tab))));
+            var label = item.Label + DescribeWork(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs);
+            menu.Items.Insert(index++, HistoryCommand(label, item.Label, null,
+                () => Run(() => item.Archive is { } entry ? RestoreArchivedDraftAsync(storage, entry) : RestoreClosedAsync(item.Tab)),
+                token => item.Archive is { } entry
+                    ? ReadArchivedPreviewAsync(storage, entry, token)
+                    : ReadClosedPreviewAsync(storage, item.Tab.Id, token)));
         }
     }
 

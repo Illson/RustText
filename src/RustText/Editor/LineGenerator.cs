@@ -44,7 +44,7 @@ internal sealed class LineGenerator(string template, long rows)
         return characters;
     }
 
-    public async Task GenerateFileAsync(string path, IProgress<double>? progress, CancellationToken token)
+    public async Task GenerateFileAsync(string path, FileStamp? expectedStamp, IProgress<double>? progress, CancellationToken token)
     {
         var target = Path.GetFullPath(path);
         var temp = Path.Combine(Path.GetDirectoryName(target)!, $".rusttext-{Guid.NewGuid():N}.tmp");
@@ -58,8 +58,7 @@ internal sealed class LineGenerator(string template, long rows)
                 stream.Flush(flushToDisk: true);
             }
 
-            token.ThrowIfCancellationRequested();
-            File.Move(temp, target, overwrite: true);
+            await DocumentFiles.CommitStagedSaveAsync(temp, target, expectedStamp, token);
         }
         finally
         {

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -25,6 +26,9 @@ public partial class MainWindow
 
     internal static bool ShouldPresentBackgroundUpdate(UpdateRelease? release, string? dismissedVersion) =>
         release is not null && release.Version != dismissedVersion;
+
+    internal static bool ShouldInstallBackgroundUpdate(bool manual, bool isWindowsServer, string version, string? rolledBackVersion) =>
+        !manual && isWindowsServer && version != rolledBackVersion;
 
     private bool AutomaticUpdateChecksEnabled => ShouldRunAutomaticUpdateCheck(
         Settings.AutoCheckUpdates, OperatingSystem.IsWindows(), Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
@@ -154,20 +158,33 @@ public partial class MainWindow
             PlaceholderText = "Выберите снимок", FontFamily = editor.FontFamily
         };
         var compare = new CheckBox { Content = "Подсветить отличия от текущего текста", IsEnabled = false };
-        var diffLegend = new TextBlock { Text = "Зелёный «+» — только в текущем тексте; красный «−» — только в версии.", IsVisible = false };
-        var diffPreview = new TextBlock { MinHeight = 220, MaxHeight = 360, FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var diffLegend = new TextBlock
+        {
+            Text = "«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста.",
+            TextWrapping = TextWrapping.Wrap, IsVisible = false
+        };
+        var diffPreview = new TextBlock { FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap };
+        var diffScroll = new ScrollViewer
+        {
+            Content = diffPreview, MinHeight = 220, MaxHeight = 360, Focusable = true, IsVisible = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
         string? displayedDiffText = null;
         void RefreshVersionPreview()
         {
             var showDiff = compare.IsChecked == true && displayedDiffText is not null;
             preview.IsVisible = !showDiff;
             diffLegend.IsVisible = showDiff;
-            diffPreview.IsVisible = showDiff;
-            if (showDiff) RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+            diffScroll.IsVisible = showDiff;
+            if (showDiff)
+            {
+                RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+                diffScroll.ScrollToHome();
+            }
         }
         compare.IsCheckedChanged += (_, _) => RefreshVersionPreview();
         var body = DialogPanel(new TextBlock { Text = path, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
-            list, compare, diffLegend, preview, diffPreview);
+            list, compare, diffLegend, preview, diffScroll);
         var dialog = Dialog("Версии файла", body, 760);
         var restoreButton = Button("Восстановить в редакторе", () => Run(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
@@ -232,16 +249,8 @@ public partial class MainWindow
     private static void RenderVersionDiff(TextBlock target, string currentText, string snapshotText)
     {
         var lines = VersionDiff.Compare(currentText, snapshotText);
-        var inlines = target.Inlines;
-        if (inlines is null)
-        {
-            target.Text = string.Join(Environment.NewLine, lines.Select(line =>
-                (line.Kind == VersionDiffKind.Added ? "+ " : line.Kind == VersionDiffKind.Removed ? "− " : "  ") + line.Text));
-            return;
-        }
-
-        inlines.Clear();
-        foreach (var line in lines)
+        var numberWidth = LineNumbers.Format(lines.Max(line => line.LineNumber ?? 0)).Length;
+        (string Text, IBrush Foreground) FormatLine(VersionDiffLine line)
         {
             var (marker, foreground) = line.Kind switch
             {
@@ -250,7 +259,24 @@ public partial class MainWindow
                 VersionDiffKind.Info => ("· ", FocusTheme.Warning),
                 _ => ("  ", FocusTheme.Muted)
             };
-            inlines.Add(new Run(marker + line.Text) { Foreground = foreground });
+            var text = line.LineNumber is { } number
+                ? $"{marker}{LineNumbers.Format(number).PadLeft(numberWidth)} │ {line.Text}"
+                : marker + line.Text;
+            return (text, foreground);
+        }
+
+        var inlines = target.Inlines;
+        if (inlines is null)
+        {
+            target.Text = string.Join(Environment.NewLine, lines.Select(line => FormatLine(line).Text));
+            return;
+        }
+
+        inlines.Clear();
+        foreach (var line in lines)
+        {
+            var (text, foreground) = FormatLine(line);
+            inlines.Add(new Run(text) { Foreground = foreground });
             inlines.Add(new LineBreak());
         }
     }
@@ -328,10 +354,15 @@ public partial class MainWindow
             {
                 SetStatus(release is null ? "Обновление Avalonia-сборки не найдено." : null);
             }
+            if (release is not null && ShouldInstallBackgroundUpdate(manual, UpdateService.IsWindowsServer,
+                release.Version, UpdateService.RolledBackUpdateVersion))
+            {
+                await HandleUpdateAsync(release, automatic: true);
+            }
         }
         catch (Exception error) when (!manual && (error is OperationCanceledException || IsUserError(error)))
         {
-            // Automatic checks are best-effort; keep the hourly timer alive and leave the UI quiet.
+            // Keep the hourly timer alive and leave the UI quiet when a background update cannot proceed.
         }
         finally
         {
@@ -369,9 +400,13 @@ public partial class MainWindow
 
     private async Task ShowReleaseHistoryAsync() => await ShowUpdateDialogAsync(null);
 
-    private async Task OpenUpdateNoticeAsync()
+    private Task OpenUpdateNoticeAsync() => _availableUpdate is { } release
+        ? HandleUpdateAsync(release, automatic: false) : Task.CompletedTask;
+
+    private async Task HandleUpdateAsync(UpdateRelease release, bool automatic)
     {
-        if (_availableUpdate is not { } release || _workspace.UpdateHandling)
+        if (_workspace.UpdateHandling || automatic &&
+            _workspace.Windows.Any(window => !window._closed && window.UpdateRestartBlocker(automatic) is not null))
         {
             return;
         }
@@ -379,16 +414,21 @@ public partial class MainWindow
         _workspace.UpdateHandling = true;
         try
         {
-            if (!await ShowUpdateDialogAsync(release))
+            if (!automatic)
             {
-                DismissUpdateNotice();
-                return;
+                if (!await ShowUpdateDialogAsync(release))
+                {
+                    DismissUpdateNotice();
+                    return;
+                }
+
+                UpdateNotice.IsVisible = false;
+                SetStatus("Скачивание и проверка архива…");
             }
 
-            UpdateNotice.IsVisible = false;
-            SetStatus("Скачивание и проверка архива…");
             await using var stage = await UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token);
-            await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token));
+            if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
+            await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
         }
         finally
         {
@@ -400,7 +440,24 @@ public partial class MainWindow
         }
     }
 
-    private async Task RestartForUpdateAsync(Func<Task> startHelper)
+    private string? UpdateRestartBlocker(bool automatic)
+    {
+        if (!_restoreFinished || _closing || _workspaceSwitchPending || _closedTabRestoreOperations > 0 || OwnedWindows.Count != 0
+            || _tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
+            return "Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.";
+
+        if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
+            || _workspaceViews.Values.Any(view => _workspace.UnavailableSessions.Contains(StorageCacheKey(view.Storage))))
+            return "Не удалось сохранить сеанс одного из окон. Сохраните открытые документы перед обновлением.";
+
+        // Transient tabs are excluded from the saved session and can have running commands or live captures.
+        if (automatic && LoadedWorkspaceTabs().Any(tab => tab.IsTransient))
+            return "Закройте временные вкладки перед автоматическим обновлением.";
+
+        return null;
+    }
+
+    internal async Task RestartForUpdateAsync(Func<Task> startHelper, bool automatic = false)
     {
         if (!await _workspace.CloseGate.WaitAsync(0))
             throw new IOException("Дождитесь завершения закрытия окна.");
@@ -416,17 +473,10 @@ public partial class MainWindow
 
             foreach (var window in windows)
             {
-                if (!window._restoreFinished || window._closing || window._workspaceSwitchPending || window.OwnedWindows.Count != 0
-                    || window._tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
+                if (window.UpdateRestartBlocker(automatic) is { } blocker)
                 {
-                    window.Activate();
-                    throw new IOException("Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.");
-                }
-                if (_workspace.UnavailableSessions.Contains(window.WorkspaceCacheKey)
-                    || window._workspaceViews.Values.Any(view => _workspace.UnavailableSessions.Contains(StorageCacheKey(view.Storage))))
-                {
-                    window.Activate();
-                    throw new IOException("Не удалось сохранить сеанс одного из окон. Сохраните открытые документы перед обновлением.");
+                    if (!automatic) window.Activate();
+                    throw new IOException(blocker);
                 }
             }
 

@@ -1,0 +1,50 @@
+{
+  "environment": {
+    "windows": "11 Pro x64 22621",
+    "cpu": "AMD Ryzen 7 5800X3D",
+    "candidate_dotnet_sdk": "11.0.100",
+    "build": "Release Native AOT win-x64",
+    "separate_inactive_desktop": true,
+    "fresh_profile_per_launch": true
+  },
+  "baseline": {
+    "revision": "753d69938214c8c2db5d08e8fb40058998d71037",
+    "executable_sha256": "41ac56a6735c8eea8240175960f0e1fa0d5f562344ad68d1e43982730c5c6919"
+  },
+  "candidate": {
+    "revision": "c93729a4d1680cdd88183d0ed7d6b13656589678",
+    "executable_sha256": "505f530b453e73141393ea8e4e3869d197997652f4af5be05569f58b0b2539af"
+  },
+  "fixture": {
+    "encoding": "ASCII, without newline",
+    "prefix": "{\"profiles\":[",
+    "record": "{\"name\":\"sample frame\",\"samples\":[1,2,3]},",
+    "repeat": 24966,
+    "suffix": "null]}",
+    "bytes": 1048591,
+    "sha256": "3e8c5a56c137e81833ce33b3adbdfb06968273b17794b56f8b6f47118dfff06f"
+  },
+  "probe": {
+    "sha256": "083eb6ce3e0f0eee9383a115e528647e8336ef794ee0f3eae1f400d01799ff93",
+    "reproduction_script": "tools/Performance/long-json-open.py",
+    "reproduction_script_sha256_lf": "482b2654b1d8c0f5489ac428e5b444d38a09733494519474ff58f4591a0e3cd4",
+    "word_wrap": true,
+    "open_timeout_ms": 8000,
+    "wm_null_timeout_ms": 50,
+    "poll_delay_ms": 30,
+    "consecutive_responses": 5,
+    "ready": "Matching title and recent-file entry in ordinary editor mode plus consecutive responses"
+  },
+  "pairs": [
+    { "first": "baseline", "baseline_responded_ms": null, "candidate_responded_ms": 1529 },
+    { "first": "candidate", "baseline_responded_ms": null, "candidate_responded_ms": 1685 },
+    { "first": "baseline", "baseline_responded_ms": null, "candidate_responded_ms": 1606 },
+    { "first": "candidate", "baseline_responded_ms": null, "candidate_responded_ms": 1501 },
+    { "first": "baseline", "baseline_responded_ms": null, "candidate_responded_ms": 1874 },
+    { "first": "candidate", "baseline_responded_ms": null, "candidate_responded_ms": 1847 }
+  ],
+  "baseline_open_timeouts": 6,
+  "baseline_processes_closed_normally": 0,
+  "candidate_editor_line_count": 1,
+  "candidate_processes_closed_normally": 6
+}

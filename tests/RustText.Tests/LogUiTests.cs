@@ -606,14 +606,18 @@ public sealed class LogUiTests
         var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
         try
         {
-            await InvokeTask(log, "NavigateAsync", 3 + 80L * row.Length, true);
             await InvokeTask(log, "TogglePageEditAsync");
+            var next = (Button)Field(log, "_nextButton");
+            Assert.True(next.IsEnabled);
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset == 3 + 80L * row.Length);
             Assert.False(log.IsReadOnly);
             var text = PageEditor(log);
             Assert.Equal(string.Concat(Enumerable.Repeat(row, 80)), text.Text);
             const string replacement = "страница 🚀\r\n";
             text.Text = replacement;
             Assert.True(log.HasPendingEdit);
+            Assert.False(next.IsEnabled);
             await log.SavePageEditAsync();
             Assert.True(log.IsReadOnly);
             var expected = old[..(80 * row.Length)] + replacement + old[(160 * row.Length)..];
@@ -629,6 +633,142 @@ public sealed class LogUiTests
             Assert.Equal("local change", text.Text);
             Assert.EndsWith("external\r\n", await File.ReadAllTextAsync(path));
             Assert.Contains("измени", log.StatusText);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task EditableLogNavigatesAcrossPagesAndShowsTheSamePageAfterAnAppend() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "editable-navigation.log");
+        var rowLength = "row-000001\n".Length;
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Range(1, 120_000).Select(row => $"row-{row:D6}\n")));
+        var window = new MainWindow { Width = 900, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            await InvokeTask(window, "OpenPathAsync", path, true, null);
+            var log = Assert.IsType<LogView>(ActiveLog(window));
+            await log.InitialPageLoad;
+            await InvokeTask(log, "TogglePageEditAsync");
+            var editor = PageEditor(log);
+            var minimap = (Control)Field(log, "_minimap");
+            var target = minimap.TranslatePoint(new Point(minimap.Bounds.Width / 2, minimap.Bounds.Height * .9), window)!.Value;
+            window.MouseDown(target, MouseButton.Left);
+            window.MouseUp(target, MouseButton.Left);
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset >= 100_000L * rowLength);
+            var jumped = log.CurrentOffset!.Value;
+            var margin = editor.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>().Single();
+            await HeadlessTests.WaitForAsync(() => margin.FirstLineNumber == jumped / rowLength + 1);
+            Assert.StartsWith($"row-{jumped / rowLength + 1:D6}", editor.Text);
+
+            var scroll = editor.GetVisualDescendants().OfType<ScrollViewer>().First();
+            scroll.Offset = default;
+            window.UpdateLayout();
+            var pointer = editor.TranslatePoint(new Point(120, 60), window)!.Value;
+            window.MouseWheel(pointer, new Vector(0, 1));
+            var pageBytes = LogDataReader.DefaultPageSize * rowLength;
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset == jumped - pageBytes && scroll.Offset.Y > 0);
+
+            // AvaloniaEdit shares its default key bindings across headless dispatchers.
+            var selectionKey = new KeyEventArgs { Key = Key.End, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift };
+            typeof(LogView).GetMethod("OnLogKeyDown", Private)!.Invoke(log, [editor.TextArea, selectionKey]);
+            Assert.False(selectionKey.Handled);
+
+            Assert.True(editor.TextArea.Focus());
+            window.KeyPress(Key.End, RawInputModifiers.Control, PhysicalKey.End, "");
+            window.KeyRelease(Key.End, RawInputModifiers.Control, PhysicalKey.End, "");
+            await HeadlessTests.WaitForAsync(() => editor.Text.EndsWith("row-120000\n", StringComparison.Ordinal)
+                && scroll.Offset.Y > 0 && Math.Abs(scroll.Offset.Y - scroll.ScrollBarMaximum.Y) <= 1);
+            Assert.Equal(editor.Document.TextLength, editor.CaretOffset);
+            Assert.False(log.CaptureState().FollowEnd);
+
+            var tail = log.CurrentOffset!.Value;
+            window.KeyPress(Key.PageUp, RawInputModifiers.None, PhysicalKey.PageUp, "");
+            window.KeyRelease(Key.PageUp, RawInputModifiers.None, PhysicalKey.PageUp, "");
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset == tail - pageBytes);
+            var firstRow = editor.Text[..(rowLength - 1)];
+            await File.AppendAllTextAsync(path, "appended\n");
+            var readOnly = (TextBox)Field(log, "_logText");
+            await HeadlessTests.WaitForAsync(() => log.IsReadOnly && readOnly.Text?.StartsWith(firstRow, StringComparison.Ordinal) == true);
+            Assert.Equal(tail - pageBytes, log.CurrentOffset);
+        }
+        finally { await CloseMainWindowAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(Key.Home, PhysicalKey.Home)]
+    [InlineData(Key.End, PhysicalKey.End)]
+    public Task EditableLogShortcutsMoveTheCaretOnTheSamePage(Key key, PhysicalKey physicalKey) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "single-page.log");
+        const string original = "first\r\nsecond\r\nlast";
+        await File.WriteAllTextAsync(path, original);
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "TogglePageEditAsync");
+            var editor = PageEditor(log);
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(1, 2);
+
+            window.KeyPress(key, RawInputModifiers.Control, physicalKey, "");
+            window.KeyRelease(key, RawInputModifiers.Control, physicalKey, "");
+            Assert.Equal(key == Key.End ? original.Length : 0, editor.CaretOffset);
+            Assert.Equal(0, editor.SelectionLength);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task EditableLogLeavesPageKeysToTheEditorWhenThereIsNoAdjacentPage() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "single-page.log");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("log row\r\n", 60)), new UTF8Encoding(true));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "TogglePageEditAsync");
+            var editor = PageEditor(log);
+            Assert.False(log.IsReadOnly);
+
+            // AvaloniaEdit shares its default key bindings across headless dispatchers.
+            foreach (var key in new[] { Key.PageUp, Key.PageDown })
+            {
+                var args = new KeyEventArgs { Key = key };
+                typeof(LogView).GetMethod("OnLogKeyDown", Private)!.Invoke(log, [editor.TextArea, args]);
+                Assert.False(args.Handled);
+            }
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task FailedBackNavigationKeepsTheOriginalPageInHistory() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "back-history.log");
+        const string row = "log row\n";
+        var middle = 200L * row.Length;
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(row, 400)));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "TogglePageEditAsync");
+            ((Button)Field(log, "_middleButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset == middle);
+            await File.AppendAllTextAsync(path, "appended\n");
+
+            var back = (Button)Field(log, "_previousButton");
+            back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => back.IsEnabled
+                && log.StatusText.StartsWith("Не удалось загрузить страницу.", StringComparison.Ordinal));
+            Assert.Equal(middle, log.CurrentOffset);
+
+            await InvokeTask(log, "TogglePageEditAsync");
+            back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => log.CurrentOffset != middle);
+            Assert.Equal(0L, log.CurrentOffset);
         }
         finally { await CloseLogAsync(window, log); }
     });
@@ -1839,15 +1979,17 @@ public sealed class LogUiTests
         finally { await CloseLogAsync(window, log); }
     });
 
-    [Fact]
-    public Task SearchNavigationSelectsMatchesBeyondTheDefaultPageInPageEditor() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SearchNavigationSelectsMatchesBeyondTheDefaultPageInPageEditor(bool editPagesByDefault) => HeadlessTests.RunAsync(async profile =>
     {
-        using var directory = new TempDirectory();
-        var path = Path.Combine(directory.Path, "long-line.txt");
+        var path = Path.Combine(profile, "long-line.txt");
         await File.WriteAllTextAsync(path, new string('x', 180 * 1024) + "needle\n");
-        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false, EditPages: true));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false, EditPages: editPagesByDefault));
         try
         {
+            if (!editPagesByDefault) await InvokeTask(log, "TogglePageEditAsync");
             ((TextBox)Field(log, "_searchBox")).Text = "needle";
             await InvokeTask(log, "SearchAsync", false, false);
             await InvokeTask(log, "NavigateMatchAsync", false);

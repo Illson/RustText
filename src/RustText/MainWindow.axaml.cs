@@ -17,6 +17,9 @@ namespace RustText.Demo;
 
 public partial class MainWindow : Window
 {
+    private const string SplitAcrossLabel = "Разделить слева и справа";
+    private const string SplitBelowLabel = "Разделить сверху и снизу";
+
     private readonly string[] _startupPaths;
     private readonly List<Grid> _splitGrids = [];
     private Dictionary<long, WorkTab> _tabs = [];
@@ -40,7 +43,15 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, WorkspaceViewState> _workspaceViews = new(StringComparer.Ordinal);
     private UserSettings Settings => _workspace.Settings;
 
-
+    static MainWindow()
+    {
+        // Run before Avalonia's access-key handler can arm menu activation on Alt release.
+        KeyDownEvent.AddClassHandler<MainWindow>(static (window, e) =>
+        {
+            if (e.Key is Key.LeftAlt or Key.RightAlt && !window.TopMenu.IsOpen)
+                e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
 
     public MainWindow() : this([])
     {
@@ -133,6 +144,7 @@ public partial class MainWindow : Window
         if (!_restoreWorkspace)
         {
             _wordWrapMenu.IsChecked = _wordWrap;
+            ApplyToolbarVisibility();
             RefreshHistoryMenusLocal();
             _restoreFinished = true;
             RefreshWorkspaceButton();
@@ -175,38 +187,23 @@ public partial class MainWindow : Window
         ToolTip.SetTip(add, "Новая вкладка");
         var restore = Button("↶", () => Run(RestoreLastClosedAsync));
         ToolTip.SetTip(restore, "Восстановить закрытую вкладку");
-        var across = Button("│", () => SplitGroup(group, Orientation.Horizontal));
-        ToolTip.SetTip(across, "Разделить слева и справа");
-        var below = Button("─", () => SplitGroup(group, Orientation.Vertical));
-        ToolTip.SetTip(below, "Разделить сверху и снизу");
+        var across = group.SplitAcrossButton = Button("│", () => SplitGroup(group, Orientation.Horizontal));
+        ToolTip.SetTip(across, SplitAcrossLabel);
+        AutomationProperties.SetName(across, SplitAcrossLabel);
+        var below = group.SplitBelowButton = Button("─", () => SplitGroup(group, Orientation.Vertical));
+        ToolTip.SetTip(below, SplitBelowLabel);
+        AutomationProperties.SetName(below, SplitBelowLabel);
         group.CloseButton = Button("×", () => CloseGroup(group));
         ToolTip.SetTip(group.CloseButton, "Закрыть группу");
         AutomationProperties.SetName(group.CloseButton, "Закрыть группу");
-        var search = Button("⌕", () =>
-        {
-            if (SelectedIn(group) is { } tab)
-            {
-                ActivateTab(tab);
-            }
-
-            OpenSearchPanel();
-        });
-        ToolTip.SetTip(search, "Найти (Ctrl+F)");
-        AutomationProperties.SetName(search, "Найти");
-        group.LevelFilterButton = Button("Уровни…", () =>
-        {
-            if (SelectedIn(group) is { } tab) ShowEditorLevelFilter(tab);
-        });
-        ToolTip.SetTip(group.LevelFilterButton, "Уровни…");
-        AutomationProperties.SetName(group.LevelFilterButton, "Уровни…");
-        group.LevelFilterButton.IsVisible = false;
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        foreach (var button in new[] { add, restore, across, below, group.CloseButton, search, group.LevelFilterButton })
+        var tools = new WrapPanel { ItemSpacing = 2 };
+        foreach (var button in new[] { add, restore, across, below, group.CloseButton })
         {
             button.Classes.Add("focus-icon");
             tools.Children.Add(button);
         }
 
+        ApplyTabHeaderSettings(group);
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
@@ -214,23 +211,28 @@ public partial class MainWindow : Window
             if (ReferenceEquals(args.Source, group.Tabs))
             {
                 var selected = SelectedIn(group);
-                if (selected is not null && ReferenceEquals(group, _active))
+                if (ReferenceEquals(group, _active))
                 {
-                    ActivateTab(selected);
+                    if (selected is not null) ActivateTab(selected);
+                    else RefreshToolbar(null);
                 }
-                group.LevelFilterButton.IsVisible = selected?.Editor is not null && LogLevels.IsLogPath(selected.Path);
             }
         };
-        group.View.AddHandler(PointerPressedEvent, (_, _) =>
+        group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (!ReferenceEquals(_active, group))
+            if (ReferenceEquals(_active, group)) return;
+            var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
+            if (kind is PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed
+                && e.Source is Visual source
+                && source.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
+                && group.Tabs.Items.Contains(header))
             {
-                _active = group;
-                if (SelectedIn(group) is { } tab)
-                {
-                    ActivateTab(tab);
-                }
+                return;
             }
+
+            _active = group;
+            if (SelectedIn(group) is { } tab) ActivateTab(tab);
+            else RefreshToolbar(null);
         }, RoutingStrategies.Tunnel);
         group.Tabs.DoubleTapped += (_, e) =>
         {
@@ -249,7 +251,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (inTabBar)
+            if (inTabBar && !new Rect(tools.Bounds.Size).Contains(e.GetPosition(tools)))
             {
                 _active = group;
                 NewTab();
@@ -286,8 +288,16 @@ public partial class MainWindow : Window
         close.Classes.Add("focus-icon");
         AutomationProperties.SetName(close, "Закрыть вкладку");
         ToolTip.SetTip(close, "Закрыть вкладку");
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 5 };
-        header.Children.Add(label);
+        var header = new DockPanel { HorizontalSpacing = 5 };
+        var title = new DockPanel();
+        var pinMark = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 12, Height = 12, Data = Geometry.Parse("M 3,2 L 9,2 M 4,2 L 4,6 L 2,8 L 10,8 L 8,6 L 8,2 M 6,8 L 6,11"),
+            Stroke = FocusTheme.Accent, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0), IsVisible = false, IsHitTestVisible = false
+        };
+        title.Children.Add(pinMark);
+        title.Children.Add(label);
         var loadMark = new TextBlock
         {
             IsVisible = false, FontSize = 12, Foreground = FocusTheme.Accent,
@@ -297,19 +307,27 @@ public partial class MainWindow : Window
         var marks = new Grid { Width = 13, Background = Brushes.Transparent };
         marks.Children.Add(dirtyMark);
         marks.Children.Add(loadMark);
-        Grid.SetColumn(tab.LineCountLabel, 1);
-        header.Children.Add(tab.LineCountLabel);
-        Grid.SetColumn(marks, 2);
-        header.Children.Add(marks);
-        Grid.SetColumn(close, 3);
+        DockPanel.SetDock(close, Dock.Right);
+        DockPanel.SetDock(marks, Dock.Right);
+        DockPanel.SetDock(tab.LineCountLabel, Dock.Right);
         header.Children.Add(close);
+        header.Children.Add(marks);
+        header.Children.Add(tab.LineCountLabel);
+        header.Children.Add(title);
         tab.Label = label;
+        tab.PinMark = pinMark;
         tab.DirtyMark = dirtyMark;
         tab.LoadMark = loadMark;
         tab.HeaderMarks = marks;
         tab.Item.Classes.Add("focus-tab");
         tab.Item.Header = header;
-        var filter = Command("Уровни…", () => Run(() => OpenTabLevelFilterAsync(tab)));
+        tab.Item.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.MiddleButtonPressed) return;
+            e.Handled = true;
+            Run(() => CloseTabAsync(tab));
+        }, RoutingStrategies.Tunnel);
+        var filter = Command("Фильтр по уровню…", () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
         autoRefresh.ToggleType = MenuItemToggleType.CheckBox;
@@ -318,21 +336,9 @@ public partial class MainWindow : Window
         var reveal = Command("Показать в Проводнике", () => RevealTab(tab));
         var copyPath = Command("Скопировать путь", () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command("Переместить в новое окно", () => OpenTabWindow(tab));
-        var context = new ContextMenu
-        {
-            Items =
-            {
-                Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
-                reveal,
-                copyPath,
-                filter,
-                saveCopy,
-                logMode,
-                autoRefresh,
-                moveWindow,
-                Command("Закрыть", () => Run(() => CloseTabAsync(tab)))
-            }
-        };
+        var context = CreateTabCloseMenu(tab,
+            Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
+            reveal, copyPath, filter, saveCopy, logMode, autoRefresh, moveWindow);
         context.Opening += (_, _) =>
         {
             reveal.IsVisible = copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
@@ -349,7 +355,7 @@ public partial class MainWindow : Window
             autoRefresh.IsEnabled = !tab.Loading;
             autoRefresh.IsChecked = TabAutoRefresh(tab);
         };
-        tab.Item.ContextMenu = context;
+        SetTabContextMenu(tab, context);
         RegisterTabDrag(tab, close);
         tab.Item.AddHandler(PointerReleasedEvent, (_, e) =>
         {
@@ -363,7 +369,7 @@ public partial class MainWindow : Window
         {
             if (IsWithin(e.Source as Visual, close)) return;
             e.Handled = true;
-            if (_draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
+            if (Settings.CloseTabOnDoubleClick && _draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
         };
         tabs.Add(tab.Id, tab);
         try { group.Tabs.Items.Add(tab.Item); }
@@ -415,20 +421,23 @@ public partial class MainWindow : Window
 
     private void SplitGroup(Group group, Orientation orientation)
     {
-        if (group.Axis is not null)
+        if (_home || _closing || _closed || _workspaceSwitchPending || group.Axis is not null)
         {
             return;
         }
 
-        var previous = group;
+        var movedTab = group.Tabs.Items.Count > 1 ? SelectedIn(group) : null;
+        var focused = FocusManager?.GetFocusedElement() as Control;
+        var restoreFocus = movedTab?.Item.Content is Visual content && IsWithin(focused, content);
         var second = MakeGroup();
-        var split = new Group(NextId()) { Axis = orientation, First = previous, Second = second };
+        var split = new Group(NextId()) { Axis = orientation, First = group, Second = second };
         _root = ReplaceGroup(_root, group, split);
         _active = second;
         ShowGroups();
-        if (SelectedIn(previous) is { } tab && previous.Tabs.Items.Count > 1)
+        if (movedTab is not null)
         {
-            MoveTab(tab, second, null);
+            MoveTab(movedTab, second, null);
+            if (restoreFocus) QueueTabFocus(movedTab, focused, () => focused);
         }
         else
         {
@@ -518,11 +527,14 @@ public partial class MainWindow : Window
         _splitGrids.Clear();
         foreach (var group in Groups())
         {
+            ApplyTabHeaderSettings(group);
             group.CloseButton.IsEnabled = !ReferenceEquals(group, _root);
             group.CloseButton.IsVisible = group.CloseButton.IsEnabled;
         }
         WorkspaceHost.Content = BuildGroupView(_root);
-        SetCaption(SelectedIn(_active)?.Label.Text);
+        var selected = SelectedIn(_active);
+        SetCaption(selected?.Label.Text);
+        RefreshToolbar(selected);
     }
 
     private Control BuildGroupView(Group group)
@@ -551,7 +563,6 @@ public partial class MainWindow : Window
                 new(new GridLength(1 - group.Ratio, GridUnitType.Star))
             };
             Grid.SetColumn(splitter, 1);
-            Grid.SetColumn(second, 2);
         }
         else
         {
@@ -562,8 +573,13 @@ public partial class MainWindow : Window
                 new(new GridLength(1 - group.Ratio, GridUnitType.Star))
             };
             Grid.SetRow(splitter, 1);
-            Grid.SetRow(second, 2);
         }
+
+        // Reused group views retain the attached coordinates from their previous split.
+        Grid.SetColumn(first, 0);
+        Grid.SetRow(first, 0);
+        Grid.SetColumn(second, horizontal ? 2 : 0);
+        Grid.SetRow(second, horizontal ? 0 : 2);
 
         splitter.DragCompleted += (_, _) =>
         {
@@ -578,6 +594,17 @@ public partial class MainWindow : Window
         split.Children.Add(splitter);
         split.Children.Add(second);
         return split;
+    }
+
+    private void ApplyTabHeaderSettings()
+    {
+        foreach (var group in Groups()) ApplyTabHeaderSettings(group);
+    }
+
+    private void ApplyTabHeaderSettings(Group group)
+    {
+        group.Tabs.MaxTabRows = Settings.MaxTabRows;
+        group.SplitAcrossButton.IsVisible = group.SplitBelowButton.IsVisible = Settings.ShowTabSplitButtons;
     }
 
     private IEnumerable<Group> Groups(Group? node = null)
@@ -913,8 +940,9 @@ public partial class MainWindow : Window
         public long Id { get; } = id;
         public Grid View { get; } = new();
         public WorkspaceTabs Tabs { get; } = new();
+        public Button SplitAcrossButton { get; set; } = null!;
+        public Button SplitBelowButton { get; set; } = null!;
         public Button CloseButton { get; set; } = null!;
-        public Button LevelFilterButton { get; set; } = null!;
         public Orientation? Axis { get; init; }
         public Group? First { get; set; }
         public Group? Second { get; set; }

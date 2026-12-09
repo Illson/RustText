@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using RustText.Demo.Platform;
 
 namespace RustText.Demo;
 
@@ -25,7 +26,9 @@ public partial class MainWindow
         }, "SettingsShowDraftLines");
         var autoUpdate = SettingsControl(new CheckBox
         {
-            Content = "Проверять обновления при запуске и каждый час",
+            Content = UpdateService.IsWindowsServer
+                ? "Устанавливать обновления автоматически"
+                : "Проверять обновления при запуске и каждый час",
             IsChecked = initial.AutoCheckUpdates
         }, "SettingsAutoUpdates");
         var wordWrap = SettingsControl(new CheckBox
@@ -33,7 +36,32 @@ public partial class MainWindow
             Content = "Переносить длинные строки",
             IsChecked = _wordWrap
         }, "SettingsWordWrap");
+        var showToolbar = SettingsControl(new CheckBox
+        {
+            Content = "Показывать панель инструментов",
+            IsChecked = initial.ShowToolbar
+        }, "SettingsShowToolbar");
         var fontSize = SettingsInput(_fontSize, "SettingsFontSize");
+        var maxTabRows = SettingsInput(Math.Max(UserSettings.MinimumTabRows, initial.MaxTabRows), "SettingsMaxTabRows");
+        var unlimitedTabRows = SettingsControl(new CheckBox
+        {
+            Content = "Безлимит",
+            VerticalAlignment = VerticalAlignment.Center,
+            IsChecked = initial.MaxTabRows == 0
+        }, "SettingsUnlimitedTabRows");
+        AutomationProperties.SetName(unlimitedTabRows, "Без ограничения числа рядов вкладок");
+        maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
+        unlimitedTabRows.IsCheckedChanged += (_, _) => maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
+        var closeTabOnDoubleClick = SettingsControl(new CheckBox
+        {
+            Content = "Закрывать вкладку двойным щелчком",
+            IsChecked = initial.CloseTabOnDoubleClick
+        }, "SettingsCloseTabOnDoubleClick");
+        var showTabSplitButtons = SettingsControl(new CheckBox
+        {
+            Content = "Показывать кнопки разделения рядом с вкладками",
+            IsChecked = initial.ShowTabSplitButtons
+        }, "SettingsShowTabSplitButtons");
         var startupMode = SettingsControl(new ComboBox
         {
             ItemsSource = new[] { "Последнее пространство", "Выбранное пространство", "Пустое окно" },
@@ -56,10 +84,17 @@ public partial class MainWindow
         }, "SettingsStartupWorkspace");
         var initialStartupWorkspace = startupWorkspace.SelectedItem as WorkspaceEntry;
         startupMode.SelectionChanged += (_, _) => startupWorkspace.IsEnabled = startupMode.SelectedIndex == 1;
-        var workspaceHistory = SettingsControl(new TextBox
+        var workspaceHistory = SettingsInput(initial.WorkspaceHistoryLimit < 0
+            ? UserSettings.DefaultWorkspaceHistoryLimit : initial.WorkspaceHistoryLimit, "SettingsWorkspaceHistoryLimit");
+        var unlimitedWorkspaceHistory = SettingsControl(new CheckBox
         {
-            Text = initial.WorkspaceHistoryLimit < 0 ? "Безлимит" : initial.WorkspaceHistoryLimit.ToString(CultureInfo.CurrentCulture)
-        }, "SettingsWorkspaceHistoryLimit");
+            Content = "Безлимит",
+            VerticalAlignment = VerticalAlignment.Center,
+            IsChecked = initial.WorkspaceHistoryLimit < 0
+        }, "SettingsUnlimitedWorkspaceHistory");
+        AutomationProperties.SetName(unlimitedWorkspaceHistory, "Хранить удалённые пространства без ограничения");
+        workspaceHistory.IsEnabled = unlimitedWorkspaceHistory.IsChecked != true;
+        unlimitedWorkspaceHistory.IsCheckedChanged += (_, _) => workspaceHistory.IsEnabled = unlimitedWorkspaceHistory.IsChecked != true;
         var largeFiles = SettingsControl(new ComboBox
         {
             ItemsSource = new[] { "Спрашивать", "Открывать как лог", "Открывать в редакторе" },
@@ -77,12 +112,27 @@ public partial class MainWindow
                 ("1 год", 365, 1, 3), ("Безлимит", 0, 0, 0)],
             ["дней", "недель", "месяцев", "лет"], [1, 7, 30, 365], 3650);
 
-        var editor = SettingsPage("Редактор", wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
+        var editor = SettingsPage("Редактор", showToolbar, wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
+        var rowLimitFields = SettingsRow("Максимум рядов вкладок", maxTabRows);
+        rowLimitFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
+        Grid.SetColumn(unlimitedTabRows, 2);
+        rowLimitFields.Children.Add(unlimitedTabRows);
+        var tabs = SettingsPage("Вкладки", rowLimitFields, closeTabOnDoubleClick, showTabSplitButtons);
         var files = SettingsPage("Файлы и версии", SettingsRow("Файлы больше 100 МиБ", largeFiles),
             SettingsRow("Лимит снимка файла, МиБ", perFile), SettingsRow("Общий лимит снимков, МиБ", total));
+        var workspaceHistoryFields = SettingsRow("Сколько удалённых пространств хранить", workspaceHistory);
+        workspaceHistoryFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
+        Grid.SetColumn(unlimitedWorkspaceHistory, 2);
+        workspaceHistoryFields.Children.Add(unlimitedWorkspaceHistory);
         var workspace = SettingsPage("Рабочие пространства", SettingsRow("Открывать при запуске", startupMode),
             SettingsRow("Стартовое пространство", startupWorkspace),
-            SettingsRow("Хранить удалённые пространства (0–200 или «Безлимит»)", workspaceHistory));
+            workspaceHistoryFields, new TextBlock
+            {
+                Text = "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. "
+                    + $"0 — при следующем удалении очистится вся история. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}.",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = FocusTheme.Muted
+            });
         var drafts = SettingsPage("Черновики и архив", draftLines,
             SettingsRow("Символов в заголовке пустой вкладки (1–200)", limit),
             archiveAfter.Fields, archiveRetention.Fields,
@@ -99,6 +149,7 @@ public partial class MainWindow
         var sectionPages = new (string Title, string Id, Control Page)[]
         {
             ("Редактор", "SettingsSectionEditor", editor),
+            ("Вкладки", "SettingsSectionTabs", tabs),
             ("Файлы и версии", "SettingsSectionFilesVersions", files),
             ("Рабочие пространства", "SettingsSectionWorkspaces", workspace),
             ("Черновики и архив", "SettingsSectionDraftArchive", drafts),
@@ -186,9 +237,13 @@ public partial class MainWindow
                 VersionFileLimitBytes = Changed(initial.VersionFileLimitBytes, edited.VersionFileLimitBytes, current.VersionFileLimitBytes),
                 VersionTotalLimitBytes = Changed(initial.VersionTotalLimitBytes, edited.VersionTotalLimitBytes, current.VersionTotalLimitBytes),
                 ShowDraftLineCount = Changed(initial.ShowDraftLineCount, edited.ShowDraftLineCount, current.ShowDraftLineCount),
+                MaxTabRows = Changed(initial.MaxTabRows, edited.MaxTabRows, current.MaxTabRows),
+                CloseTabOnDoubleClick = Changed(initial.CloseTabOnDoubleClick, edited.CloseTabOnDoubleClick, current.CloseTabOnDoubleClick),
+                ShowTabSplitButtons = Changed(initial.ShowTabSplitButtons, edited.ShowTabSplitButtons, current.ShowTabSplitButtons),
                 AutoCheckUpdates = Changed(initial.AutoCheckUpdates, edited.AutoCheckUpdates, current.AutoCheckUpdates),
                 AutoCheckUpdatesChoiceMade = true,
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
+                ShowToolbar = Changed(initial.ShowToolbar, edited.ShowToolbar, current.ShowToolbar),
                 WordWrap = Changed(initial.WordWrap, edited.WordWrap, current.WordWrap),
                 FontSize = Changed(initial.FontSize, edited.FontSize, current.FontSize),
                 WorkspaceStartupMode = Changed(initial.WorkspaceStartupMode, edited.WorkspaceStartupMode, current.WorkspaceStartupMode),
@@ -220,6 +275,13 @@ public partial class MainWindow
                 ShowInvalid(editor, fontSize, "Введите размер текста от 8 до 48 px.");
                 return;
             }
+            var tabRowLimit = 0;
+            if (unlimitedTabRows.IsChecked != true
+                && (!int.TryParse(maxTabRows.Text, out tabRowLimit) || tabRowLimit < UserSettings.MinimumTabRows))
+            {
+                ShowInvalid(tabs, maxTabRows, $"Введите целое число рядов от {UserSettings.MinimumTabRows}.");
+                return;
+            }
             if (!int.TryParse(perFile.Text, out var fileLimit) || fileLimit is not (>= 0 and <= 64))
             {
                 ShowInvalid(files, perFile, "Введите целый лимит снимка от 0 до 64 МиБ.");
@@ -232,10 +294,12 @@ public partial class MainWindow
             }
 
             var historyLimit = -1;
-            if (!string.Equals(workspaceHistory.Text?.Trim(), "Безлимит", StringComparison.OrdinalIgnoreCase)
-                && (!int.TryParse(workspaceHistory.Text, out historyLimit) || historyLimit is not (>= 0 and <= 200)))
+            if (unlimitedWorkspaceHistory.IsChecked != true
+                && (!int.TryParse(workspaceHistory.Text, out historyLimit)
+                    || historyLimit is not (>= 0 and <= UserSettings.MaximumWorkspaceHistoryLimit)))
             {
-                ShowInvalid(workspace, workspaceHistory, "Введите число от 0 до 200 или «Безлимит».");
+                ShowInvalid(workspace, workspaceHistory,
+                    $"Укажите число пространств от 0 до {UserSettings.MaximumWorkspaceHistoryLimit} или включите «Безлимит».");
                 return;
             }
             if (!int.TryParse(limit.Text, out var length) || length is not (>= 1 and <= 200))
@@ -269,8 +333,12 @@ public partial class MainWindow
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
                 ShowDraftLineCount = draftLines.IsChecked == true,
+                MaxTabRows = tabRowLimit,
+                CloseTabOnDoubleClick = closeTabOnDoubleClick.IsChecked == true,
+                ShowTabSplitButtons = showTabSplitButtons.IsChecked == true,
                 AutoCheckUpdates = autoUpdate.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
+                ShowToolbar = showToolbar.IsChecked == true,
                 WordWrap = wordWrap.IsChecked == true,
                 FontSize = parsedFontSize,
                 WorkspaceStartupMode = startup,

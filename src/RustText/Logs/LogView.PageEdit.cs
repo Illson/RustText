@@ -77,7 +77,8 @@ internal sealed partial class LogView
     {
         if (_pageEdit is { } edit && !IsWritingPage) SetPageText(edit.Original, _pageEditor!.CaretOffset);
     }
-    private bool PageNavigationBlocked => EditsPagesByDefault ? HasPendingEdit : _pageEdit is not null;
+    private bool PageNavigationBlocked => HasPendingEdit;
+    private bool EditLoadedPages => EditsPagesByDefault || _pageEdit is not null;
 
     private Control BuildPageModeControls()
     {
@@ -164,7 +165,7 @@ internal sealed partial class LogView
         return new(from, to, encoding.GetString(bytes), encoding, expected);
     }
 
-    private void BeginPageEdit(PageEdit edit)
+    private void BeginPageEdit(PageEdit edit, bool caretAtEnd = false)
     {
         StopFollowingEnd();
         _pageEditor ??= CreatePageEditor();
@@ -184,7 +185,7 @@ internal sealed partial class LogView
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
-        SetPageText(edit.Original, 0);
+        SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : 0);
     }
 
     private TextEditor CreatePageEditor()
@@ -414,8 +415,11 @@ internal sealed partial class LogView
     {
         var editing = _pageEdit is not null;
         var saving = _pageWrite is not null;
-        _readModeLabel.Text = _isDraft && (editing || EditsPagesByDefault) ? "РЕДАКТИРОВАНИЕ ЧЕРНОВИКА"
-            : EditsPagesByDefault || editing ? "РЕДАКТИРОВАНИЕ" : "ТОЛЬКО ЧТЕНИЕ";
+        _readModeLabel.Text = _isDraft && EditLoadedPages ? "РЕДАКТИРОВАНИЕ ЧЕРНОВИКА"
+            : EditLoadedPages ? "РЕДАКТИРОВАНИЕ" : "ТОЛЬКО ЧТЕНИЕ";
+        var endLabel = EditLoadedPages ? "В конец файла" : "Конец — следить за новыми строками";
+        AutomationProperties.SetName(_endButton, endLabel);
+        ToolTip.SetTip(_endButton, endLabel);
         _editPageButton.IsVisible = !EditsPagesByDefault && !IsConsole;
         _editPageButton.Content = editing ? "Только чтение" : "Редактировать";
         _editPageButton.IsEnabled = !_closed && !_busy && !saving && _page is not null;

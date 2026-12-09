@@ -49,6 +49,24 @@ public static class DocumentFiles
     public static async Task<LoadedDocument> ReadAsync(string path, TextEncodingKind? encoding = null, CancellationToken cancellationToken = default) =>
         (await ReadSnapshotAsync(path, encoding, decodedStamp: null, cancellationToken).ConfigureAwait(false))!;
 
+    internal static async Task<string> ReadPreviewAsync(Stream stream, TextEncodingKind? encoding, CancellationToken token,
+        bool strict = true)
+    {
+        const int byteLimit = 4096;
+        var bytes = new byte[byteLimit + 1];
+        var read = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+        var truncated = read > byteLimit;
+        var prefix = bytes.AsSpan(0, Math.Min(read, byteLimit));
+        var kind = encoding ?? EncodingFromPreamble(prefix);
+        Span<char> decoded = stackalloc char[byteLimit];
+        // A capped prefix can end in the middle of a character.
+        var length = GetEncoding(kind, strict).GetDecoder().GetChars(prefix[PreambleLength(prefix, kind)..], decoded, flush: !truncated);
+        var text = decoded[..length];
+        if (strict && text.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+        if (!strict) text.Replace('\0', '\uFFFD');
+        return truncated ? string.Concat(text, "…") : new string(text);
+    }
+
     // Null means the bytes of a previously decoded snapshot were verified again.
     internal static async Task<LoadedDocument?> ReadSnapshotAsync(string path, TextEncodingKind? encoding,
         FileStamp? decodedStamp, CancellationToken cancellationToken)
@@ -147,34 +165,38 @@ public static class DocumentFiles
             cancellationToken.ThrowIfCancellationRequested();
             var stamp = new FileStamp(bytes.LongLength, File.GetLastWriteTimeUtc(temporary),
                 Convert.ToHexString(SHA256.HashData(bytes)));
-            cancellationToken.ThrowIfCancellationRequested();
-            if (expectedStamp is null)
-            {
-                File.Move(temporary, fullPath, overwrite: false);
-            }
-            else
-            {
-                using var publishLock = AcquireSaveLock(fullPath);
-                await using var guard = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                    1, FileOptions.Asynchronous | FileOptions.RandomAccess);
-                var current = await FileStamp.CaptureAsync(guard, cancellationToken).ConfigureAwait(false);
-                if (current != expectedStamp)
-                    throw new IOException("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения.");
-                cancellationToken.ThrowIfCancellationRequested();
-                PublishReplacement(temporary, fullPath, backup =>
-                {
-                    using var replaced = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                        64 * 1024, FileOptions.SequentialScan);
-                    return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc
-                        && Convert.ToHexString(SHA256.HashData(replaced)) == current.Sha256;
-                }, ignoreMetadataErrors: true);
-            }
+            await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken).ConfigureAwait(false);
             return stamp;
         }
         finally
         {
             try { File.Delete(temporary); } catch (FileNotFoundException) { }
         }
+    }
+
+    internal static async Task CommitStagedSaveAsync(string staged, string target, FileStamp? expectedStamp, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (expectedStamp is null)
+        {
+            File.Move(staged, target, overwrite: false);
+            return;
+        }
+
+        using var publishLock = AcquireSaveLock(target);
+        await using var guard = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        var current = await FileStamp.CaptureAsync(guard, token).ConfigureAwait(false);
+        if (current != expectedStamp)
+            throw new IOException("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения.");
+        token.ThrowIfCancellationRequested();
+        PublishReplacement(staged, target, backup =>
+        {
+            using var replaced = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                64 * 1024, FileOptions.SequentialScan);
+            return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc
+                && Convert.ToHexString(SHA256.HashData(replaced)) == current.Sha256;
+        }, ignoreMetadataErrors: true);
     }
 
     internal static void PublishReplacement(string staged, string target, Func<string, bool> matchesExpected, bool ignoreMetadataErrors = false)
@@ -296,12 +318,15 @@ public static class DocumentFiles
 
     internal static TextEncodingKind DetectEncoding(byte[] bytes) => Decode(bytes, null).Encoding;
 
-    internal static Encoding GetEncoding(TextEncodingKind kind) => kind switch
+    internal static Encoding GetEncoding(TextEncodingKind kind, bool strict = true) => kind switch
     {
-        TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom => new UTF8Encoding(false, true),
-        TextEncodingKind.Utf16LittleEndian => new UnicodeEncoding(false, false, true),
-        TextEncodingKind.Utf16BigEndian => new UnicodeEncoding(true, false, true),
-        TextEncodingKind.Windows1251 => Encoding.GetEncoding(1251, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
+        TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom => new UTF8Encoding(false, strict),
+        TextEncodingKind.Utf16LittleEndian => new UnicodeEncoding(false, false, strict),
+        TextEncodingKind.Utf16BigEndian => new UnicodeEncoding(true, false, strict),
+        TextEncodingKind.Windows1251 => Encoding.GetEncoding(1251,
+            strict ? EncoderFallback.ExceptionFallback : EncoderFallback.ReplacementFallback,
+            strict ? DecoderFallback.ExceptionFallback : DecoderFallback.ReplacementFallback),
+        _ when !strict => new UTF8Encoding(false, false),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 

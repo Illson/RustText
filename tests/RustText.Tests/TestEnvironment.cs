@@ -5,6 +5,9 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Xunit;
 
 namespace RustText.Tests;
@@ -68,6 +71,17 @@ public static class HeadlessTests
         {
             await Task.Delay(15, timeout.Token);
         }
+    }
+
+    internal static async Task<Point> VisibleTabHeaderPointAsync(Window window, TabItem tab)
+    {
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        tab.BringIntoView();
+        window.UpdateLayout();
+        Point HeaderPoint() => tab.TranslatePoint(new Point(tab.Bounds.Width / 2, 7), window)!.Value;
+        await WaitForAsync(() => window.InputHitTest(HeaderPoint()) is Visual hit
+            && (hit == tab || tab.IsVisualAncestorOf(hit)));
+        return HeaderPoint();
     }
 }
 

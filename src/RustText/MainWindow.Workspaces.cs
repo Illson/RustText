@@ -484,9 +484,16 @@ public partial class MainWindow
     private async Task DeleteWorkspaceAsync(WorkspaceEntry workspace, Window dialog)
     {
         EnsureInactive();
+        var retentionLimit = Settings.WorkspaceHistoryLimit;
+        var retentionNotice = retentionLimit switch
+        {
+            0 => "Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления.",
+            -1 => "Сохранённые вкладки и черновики можно будет восстановить из истории удалённых пространств.",
+            _ => $"В истории останется не более {retentionLimit} последних удалённых пространств. Более старые копии будут удалены без возможности восстановления."
+        };
         var body = DialogPanel(new TextBlock
         {
-            Text = $"Удалить «{workspace.Name}»? Сохранённые вкладки и черновики можно будет восстановить из истории удалённых пространств до истечения срока хранения.",
+            Text = $"Удалить «{workspace.Name}»? {retentionNotice}",
             TextWrapping = TextWrapping.Wrap
         });
         var confirm = Dialog("Удалить рабочее пространство?", body);
@@ -503,8 +510,9 @@ public partial class MainWindow
             await _workspace.SaveGate.WaitAsync(_lifetime.Token);
             try
             {
-                var deletedCatalog = await _workspace.CatalogStore.DeleteAsync(workspace.Id,
-                    Settings.WorkspaceHistoryLimit, _lifetime.Token);
+                if (retentionLimit != Settings.WorkspaceHistoryLimit)
+                    throw new InvalidOperationException("Лимит истории изменился. Подтвердите удаление заново.");
+                var deletedCatalog = await _workspace.CatalogStore.DeleteAsync(workspace.Id, retentionLimit, _lifetime.Token);
                 ForgetCachedWorkspaceViews(workspace.Id);
                 PublishWorkspaceCatalog(deletedCatalog);
             }

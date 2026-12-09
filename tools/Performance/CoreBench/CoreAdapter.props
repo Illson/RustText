@@ -16,6 +16,7 @@
     <Compile Include="$(SourceDir)/Editor/TextOperations.cs" />
     <Compile Include="$(SourceDir)/Editor/TextMatcher.cs" Condition="Exists('$(SourceDir)/Editor/TextMatcher.cs')" />
     <Compile Include="$(SourceDir)/Editor/JsonFormatting.cs" Condition="Exists('$(SourceDir)/Editor/JsonFormatting.cs')" />
+    <Compile Include="$(SourceDir)/Editor/JsonLexing.cs" Condition="Exists('$(SourceDir)/Editor/JsonLexing.cs')" />
     <Compile Include="$(SourceDir)/Editor/ReplacementLineEndings.cs" />
   </ItemGroup>
   <Target Name="CheckRustTextSources" BeforeTargets="CoreCompile">
