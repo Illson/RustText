@@ -2,11 +2,13 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace RustText.Demo.Platform;
 
@@ -14,7 +16,7 @@ namespace RustText.Demo.Platform;
 /// Handles only the versioned .NET bundle protocol. Nothing contacts the network until
 /// CheckLatestAsync or StageAsync is explicitly called by the application.
 /// </summary>
-public static class UpdateService
+public static partial class UpdateService
 {
     private const string ApiUrl = "https://api.github.com/repos/Illson/RustText/releases/latest";
     private const string ReleaseHistoryApiUrl = "https://api.github.com/repos/Illson/RustText/releases";
@@ -24,6 +26,7 @@ public static class UpdateService
     private const string ChecksumName = ArchiveName + ".sha256";
     private const string HelperSwitch = "--rusttext-apply-dotnet-bundle";
     private const string StageDirectoryPrefix = ".rusttext-dotnet-update-";
+    private const string UpdateLockName = ".rusttext-dotnet.update.lock";
     private const string CleanupPidVariable = "RUSTTEXT_DOTNET_UPDATE_HELPER_PID";
     private const string CleanupDirectoryVariable = "RUSTTEXT_DOTNET_UPDATE_STAGE_DIRECTORY";
     private const string RolledBackVersionVariable = "RUSTTEXT_DOTNET_UPDATE_ROLLED_BACK_VERSION";
@@ -1043,25 +1046,67 @@ public static class UpdateService
             throw new InvalidDataException("The update parent process identity does not match the installed RustText process.");
         }
 
-        // Acquire the install-wide lock before telling the parent it can close its windows.
-        var lockPath = Path.Combine(installDirectory, ".rusttext-dotnet.update.lock");
-        using var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        using (var ready = new FileStream(readyPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        try
         {
-            var bytes = Encoding.UTF8.GetBytes("ready");
-            ready.Write(bytes);
-            ready.Flush(flushToDisk: true);
-        }
+            // Acquire the install-wide lock before telling the parent it can close its windows.
+            using var updateLock = new FileStream(Path.Combine(installDirectory, UpdateLockName),
+                FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            using (var ready = new FileStream(readyPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                var bytes = Encoding.UTF8.GetBytes("ready");
+                ready.Write(bytes);
+                ready.Flush(flushToDisk: true);
+            }
 
-        if (!parent.WaitForExit((int)ParentWaitLimit.TotalMilliseconds))
+            if (!parent.WaitForExit((int)ParentWaitLimit.TotalMilliseconds))
+            {
+                throw new TimeoutException("The running RustText window did not close before the update timeout.");
+            }
+
+            ApplyBundleTransactionCore(installDirectory, stageDirectory, manifest,
+                StartAndVerifyInstalledApplication,
+                (executable, stage) => StartApplicationWithCleanup(executable, stage, manifest.Version).Dispose());
+        }
+        finally
         {
-            throw new TimeoutException("The running RustText window did not close before the update timeout.");
+            CleanupUpdateLock(installDirectory);
         }
-
-        ApplyBundleTransactionCore(installDirectory, stageDirectory, manifest,
-            StartAndVerifyInstalledApplication,
-            (executable, stage) => StartApplicationWithCleanup(executable, stage, manifest.Version).Dispose());
     }
+
+    internal static void CleanupUpdateLock(string installDirectory, Action? beforeDelete = null)
+    {
+        var path = Path.Combine(installDirectory, UpdateLockName);
+        const uint deleteAccess = 0x00010000;
+        const uint genericRead = 0x80000000;
+        const uint openExisting = 3;
+        const uint openReparsePoint = 0x00200000;
+        const int fileDispositionInfo = 4;
+        try
+        {
+            // Exclude helpers and writers; a rename must not redirect deletion to another file.
+            using var updateLock = OpenUpdateLock(path, deleteAccess | genericRead, FileShare.Delete,
+                IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
+            if (updateLock.IsInvalid
+                || (File.GetAttributes(updateLock) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0
+                || RandomAccess.GetLength(updateLock) != 0)
+                return;
+
+            beforeDelete?.Invoke();
+            byte deleteFile = 1;
+            _ = SetFileInformationByHandle(updateLock, fileDispositionInfo, in deleteFile, sizeof(byte));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial SafeFileHandle OpenUpdateLock(string path, uint access, FileShare share,
+        IntPtr security, uint creation, uint flags, IntPtr template);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, in byte info, uint size);
 
     private static BundleManifest ReadManifest(string stageDirectory, string expectedHash)
     {
@@ -1269,6 +1314,8 @@ public static class UpdateService
                 return;
             }
 
+            // The helper may be a copy of an older version which left its lock behind.
+            CleanupUpdateLock(installDirectory);
             for (var attempt = 0; attempt < 30; attempt++)
             {
                 try

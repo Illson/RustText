@@ -369,6 +369,61 @@ public sealed class UpdaterTests
             UpdateService.CheckLatestAsync("1.0.0", client).WaitAsync(guard.Token));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("preserve")]
+    public void UpdateCleanupRemovesOnlyAnUnusedEmptyLock(string contents)
+    {
+        using var directory = new TempDirectory();
+        var lockPath = Path.Combine(directory.Path, ".rusttext-dotnet.update.lock");
+        File.WriteAllText(lockPath, contents);
+        using (new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            UpdateService.CleanupUpdateLock(directory.Path);
+            Assert.True(File.Exists(lockPath));
+        }
+
+        UpdateService.CleanupUpdateLock(directory.Path);
+        if (contents.Length == 0)
+            Assert.False(File.Exists(lockPath));
+        else
+            Assert.Equal(contents, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void UpdateCleanupKeepsTheFileThatReplacesTheCheckedLock()
+    {
+        using var directory = new TempDirectory();
+        var lockPath = Path.Combine(directory.Path, ".rusttext-dotnet.update.lock");
+        var renamed = Path.Combine(directory.Path, "renamed.lock");
+        File.WriteAllText(lockPath, "");
+
+        UpdateService.CleanupUpdateLock(directory.Path, () =>
+        {
+            File.Move(lockPath, renamed);
+            File.WriteAllText(lockPath, "replacement");
+        });
+
+        Assert.Equal("replacement", File.ReadAllText(lockPath));
+        Assert.False(File.Exists(renamed));
+    }
+
+    [Fact]
+    public void UpdateCleanupDoesNotFollowLockLinks()
+    {
+        using var directory = new TempDirectory();
+        var lockPath = Path.Combine(directory.Path, ".rusttext-dotnet.update.lock");
+        var target = Path.Combine(directory.Path, "empty.txt");
+        File.WriteAllText(target, "");
+        try { File.CreateSymbolicLink(lockPath, target); }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException) { return; }
+
+        UpdateService.CleanupUpdateLock(directory.Path);
+
+        Assert.Equal(target, new FileInfo(lockPath).LinkTarget);
+        Assert.True(File.Exists(target));
+    }
+
     [Fact]
     public async Task SingleExeBundleStagesAndUpdatesWithoutDeletingLegacySidecars()
     {
