@@ -655,6 +655,38 @@ public sealed class LogUiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task PageSaveKeepsEditingWhenTheNewWindowStartsInsideAUtf16Pair(bool bigEndian) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "utf16-window.txt");
+        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark: true, throwOnInvalidBytes: true);
+        const string original = "original\nsuffix\n";
+        await File.WriteAllTextAsync(path, original, encoding);
+        var (window, log) = await ShowLogAsync(path, new LogTabState(WordWrap: false, AutoRefresh: false, EditPages: true));
+        try
+        {
+            var editor = PageEditor(log);
+            var addition = string.Concat(Enumerable.Repeat("extra\n", LogDataReader.MaximumPageSize + 2))
+                + "🙂" + new string('x', 65_535);
+            editor.Document.Insert(0, addition);
+            editor.CaretOffset = addition.Length;
+
+            await log.SavePageEditAsync();
+
+            Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(addition + original)), await File.ReadAllBytesAsync(path));
+            Assert.True(editor.IsVisible);
+            Assert.False(editor.IsReadOnly);
+            Assert.False(log.HasPendingEdit);
+            Assert.EndsWith(new string('x', 20), editor.Document.GetText(0, editor.CaretOffset));
+            editor.TextArea.PerformTextInput("continued");
+            await log.SavePageEditAsync();
+            Assert.Equal(addition + "continued" + original, await File.ReadAllTextAsync(path, encoding));
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task JumpToStartClearsSelectionFromTheOldLocation(bool editing) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "jump-selection.log");
