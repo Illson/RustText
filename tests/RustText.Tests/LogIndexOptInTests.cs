@@ -87,6 +87,66 @@ public sealed class LogIndexOptInTests
         });
 
     [Fact]
+    public Task EndOfUnindexedLogShowsPageNumbersUntilFileNumbersAreReady() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "unindexed.log");
+            var row = new string('x', 192) + "\n";
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(row, 2_000)));
+            var (window, log) = ShowLog(path, new LogTabState(WordWrap: true, IndexPaused: true, AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await (Task)Invoke(log, "GoToEndAsync")!;
+                window.UpdateLayout();
+
+                var gutter = Field<TextBlock>(log, "_lineGutterText");
+                var labels = gutter.Text!.Split(Environment.NewLine);
+                Assert.Contains(string.Empty, labels);
+                Assert.Equal(Enumerable.Range(1, 80).Select(line => $"+{line}"), labels.Where(label => label.Length > 0));
+                Assert.Equal(0, Field<long>(log, "_indexedTo"));
+                Assert.True(log.TextPosition!.Value.IsPageLine);
+                var offset = log.CurrentOffset;
+
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => gutter.Text?.StartsWith("1.921", StringComparison.Ordinal) == true);
+                Assert.Equal("2.000", gutter.Text!.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)[^1]);
+                Assert.Equal(offset, log.CurrentOffset);
+                Assert.False(log.TextPosition!.Value.IsPageLine);
+            }
+            finally
+            {
+                Close(window, log);
+            }
+        });
+
+    [Fact]
+    public Task FilteredJumpWithoutIndexShowsPageMatchNumbers() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "unindexed-levels.log");
+            var message = new string('x', 128);
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat($"[INF] {message}\n[ERR] {message}\n", 1_000)));
+            var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage") is { Rows.Count: 100 });
+                await (Task)Invoke(log, "NavigateMinimapToRatioAsync", .75d)!;
+
+                var gutter = Field<TextBlock>(log, "_lineGutterText");
+                Assert.Equal(Enumerable.Range(1, 100).Select(line => $"+{line}"), gutter.Text!.Split(Environment.NewLine));
+                Assert.Equal(0, Field<long>(log, "_indexedTo"));
+            }
+            finally
+            {
+                Close(window, log);
+            }
+        });
+
+    [Fact]
     public Task ExplicitLargeLogIndexOptInRestoresAndCanBeCancelled() =>
         HeadlessTests.RunAsync(async profile =>
         {

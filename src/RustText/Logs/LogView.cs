@@ -54,6 +54,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private const int MaximumSearchBytesPerCall = 16 * 1024 * 1024;
     private const int IndexBatchBytes = 16 * 1024 * 1024;
     private const long LargeLogIndexOptInBytes = 128L * 1024 * 1024;
+    private const string PageLineNumberHint = "Номера с «+» — в пределах страницы";
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
 
     private readonly string _path;
@@ -716,6 +717,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         AutomationProperties.SetName(_lineGutterScrollViewer, "Номера строк лога");
         AutomationProperties.SetAutomationId(_lineGutterScrollViewer, "LogLineNumbers");
+        AutomationProperties.SetHelpText(_lineGutterScrollViewer, PageLineNumberHint);
         Grid.SetColumn(_lineGutterScrollViewer, 0);
         content.Children.Add(_lineGutterScrollViewer);
         Grid.SetColumn(_logText, 1);
@@ -2301,7 +2303,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var last = _displaySourceLineNumbers.LastOrDefault(value => value.HasValue);
         _lineNumberLabel.Text = first is { } firstLine && last is { } lastLine
             ? $"Строки {LineNumbers.Format(firstLine)}–{LineNumbers.Format(lastLine)}"
-            : page.Rows.Count == 0 ? "" : "Позиция · " + (_indexPaused ? "нет индекса строк" : "считаются строки");
+            : lineNumbers.Count == 0 ? "" : PageLineNumberHint;
         RefreshLineCount();
         if (_pageEdit is null) UpdateLineGutterText();
         else _pageLineNumbers!.FirstLineNumber = first;
@@ -2341,11 +2343,18 @@ internal sealed partial class LogView : UserControl, IDisposable
             : "";
         var last = _displaySourceLineNumbers.LastOrDefault(value => value.HasValue);
         var max = Math.Max(KnownLineCount ?? 0, last ?? 0);
-        if (_levelFilterViewport?.IsVisible == true)
+        var isFiltered = _levelFilterViewport?.IsVisible == true;
+        if (isFiltered)
             max = Math.Max(max, _filteredSourceLineNumbers.LastOrDefault(value => value.HasValue) ?? 0);
-        var text = new FormattedText(LineNumbers.Format(max), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(_lineGutterText.FontFamily), _lineGutterText.FontSize, _lineGutterText.Foreground);
-        _lineGutterScrollViewer.Width = Math.Max(32, Math.Ceiling(text.Width) + 16);
+        var typeface = new Typeface(_lineGutterText.FontFamily);
+        double Measure(string label) => new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, _lineGutterText.FontSize, _lineGutterText.Foreground).Width;
+        var width = Measure(LineNumbers.Format(max));
+        var sourceLineNumbers = isFiltered ? _filteredSourceLineNumbers : _displaySourceLineNumbers;
+        var lastPageLine = Array.FindLastIndex(sourceLineNumbers, static value => value is null) + 1;
+        if (lastPageLine > 0)
+            width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)));
+        _lineGutterScrollViewer.Width = Math.Max(32, Math.Ceiling(width) + 16);
     }
 
     private void OnLogTextLayoutUpdated(object? sender, EventArgs e)
@@ -2407,6 +2416,9 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
+        string Label(int index) => sourceLineNumbers[index] is { } line
+            ? LineNumbers.Format(line)
+            : LineNumbers.FormatPageLine(index + 1);
         var values = new List<string>();
         var textBox = isFiltered ? _filteredLogText : _logText;
         var rowStarts = isFiltered ? _filteredLevelBands!.RowStarts : _displayRowStarts;
@@ -2424,15 +2436,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                     rowIndex++;
                 }
 
-                var startsLogicalRow = start == rowStarts[rowIndex];
-                values.Add(startsLogicalRow
-                    ? sourceLineNumbers[rowIndex] is { } line ? LineNumbers.Format(line) : "?"
-                    : string.Empty);
+                values.Add(start == rowStarts[rowIndex] ? Label(rowIndex) : string.Empty);
             }
         }
         else
         {
-            values.AddRange(sourceLineNumbers.Select(value => value is { } line ? LineNumbers.Format(line) : "?"));
+            for (var index = 0; index < sourceLineNumbers.Length; index++)
+                values.Add(Label(index));
         }
 
         _lineGutterText.Text = string.Join(Environment.NewLine, values);
