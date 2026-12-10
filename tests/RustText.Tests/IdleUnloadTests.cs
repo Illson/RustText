@@ -36,7 +36,7 @@ public sealed class IdleUnloadTests
             Assert.Equal("first document with unsaved edits", await storage.LoadDraftAsync(deferred));
 
             await CallAsync(window, "ActivateDeferredAsync", tab);
-            var restored = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            var restored = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
             Assert.Equal("first document with unsaved edits", restored.Text);
             Assert.True((bool)Property(tab, "Dirty")!);
         }

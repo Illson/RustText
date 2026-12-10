@@ -357,7 +357,7 @@ public partial class MainWindow
         tab.Recovery = null;
         tab.OpeningPage = false;
         tab.LastWorked = DateTimeOffset.Now;
-        var editor = new TextEditor
+        var editor = new DocumentEditor
         {
             FontFamily = SelectedFont ?? FocusTheme.DefaultEditorFont,
             FontSize = _fontSize,

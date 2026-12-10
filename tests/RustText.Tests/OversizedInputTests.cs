@@ -30,7 +30,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             Invoke(window, "ShowGroups");
             Invoke(window, "NewTab", "prefix suffix");
             var tab = ActiveTab(window);
-            var editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
             await HeadlessTests.WaitForAsync(() => editor.TextArea.Focus());
             editor.CaretOffset = 7;
             var row = new string('я', width);
@@ -55,7 +55,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             await (Task)Invoke(window, "CloseTabAsync", tab)!;
             Assert.DoesNotContain(tab, Tabs(window));
             await (Task)Invoke(window, "RestoreLastClosedAsync")!;
-            var restored = Assert.IsType<TextEditor>(Property(ActiveTab(window), "Editor"));
+            var restored = Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(window), "Editor"));
             Assert.Equal(expected, restored.Text);
             restored.SelectAll();
             restored.TextArea.PerformTextInput("снова");
@@ -104,11 +104,11 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
                 Assert.Same(expectedActive, ActiveTab(window));
                 Assert.Null(Property(generated, "Path"));
                 Assert.True(Assert.IsType<bool>(Property(generated, "Dirty")));
-                var editor = Assert.IsType<TextEditor>(Property(generated, "Editor"));
+                var editor = Assert.IsAssignableFrom<TextEditor>(Property(generated, "Editor"));
                 Assert.Equal(rows, editor.LineCount);
                 Assert.StartsWith(prefix + "1\n", editor.Text);
                 Assert.EndsWith(prefix + "100000", editor.Text);
-                Assert.Equal("исходный текст", Assert.IsType<TextEditor>(Property(original, "Editor")).Text);
+                Assert.Equal("исходный текст", Assert.IsAssignableFrom<TextEditor>(Property(original, "Editor")).Text);
                 inputs.Single(box => box.AcceptsReturn).Text = "";
                 inputs.Single(box => Equals(box.PlaceholderText, "Количество строк")).Text = "2147483649";
                 generate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -230,7 +230,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             var restored = ActiveTab(window);
             Assert.True(Assert.IsType<LogView>(Property(restored, "Log")).IsReadOnly);
             await (Task)Invoke(window, "ToggleLogModeAsync", restored)!;
-            var editor = Assert.IsType<TextEditor>(Property(restored, "Editor"));
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(restored, "Editor"));
             Assert.Equal(suffix, editor.Text);
             editor.TextArea.PerformTextInput("после");
             Assert.Contains("после", editor.Text);
