@@ -529,12 +529,27 @@ public sealed class LogUiTests
     public Task WheelKeepsSelectionWhenTheFirstRowStartsBeforeTheOldWindow(bool editing) =>
         CheckPartialRowScroll(editing, backward: true);
 
-    private static Task CheckPartialRowScroll(bool editing, bool backward) => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(TextEncodingKind.Utf8, "\r\n", false)]
+    [InlineData(TextEncodingKind.Utf8, "\r", true)]
+    [InlineData(TextEncodingKind.Utf16LittleEndian, "\n", true)]
+    [InlineData(TextEncodingKind.Utf16BigEndian, "\r\n", true)]
+    public Task BackwardScrollKeepsUnicodeSelectionAcrossLineEndings(TextEncodingKind encoding, string ending, bool editing) =>
+        CheckPartialRowScroll(editing, backward: true, encoding, ending);
+
+    [Fact]
+    public Task BackwardScrollDropsSelectionWhenThePartialRowWasRewritten() =>
+        CheckPartialRowScroll(editing: false, backward: true, rewrite: true);
+
+    private static Task CheckPartialRowScroll(bool editing, bool backward, TextEncodingKind encoding = TextEncodingKind.Utf8,
+        string ending = "\n", bool rewrite = false) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "partially-loaded-row.log");
-        var payload = new string('x', 1_990);
-        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Range(1, 320).Select(row => $"row-{row:D4} {payload}\n")));
-        var (window, log) = await ShowLogAsync(path, new LogTabState(WordWrap: false, AutoRefresh: false, EditPages: editing));
+        var payload = new string('x', encoding is TextEncodingKind.Utf16LittleEndian or TextEncodingKind.Utf16BigEndian ? 990 : 1_990);
+        var unicode = encoding != TextEncodingKind.Utf8 || ending != "\n" ? "🙂я" : "";
+        var content = string.Concat(Enumerable.Range(1, 320).Select(row => $"row-{row:D4}{unicode} {payload}{ending}"));
+        await File.WriteAllTextAsync(path, content, DocumentFiles.GetEncoding(encoding));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(encoding, WordWrap: false, AutoRefresh: false, EditPages: editing));
         try
         {
             if (backward)
@@ -554,7 +569,7 @@ public sealed class LogUiTests
             var point = surface.TranslatePoint(new Point(120, 80), window)!.Value;
             window.MouseMove(point);
             await HeadlessTests.WaitForAsync(() => window.InputHitTest(point) is Visual hit && surface.IsVisualAncestorOf(hit));
-            var selected = backward ? "row-0080" : "row-0045";
+            var selected = backward ? oldPage.Rows[14].Text[..(8 + unicode.Length)] : "row-0045";
             var index = (editor?.Text ?? text.Text)!.IndexOf(selected, StringComparison.Ordinal);
             Assert.True(index >= 0);
             if (editor is not null) editor.Select(index, selected.Length);
@@ -576,11 +591,17 @@ public sealed class LogUiTests
             viewer.Offset = new Vector(0, backward ? viewer.Viewport.Height / 4 : viewer.ScrollBarMaximum.Y - viewer.Viewport.Height / 4);
             window.UpdateLayout();
             var before = FirstVisible();
+            if (rewrite)
+            {
+                using var changed = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                changed.Position = oldPage.Rows[0].StartOffset;
+                changed.WriteByte((byte)'!');
+            }
             window.MouseWheel(point, new Vector(0, backward ? 1 : -1));
             await HeadlessTests.WaitForAsync(() => backward ? Page(log)!.StartOffset < oldPage.StartOffset : Page(log)!.NextOffset > oldPage.NextOffset);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
-            Assert.Equal(selected, editor?.SelectedText ?? text.SelectedText);
-            Assert.InRange(backward ? before - FirstVisible() : FirstVisible() - before, 0, 4);
+            Assert.Equal(rewrite ? "" : selected, editor?.SelectedText ?? text.SelectedText);
+            if (!rewrite) Assert.InRange(backward ? before - FirstVisible() : FirstVisible() - before, 0, 4);
         }
         finally { await CloseLogAsync(window, log); }
     });
