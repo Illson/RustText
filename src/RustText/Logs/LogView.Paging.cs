@@ -5,6 +5,9 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaEdit;
+using AvaloniaEdit.Editing;
+using AvaloniaEdit.Rendering;
 using RustText.Demo.Editor;
 
 namespace RustText.Demo.Logs;
@@ -15,17 +18,32 @@ internal sealed partial class LogView
     private readonly SelectionAutoScroll _logSelection;
     private readonly SelectionAutoScroll _filteredSelection;
 
-    private readonly record struct TextScrollAnchor(int First, int Last, double Offset, double ViewportY, double Step);
+    private readonly record struct TextScrollAnchor(int First, int Last, double Offset, double ViewportY, double Step)
+    {
+        public TextScrollAnchor IncludeSelection(int start, int end) =>
+            this with { First = Math.Min(First, Math.Min(start, end)), Last = Math.Max(Last, Math.Max(start, end)) };
+    }
     private readonly record struct ScrollOverlap(int Index, int Start, int End);
     private sealed record ScrollAnchor(LogPage Page, bool Forward, TextScrollAnchor Text, ScrollOverlap Keep,
         Func<bool>? DragStillAtEdge = null);
-    private readonly record struct ScrollSelection(int Caret, int Start, int End)
+    private readonly record struct ScrollSelection(int Caret, int Start, int End,
+        (TextViewPosition Start, TextViewPosition End)? Rectangle = null)
     {
         public void Restore(TextBox text)
         {
             text.CaretIndex = Caret;
             text.SelectionStart = Start;
             text.SelectionEnd = End;
+        }
+
+        public void Restore(TextEditor editor)
+        {
+            var area = editor.TextArea;
+            area.Selection = Rectangle is { } rectangle
+                ? new RectangleSelection(area, rectangle.Start with { Location = editor.Document.GetLocation(Start) },
+                    rectangle.End with { Location = editor.Document.GetLocation(End) })
+                : Selection.Create(area, Start, End);
+            editor.CaretOffset = Caret;
         }
     }
 
@@ -85,11 +103,13 @@ internal sealed partial class LogView
 
         StopFollowingEnd();
         var forward = e.Delta.Y < 0;
-        if (PageAtScrollBoundary(forward) is { } page)
+        if (PageAtScrollBoundary(forward, lookAhead: !_logSelection.IsDragging) is { } page)
         {
-            e.Handled = true;
-            _logSelection.TrackWheel(e, loading: true);
-            _ = ContinueScrollingAsync(page, forward, Math.Abs(e.Delta.Y));
+            // Inside the page, the wheel can still move the old viewport if the read fails.
+            var atEdge = PageAtScrollBoundary(forward) is not null;
+            e.Handled = atEdge;
+            _logSelection.TrackWheel(e, loading: atEdge);
+            _ = ContinueScrollingAsync(page, forward, atEdge ? Math.Abs(e.Delta.Y) : 0);
         }
         else _logSelection.TrackWheel(e, loading: false);
     }
@@ -110,22 +130,22 @@ internal sealed partial class LogView
         var backward = e.ScrollEventType is ScrollEventType.SmallDecrement or ScrollEventType.LargeDecrement;
         Dispatcher.UIThread.Post(() =>
         {
-            if (!ReferenceEquals(_page, page)) return;
-            if ((forward || endedDrag) && PageAtScrollBoundary(forward: true) is not null)
-                _ = ContinueScrollingAsync(page, forward: true);
-            else if ((backward || endedDrag) && PageAtScrollBoundary(forward: false) is not null)
-                _ = ContinueScrollingAsync(page, forward: false);
+            if (!ReferenceEquals(_page, page) || _logScrollViewer is not { } scroll) return;
+            var towardEnd = endedDrag ? scroll.Offset.Y >= scroll.ScrollBarMaximum.Y / 2 : forward;
+            if ((forward || backward || endedDrag) && PageAtScrollBoundary(towardEnd, lookAhead: true) is not null)
+                _ = ContinueScrollingAsync(page, towardEnd, steps: 0);
         }, DispatcherPriority.Background);
     }
 
-    private LogPage? PageAtScrollBoundary(bool forward)
+    private LogPage? PageAtScrollBoundary(bool forward, bool lookAhead = false)
     {
         if (_closed || _busy || PageNavigationBlocked || _page is not { } page || _logScrollViewer is not { } scroll)
             return null;
+        if (_pageEdit is not null && _pageSelection?.IsDragging == true) return null;
 
-        var edge = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
-        var canContinue = forward ? page.HasMore && scroll.Offset.Y >= edge - 1
-            : page.StartOffset > _hiddenOffset && scroll.Offset.Y <= 1;
+        var margin = lookAhead ? Math.Max(1, scroll.Viewport.Height / 2) : 1;
+        var canContinue = forward ? page.HasMore && scroll.ScrollBarMaximum.Y - scroll.Offset.Y <= margin
+            : page.StartOffset > Math.Max(_hiddenOffset, _reader.PreambleLength) && scroll.Offset.Y <= margin;
         return canContinue ? page : null;
     }
 
@@ -142,10 +162,13 @@ internal sealed partial class LogView
     {
         try
         {
-            if (_pageEdit is null && GetScrollAnchor(page, forward, steps) is { } anchor)
+            if (GetScrollAnchor(page, forward, steps) is { } anchor)
                 await LoadPageAsync(page.StartOffset, saveHistory: false, scrollAnchor: anchor);
-            else if (forward) await NavigateAsync(page.NextOffset, saveHistory: false);
-            else await NavigatePreviousAsync(scrollToEnd: true, adjacent: true);
+            else if (PageAtScrollBoundary(forward) is not null)
+            {
+                if (forward) await NavigateAsync(page.NextOffset, saveHistory: false);
+                else await NavigatePreviousAsync(scrollToEnd: true, adjacent: true);
+            }
         }
         catch (OperationCanceledException) when (_closed) { }
         catch (ObjectDisposedException) when (_closed) { }
@@ -154,17 +177,27 @@ internal sealed partial class LogView
 
     private ScrollAnchor? GetScrollAnchor(LogPage page, bool forward, double steps)
     {
-        if (page.Rows.Count == 0 || GetTextScrollAnchor(_logText, _logScrollViewer, forward ? steps : -steps) is not { } anchor)
-            return null;
+        if (page.Rows.Count == 0) return null;
+        var editor = VisiblePageEditor;
+        var original = _pageEdit?.Original;
+        var direction = forward ? steps : -steps;
+        var textAnchor = editor is null ? GetTextScrollAnchor(_logText, _logScrollViewer, direction)
+            : GetEditorScrollAnchor(editor, _logScrollViewer, direction);
+        if (textAnchor is not { } anchor) return null;
 
         // shortcut: keep an active selection within a bounded window; larger ranges would need file-backed selection.
-        var dragging = IsDraggingSelection(_logText);
+        var dragging = editor is null && IsDraggingSelection(_logText);
+        var retained = anchor;
+        if (editor?.TextArea.Selection.SurroundingSegment is { } range)
+            retained = anchor.IncludeSelection(range.Offset, range.EndOffset);
+        else if (editor is null && (_logText.SelectionStart != _logText.SelectionEnd || dragging))
+            retained = anchor.IncludeSelection(_logText.SelectionStart, _logText.SelectionEnd);
         var overlapBytes = dragging ? LogDataReader.MaximumPageBytes - LogDataReader.DefaultPageBytes : 2 * LogDataReader.DefaultPageBytes;
         var overlapRows = dragging ? LogDataReader.MaximumPageSize - LogDataReader.DefaultPageSize : 3 * LogDataReader.DefaultPageSize;
-        var keep = FindScrollOverlap(_logText, page.Rows, anchor, forward, row => row.Text.Length, row => row.StartsWithinLine,
-            (i, _) => forward
+        var keep = FindScrollOverlap(page.Rows, retained, forward, original?.Length ?? _logText.Text?.Length ?? 0,
+            row => row.Text.Length, row => row.StartsWithinLine, (i, _) => forward
                 ? page.Rows.Count - i <= overlapRows && page.NextOffset - page.Rows[i].StartOffset <= overlapBytes
-                : i < overlapRows && page.Rows[i].EndOffset - page.StartOffset <= overlapBytes);
+                : i < overlapRows && page.Rows[i].EndOffset - page.StartOffset <= overlapBytes, original);
         return new(page, forward, anchor, keep);
     }
 
@@ -215,33 +248,45 @@ internal sealed partial class LogView
             Math.Max(1, scroll.SmallChange.Height) * Math.Clamp(steps, -1, 1));
     }
 
-    private ScrollOverlap FindScrollOverlap<T>(TextBox text, IReadOnlyList<T> rows, TextScrollAnchor anchor,
-        bool forward, Func<T, int> length, Func<T, bool> continuation, Func<int, int, bool> fits)
+    private static TextScrollAnchor? GetEditorScrollAnchor(TextEditor editor, ScrollViewer? scroll, double steps)
+    {
+        var view = editor.TextArea.TextView;
+        if (scroll is not { Viewport.Height: > 0 }
+            || view.GetPositionFloor(new Point(0, view.VerticalOffset)) is not { } first) return null;
+        var bottom = view.VerticalOffset + view.Bounds.Height - 1;
+        var last = view.GetPositionFloor(new Point(0, bottom));
+        var firstIndex = editor.Document.GetOffset(first.Location);
+        var lastIndex = last is { } position ? editor.Document.GetOffset(position.Location) : editor.Document.TextLength;
+        var y = view.GetVisualPosition(first, VisualYPosition.LineTop).Y - view.VerticalOffset;
+        return new(firstIndex, lastIndex, scroll.Offset.Y, y, view.DefaultLineHeight * Math.Clamp(steps, -1, 1));
+    }
+
+    private static ScrollOverlap FindScrollOverlap<T>(IReadOnlyList<T> rows, TextScrollAnchor anchor, bool forward,
+        int textLength, Func<T, int> length, Func<T, bool> continuation, Func<int, int, bool> fits, string? original = null)
     {
         if (rows.Count == 0) return default;
-        var first = anchor.First;
-        var last = anchor.Last;
-        if (text.SelectionStart != text.SelectionEnd || IsDraggingSelection(text))
-        {
-            first = Math.Min(first, Math.Min(text.SelectionStart, text.SelectionEnd));
-            last = Math.Max(last, Math.Max(text.SelectionStart, text.SelectionEnd));
-        }
         var keep = 0;
         var keepText = 0;
         var textIndex = 0;
         for (var i = 1; i < rows.Count; i++)
         {
             var end = textIndex + length(rows[i - 1]);
-            textIndex = end + (continuation(rows[i]) ? 0 : Environment.NewLine.Length);
-            if (forward ? textIndex > first && fits(i - 1, keepText)
-                : textIndex > last || !fits(i, textIndex + length(rows[i]))) break;
+            textIndex = end + (continuation(rows[i]) ? 0 : ScrollLineEndingLength(original, end));
+            if (forward ? textIndex > anchor.First && fits(i - 1, keepText)
+                : textIndex > anchor.Last || !fits(i, textIndex + length(rows[i]))) break;
             keep = i;
             keepText = textIndex;
         }
-        return forward ? new(keep, keepText, text.Text?.Length ?? 0) : new(keep + 1, 0, keepText + length(rows[keep]));
+        return forward ? new(keep, keepText, textLength) : new(keep + 1, 0, keepText + length(rows[keep]));
     }
 
-    private static (LogPage Page, int TextIndex) ReadScrolledPage(LogDataReader reader, ScrollAnchor anchor,
+    private static int ScrollLineEndingLength(string? original, int index)
+    {
+        if (original is null) return Environment.NewLine.Length;
+        return original.AsSpan(index).StartsWith("\r\n", StringComparison.Ordinal) ? 2 : 1;
+    }
+
+    private static (LogPage Page, int OverlapRow) ReadScrolledPage(LogDataReader reader, ScrollAnchor anchor,
         long firstOffset, CancellationToken token)
     {
         var old = anchor.Page;
@@ -254,15 +299,73 @@ internal sealed partial class LogView
         // Read the overlap and the adjacent rows together: a paused file can be rewritten at the same offsets.
         var page = reader.ReadPage(start, Math.Min(count + LogDataReader.DefaultPageSize, LogDataReader.MaximumPageSize),
             Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token);
-        var prefix = 0;
         var i = 0;
-        while (i < page.Rows.Count && page.Rows[i].StartOffset < old.Rows[first].StartOffset)
+        while (i < page.Rows.Count && page.Rows[i].EndOffset <= old.Rows[first].StartOffset) i++;
+        if (page.Rows.Count - i < count) return (page, -1);
+        for (var index = 0; index < count; index++)
         {
-            prefix += page.Rows[i++].Text.Length;
-            if (i < page.Rows.Count && !page.Rows[i].StartsWithinLine) prefix += Environment.NewLine.Length;
+            var previous = old.Rows[first + index];
+            var current = page.Rows[i + index];
+            if (previous == current) continue;
+
+            // Reading backward can restore the missing prefix of the first row.
+            if (index == 0 && previous.StartsWithinLine && current.StartOffset < previous.StartOffset
+                && current.EndOffset == previous.EndOffset && current.IsTruncated == previous.IsTruncated
+                && current.Text.EndsWith(previous.Text, StringComparison.Ordinal)) continue;
+
+            // A larger read can finish the last row without changing its old prefix.
+            if (index != count - 1 || !previous.IsTruncated || current.StartOffset != previous.StartOffset
+                || current.EndOffset <= previous.EndOffset || current.StartsWithinLine != previous.StartsWithinLine
+                || !current.Text.StartsWith(previous.Text, StringComparison.Ordinal)) return (page, -1);
         }
-        if (!page.Rows.Skip(i).Take(count).SequenceEqual(old.Rows.Skip(first).Take(count))) return (page, -1);
-        return (page, prefix + Math.Max(0, anchor.Text.First - anchor.Keep.Start));
+        return (page, i);
+    }
+
+    private static int GetScrolledTextShift(LogPage page, int overlapRow, ScrollAnchor anchor, string? original)
+    {
+        var prefix = 0;
+        for (var i = 1; i <= overlapRow; i++)
+        {
+            prefix += page.Rows[i - 1].Text.Length;
+            if (!page.Rows[i].StartsWithinLine) prefix += ScrollLineEndingLength(original, prefix);
+        }
+        var oldFirst = anchor.Page.Rows[anchor.Forward ? anchor.Keep.Index : 0];
+        if (page.Rows[overlapRow].StartOffset < oldFirst.StartOffset)
+            prefix += page.Rows[overlapRow].Text.Length - oldFirst.Text.Length;
+        return prefix - anchor.Keep.Start;
+    }
+
+    private static ScrollSelection? GetEditorScrollSelection(TextEditor editor, ScrollOverlap keep, int shift)
+    {
+        var selection = editor.TextArea.Selection;
+        var range = selection.SurroundingSegment;
+        var caret = editor.CaretOffset;
+        if (caret < keep.Start || caret > keep.End
+            || range is not null && (range.Offset < keep.Start || range.EndOffset > keep.End)) return null;
+        if (selection.IsEmpty) return new(caret + shift, caret + shift, caret + shift);
+        var start = selection.StartPosition;
+        var end = selection.EndPosition;
+        return new(caret + shift, editor.Document.GetOffset(start.Location) + shift, editor.Document.GetOffset(end.Location) + shift,
+            selection is RectangleSelection ? (start, end) : null);
+    }
+
+    private static double ResolveEditorScrollAnchor(TextEditor editor, ScrollViewer scroll, ScrollAnchor anchor, int textIndex)
+    {
+        if (textIndex < 0) return anchor.Forward ? 0 : scroll.ScrollBarMaximum.Y;
+        var view = editor.TextArea.TextView;
+        var document = editor.Document;
+        var position = new TextViewPosition(document.GetLocation(textIndex));
+        double TargetY() => view.GetVisualPosition(position, VisualYPosition.LineTop).Y - anchor.Text.ViewportY + anchor.Text.Step;
+        var y = TargetY();
+        if (!editor.WordWrap || y <= scroll.ScrollBarMaximum.Y) return y;
+
+        // The new extent estimates unmeasured lines as one row. Measure the retained viewport before clamping to it.
+        var last = textIndex + anchor.Text.Last - anchor.Text.First;
+        for (var line = document.GetLineByOffset(textIndex); line is not null && line.Offset <= last; line = line.NextLine)
+            view.GetOrConstructVisualLine(line);
+        view.InvalidateMeasure();
+        editor.UpdateLayout();
+        return TargetY();
     }
 
     private static double ResolveScrollAnchor(TextBox text, ScrollViewer scroll, TextScrollAnchor anchor, int textIndex)

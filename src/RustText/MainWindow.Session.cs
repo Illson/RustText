@@ -917,19 +917,19 @@ public partial class MainWindow
         return index;
     }
 
-    private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, int? pageCaret = null,
-        bool focus = false)
+    private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, bool focus = false,
+        LogView.SavedPage? savedPage = null)
     {
         var name = saved.Path is { } path ? Path.GetFileName(path) : saved.UntitledName;
         var state = new LogTabState(TextEncodingKind.Utf8, saved.DraftOffset ?? 0, WordWrap: _wordWrap,
             EditPages: saved.DraftLogMode != true);
         var lineCount = saved.DraftOffset.HasValue ? saved.LineCount : null;
-        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? "Черновик", lineCount);
+        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? "Черновик", lineCount, savedPage: savedPage);
         tab.Recovery = saved;
         UpdateTab(tab);
         var editor = tab.Log!;
-        if (pageCaret is not null || focus) RestorePagedEditorCaret(tab, editor, pageCaret, focus);
-        editor.CommitDraftPage = async (temporary, hash, offset, caret, focusEditor, token) =>
+        if (focus) FocusPagedEditorAfterLoad(tab, editor);
+        editor.CommitDraftPage = async (temporary, hash, page, focusEditor, token) =>
         {
             await _workspace.SaveGate.WaitAsync(token);
             try
@@ -937,26 +937,25 @@ public partial class MainWindow
                 if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey))
                     throw new IOException("Сеанс недоступен. Сохраните правки в отдельный файл.");
                 var current = tab.Recovery ?? throw new IOException("Черновик недоступен.");
-                var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = offset, LineCount = null };
-                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, caret, focusEditor);
+                var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = page.Offset, LineCount = null };
+                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, focusEditor, page);
             }
             finally { _workspace.SaveGate.Release(); }
             await GuardAsync(async () =>
             {
+                if (tab.Log is { } reloaded) await reloaded.InitialPageLoad;
                 await SaveSessionAsync();
                 if (ReferenceEquals(tab, ActiveTab)) SetStatus("Страница черновика сохранена.");
             });
         };
     }
 
-    private void RestorePagedEditorCaret(WorkTab tab, LogView editor, int? pageCaret, bool focus) => Run(async () =>
+    private void FocusPagedEditorAfterLoad(WorkTab tab, LogView editor) => Run(async () =>
     {
         await editor.InitialPageLoad;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (!ReferenceEquals(tab.Log, editor)) return;
-            if (pageCaret is { } caret) editor.RestorePageCaret(caret, focus: false);
-            if (focus && ReferenceEquals(tab, ActiveTab)) editor.FocusPageEditor();
+            if (ReferenceEquals(tab.Log, editor) && ReferenceEquals(tab, ActiveTab)) editor.FocusPageEditor();
         }, DispatcherPriority.Loaded);
     });
 
@@ -1180,7 +1179,7 @@ public partial class MainWindow
                 EditPages = paged.EditsPagesByDefault
             };
             AttachLog(tab, entry.Path, encoding, log);
-            if (paged.EditsPagesByDefault) RestorePagedEditorCaret(tab, tab.Log!, null, focus: true);
+            if (paged.EditsPagesByDefault) FocusPagedEditorAfterLoad(tab, tab.Log!);
         }
 
         void RestoreRecentEditor(WorkTab opened)

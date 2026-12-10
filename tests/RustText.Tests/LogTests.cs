@@ -9,6 +9,29 @@ namespace RustText.Tests;
 public sealed class LogTests
 {
     [Theory]
+    [InlineData(TextEncodingKind.Utf16LittleEndian)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    public void ReadPageAlignsPastACompleteSurrogatePairButKeepsAnOrphan(TextEncodingKind encoding)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "utf16-offset.log");
+        File.WriteAllBytes(path, Encode("A🙂Z", encoding, true));
+        using (var file = LogDataReader.Open(path))
+        {
+            var reader = new LogDataReader(file, encoding);
+            Assert.Equal("🙂Z", Assert.Single(reader.ReadPage(4).Rows).Text);
+            Assert.Equal("Z", Assert.Single(reader.ReadPage(6).Rows).Text);
+            Assert.Equal("Z", Assert.Single(reader.ReadPage(7).Rows).Text);
+        }
+
+        var orphan = encoding == TextEncodingKind.Utf16LittleEndian
+            ? new byte[] { 0x42, 0xDE } : new byte[] { 0xDE, 0x42 };
+        File.WriteAllBytes(path, [.. Encode("A", encoding, true), .. orphan, .. Encode("Z", encoding, false)]);
+        using var malformed = LogDataReader.Open(path);
+        Assert.Equal("\uFFFDZ", Assert.Single(new LogDataReader(malformed, encoding).ReadPage(4).Rows).Text);
+    }
+
+    [Theory]
     [InlineData(TextEncodingKind.Utf16LittleEndian, "\n")]
     [InlineData(TextEncodingKind.Utf16BigEndian, "\n")]
     [InlineData(TextEncodingKind.Utf16LittleEndian, "\r")]

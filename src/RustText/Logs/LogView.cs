@@ -201,7 +201,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     internal bool IsConsole => _console is not null;
 
     public LogView(string path, TextEncodingKind? encoding = null, LogTabState? state = null,
-        string? draftName = null, long? draftLineCount = null, ConsoleCapture? console = null)
+        string? draftName = null, long? draftLineCount = null, ConsoleCapture? console = null, SavedPage? savedPage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = System.IO.Path.GetFullPath(path);
@@ -253,7 +253,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         RefreshButtons();
 
         InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
-            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start);
+            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
         StartIndexIfNeeded();
         if (_autoRefresh)
@@ -604,6 +604,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _refreshTimer.Stop();
         _logSelection.Cancel();
         _filteredSelection.Cancel();
+        _pageSelection?.Cancel();
         if (_pageEditor is { } editor)
         {
             _unbindPagePaste?.Invoke();
@@ -1070,7 +1071,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private async Task LoadPageAsync(long offset, bool saveHistory = true, PagePosition position = PagePosition.Start,
         int maxPageBytes = LogDataReader.DefaultPageBytes, FileStamp? expectedPageStamp = null, ScrollAnchor? scrollAnchor = null,
-        CancellationToken searchToken = default, bool popHistory = false)
+        CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null)
     {
         if (_closed || _busy || PageNavigationBlocked)
         {
@@ -1089,21 +1090,22 @@ internal sealed partial class LogView : UserControl, IDisposable
             var stamp = expectedPageStamp ?? _fileStamp;
             var editPage = EditLoadedPages;
             var rowsToRead = LogDataReader.DefaultPageSize;
-            // Reread the whole scrolling window, not just its first block, after an append.
-            if (position == PagePosition.Preserve && _pageEdit is null && _page is { } currentPage)
+            // Reread the whole scrolling window after an append.
+            if (savedPage is null && position == PagePosition.Preserve && _pageEdit is null && _page is { } currentPage)
             {
                 rowsToRead = Math.Max(rowsToRead, currentPage.Rows.Count);
                 maxPageBytes = Math.Max(maxPageBytes, (int)Math.Min(LogDataReader.MaximumPageBytes,
                     currentPage.NextOffset - currentPage.StartOffset));
             }
-            var (page, firstLine, edit, scrollIndex) = await Task.Run(() =>
+            var (page, firstLine, edit, overlapRow) = await Task.Run(() =>
             {
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd ? reader.GetEndOffset(token) : offset);
                 var (result, index) = scrollAnchor is { } anchor
                     ? ReadScrolledPage(reader, anchor, firstOffset, token)
+                    : savedPage is { } saved ? (ReadSavedPage(reader, requested, saved, token), -1)
                     : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
                 var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
-                var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token) : null;
+                var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
                 return (result, first, pageEdit, index);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
@@ -1111,21 +1113,42 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 return;
             }
-            if (scrollAnchor is { } pending && (ReferenceEquals(page, pending.Page)
-                || !ReferenceEquals(_page, pending.Page) || _levelFilterViewport?.IsVisible == true
-                || pending.DragStillAtEdge?.Invoke() == false
-                || Math.Abs((_logScrollViewer?.Offset.Y ?? 0) - pending.Text.Offset) > 1)) return;
+            var scrollIndex = -1;
             ScrollSelection? selection = null;
-            if (scrollAnchor is { } scrolled && !TryKeepScrollSelection(_logText,
-                scrollIndex < 0 ? new ScrollOverlap(0, 0, -1) : scrolled.Keep,
-                scrolled.Forward ? -scrolled.Keep.Start : scrollIndex - scrolled.Text.First, out selection,
-                limitReached: page.Rows.Count > LogDataReader.MaximumPageSize
-                    || page.NextOffset - page.StartOffset > LogDataReader.MaximumPageBytes)) return;
             // The user can still type in the current page while the next one is being read.
             if (PageNavigationBlocked)
             {
                 SetStatus(PageEditHint);
                 return;
+            }
+            if (scrollAnchor is { } pending)
+            {
+                if (!ReferenceEquals(_page, pending.Page) || _levelFilterViewport?.IsVisible == true
+                    || pending.DragStillAtEdge?.Invoke() == false || _logScrollViewer is not { } view
+                    || edit is not null && _pageSelection?.IsDragging == true) return;
+                var travel = view.Offset.Y - pending.Text.Offset;
+                // Wheel events can still move the old viewport while its neighbor is being read.
+                var reverseTravel = pending.Forward ? -travel : travel;
+                if (reverseTravel > 1 || pending.DragStillAtEdge is not null && Math.Abs(travel) > 1) return;
+                scrollAnchor = pending with { Text = pending.Text with { Step = pending.Text.Step + travel } };
+                var scrollShift = 0;
+                if (overlapRow >= 0)
+                {
+                    scrollShift = GetScrolledTextShift(page, overlapRow, pending, edit?.Original);
+                    scrollIndex = Math.Max(0, pending.Text.First + scrollShift);
+                }
+                if (edit is not null)
+                {
+                    if (scrollIndex >= 0) selection = GetEditorScrollSelection(_pageEditor!, pending.Keep, scrollShift);
+                }
+                else if (!TryKeepScrollSelection(_logText, scrollIndex < 0 ? new ScrollOverlap(0, 0, -1) : pending.Keep,
+                    scrollShift, out selection, limitReached: page.Rows.Count > LogDataReader.MaximumPageSize
+                        || page.NextOffset - page.StartOffset > LogDataReader.MaximumPageBytes)) return;
+            }
+            else if (edit is null
+                && (position is PagePosition.Start or PagePosition.End || position == PagePosition.FollowEnd && saveHistory))
+            {
+                selection = new(0, 0, 0);
             }
 
             if (popHistory)
@@ -1141,12 +1164,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                 _previousOffsets.Add(current.StartOffset);
             }
 
-            var previousY = _logScrollViewer?.Offset.Y ?? 0;
+            var previousOffset = _logScrollViewer?.Offset ?? default;
             _page = page;
             UpdateMinimapViewport();
             if (edit is not null)
             {
                 BeginPageEdit(edit, caretAtEnd: position == PagePosition.End);
+                selection?.Restore(_pageEditor!);
             }
             else
             {
@@ -1168,14 +1192,19 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 if (!ReferenceEquals(_page, page) || _logScrollViewer is not { } scroll) return;
                 if (position == PagePosition.FollowEnd && !FollowEnd) return;
-                var y = scrollAnchor is { } anchor ? ResolveScrollAnchor(_logText, scroll, anchor.Text, scrollIndex) : position switch
+                var y = position switch
                 {
                     PagePosition.End or PagePosition.FollowEnd => scroll.ScrollBarMaximum.Y,
-                    PagePosition.Preserve => previousY,
+                    PagePosition.Preserve => previousOffset.Y,
                     _ => 0
                 };
-                scroll.Offset = new Vector(scroll.Offset.X, y);
+                if (scrollAnchor is { } anchor)
+                    y = edit is null ? ResolveScrollAnchor(_logText, scroll, anchor.Text, scrollIndex)
+                        : ResolveEditorScrollAnchor(_pageEditor!, scroll, anchor, scrollIndex);
+                var x = scrollAnchor is not null ? previousOffset.X : scroll.Offset.X;
+                scroll.Offset = new Vector(x, y);
                 if (scrollAnchor is not null) _logSelection.QueueSelectionUpdate();
+                if (savedPage is not null && edit is not null) _pageEditor!.TextArea.Caret.BringCaretToView();
             }, DispatcherPriority.Loaded);
             var rows = page.Rows.Count == 0 ? 0 : 1 + page.Rows.Skip(1).Count(row => !row.StartsWithinLine);
             _countLabel.Text = $"Строк на странице · {LineNumbers.Format(rows)}";
@@ -1313,8 +1342,15 @@ internal sealed partial class LogView : UserControl, IDisposable
         StopFollowingEnd();
         if (_page is { } current && offset == current.StartOffset)
         {
-            if (!_busy && !PageNavigationBlocked && _pageEdit is not null)
-                RestorePageCaret(scrollToEnd ? _pageEditor!.Document.TextLength : 0, focus: false);
+            if (!_busy && !PageNavigationBlocked)
+            {
+                if (_pageEdit is not null) RestorePageCaret(scrollToEnd ? _pageEditor!.Document.TextLength : 0);
+                else
+                {
+                    var caret = scrollToEnd ? _logText.Text?.Length ?? 0 : 0;
+                    new ScrollSelection(caret, caret, caret).Restore(_logText);
+                }
+            }
             if (_logScrollViewer is { } scroll)
             {
                 scroll.Offset = new Vector(scroll.Offset.X,

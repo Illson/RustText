@@ -15,6 +15,7 @@ namespace RustText.Demo.Logs;
 internal sealed partial class LogView
 {
     private TextEditor? _pageEditor;
+    private SelectionAutoScroll? _pageSelection;
     private GroupedLineNumberMargin? _pageLineNumbers;
     private Action? _unbindPagePaste;
     private bool _editedPageChanged;
@@ -33,7 +34,8 @@ internal sealed partial class LogView
     private bool? _pageEditorEnabledBeforeWindowClose;
     private bool _windowCloseInputBlocked;
 
-    internal Func<string, string, long, int, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
+    internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
+    internal Func<string, string, SavedPage, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
     internal Action<string>? PreserveExternalPageEdit { get; init; }
     public bool HasPendingEdit => IsWritingPage || _editedPageChanged;
     internal bool IsWritingPage => _pageWrite is not null;
@@ -148,7 +150,21 @@ internal sealed partial class LogView
 
     private const string PageEditHint = "Ctrl+S сохраняет изменения страницы. Перед переходом сохраните или отмените правки.";
 
-    private PageEdit ReadPageEdit(LogPage page, LogDataReader reader, FileStamp expected, CancellationToken token)
+    private static LogPage ReadSavedPage(LogDataReader reader, long offset, SavedPage saved, CancellationToken token)
+    {
+        if (saved.ByteCount == 0) return reader.ReadPage(offset, cancellationToken: token);
+
+        var bytes = Math.Clamp(saved.ByteCount, 4, LogDataReader.MaximumPageBytes);
+        var frame = Math.Min(bytes, LogDataReader.DefaultFrameBytes);
+        var page = reader.ReadPage(offset, LogDataReader.MaximumPageSize, frame, bytes, token);
+        if (page.NextOffset >= saved.CaretOffset) return page;
+
+        var start = Math.Max(offset, reader.GetPreviousPageOffset(saved.CaretOffset, token));
+        return reader.ReadPage(start, LogDataReader.MaximumPageSize, frame, bytes, token);
+    }
+
+    private PageEdit ReadPageEdit(LogPage page, LogDataReader reader, FileStamp expected, CancellationToken token,
+        long? caretOffset = null)
     {
         var from = page.Rows.Count == 0
             ? Math.Min(expected.Length, Math.Max(reader.PreambleLength, page.StartOffset))
@@ -162,7 +178,8 @@ internal sealed partial class LogView
         source.ReadExactly(bytes);
         token.ThrowIfCancellationRequested();
         if (ReadFileStamp(_path, source) != expected) throw ChangedSincePageRead();
-        return new(from, to, encoding.GetString(bytes), encoding, expected);
+        var caret = caretOffset is { } at ? encoding.GetCharCount(bytes.AsSpan(0, (int)(Math.Clamp(at, from, to) - from))) : 0;
+        return new(from, to, encoding.GetString(bytes), encoding, expected, caret);
     }
 
     private void BeginPageEdit(PageEdit edit, bool caretAtEnd = false)
@@ -185,7 +202,7 @@ internal sealed partial class LogView
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
-        SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : 0);
+        SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : edit.Caret);
     }
 
     private TextEditor CreatePageEditor()
@@ -199,7 +216,8 @@ internal sealed partial class LogView
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         };
         _pageLineNumbers = GroupedLineNumberMargin.ReplaceExisting(editor);
-        SelectionAutoScroll.Attach(editor.TextArea);
+        editor.Options.AllowScrollBelowDocument = false;
+        _pageSelection = new(editor.TextArea, () => _logScrollViewer);
         EditorCaret.Attach(editor.TextArea);
         var levels = new LogLevelColorizer { Enabled = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) };
         editor.TextArea.TextView.LineTransformers.Add(levels);
@@ -235,7 +253,7 @@ internal sealed partial class LogView
         editor.Document = new TextDocument(text);
         _originalPageLines = EditedRowCount();
         _editedPageChanged = false;
-        RestorePageCaret(caret, focus: false);
+        RestorePageCaret(caret);
         RefreshButtons();
         UpdateDisplayedLineCount();
         TextPositionChanged?.Invoke();
@@ -256,11 +274,10 @@ internal sealed partial class LogView
         }
     }
 
-    internal void RestorePageCaret(int caret, bool focus)
+    private void RestorePageCaret(int caret)
     {
         if (_pageEdit is null || _closed) return;
         _pageEditor!.Select(Math.Clamp(caret, 0, _pageEditor.Document.TextLength), 0);
-        if (focus) FocusPageEditor();
     }
 
     public async Task SavePageEditAsync()
@@ -281,19 +298,19 @@ internal sealed partial class LogView
         RefreshButtons();
         SetStatus("Сохранение страницы…");
         var temporary = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_path)!, $".rusttext-page-{Guid.NewGuid():N}.pending");
-        var committedInPlace = false;
+        SavedPage? committedInPlace = null;
         try
         {
-            var hash = await Task.Run(() => StageEditedPage(edit, text, temporary, write.Token), write.Token);
+            var (hash, saved) = await Task.Run(() => StageEditedPage(edit, text, caret, temporary, write.Token), write.Token);
             if (_isDraft)
             {
                 write.Token.ThrowIfCancellationRequested();
                 var publish = CommitDraftPage ?? throw new IOException("Черновик недоступен для сохранения.");
-                await publish(temporary, hash!, edit.From, caret, hadFocus, write.Token);
+                await publish(temporary, hash!, saved, hadFocus, write.Token);
             }
             else
             {
-                committedInPlace = true;
+                committedInPlace = saved;
                 ResetFileHandle();
             }
         }
@@ -316,19 +333,22 @@ internal sealed partial class LogView
             }
         }
 
-        if (committedInPlace && !_closed)
+        if (committedInPlace is { } page && !_closed)
         {
-            await EndPageEditAsync();
-            if (EditsPagesByDefault) RestorePageCaret(caret, hadFocus && IsKeyboardFocusWithin);
+            await EndPageEditAsync(EditsPagesByDefault ? page : null);
+            if (EditsPagesByDefault && hadFocus && IsKeyboardFocusWithin) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
             SetStatus("Страница сохранена.");
         }
     }
 
-    private string? StageEditedPage(PageEdit edit, string text, string temporary, CancellationToken token)
+    private (string? Hash, SavedPage Page) StageEditedPage(PageEdit edit, string text, int caret, string temporary,
+        CancellationToken token)
     {
         var replacement = edit.Encoding.GetBytes(text);
+        if (caret > 0 && caret < text.Length && char.IsSurrogatePair(text[caret - 1], text[caret])) caret--;
+        var saved = new SavedPage(edit.From, replacement.Length, edit.From + edit.Encoding.GetByteCount(text.AsSpan(0, caret)));
         using var source = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
             1024 * 1024, FileOptions.SequentialScan);
         if (ReadFileStamp(_path, source) != edit.Stamp) throw ChangedSincePageRead();
@@ -370,21 +390,22 @@ internal sealed partial class LogView
         if (digest is not null)
         {
             if (ReadFileStamp(_path, source) != edit.Stamp) throw ChangedSincePageRead();
-            return Convert.ToHexString(digest.GetHashAndReset());
+            return (Convert.ToHexString(digest.GetHashAndReset()), saved);
         }
 
         using var publishLock = DocumentFiles.AcquireSaveLock(_path);
         if (ReadFileStamp(_path, source) != edit.Stamp) throw ChangedSincePageRead();
         token.ThrowIfCancellationRequested();
         DocumentFiles.PublishReplacement(temporary, _path, backup => ReadFileStamp(backup, source) == edit.Stamp);
-        return null;
+        return (null, saved);
     }
 
-    private async Task EndPageEditAsync()
+    private async Task EndPageEditAsync(SavedPage? savedPage = null)
     {
         if (_closed || _pageEdit is not { } edit) return;
         ClearPageEdit();
-        await LoadPageAsync(edit.From, saveHistory: false);
+        await LoadPageAsync(edit.From, saveHistory: false, position: EditsPagesByDefault ? PagePosition.Preserve : PagePosition.Start,
+            savedPage: savedPage);
         RefreshButtons();
     }
 
@@ -432,5 +453,5 @@ internal sealed partial class LogView
 
     private static IOException ChangedSincePageRead() => new("Файл изменился на диске. Обновите страницу перед сохранением.");
 
-    private sealed record PageEdit(long From, long To, string Original, Encoding Encoding, FileStamp Stamp);
+    private sealed record PageEdit(long From, long To, string Original, Encoding Encoding, FileStamp Stamp, int Caret);
 }
