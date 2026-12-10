@@ -1,5 +1,7 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Threading;
+using RustText.Demo;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -79,6 +81,118 @@ public sealed class LogIndexOptInTests
                 Assert.Equal(0, Field<long>(log, "_indexedTo"));
                 Assert.Equal("Индексировать весь файл", indexButton.Content);
                 Assert.Contains("не индексируется автоматически", ToolTip.GetTip(indexButton)?.ToString());
+            }
+            finally
+            {
+                Close(window, log);
+            }
+        });
+
+    [Fact]
+    public Task EndOfUnindexedLogShowsPageNumbersUntilFileNumbersAreReady() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "unindexed.log");
+            var row = new string('x', 192) + "\n";
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(row, 2_000)));
+            var (window, log) = ShowLog(path, new LogTabState(WordWrap: true, IndexPaused: true, AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await (Task)Invoke(log, "GoToEndAsync")!;
+                window.UpdateLayout();
+
+                var gutter = Field<TextBlock>(log, "_lineGutterText");
+                var labels = gutter.Text!.Split(Environment.NewLine);
+                Assert.Contains(string.Empty, labels);
+                Assert.Equal(Enumerable.Range(1, 80).Select(line => $"+{line}"), labels.Where(label => label.Length > 0));
+                Assert.Equal(0, Field<long>(log, "_indexedTo"));
+                Assert.True(log.TextPosition!.Value.IsPageLine);
+                var offset = log.CurrentOffset;
+
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => gutter.Text?.StartsWith("1.921", StringComparison.Ordinal) == true);
+                Assert.Equal("2.000", gutter.Text!.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)[^1]);
+                Assert.Equal(offset, log.CurrentOffset);
+                Assert.False(log.TextPosition!.Value.IsPageLine);
+            }
+            finally
+            {
+                Close(window, log);
+            }
+        });
+
+    [Fact]
+    public Task FilteredJumpWithoutIndexShowsPageMatchNumbers() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "unindexed-levels.log");
+            var message = new string('x', 128);
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat($"[INF] {message}\n[ERR] {message}\n", 1_000)));
+            var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage") is { Rows.Count: 100 });
+                await (Task)Invoke(log, "NavigateMinimapToRatioAsync", .75d)!;
+
+                var gutter = Field<TextBlock>(log, "_lineGutterText");
+                Assert.Equal(Enumerable.Range(1, 100).Select(line => $"+{line}"), gutter.Text!.Split(Environment.NewLine));
+                Assert.Equal("Номера с «+» — в пределах страницы", Field<TextBlock>(log, "_lineNumberLabel").Text);
+                Assert.Equal(0, Field<long>(log, "_indexedTo"));
+                Invoke(log, "CloseInlineLevelFilter");
+                Assert.Equal("Строки 1–80", Field<TextBlock>(log, "_lineNumberLabel").Text);
+            }
+            finally
+            {
+                Close(window, log);
+            }
+        });
+
+    [Fact]
+    public Task IndexReplacesUnknownNumbersOnAMixedFilterPage() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "mixed-levels.log");
+            const int rowBytes = 135;
+            var message = new string('x', 128);
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat($"[INF] {message}\n[ERR] {message}\n", 1_000)));
+            var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage") is { Rows.Count: 100 });
+                await (Task)Invoke(log, "NavigateMinimapToRatioAsync", .55d)!;
+                await HeadlessTests.WaitForAsync(() => Field<ScrollViewer?>(log, "_filteredLogScrollViewer") is { Viewport.Height: > 0 });
+                var viewer = Field<ScrollViewer>(log, "_filteredLogScrollViewer");
+                for (var wheel = 0; wheel < 2; wheel++)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    var previous = Field<FilterPage>(log, "_filteredPage").Rows[0].StartOffset;
+                    viewer.Offset = default;
+                    window.UpdateLayout();
+                    Assert.True((bool)Invoke(log, "TryContinueFilteredScroll", 1d, null)!,
+                        $"Expected to scroll back from {previous} at offset {viewer.Offset.Y}.");
+                    await HeadlessTests.WaitForAsync(() => Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                    Assert.True(Field<FilterPage>(log, "_filteredPage").Rows[0].StartOffset < previous);
+                }
+
+                var gutter = Field<TextBlock>(log, "_lineGutterText");
+                var before = gutter.Text!.Split(Environment.NewLine);
+                Assert.False(before[0].StartsWith('+'));
+                Assert.Contains(before, line => line.StartsWith('+'));
+                var rows = Field<FilterPage>(log, "_filteredPage").Rows;
+                var labels = rows.Select(row => LineNumbers.Format(row.StartOffset / rowBytes + 1)).ToArray();
+
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => Field<long>(log, "_indexedTo") == 2_000 * rowBytes
+                    && !gutter.Text!.Contains('+'));
+                Assert.Equal(labels, gutter.Text!.Split(Environment.NewLine));
+                Assert.Equal($"Строки {labels[0]}–{labels[^1]}", Field<TextBlock>(log, "_lineNumberLabel").Text);
             }
             finally
             {
