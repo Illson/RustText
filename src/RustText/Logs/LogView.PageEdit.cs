@@ -15,6 +15,7 @@ namespace RustText.Demo.Logs;
 internal sealed partial class LogView
 {
     private TextEditor? _pageEditor;
+    private SelectionAutoScroll? _pageSelection;
     private GroupedLineNumberMargin? _pageLineNumbers;
     private Action? _unbindPagePaste;
     private bool _editedPageChanged;
@@ -33,7 +34,7 @@ internal sealed partial class LogView
     private bool? _pageEditorEnabledBeforeWindowClose;
     private bool _windowCloseInputBlocked;
 
-    internal Func<string, string, long, int, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
+    internal Func<string, string, long, int, bool, LogPage, CancellationToken, Task>? CommitDraftPage { get; set; }
     internal Action<string>? PreserveExternalPageEdit { get; init; }
     public bool HasPendingEdit => IsWritingPage || _editedPageChanged;
     internal bool IsWritingPage => _pageWrite is not null;
@@ -199,7 +200,8 @@ internal sealed partial class LogView
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         };
         _pageLineNumbers = GroupedLineNumberMargin.ReplaceExisting(editor);
-        SelectionAutoScroll.Attach(editor.TextArea);
+        editor.Options.AllowScrollBelowDocument = false;
+        _pageSelection = new(editor.TextArea, () => _logScrollViewer);
         EditorCaret.Attach(editor.TextArea);
         var levels = new LogLevelColorizer { Enabled = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) };
         editor.TextArea.TextView.LineTransformers.Add(levels);
@@ -289,7 +291,7 @@ internal sealed partial class LogView
             {
                 write.Token.ThrowIfCancellationRequested();
                 var publish = CommitDraftPage ?? throw new IOException("Черновик недоступен для сохранения.");
-                await publish(temporary, hash!, edit.From, caret, hadFocus, write.Token);
+                await publish(temporary, hash!, edit.From, caret, hadFocus, _page!, write.Token);
             }
             else
             {
@@ -384,7 +386,7 @@ internal sealed partial class LogView
     {
         if (_closed || _pageEdit is not { } edit) return;
         ClearPageEdit();
-        await LoadPageAsync(edit.From, saveHistory: false);
+        await LoadPageAsync(edit.From, saveHistory: false, position: EditsPagesByDefault ? PagePosition.Preserve : PagePosition.Start);
         RefreshButtons();
     }
 

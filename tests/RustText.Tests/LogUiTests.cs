@@ -434,6 +434,125 @@ public sealed class LogUiTests
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task WheelLoadsAdjacentRowsBeforeTheEdge(bool editing, bool wrap) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "scroll-lookahead.log");
+        var suffix = wrap ? new string('x', 160) : "";
+        var lines = Enumerable.Range(1, 320).Select(row => $"row-{row:D4} {suffix}строка").ToArray();
+        var original = string.Concat(lines.Select((line, i) => line + (i % 2 == 0 ? "\r\n" : "\n")));
+        await File.WriteAllTextAsync(path, original, Encoding.Unicode);
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false, WordWrap: wrap, EditPages: editing));
+        try
+        {
+            var readOnly = (TextBox)Field(log, "_logText");
+            var editor = editing ? PageEditor(log) : null;
+            var surface = (Control?)editor ?? readOnly;
+            await HeadlessTests.WaitForAsync(() => Field(log, "_logScrollViewer") is ScrollViewer scroll
+                && scroll.Viewport.Height > 0 && scroll.ScrollBarMaximum.Y > scroll.Viewport.Height / 2);
+            var viewer = (ScrollViewer)Field(log, "_logScrollViewer");
+            var point = surface.TranslatePoint(new Point(120, 80), window)!.Value;
+            window.MouseMove(point);
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(point) is Visual hit && surface.IsVisualAncestorOf(hit));
+            int FirstVisible()
+            {
+                if (editor is null) return FirstVisibleRowNumber(readOnly, viewer);
+                var view = editor.TextArea.TextView;
+                var line = view.GetDocumentLineByVisualTop(view.VerticalOffset);
+                return FirstRowNumber(editor.Document.GetText(line.Offset, line.Length));
+            }
+
+            var initial = Page(log)!;
+            await HeadlessTests.WaitForAsync(() =>
+            {
+                viewer.Offset = new Vector(0, viewer.ScrollBarMaximum.Y - viewer.Viewport.Height / 4);
+                window.UpdateLayout();
+                return viewer.ScrollBarMaximum.Y - viewer.Offset.Y <= viewer.Viewport.Height / 2;
+            });
+            var before = FirstVisible();
+            var selected = lines[Math.Min(before, 79)][..8];
+            if (editor is not null) editor.Select(editor.Text.IndexOf(selected, StringComparison.Ordinal), selected.Length);
+            window.MouseWheel(point, new Vector(0, -1));
+            await HeadlessTests.WaitForAsync(() => Page(log)!.NextOffset > initial.NextOffset && viewer.ScrollBarMaximum.Y - viewer.Offset.Y > 1);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            Assert.InRange(FirstVisible() - before, 0, 4);
+            Assert.Contains(lines[80], editor?.Text ?? readOnly.Text);
+            if (editor is not null) Assert.Equal(selected, editor.SelectedText);
+
+            if (editor is not null && !wrap)
+            {
+                const string change = "правка ";
+                var offset = editor.Text.IndexOf(lines[144], StringComparison.Ordinal);
+                Assert.True(editor.Document.GetLineByOffset(offset).LineNumber > LogDataReader.DefaultPageSize);
+                editor.Document.Insert(offset, change);
+                editor.CaretOffset = offset + change.Length;
+                var editedPage = Page(log)!;
+                viewer.Offset = new Vector(0, viewer.ScrollBarMaximum.Y);
+                window.UpdateLayout();
+                window.MouseWheel(point, new Vector(0, -1));
+                Assert.True(log.HasPendingEdit);
+                Assert.Same(editedPage, Page(log));
+                Assert.False((bool)Field(log, "_busy"));
+
+                await log.SavePageEditAsync();
+                Assert.False(log.HasPendingEdit);
+                Assert.Equal(offset + change.Length, editor.CaretOffset);
+                Assert.Equal(original.Replace(lines[144], change + lines[144], StringComparison.Ordinal), await File.ReadAllTextAsync(path));
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            }
+
+            var current = Page(log)!;
+            Assert.True(current.StartOffset > initial.StartOffset);
+            viewer.Offset = new Vector(0, viewer.Viewport.Height / 4);
+            window.UpdateLayout();
+            before = FirstVisible();
+            window.MouseWheel(point, new Vector(0, 1));
+            await HeadlessTests.WaitForAsync(() => Page(log)!.StartOffset < current.StartOffset && viewer.Offset.Y > 1);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            Assert.InRange(before - FirstVisible(), 0, 4);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task JumpToStartClearsSelectionFromTheOldLocation(bool editing) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "jump-selection.log");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Range(1, 240).Select(row => $"row-{row:D4}\n")));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false, EditPages: editing));
+        try
+        {
+            await InvokeTask(log, "GoToEndAsync");
+            Assert.True(log.CurrentOffset > 0);
+            var readOnly = (TextBox)Field(log, "_logText");
+            var editor = editing ? PageEditor(log) : null;
+            var startButton = (Button)Field(log, "_startButton");
+            for (var jump = 0; jump < 2; jump++)
+            {
+                if (editor is not null) editor.Select(18, 8);
+                else
+                {
+                    readOnly.CaretIndex = 28;
+                    readOnly.SelectionStart = 20;
+                    readOnly.SelectionEnd = 28;
+                }
+                Assert.NotEmpty(editor?.SelectedText ?? readOnly.SelectedText);
+
+                startButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => log.CurrentOffset == 0 && !(bool)Field(log, "_busy"));
+                Assert.StartsWith("row-0001", editor?.Text ?? readOnly.Text);
+                Assert.Empty(editor?.SelectedText ?? readOnly.SelectedText);
+                Assert.Equal(0, editor?.CaretOffset ?? readOnly.CaretIndex);
+            }
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
     [InlineData(false, true)]
     public Task RegularScrollContinuesAtTheNextChunk(bool dragThumb, bool wheelOnScrollbar) => HeadlessTests.RunAsync(async profile =>
     {
@@ -1950,9 +2069,20 @@ public sealed class LogUiTests
             await HeadlessTests.WaitForAsync(() => text.GetVisualDescendants().OfType<ScrollViewer>().Any());
             var scroll = text.GetVisualDescendants().OfType<ScrollViewer>().First();
             scroll.Offset = new Vector(0, scroll.Extent.Height);
+            window.UpdateLayout();
             var pointer = text.TranslatePoint(new Point(145, 60), window)!.Value;
             window.MouseWheel(pointer, new Vector(0, -1));
-            await HeadlessTests.WaitForAsync(() => Page(log)?.StartOffset == 80L * row.Length);
+            await HeadlessTests.WaitForAsync(() => Page(log)?.NextOffset == 160L * row.Length);
+            Assert.InRange(Page(log)!.StartOffset, row.Length, 79L * row.Length);
+
+            var editOffset = text.Document.GetLineByNumber(81).Offset;
+            text.Document.Insert(editOffset, "edited ");
+            text.CaretOffset = editOffset + "edited ".Length;
+            await Assert.IsType<LogView>(log).SavePageEditAsync();
+            var saved = Assert.IsType<LogView>(ActiveLog(window));
+            Assert.NotSame(log, saved);
+            await HeadlessTests.WaitForAsync(() => Page(saved) is not null && PageEditor(saved).CaretOffset == editOffset + "edited ".Length);
+            Assert.StartsWith("edited ", PageEditor(saved).Document.GetText(editOffset, "edited ".Length));
         }
         finally
         {

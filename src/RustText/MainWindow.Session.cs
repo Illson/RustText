@@ -918,18 +918,18 @@ public partial class MainWindow
     }
 
     private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, int? pageCaret = null,
-        bool focus = false)
+        bool focus = false, LogPage? pageSizeFrom = null)
     {
         var name = saved.Path is { } path ? Path.GetFileName(path) : saved.UntitledName;
         var state = new LogTabState(TextEncodingKind.Utf8, saved.DraftOffset ?? 0, WordWrap: _wordWrap,
             EditPages: saved.DraftLogMode != true);
         var lineCount = saved.DraftOffset.HasValue ? saved.LineCount : null;
-        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? "Черновик", lineCount);
+        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? "Черновик", lineCount, pageSizeFrom: pageSizeFrom);
         tab.Recovery = saved;
         UpdateTab(tab);
         var editor = tab.Log!;
         if (pageCaret is not null || focus) RestorePagedEditorCaret(tab, editor, pageCaret, focus);
-        editor.CommitDraftPage = async (temporary, hash, offset, caret, focusEditor, token) =>
+        editor.CommitDraftPage = async (temporary, hash, offset, caret, focusEditor, page, token) =>
         {
             await _workspace.SaveGate.WaitAsync(token);
             try
@@ -938,7 +938,7 @@ public partial class MainWindow
                     throw new IOException("Сеанс недоступен. Сохраните правки в отдельный файл.");
                 var current = tab.Recovery ?? throw new IOException("Черновик недоступен.");
                 var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = offset, LineCount = null };
-                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, caret, focusEditor);
+                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, caret, focusEditor, page);
             }
             finally { _workspace.SaveGate.Release(); }
             await GuardAsync(async () =>

@@ -257,6 +257,7 @@ internal sealed partial class LogView
                 _filterCurrent = CursorAt(page.Rows[0]);
             }
             _filterSnapshotLength = stamp.Length;
+            if (previous is null && scroll is null) new ScrollSelection(0, 0, 0).Restore(_filteredLogText);
             if ((previous ?? scroll?.Page) is not { } old || !page.Rows.SequenceEqual(old.Rows))
                 _filteredLogText.Text = _filteredLevelBands?.SetFilteredPage(page) ?? string.Empty;
             selection?.Restore(_filteredLogText);
@@ -338,7 +339,9 @@ internal sealed partial class LogView
         var dragging = IsDraggingSelection(_filteredLogText);
         var overlapRows = dragging ? LogDataReader.MaximumPageSize - LogLevelFilter.PageRows : LogLevelFilter.PageRows;
         var overlapCharacters = dragging ? LogDataReader.MaximumPageBytes - LogDataReader.DefaultPageBytes : LogDataReader.DefaultPageBytes;
-        var keep = FindScrollOverlap(_filteredLogText, page.Rows, text, forward, row => row.Text.Length, row => row.Continuation,
+        var retained = _filteredLogText.SelectionStart != _filteredLogText.SelectionEnd || dragging
+            ? text.IncludeSelection(_filteredLogText.SelectionStart, _filteredLogText.SelectionEnd) : text;
+        var keep = FindScrollOverlap(page.Rows, retained, forward, length, row => row.Text.Length, row => row.Continuation,
             (i, position) => forward
                 ? page.Rows.Count - i <= overlapRows && length - position <= overlapCharacters
                 : i < overlapRows && position <= overlapCharacters);

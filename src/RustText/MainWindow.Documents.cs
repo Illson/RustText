@@ -723,9 +723,11 @@ public partial class MainWindow
         string? draftName = null,
         long? draftLineCount = null,
         bool preserveEditorChanges = false,
-        ConsoleCapture? console = null)
+        ConsoleCapture? console = null,
+        LogPage? pageSizeFrom = null)
     {
-        var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh), draftName, draftLineCount, console)
+        var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
+            draftName, draftLineCount, console, pageSizeFrom)
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
