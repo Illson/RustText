@@ -14,7 +14,7 @@ public sealed class XmlHighlightingTests
     [InlineData(".csproj")]
     public Task OpenXmlUsesTheCurrentThemeForItsSyntaxColors(string extension) => HeadlessTests.RunAsync(async profile =>
     {
-        const string xml = """
+        var xml = """
             <?xml version="1.0"?>
             <!DOCTYPE item>
             <!-- comment
@@ -22,16 +22,16 @@ public sealed class XmlHighlightingTests
             -->
             <item kind="first &amp; second"
                   other='single'>plain<![CDATA[<raw>]]></item>
-            """;
+            """.ReplaceLineEndings("\n");
         var path = Path.Combine(profile, "sample" + extension);
-        await File.WriteAllTextAsync(path, xml);
+        await File.WriteAllTextAsync(path, xml.ReplaceLineEndings("\r\n"));
         var window = new MainWindow([path]) { Width = 900, Height = 600 };
         window.Show();
         try
         {
-            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextEditor>()
-                .Any(editor => editor.Text == xml && editor.TextArea.TextView.VisualLinesValid));
-            var editor = window.GetVisualDescendants().OfType<TextEditor>().Single(editor => editor.Text == xml);
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextEditor>().Any());
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal(xml, editor.Text);
             var view = editor.TextArea.TextView;
 
             Color ColorAt(string fragment)
