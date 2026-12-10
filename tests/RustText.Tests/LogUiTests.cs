@@ -520,7 +520,16 @@ public sealed class LogUiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task WheelKeepsSelectionWhenTheLastRowExtendsPastTheOldWindow(bool editing) => HeadlessTests.RunAsync(async profile =>
+    public Task WheelKeepsSelectionWhenTheLastRowExtendsPastTheOldWindow(bool editing) =>
+        CheckPartialRowScroll(editing, backward: false);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WheelKeepsSelectionWhenTheFirstRowStartsBeforeTheOldWindow(bool editing) =>
+        CheckPartialRowScroll(editing, backward: true);
+
+    private static Task CheckPartialRowScroll(bool editing, bool backward) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "partially-loaded-row.log");
         var payload = new string('x', 1_990);
@@ -528,6 +537,13 @@ public sealed class LogUiTests
         var (window, log) = await ShowLogAsync(path, new LogTabState(WordWrap: false, AutoRefresh: false, EditPages: editing));
         try
         {
+            if (backward)
+            {
+                var firstPage = Page(log)!;
+                ((Button)Field(log, "_nextButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => Page(log)!.StartOffset >= firstPage.NextOffset && !(bool)Field(log, "_busy"));
+                Assert.True(Page(log)!.Rows[0].StartsWithinLine);
+            }
             var oldPage = Page(log)!;
             Assert.True(oldPage.Rows[^1].IsTruncated);
             var text = (TextBox)Field(log, "_logText");
@@ -538,7 +554,7 @@ public sealed class LogUiTests
             var point = surface.TranslatePoint(new Point(120, 80), window)!.Value;
             window.MouseMove(point);
             await HeadlessTests.WaitForAsync(() => window.InputHitTest(point) is Visual hit && surface.IsVisualAncestorOf(hit));
-            const string selected = "row-0045";
+            var selected = backward ? "row-0080" : "row-0045";
             var index = (editor?.Text ?? text.Text)!.IndexOf(selected, StringComparison.Ordinal);
             Assert.True(index >= 0);
             if (editor is not null) editor.Select(index, selected.Length);
@@ -557,14 +573,14 @@ public sealed class LogUiTests
                 return FirstRowNumber(editor.Document.GetText(line.Offset, line.Length));
             }
 
-            viewer.Offset = new Vector(0, viewer.ScrollBarMaximum.Y - viewer.Viewport.Height / 4);
+            viewer.Offset = new Vector(0, backward ? viewer.Viewport.Height / 4 : viewer.ScrollBarMaximum.Y - viewer.Viewport.Height / 4);
             window.UpdateLayout();
             var before = FirstVisible();
-            window.MouseWheel(point, new Vector(0, -1));
-            await HeadlessTests.WaitForAsync(() => Page(log)!.NextOffset > oldPage.NextOffset);
+            window.MouseWheel(point, new Vector(0, backward ? 1 : -1));
+            await HeadlessTests.WaitForAsync(() => backward ? Page(log)!.StartOffset < oldPage.StartOffset : Page(log)!.NextOffset > oldPage.NextOffset);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
-            Assert.InRange(FirstVisible() - before, 0, 4);
             Assert.Equal(selected, editor?.SelectedText ?? text.SelectedText);
+            Assert.InRange(backward ? before - FirstVisible() : FirstVisible() - before, 0, 4);
         }
         finally { await CloseLogAsync(window, log); }
     });

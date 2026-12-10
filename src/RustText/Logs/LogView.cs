@@ -1132,7 +1132,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 var scrollShift = 0;
                 if (overlapRow >= 0)
                 {
-                    scrollShift = GetScrolledTextShift(page, overlapRow, pending.Keep, edit?.Original);
+                    scrollShift = GetScrolledTextShift(page, overlapRow, pending, edit?.Original);
                     scrollIndex = Math.Max(0, pending.Text.First + scrollShift);
                 }
                 if (edit is not null)

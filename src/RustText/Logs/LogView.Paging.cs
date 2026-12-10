@@ -300,13 +300,18 @@ internal sealed partial class LogView
         var page = reader.ReadPage(start, Math.Min(count + LogDataReader.DefaultPageSize, LogDataReader.MaximumPageSize),
             Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token);
         var i = 0;
-        while (i < page.Rows.Count && page.Rows[i].StartOffset < old.Rows[first].StartOffset) i++;
+        while (i < page.Rows.Count && page.Rows[i].EndOffset <= old.Rows[first].StartOffset) i++;
         if (page.Rows.Count - i < count) return (page, -1);
         for (var index = 0; index < count; index++)
         {
             var previous = old.Rows[first + index];
             var current = page.Rows[i + index];
             if (previous == current) continue;
+
+            // Reading backward can restore the missing prefix of the first row.
+            if (index == 0 && previous.StartsWithinLine && current.StartOffset < previous.StartOffset
+                && current.EndOffset == previous.EndOffset && current.IsTruncated == previous.IsTruncated
+                && current.Text.EndsWith(previous.Text, StringComparison.Ordinal)) continue;
 
             // A larger read can finish the last row without changing its old prefix.
             if (index != count - 1 || !previous.IsTruncated || current.StartOffset != previous.StartOffset
@@ -316,7 +321,7 @@ internal sealed partial class LogView
         return (page, i);
     }
 
-    private static int GetScrolledTextShift(LogPage page, int overlapRow, ScrollOverlap keep, string? original)
+    private static int GetScrolledTextShift(LogPage page, int overlapRow, ScrollAnchor anchor, string? original)
     {
         var prefix = 0;
         for (var i = 1; i <= overlapRow; i++)
@@ -324,7 +329,10 @@ internal sealed partial class LogView
             prefix += page.Rows[i - 1].Text.Length;
             if (!page.Rows[i].StartsWithinLine) prefix += ScrollLineEndingLength(original, prefix);
         }
-        return prefix - keep.Start;
+        var oldFirst = anchor.Page.Rows[anchor.Forward ? anchor.Keep.Index : 0];
+        if (page.Rows[overlapRow].StartOffset < oldFirst.StartOffset)
+            prefix += page.Rows[overlapRow].Text.Length - oldFirst.Text.Length;
+        return prefix - anchor.Keep.Start;
     }
 
     private static ScrollSelection? GetEditorScrollSelection(TextEditor editor, ScrollOverlap keep, int shift)
