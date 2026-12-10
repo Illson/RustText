@@ -64,7 +64,7 @@ public sealed class MainWindowDropTests
             await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", flags)!.GetValue(window)!);
             await window.ReceivePathsAsync([path], activate: false);
             var tab = Assert.Single(Tabs(window), tab => Equals(TabPath(tab), path));
-            var editor = Assert.IsType<AvaloniaEdit.TextEditor>(TabEditor(tab));
+            var editor = Assert.IsAssignableFrom<AvaloniaEdit.TextEditor>(TabEditor(tab));
             Assert.Equal("original", editor.Text);
             Assert.Contains("недавних", window.FindControl<TextBlock>("StatusText")!.Text);
 

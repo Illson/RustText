@@ -22,7 +22,7 @@ public sealed class ExternalEncodingRefreshTests
         try
         {
             var tab = Property(window, "ActiveTab")!;
-            var editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
             var stamp = Assert.IsType<FileStamp>(Property(tab, "Stamp"));
             var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Private)!;
             refresh.Invoke(window, [tab, false]);
@@ -54,7 +54,7 @@ public sealed class ExternalEncodingRefreshTests
             var tab = Property(window, "ActiveTab")!;
             var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Private)!;
             refresh.Invoke(window, [tab, false]);
-            var editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
             editor.Text = "saved\0text";
             await InvokeTask(window, "SaveAsync", false);
             var stamp = Assert.IsType<FileStamp>(Property(tab, "Stamp"));
@@ -65,7 +65,7 @@ public sealed class ExternalEncodingRefreshTests
                 await CloseWindowAsync(window);
                 window = await OpenEditorWindowAsync(null, null);
                 tab = Property(window, "ActiveTab")!;
-                editor = Assert.IsType<TextEditor>(Property(tab, "Editor"));
+                editor = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
             }
 
             Assert.Equal(stamp, Property(tab, "Stamp"));

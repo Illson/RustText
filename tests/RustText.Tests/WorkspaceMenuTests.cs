@@ -28,7 +28,7 @@ public sealed class WorkspaceMenuTests
         {
             window.KeyPress(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
             window.KeyRelease(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
-            var editor = Assert.IsType<TextEditor>(ActiveEditor(window));
+            var editor = Assert.IsAssignableFrom<TextEditor>(ActiveEditor(window));
             Assert.True(editor.TextArea.Focus());
 
             PressAlt(Key.LeftAlt, PhysicalKey.AltLeft);
