@@ -200,7 +200,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     internal bool IsConsole => _console is not null;
 
     public LogView(string path, TextEncodingKind? encoding = null, LogTabState? state = null,
-        string? draftName = null, long? draftLineCount = null, ConsoleCapture? console = null, LogPage? pageSizeFrom = null)
+        string? draftName = null, long? draftLineCount = null, ConsoleCapture? console = null, SavedPage? savedPage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = System.IO.Path.GetFullPath(path);
@@ -252,7 +252,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         RefreshButtons();
 
         InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
-            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, pageSizeFrom: pageSizeFrom);
+            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
         StartIndexIfNeeded();
         if (_autoRefresh)
@@ -1069,7 +1069,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private async Task LoadPageAsync(long offset, bool saveHistory = true, PagePosition position = PagePosition.Start,
         int maxPageBytes = LogDataReader.DefaultPageBytes, FileStamp? expectedPageStamp = null, ScrollAnchor? scrollAnchor = null,
-        CancellationToken searchToken = default, bool popHistory = false, LogPage? pageSizeFrom = null)
+        CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null)
     {
         if (_closed || _busy || PageNavigationBlocked)
         {
@@ -1088,8 +1088,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             var stamp = expectedPageStamp ?? _fileStamp;
             var editPage = EditLoadedPages;
             var rowsToRead = LogDataReader.DefaultPageSize;
-            // Reread the whole scrolling window after an append or save.
-            if ((pageSizeFrom ?? (position == PagePosition.Preserve && _pageEdit is null ? _page : null)) is { } currentPage)
+            // Reread the whole scrolling window after an append.
+            if (savedPage is null && position == PagePosition.Preserve && _pageEdit is null && _page is { } currentPage)
             {
                 rowsToRead = Math.Max(rowsToRead, currentPage.Rows.Count);
                 maxPageBytes = Math.Max(maxPageBytes, (int)Math.Min(LogDataReader.MaximumPageBytes,
@@ -1100,9 +1100,10 @@ internal sealed partial class LogView : UserControl, IDisposable
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd ? reader.GetEndOffset(token) : offset);
                 var (result, index) = scrollAnchor is { } anchor
                     ? ReadScrolledPage(reader, anchor, firstOffset, token)
+                    : savedPage is { } saved ? (ReadSavedPage(reader, requested, saved, token), -1)
                     : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
                 var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
-                var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token) : null;
+                var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
                 return (result, first, pageEdit, index);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
@@ -1201,6 +1202,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 var x = scrollAnchor is not null ? previousOffset.X : scroll.Offset.X;
                 scroll.Offset = new Vector(x, y);
                 if (scrollAnchor is not null) _logSelection.QueueSelectionUpdate();
+                if (savedPage is not null && edit is not null) _pageEditor!.TextArea.Caret.BringCaretToView();
             }, DispatcherPriority.Loaded);
             var rows = page.Rows.Count == 0 ? 0 : 1 + page.Rows.Skip(1).Count(row => !row.StartsWithinLine);
             _countLabel.Text = $"Строк на странице · {LineNumbers.Format(rows)}";
@@ -1340,7 +1342,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!_busy && !PageNavigationBlocked)
             {
-                if (_pageEdit is not null) RestorePageCaret(scrollToEnd ? _pageEditor!.Document.TextLength : 0, focus: false);
+                if (_pageEdit is not null) RestorePageCaret(scrollToEnd ? _pageEditor!.Document.TextLength : 0);
                 else
                 {
                     var caret = scrollToEnd ? _logText.Text?.Length ?? 0 : 0;

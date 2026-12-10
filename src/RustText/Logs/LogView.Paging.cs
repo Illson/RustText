@@ -105,9 +105,11 @@ internal sealed partial class LogView
         var forward = e.Delta.Y < 0;
         if (PageAtScrollBoundary(forward, lookAhead: !_logSelection.IsDragging) is { } page)
         {
-            e.Handled = true;
-            _logSelection.TrackWheel(e, loading: true);
-            _ = ContinueScrollingAsync(page, forward, Math.Abs(e.Delta.Y));
+            // Inside the page, the wheel can still move the old viewport if the read fails.
+            var atEdge = PageAtScrollBoundary(forward) is not null;
+            e.Handled = atEdge;
+            _logSelection.TrackWheel(e, loading: atEdge);
+            _ = ContinueScrollingAsync(page, forward, atEdge ? Math.Abs(e.Delta.Y) : 0);
         }
         else _logSelection.TrackWheel(e, loading: false);
     }
@@ -299,7 +301,18 @@ internal sealed partial class LogView
             Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token);
         var i = 0;
         while (i < page.Rows.Count && page.Rows[i].StartOffset < old.Rows[first].StartOffset) i++;
-        if (!page.Rows.Skip(i).Take(count).SequenceEqual(old.Rows.Skip(first).Take(count))) return (page, -1);
+        if (page.Rows.Count - i < count) return (page, -1);
+        for (var index = 0; index < count; index++)
+        {
+            var previous = old.Rows[first + index];
+            var current = page.Rows[i + index];
+            if (previous == current) continue;
+
+            // A larger read can finish the last row without changing its old prefix.
+            if (index != count - 1 || !previous.IsTruncated || current.StartOffset != previous.StartOffset
+                || current.EndOffset <= previous.EndOffset || current.StartsWithinLine != previous.StartsWithinLine
+                || !current.Text.StartsWith(previous.Text, StringComparison.Ordinal)) return (page, -1);
+        }
         return (page, i);
     }
 

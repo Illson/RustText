@@ -234,7 +234,7 @@ public partial class MainWindow
                 AttachLog(tab, tab.Path!, encoding, new LogTabState(encoding, WordWrap: _wordWrap,
                     AutoRefresh: tab.AutoRefresh, EditPages: request.Mode == FileOpenMode.PagedEditor));
                 if (request.Mode == FileOpenMode.PagedEditor && ReferenceEquals(tab, ActiveTab))
-                    RestorePagedEditorCaret(tab, tab.Log!, null, focus: true);
+                    FocusPagedEditorAfterLoad(tab, tab.Log!);
             }
             else
             {
@@ -724,10 +724,10 @@ public partial class MainWindow
         long? draftLineCount = null,
         bool preserveEditorChanges = false,
         ConsoleCapture? console = null,
-        LogPage? pageSizeFrom = null)
+        LogView.SavedPage? savedPage = null)
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
-            draftName, draftLineCount, console, pageSizeFrom)
+            draftName, draftLineCount, console, savedPage)
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
