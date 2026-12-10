@@ -1,0 +1,13 @@
+{
+  "measured": 48,
+  "excludedWarmups": 8,
+  "statusOk": 48,
+  "normalClose": 48,
+  "desktopClosed": 48,
+  "exitZero": 48,
+  "historyPassedOrNotRequired": 48,
+  "maxMemoryAgeErrorMs": 5.419600000000173,
+  "allFixturesMatched": true,
+  "allSourcesUnchanged": true,
+  "historicalPairing": false
+}

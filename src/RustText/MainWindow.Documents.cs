@@ -270,7 +270,9 @@ public partial class MainWindow
         UpdateTab(tab);
         try
         {
+            StartupAudit.Mark("file-read-start");
             var loaded = await OpenedFileText.ReadAsync(path, encoding, source.Token);
+            StartupAudit.Mark("file-read-ready", loaded.Length);
             await AttachOpenedEditorAsync(tab, loaded, encoding, source.Token);
         }
         finally
@@ -299,7 +301,9 @@ public partial class MainWindow
             var owner = Thread.CurrentThread;
             var document = await Task.Run(() =>
             {
+                StartupAudit.Mark("document-model-start");
                 var result = new TextDocument(loaded.Text);
+                StartupAudit.Mark("document-model-ready", result.TextLength);
                 result.SetOwnerThread(owner);
                 return result;
             }, token);
@@ -350,6 +354,7 @@ public partial class MainWindow
 
     private void AttachEditor(WorkTab tab, TextDocument document, bool resetDirtyState)
     {
+        StartupAudit.Mark("editor-attach-start", document.TextLength);
         EnsureIdleUnloadTimer();
         _ = DetachEditor(tab);
         tab.Log?.Close();
@@ -555,6 +560,7 @@ public partial class MainWindow
         UpdateTab(tab);
         ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
         if (PanelHost.IsVisible && ReferenceEquals(tab, ActiveTab) && _searchCancellation is null) ScheduleSearch();
+        StartupAudit.Mark("editor-attach-ready", document.TextLength);
     }
 
     private void ShowEditorLevelFilter(WorkTab tab)

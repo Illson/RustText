@@ -1,0 +1,43 @@
+startup-audit	managed-entry	24238191905470	126028	1	0
+startup-audit	profile-start	24238191975004	126028	1	0
+startup-audit	profile-ready	24238191985868	126028	1	0
+startup-audit	single-instance-ready	24238191999059	126028	1	0
+startup-audit	native-payload-start	24238191999299	126028	1	0
+startup-audit	native-manifest-ready	24238192001306	126028	1	0
+startup-audit	native-materialize-ready	24238193375199	126028	1	0
+startup-audit	native-load-libHarfBuzzSharp.dll-start	24238193375985	126028	1	0
+startup-audit	native-load-libHarfBuzzSharp.dll-ready	24238193388540	126028	1	0
+startup-audit	native-load-libSkiaSharp.dll-start	24238193388747	126028	1	0
+startup-audit	native-load-libSkiaSharp.dll-ready	24238193405387	126028	1	0
+startup-audit	native-load-av_libglesv2.dll-start	24238193406869	126028	1	0
+startup-audit	native-load-av_libglesv2.dll-ready	24238193422666	126028	1	0
+startup-audit	native-payload-ready	24238193423002	126028	1	0
+startup-audit	avalonia-start	24238193423142	126028	1	0
+startup-audit	application-xaml-start	24238197051221	126028	1	0
+startup-audit	application-xaml-ready	24238197073385	126028	1	0
+startup-audit	framework-initialized	24238197073525	126028	1	0
+startup-audit	window-constructor-start	24238197121073	126028	1	0
+startup-audit	window-xaml-start	24238197124481	126028	1	0
+startup-audit	window-xaml-ready	24238197216428	126028	1	0
+startup-audit	window-constructor-ready	24238197250978	126028	1	0
+startup-audit	main-window-assigned	24238197251089	126028	1	0
+startup-audit	window-opened	24238197504847	126028	1	0
+startup-detail	platform-graphics	Avalonia.Win32.OpenGl.Angle.D3D11AngleWin32PlatformGraphics
+startup-detail	platform-render-interface	Avalonia.Skia.PlatformRenderInterface
+startup-detail	skia-gpu-service	unavailable: ISkiaGpu is internal in the pinned Avalonia.Skia build
+startup-detail	window-platform-impl	Avalonia.Win32.WindowImpl
+startup-detail	configured-rendering-modes	AngleEgl,Software
+startup-detail	configured-composition-modes	WinUIComposition,DirectComposition,RedirectionSurface
+startup-audit	file-read-start	24238198195215	126028	1	0
+startup-audit	file-read-ready	24238200235914	126028	1	41352292
+startup-audit	document-model-start	24238200237260	126028	5	0
+startup-audit	document-model-ready	24238202087206	126028	5	41352292
+startup-audit	editor-attach-start	24238202088279	126028	1	41352292
+startup-audit	editor-attach-ready	24238203112284	126028	1	41352292
+startup-audit	ui-heartbeat-max-gap-ticks	24238203484954	126028	1	1423263
+startup-audit	ui-heartbeat-ticks	24238203485145	126028	1	26
+startup-audit	input-probe-dispatched	24238203485889	126028	1	41352292
+startup-audit	input-probe-accepted	24238203525105	126028	1	41352308
+startup-audit	ready-marker-added	24238203525763	126028	1	3264378
+startup-audit	ready-draw-submitted	24238203627553	126028	1	3264378
+startup-audit	input-probe-restored	24238204898743	126028	1	0

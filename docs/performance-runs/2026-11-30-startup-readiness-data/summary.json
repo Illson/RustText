@@ -1,0 +1,3606 @@
+{
+  "groups": [
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "empty",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.905650000000001,
+        "min": 10.5703,
+        "max": 35.8835
+      },
+      "profileMs": {
+        "median": 1.12655,
+        "min": 1.0557,
+        "max": 1.5907
+      },
+      "singleInstanceMs": {
+        "median": 1.0128,
+        "min": 0.837,
+        "max": 1.3166
+      },
+      "nativeTotalMs": {
+        "median": 123.04214999999999,
+        "min": 121.7249,
+        "max": 126.5145
+      },
+      "nativeCacheMs": {
+        "median": 117.1828,
+        "min": 116.7735,
+        "max": 120.9725
+      },
+      "nativeLoadMs": {
+        "median": 4.783,
+        "min": 4.4841999999999995,
+        "max": 6.4052
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 316.4191,
+        "min": 308.4793,
+        "max": 332.4189
+      },
+      "appXamlMs": {
+        "median": 1.4785,
+        "min": 1.4428,
+        "max": 1.6594
+      },
+      "windowConstructMs": {
+        "median": 11.5613,
+        "min": 11.0787,
+        "max": 12.1274
+      },
+      "windowXamlMs": {
+        "median": 7.902200000000001,
+        "min": 7.7204,
+        "max": 8.6066
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0872,
+        "min": 2.8901,
+        "max": 3.7282
+      },
+      "windowOpenedMs": {
+        "median": 500.90340000000003,
+        "min": 493.0518,
+        "max": 534.7216
+      },
+      "attachMs": {
+        "median": 6.2485,
+        "min": 6.0594,
+        "max": 7.6357
+      },
+      "inputAcceptedMs": {
+        "median": 604.29025,
+        "min": 593.3362,
+        "max": 630.3236
+      },
+      "cpuReadyDrawMs": {
+        "median": 634.553,
+        "min": 618.8229,
+        "max": 662.7073
+      },
+      "rasterObservedMs": {
+        "median": 772.48635,
+        "min": 724.493,
+        "max": 883.4158
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 110.7837,
+        "min": 102.3014,
+        "max": 247.1321
+      },
+      "captureAckRestoreMs": {
+        "median": 17.1042,
+        "min": 10.1473,
+        "max": 22.0268
+      },
+      "maxUiGapMs": {
+        "median": 58.2813,
+        "min": 53.482,
+        "max": 60.4586
+      },
+      "sampleCount": {
+        "median": 363.0,
+        "min": 352,
+        "max": 366
+      },
+      "workingSetAt4sMiB": {
+        "median": 126.150390625,
+        "min": 125.98046875,
+        "max": 126.265625
+      },
+      "privateAt4sMiB": {
+        "median": 111.67578125,
+        "min": 110.59765625,
+        "max": 112.6796875
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 127.267578125,
+        "min": 127.1484375,
+        "max": 127.67578125
+      },
+      "osPeakCommitMiB": {
+        "median": 112.943359375,
+        "min": 112.16015625,
+        "max": 114.109375
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.708984375,
+        "min": 110.65625,
+        "max": 113.546875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 320.3125,
+        "min": 250.0,
+        "max": 375.0
+      },
+      "observedThroughMs": {
+        "median": 3997.09605,
+        "min": 3992.8131,
+        "max": 4000.8514
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "empty",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.0124,
+        "min": 10.4245,
+        "max": 11.9559
+      },
+      "profileMs": {
+        "median": 1.12575,
+        "min": 1.0558,
+        "max": 1.3547
+      },
+      "singleInstanceMs": {
+        "median": 0.8624,
+        "min": 0.8499,
+        "max": 1.0868
+      },
+      "nativeTotalMs": {
+        "median": 22.035899999999998,
+        "min": 21.4697,
+        "max": 23.1552
+      },
+      "nativeCacheMs": {
+        "median": 8.07045,
+        "min": 7.5965,
+        "max": 8.4571
+      },
+      "nativeLoadMs": {
+        "median": 13.680700000000002,
+        "min": 13.358799999999999,
+        "max": 14.4986
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 314.51855,
+        "min": 310.9059,
+        "max": 318.4304
+      },
+      "appXamlMs": {
+        "median": 1.45885,
+        "min": 1.4275,
+        "max": 1.4953
+      },
+      "windowConstructMs": {
+        "median": 11.16875,
+        "min": 10.8371,
+        "max": 11.4813
+      },
+      "windowXamlMs": {
+        "median": 7.93055,
+        "min": 7.6648,
+        "max": 8.2383
+      },
+      "windowAfterXamlMs": {
+        "median": 2.9925,
+        "min": 2.8953,
+        "max": 3.0531
+      },
+      "windowOpenedMs": {
+        "median": 397.6853,
+        "min": 394.259,
+        "max": 406.9153
+      },
+      "attachMs": {
+        "median": 6.0703,
+        "min": 5.9583,
+        "max": 6.7677
+      },
+      "inputAcceptedMs": {
+        "median": 502.89715,
+        "min": 497.5774,
+        "max": 507.8939
+      },
+      "cpuReadyDrawMs": {
+        "median": 531.50135,
+        "min": 518.9809,
+        "max": 542.7448
+      },
+      "rasterObservedMs": {
+        "median": 643.43605,
+        "min": 622.9577,
+        "max": 760.8427
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 108.01695000000001,
+        "min": 103.9768,
+        "max": 225.9334
+      },
+      "captureAckRestoreMs": {
+        "median": 5.59385,
+        "min": 2.952,
+        "max": 11.1665
+      },
+      "maxUiGapMs": {
+        "median": 59.8279,
+        "min": 52.7039,
+        "max": 66.0142
+      },
+      "sampleCount": {
+        "median": 364.0,
+        "min": 355,
+        "max": 366
+      },
+      "workingSetAt4sMiB": {
+        "median": 107.787109375,
+        "min": 107.41015625,
+        "max": 108.08203125
+      },
+      "privateAt4sMiB": {
+        "median": 111.037109375,
+        "min": 110.3359375,
+        "max": 111.36328125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 108.935546875,
+        "min": 108.5,
+        "max": 109.48046875
+      },
+      "osPeakCommitMiB": {
+        "median": 112.486328125,
+        "min": 111.88671875,
+        "max": 113.0390625
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.037109375,
+        "min": 110.6015625,
+        "max": 111.94921875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 273.4375,
+        "min": 234.375,
+        "max": 390.625
+      },
+      "observedThroughMs": {
+        "median": 4004.2466999999997,
+        "min": 3994.9171,
+        "max": 4007.9032
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "log256",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.689350000000001,
+        "min": 13.1953,
+        "max": 14.567
+      },
+      "profileMs": {
+        "median": 1.2392,
+        "min": 1.0739,
+        "max": 1.3886
+      },
+      "singleInstanceMs": {
+        "median": 8.1208,
+        "min": 0.8833,
+        "max": 8.5183
+      },
+      "nativeTotalMs": {
+        "median": 125.94704999999999,
+        "min": 124.287,
+        "max": 132.4295
+      },
+      "nativeCacheMs": {
+        "median": 121.0639,
+        "min": 119.2987,
+        "max": 126.8523
+      },
+      "nativeLoadMs": {
+        "median": 4.6871,
+        "min": 4.4155,
+        "max": 5.348
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 327.06960000000004,
+        "min": 318.9678,
+        "max": 337.0256
+      },
+      "appXamlMs": {
+        "median": 1.4724499999999998,
+        "min": 1.4385,
+        "max": 1.5876
+      },
+      "windowConstructMs": {
+        "median": 11.191749999999999,
+        "min": 11.0423,
+        "max": 11.4434
+      },
+      "windowXamlMs": {
+        "median": 7.9540999999999995,
+        "min": 7.69,
+        "max": 8.1209
+      },
+      "windowAfterXamlMs": {
+        "median": 2.9663,
+        "min": 2.8832,
+        "max": 3.0404
+      },
+      "windowOpenedMs": {
+        "median": 526.0719,
+        "min": 515.466,
+        "max": 532.1389
+      },
+      "inputAcceptedMs": {
+        "median": 627.8615,
+        "min": 612.1182,
+        "max": 637.3998
+      },
+      "cpuReadyDrawMs": {
+        "median": 646.0062,
+        "min": 616.3897,
+        "max": 651.9158
+      },
+      "rasterObservedMs": {
+        "median": 825.7889,
+        "min": 743.9218,
+        "max": 871.0029
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 176.8397,
+        "min": 103.3915,
+        "max": 227.9118
+      },
+      "captureAckRestoreMs": {
+        "median": 7.8088,
+        "min": 6.1399,
+        "max": 11.736
+      },
+      "maxUiGapMs": {
+        "median": 59.4841,
+        "min": 55.1517,
+        "max": 66.9353
+      },
+      "sampleCount": {
+        "median": 359.0,
+        "min": 353,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 125.451171875,
+        "min": 125.375,
+        "max": 126.8203125
+      },
+      "privateAt4sMiB": {
+        "median": 111.09375,
+        "min": 110.75,
+        "max": 113.80078125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 126.970703125,
+        "min": 125.375,
+        "max": 127.859375
+      },
+      "osPeakCommitMiB": {
+        "median": 113.33203125,
+        "min": 110.79296875,
+        "max": 115.71484375
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.220703125,
+        "min": 110.79296875,
+        "max": 114.44921875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 320.3125,
+        "min": 250.0,
+        "max": 375.0
+      },
+      "observedThroughMs": {
+        "median": 3999.59815,
+        "min": 3989.3467,
+        "max": 4007.8682
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "log256",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.56225,
+        "min": 12.8697,
+        "max": 21.1461
+      },
+      "profileMs": {
+        "median": 1.13425,
+        "min": 1.0574,
+        "max": 1.4709
+      },
+      "singleInstanceMs": {
+        "median": 4.634449999999999,
+        "min": 0.9555,
+        "max": 8.5498
+      },
+      "nativeTotalMs": {
+        "median": 22.50235,
+        "min": 21.6482,
+        "max": 25.5367
+      },
+      "nativeCacheMs": {
+        "median": 7.96495,
+        "min": 7.7331,
+        "max": 8.8392
+      },
+      "nativeLoadMs": {
+        "median": 13.960249999999998,
+        "min": 13.217500000000001,
+        "max": 17.4859
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 313.06555000000003,
+        "min": 308.8266,
+        "max": 336.1948
+      },
+      "appXamlMs": {
+        "median": 1.51545,
+        "min": 1.4668,
+        "max": 1.7441
+      },
+      "windowConstructMs": {
+        "median": 11.311250000000001,
+        "min": 10.9405,
+        "max": 12.1805
+      },
+      "windowXamlMs": {
+        "median": 7.96935,
+        "min": 7.6317,
+        "max": 8.5978
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0987,
+        "min": 2.864,
+        "max": 3.3483
+      },
+      "windowOpenedMs": {
+        "median": 404.11220000000003,
+        "min": 399.0658,
+        "max": 436.9761
+      },
+      "inputAcceptedMs": {
+        "median": 500.9937,
+        "min": 497.4872,
+        "max": 546.2783
+      },
+      "cpuReadyDrawMs": {
+        "median": 535.6472,
+        "min": 508.4181,
+        "max": 555.7596
+      },
+      "rasterObservedMs": {
+        "median": 653.98675,
+        "min": 629.2437,
+        "max": 834.265
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 119.0426,
+        "min": 97.6407,
+        "max": 282.4436
+      },
+      "captureAckRestoreMs": {
+        "median": 11.399550000000001,
+        "min": 4.0227,
+        "max": 15.6699
+      },
+      "maxUiGapMs": {
+        "median": 58.56375,
+        "min": 54.2571,
+        "max": 62.1478
+      },
+      "sampleCount": {
+        "median": 363.0,
+        "min": 348,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 107.306640625,
+        "min": 106.875,
+        "max": 107.60546875
+      },
+      "privateAt4sMiB": {
+        "median": 110.462890625,
+        "min": 110.171875,
+        "max": 110.984375
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 108.123046875,
+        "min": 106.875,
+        "max": 109.1171875
+      },
+      "osPeakCommitMiB": {
+        "median": 112.419921875,
+        "min": 110.66796875,
+        "max": 113.08984375
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 110.619140625,
+        "min": 110.4609375,
+        "max": 111.01171875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 281.25,
+        "min": 187.5,
+        "max": 437.5
+      },
+      "observedThroughMs": {
+        "median": 3999.1494000000002,
+        "min": 3987.8835,
+        "max": 4003.4493
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text1",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.21605,
+        "min": 12.6178,
+        "max": 14.196
+      },
+      "profileMs": {
+        "median": 1.135,
+        "min": 1.0691,
+        "max": 1.7414
+      },
+      "singleInstanceMs": {
+        "median": 1.0178,
+        "min": 0.8586,
+        "max": 1.3063
+      },
+      "nativeTotalMs": {
+        "median": 124.20715,
+        "min": 121.1034,
+        "max": 132.584
+      },
+      "nativeCacheMs": {
+        "median": 119.18915000000001,
+        "min": 116.1079,
+        "max": 127.1466
+      },
+      "nativeLoadMs": {
+        "median": 4.80505,
+        "min": 4.475300000000001,
+        "max": 5.0845
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 326.8376,
+        "min": 316.7404,
+        "max": 353.6079
+      },
+      "appXamlMs": {
+        "median": 1.4519,
+        "min": 1.425,
+        "max": 1.6003
+      },
+      "windowConstructMs": {
+        "median": 11.2339,
+        "min": 11.0466,
+        "max": 14.4064
+      },
+      "windowXamlMs": {
+        "median": 7.99895,
+        "min": 7.6697,
+        "max": 9.3157
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0111499999999998,
+        "min": 2.9001,
+        "max": 4.574
+      },
+      "windowOpenedMs": {
+        "median": 515.0442,
+        "min": 501.0869,
+        "max": 548.6121
+      },
+      "fileReadMs": {
+        "median": 2.0612500000000002,
+        "min": 1.996,
+        "max": 2.4367
+      },
+      "attachMs": {
+        "median": 3.03275,
+        "min": 2.9454,
+        "max": 3.3287
+      },
+      "inputAcceptedMs": {
+        "median": 624.4372000000001,
+        "min": 603.7188,
+        "max": 654.4221
+      },
+      "cpuReadyDrawMs": {
+        "median": 643.78195,
+        "min": 617.2152,
+        "max": 665.8432
+      },
+      "rasterObservedMs": {
+        "median": 826.9332999999999,
+        "min": 739.8703,
+        "max": 870.4646
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 202.4075,
+        "min": 100.1742,
+        "max": 222.5968
+      },
+      "captureAckRestoreMs": {
+        "median": 10.2249,
+        "min": 4.3773,
+        "max": 14.8506
+      },
+      "maxUiGapMs": {
+        "median": 58.468,
+        "min": 55.4486,
+        "max": 69.587
+      },
+      "sampleCount": {
+        "median": 356.5,
+        "min": 354,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 134.08984375,
+        "min": 133.78125,
+        "max": 134.28515625
+      },
+      "privateAt4sMiB": {
+        "median": 120.619140625,
+        "min": 119.16015625,
+        "max": 122.6328125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 134.826171875,
+        "min": 134.7109375,
+        "max": 135.15625
+      },
+      "osPeakCommitMiB": {
+        "median": 121.6875,
+        "min": 120.390625,
+        "max": 123.4765625
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 120.7890625,
+        "min": 119.1875,
+        "max": 122.97265625
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 281.25,
+        "min": 203.125,
+        "max": 390.625
+      },
+      "observedThroughMs": {
+        "median": 3992.6980999999996,
+        "min": 3991.8654,
+        "max": 4005.6282
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text1",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.734549999999999,
+        "min": 13.2419,
+        "max": 14.7227
+      },
+      "profileMs": {
+        "median": 1.19615,
+        "min": 1.0715,
+        "max": 1.6458
+      },
+      "singleInstanceMs": {
+        "median": 1.1147,
+        "min": 0.9119,
+        "max": 1.3699
+      },
+      "nativeTotalMs": {
+        "median": 22.107100000000003,
+        "min": 21.6733,
+        "max": 23.1249
+      },
+      "nativeCacheMs": {
+        "median": 8.12845,
+        "min": 7.7401,
+        "max": 8.4981
+      },
+      "nativeLoadMs": {
+        "median": 13.671700000000001,
+        "min": 13.432400000000001,
+        "max": 14.4054
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 321.613,
+        "min": 312.5965,
+        "max": 325.4933
+      },
+      "appXamlMs": {
+        "median": 1.5260500000000001,
+        "min": 1.4404,
+        "max": 2.1996
+      },
+      "windowConstructMs": {
+        "median": 11.6798,
+        "min": 11.2176,
+        "max": 13.1153
+      },
+      "windowXamlMs": {
+        "median": 8.146550000000001,
+        "min": 7.8287,
+        "max": 8.5163
+      },
+      "windowAfterXamlMs": {
+        "median": 3.10955,
+        "min": 2.8678,
+        "max": 4.7406
+      },
+      "windowOpenedMs": {
+        "median": 410.68224999999995,
+        "min": 400.9843,
+        "max": 413.7339
+      },
+      "fileReadMs": {
+        "median": 2.16885,
+        "min": 1.8642,
+        "max": 2.2438
+      },
+      "attachMs": {
+        "median": 3.13955,
+        "min": 2.9471,
+        "max": 4.1681
+      },
+      "inputAcceptedMs": {
+        "median": 513.0963,
+        "min": 508.7993,
+        "max": 526.0174
+      },
+      "cpuReadyDrawMs": {
+        "median": 525.9536499999999,
+        "min": 520.4577,
+        "max": 535.5343
+      },
+      "rasterObservedMs": {
+        "median": 645.26175,
+        "min": 634.6607,
+        "max": 736.883
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 113.22855,
+        "min": 106.7901,
+        "max": 216.4253
+      },
+      "captureAckRestoreMs": {
+        "median": 9.64875,
+        "min": 3.8868,
+        "max": 10.8145
+      },
+      "maxUiGapMs": {
+        "median": 59.63035,
+        "min": 54.8559,
+        "max": 68.1587
+      },
+      "sampleCount": {
+        "median": 363.0,
+        "min": 355,
+        "max": 366
+      },
+      "workingSetAt4sMiB": {
+        "median": 115.90234375,
+        "min": 115.46484375,
+        "max": 116.203125
+      },
+      "privateAt4sMiB": {
+        "median": 118.9140625,
+        "min": 118.48046875,
+        "max": 120.078125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 116.796875,
+        "min": 116.1640625,
+        "max": 117.203125
+      },
+      "osPeakCommitMiB": {
+        "median": 119.923828125,
+        "min": 119.15625,
+        "max": 121.25390625
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 119.55078125,
+        "min": 118.48046875,
+        "max": 120.94921875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 289.0625,
+        "min": 203.125,
+        "max": 421.875
+      },
+      "observedThroughMs": {
+        "median": 3996.2327,
+        "min": 3992.3363,
+        "max": 4001.5287
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text40",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.849499999999999,
+        "min": 13.5343,
+        "max": 14.3202
+      },
+      "profileMs": {
+        "median": 1.1456,
+        "min": 1.0999,
+        "max": 1.312
+      },
+      "singleInstanceMs": {
+        "median": 0.9078999999999999,
+        "min": 0.8219,
+        "max": 0.9325
+      },
+      "nativeTotalMs": {
+        "median": 128.00529999999998,
+        "min": 125.4738,
+        "max": 224.2682
+      },
+      "nativeCacheMs": {
+        "median": 122.9589,
+        "min": 120.073,
+        "max": 218.1667
+      },
+      "nativeLoadMs": {
+        "median": 4.7898499999999995,
+        "min": 4.4011,
+        "max": 5.0975
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 322.73015,
+        "min": 319.589,
+        "max": 326.2029
+      },
+      "appXamlMs": {
+        "median": 1.44115,
+        "min": 1.4151,
+        "max": 1.6922
+      },
+      "windowConstructMs": {
+        "median": 11.57115,
+        "min": 11.2043,
+        "max": 12.3001
+      },
+      "windowXamlMs": {
+        "median": 8.04465,
+        "min": 7.8407,
+        "max": 8.71
+      },
+      "windowAfterXamlMs": {
+        "median": 3.13,
+        "min": 2.9259,
+        "max": 3.7047
+      },
+      "windowOpenedMs": {
+        "median": 518.65985,
+        "min": 512.6723,
+        "max": 614.8055
+      },
+      "fileReadMs": {
+        "median": 179.10755,
+        "min": 178.6208,
+        "max": 188.2761
+      },
+      "documentModelMs": {
+        "median": 178.31085000000002,
+        "min": 174.036,
+        "max": 181.2827
+      },
+      "attachMs": {
+        "median": 83.70994999999999,
+        "min": 79.7067,
+        "max": 85.2891
+      },
+      "inputAcceptedMs": {
+        "median": 1066.4641,
+        "min": 1059.2991,
+        "max": 1159.8731
+      },
+      "cpuReadyDrawMs": {
+        "median": 1082.4157,
+        "min": 1076.9445,
+        "max": 1177.8383
+      },
+      "rasterObservedMs": {
+        "median": 1201.10875,
+        "min": 1180.7824,
+        "max": 1292.7611
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 115.4658,
+        "min": 103.8379,
+        "max": 121.3773
+      },
+      "captureAckRestoreMs": {
+        "median": 6.747400000000001,
+        "min": 2.6614,
+        "max": 15.0022
+      },
+      "maxUiGapMs": {
+        "median": 121.82795,
+        "min": 117.6314,
+        "max": 131.3716
+      },
+      "sampleCount": {
+        "median": 362.0,
+        "min": 361,
+        "max": 364
+      },
+      "workingSetAt4sMiB": {
+        "median": 360.34765625,
+        "min": 359.703125,
+        "max": 361.12890625
+      },
+      "privateAt4sMiB": {
+        "median": 350.521484375,
+        "min": 349.23046875,
+        "max": 351.62890625
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 361.345703125,
+        "min": 360.41015625,
+        "max": 362.3515625
+      },
+      "osPeakCommitMiB": {
+        "median": 351.845703125,
+        "min": 350.66796875,
+        "max": 352.60546875
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 350.76953125,
+        "min": 349.89453125,
+        "max": 351.62890625
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 523.4375,
+        "min": 437.5,
+        "max": 625.0
+      },
+      "observedThroughMs": {
+        "median": 3998.1973500000004,
+        "min": 3993.9582,
+        "max": 4001.9882
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text40",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.54565,
+        "min": 12.8852,
+        "max": 14.0646
+      },
+      "profileMs": {
+        "median": 1.0994000000000002,
+        "min": 1.05,
+        "max": 1.4169
+      },
+      "singleInstanceMs": {
+        "median": 0.8852,
+        "min": 0.8123,
+        "max": 1.0848
+      },
+      "nativeTotalMs": {
+        "median": 22.4783,
+        "min": 21.6051,
+        "max": 23.1413
+      },
+      "nativeCacheMs": {
+        "median": 7.87765,
+        "min": 7.7202,
+        "max": 8.1902
+      },
+      "nativeLoadMs": {
+        "median": 14.235850000000001,
+        "min": 13.2165,
+        "max": 14.916500000000001
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 322.39605,
+        "min": 315.391,
+        "max": 330.7309
+      },
+      "appXamlMs": {
+        "median": 1.5149,
+        "min": 1.4354,
+        "max": 1.8139
+      },
+      "windowConstructMs": {
+        "median": 11.2228,
+        "min": 10.7466,
+        "max": 12.9635
+      },
+      "windowXamlMs": {
+        "median": 7.85035,
+        "min": 7.6489,
+        "max": 9.6528
+      },
+      "windowAfterXamlMs": {
+        "median": 2.9998500000000003,
+        "min": 2.8258,
+        "max": 3.6402
+      },
+      "windowOpenedMs": {
+        "median": 410.7433,
+        "min": 404.2056,
+        "max": 416.2778
+      },
+      "fileReadMs": {
+        "median": 186.67610000000002,
+        "min": 177.5221,
+        "max": 209.0201
+      },
+      "documentModelMs": {
+        "median": 178.62925,
+        "min": 168.8531,
+        "max": 198.05
+      },
+      "attachMs": {
+        "median": 84.2132,
+        "min": 77.9117,
+        "max": 90.79
+      },
+      "inputAcceptedMs": {
+        "median": 976.5428999999999,
+        "min": 952.6611,
+        "max": 1014.7513
+      },
+      "cpuReadyDrawMs": {
+        "median": 993.05035,
+        "min": 963.2514,
+        "max": 1029.2146
+      },
+      "rasterObservedMs": {
+        "median": 1101.9319,
+        "min": 1077.6226,
+        "max": 1168.4178
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 113.59530000000001,
+        "min": 106.5474,
+        "max": 139.2032
+      },
+      "captureAckRestoreMs": {
+        "median": 9.327950000000001,
+        "min": 4.0414,
+        "max": 16.6231
+      },
+      "maxUiGapMs": {
+        "median": 127.11795000000001,
+        "min": 113.8435,
+        "max": 134.354
+      },
+      "sampleCount": {
+        "median": 361.0,
+        "min": 358,
+        "max": 363
+      },
+      "workingSetAt4sMiB": {
+        "median": 342.1171875,
+        "min": 341.0703125,
+        "max": 343.05078125
+      },
+      "privateAt4sMiB": {
+        "median": 350.2265625,
+        "min": 348.81640625,
+        "max": 351.41015625
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 344.029296875,
+        "min": 343.11328125,
+        "max": 344.72265625
+      },
+      "osPeakCommitMiB": {
+        "median": 352.369140625,
+        "min": 351.1015625,
+        "max": 353.4453125
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 350.318359375,
+        "min": 348.84375,
+        "max": 351.41015625
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 484.375,
+        "min": 406.25,
+        "max": 625.0
+      },
+      "observedThroughMs": {
+        "median": 3993.7804,
+        "min": 3989.6633,
+        "max": 4003.3383
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "profile",
+      "scenario": "empty",
+      "condition": "initialized",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.36355,
+        "min": 10.729,
+        "max": 13.2667
+      },
+      "profileMs": {
+        "median": 0.37075,
+        "min": 0.3227,
+        "max": 0.4708
+      },
+      "singleInstanceMs": {
+        "median": 0.71825,
+        "min": 0.6696,
+        "max": 0.7638
+      },
+      "nativeTotalMs": {
+        "median": 22.48355,
+        "min": 21.7081,
+        "max": 24.6857
+      },
+      "nativeCacheMs": {
+        "median": 8.06655,
+        "min": 7.6948,
+        "max": 8.6957
+      },
+      "nativeLoadMs": {
+        "median": 14.02505,
+        "min": 13.724,
+        "max": 16.145
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 330.05095,
+        "min": 311.1008,
+        "max": 358.6948
+      },
+      "appXamlMs": {
+        "median": 1.58365,
+        "min": 1.4512,
+        "max": 2.0718
+      },
+      "windowConstructMs": {
+        "median": 11.83955,
+        "min": 11.0724,
+        "max": 14.8877
+      },
+      "windowXamlMs": {
+        "median": 8.5851,
+        "min": 7.8315,
+        "max": 9.449
+      },
+      "windowAfterXamlMs": {
+        "median": 3.15225,
+        "min": 2.844,
+        "max": 5.2089
+      },
+      "windowOpenedMs": {
+        "median": 419.05025,
+        "min": 392.8869,
+        "max": 451.4333
+      },
+      "attachMs": {
+        "median": 1.95055,
+        "min": 1.8558,
+        "max": 2.7493
+      },
+      "inputAcceptedMs": {
+        "median": 502.64135,
+        "min": 474.6262,
+        "max": 544.0566
+      },
+      "cpuReadyDrawMs": {
+        "median": 511.96635000000003,
+        "min": 480.511,
+        "max": 581.7612
+      },
+      "rasterObservedMs": {
+        "median": 662.2181,
+        "min": 612.7603,
+        "max": 766.0843
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 131.5119,
+        "min": 105.227,
+        "max": 257.2651
+      },
+      "captureAckRestoreMs": {
+        "median": 7.6472,
+        "min": 3.3543,
+        "max": 19.789
+      },
+      "maxUiGapMs": {
+        "median": 66.50765,
+        "min": 58.6417,
+        "max": 78.0271
+      },
+      "sampleCount": {
+        "median": 363.0,
+        "min": 353,
+        "max": 364
+      },
+      "workingSetAt4sMiB": {
+        "median": 106.3203125,
+        "min": 106.078125,
+        "max": 106.87109375
+      },
+      "privateAt4sMiB": {
+        "median": 110.16796875,
+        "min": 108.953125,
+        "max": 111.74609375
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 107.115234375,
+        "min": 106.6171875,
+        "max": 107.6171875
+      },
+      "osPeakCommitMiB": {
+        "median": 111.189453125,
+        "min": 109.8828125,
+        "max": 112.78515625
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 110.224609375,
+        "min": 108.953125,
+        "max": 111.74609375
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 250.0,
+        "min": 234.375,
+        "max": 359.375
+      },
+      "observedThroughMs": {
+        "median": 3999.76825,
+        "min": 3984.6888,
+        "max": 4002.1984
+      }
+    },
+    {
+      "repeat": 1,
+      "group": "profile",
+      "scenario": "empty",
+      "condition": "new",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.27665,
+        "min": 10.5865,
+        "max": 11.7791
+      },
+      "profileMs": {
+        "median": 1.09245,
+        "min": 1.0683,
+        "max": 1.1622
+      },
+      "singleInstanceMs": {
+        "median": 0.8665499999999999,
+        "min": 0.8095,
+        "max": 0.9742
+      },
+      "nativeTotalMs": {
+        "median": 22.1032,
+        "min": 21.4035,
+        "max": 36.5901
+      },
+      "nativeCacheMs": {
+        "median": 7.8893,
+        "min": 7.6199,
+        "max": 8.0913
+      },
+      "nativeLoadMs": {
+        "median": 13.995149999999999,
+        "min": 13.270299999999999,
+        "max": 28.1551
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 319.89385,
+        "min": 310.7986,
+        "max": 330.8175
+      },
+      "appXamlMs": {
+        "median": 1.6438000000000001,
+        "min": 1.4317,
+        "max": 2.2559
+      },
+      "windowConstructMs": {
+        "median": 11.81495,
+        "min": 10.9391,
+        "max": 12.3651
+      },
+      "windowXamlMs": {
+        "median": 8.35615,
+        "min": 7.7613,
+        "max": 8.9276
+      },
+      "windowAfterXamlMs": {
+        "median": 3.09925,
+        "min": 2.9319,
+        "max": 3.2662
+      },
+      "windowOpenedMs": {
+        "median": 409.9673,
+        "min": 392.3156,
+        "max": 432.986
+      },
+      "attachMs": {
+        "median": 6.56815,
+        "min": 6.3242,
+        "max": 8.0812
+      },
+      "inputAcceptedMs": {
+        "median": 517.8269499999999,
+        "min": 500.8949,
+        "max": 546.1177
+      },
+      "cpuReadyDrawMs": {
+        "median": 547.85275,
+        "min": 526.485,
+        "max": 578.3875
+      },
+      "rasterObservedMs": {
+        "median": 702.0838,
+        "min": 643.1872,
+        "max": 766.081
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 129.8404,
+        "min": 116.7022,
+        "max": 225.4052
+      },
+      "captureAckRestoreMs": {
+        "median": 10.08145,
+        "min": 5.2256,
+        "max": 27.0967
+      },
+      "maxUiGapMs": {
+        "median": 61.1165,
+        "min": 58.4576,
+        "max": 67.8036
+      },
+      "sampleCount": {
+        "median": 362.5,
+        "min": 353,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 107.69140625,
+        "min": 107.4296875,
+        "max": 107.92578125
+      },
+      "privateAt4sMiB": {
+        "median": 111.384765625,
+        "min": 110.35546875,
+        "max": 112.4921875
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 108.5859375,
+        "min": 108.2578125,
+        "max": 108.9609375
+      },
+      "osPeakCommitMiB": {
+        "median": 112.58203125,
+        "min": 111.69921875,
+        "max": 113.46484375
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.8203125,
+        "min": 110.4296875,
+        "max": 112.4921875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 328.125,
+        "min": 296.875,
+        "max": 343.75
+      },
+      "observedThroughMs": {
+        "median": 3998.5704,
+        "min": 3984.5667,
+        "max": 4004.9636
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "empty",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.407900000000001,
+        "min": 10.8246,
+        "max": 13.4273
+      },
+      "profileMs": {
+        "median": 1.1347,
+        "min": 1.0641,
+        "max": 1.1948
+      },
+      "singleInstanceMs": {
+        "median": 0.9147,
+        "min": 0.8413,
+        "max": 8.2162
+      },
+      "nativeTotalMs": {
+        "median": 129.6006,
+        "min": 123.5955,
+        "max": 132.3385
+      },
+      "nativeCacheMs": {
+        "median": 124.4759,
+        "min": 118.9569,
+        "max": 127.4302
+      },
+      "nativeLoadMs": {
+        "median": 4.5822,
+        "min": 4.4175,
+        "max": 5.072
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 330.3953,
+        "min": 317.7135,
+        "max": 344.7123
+      },
+      "appXamlMs": {
+        "median": 1.4635,
+        "min": 1.4316,
+        "max": 1.8067
+      },
+      "windowConstructMs": {
+        "median": 12.18535,
+        "min": 10.843,
+        "max": 17.6682
+      },
+      "windowXamlMs": {
+        "median": 8.40905,
+        "min": 7.7112,
+        "max": 14.3103
+      },
+      "windowAfterXamlMs": {
+        "median": 3.2934,
+        "min": 2.8289,
+        "max": 3.8379
+      },
+      "windowOpenedMs": {
+        "median": 535.86385,
+        "min": 505.9468,
+        "max": 546.5353
+      },
+      "attachMs": {
+        "median": 6.159599999999999,
+        "min": 5.9849,
+        "max": 6.8537
+      },
+      "inputAcceptedMs": {
+        "median": 632.77225,
+        "min": 608.1968,
+        "max": 645.6244
+      },
+      "cpuReadyDrawMs": {
+        "median": 669.0063,
+        "min": 636.7768,
+        "max": 680.6878
+      },
+      "rasterObservedMs": {
+        "median": 786.10315,
+        "min": 748.2152,
+        "max": 894.7679
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 115.64529999999999,
+        "min": 106.1621,
+        "max": 225.0179
+      },
+      "captureAckRestoreMs": {
+        "median": 3.4321,
+        "min": 1.0789,
+        "max": 10.4842
+      },
+      "maxUiGapMs": {
+        "median": 58.269549999999995,
+        "min": 57.4922,
+        "max": 63.5355
+      },
+      "sampleCount": {
+        "median": 362.5,
+        "min": 355,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 126.03515625,
+        "min": 125.8984375,
+        "max": 126.5390625
+      },
+      "privateAt4sMiB": {
+        "median": 111.505859375,
+        "min": 110.71484375,
+        "max": 111.73828125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 127.298828125,
+        "min": 126.9453125,
+        "max": 127.828125
+      },
+      "osPeakCommitMiB": {
+        "median": 113.013671875,
+        "min": 112.65234375,
+        "max": 113.3046875
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.587890625,
+        "min": 110.71484375,
+        "max": 111.73828125
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 312.5,
+        "min": 218.75,
+        "max": 453.125
+      },
+      "observedThroughMs": {
+        "median": 3993.8933500000003,
+        "min": 3988.8775,
+        "max": 4005.1263
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "empty",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.50235,
+        "min": 10.6527,
+        "max": 13.6356
+      },
+      "profileMs": {
+        "median": 1.1722000000000001,
+        "min": 1.0513,
+        "max": 1.5054
+      },
+      "singleInstanceMs": {
+        "median": 0.9446,
+        "min": 0.8504,
+        "max": 1.0435
+      },
+      "nativeTotalMs": {
+        "median": 23.138849999999998,
+        "min": 22.8336,
+        "max": 26.3376
+      },
+      "nativeCacheMs": {
+        "median": 8.1521,
+        "min": 7.9567,
+        "max": 8.6784
+      },
+      "nativeLoadMs": {
+        "median": 14.653749999999999,
+        "min": 14.3188,
+        "max": 18.0785
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 322.30485,
+        "min": 316.9214,
+        "max": 341.2486
+      },
+      "appXamlMs": {
+        "median": 1.47555,
+        "min": 1.4301,
+        "max": 1.5896
+      },
+      "windowConstructMs": {
+        "median": 11.41105,
+        "min": 10.8732,
+        "max": 12.3117
+      },
+      "windowXamlMs": {
+        "median": 7.95695,
+        "min": 7.6795,
+        "max": 8.5364
+      },
+      "windowAfterXamlMs": {
+        "median": 3.20975,
+        "min": 2.9149,
+        "max": 3.5377
+      },
+      "windowOpenedMs": {
+        "median": 408.4057,
+        "min": 400.0337,
+        "max": 428.9981
+      },
+      "attachMs": {
+        "median": 6.2974499999999995,
+        "min": 1.9316,
+        "max": 7.2386
+      },
+      "inputAcceptedMs": {
+        "median": 506.57355,
+        "min": 503.5952,
+        "max": 532.0204
+      },
+      "cpuReadyDrawMs": {
+        "median": 542.4720500000001,
+        "min": 529.3576,
+        "max": 569.1009
+      },
+      "rasterObservedMs": {
+        "median": 662.8749,
+        "min": 634.5961,
+        "max": 754.6732
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 108.0469,
+        "min": 105.2385,
+        "max": 212.1959
+      },
+      "captureAckRestoreMs": {
+        "median": 8.938400000000001,
+        "min": 3.822,
+        "max": 15.0749
+      },
+      "maxUiGapMs": {
+        "median": 60.6649,
+        "min": 55.8279,
+        "max": 65.0618
+      },
+      "sampleCount": {
+        "median": 364.0,
+        "min": 355,
+        "max": 368
+      },
+      "workingSetAt4sMiB": {
+        "median": 107.658203125,
+        "min": 106.80859375,
+        "max": 108.03125
+      },
+      "privateAt4sMiB": {
+        "median": 111.587890625,
+        "min": 109.52734375,
+        "max": 112.2578125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 108.892578125,
+        "min": 107.84375,
+        "max": 109.1171875
+      },
+      "osPeakCommitMiB": {
+        "median": 113.017578125,
+        "min": 110.859375,
+        "max": 113.65625
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.587890625,
+        "min": 109.52734375,
+        "max": 112.33984375
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 289.0625,
+        "min": 265.625,
+        "max": 375.0
+      },
+      "observedThroughMs": {
+        "median": 4004.90855,
+        "min": 3989.0084,
+        "max": 4007.3961
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "log256",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 25.8262,
+        "min": 13.2185,
+        "max": 45.0416
+      },
+      "profileMs": {
+        "median": 1.1435,
+        "min": 1.0848,
+        "max": 1.3221
+      },
+      "singleInstanceMs": {
+        "median": 0.8818999999999999,
+        "min": 0.8245,
+        "max": 8.1289
+      },
+      "nativeTotalMs": {
+        "median": 132.3764,
+        "min": 121.8529,
+        "max": 147.3821
+      },
+      "nativeCacheMs": {
+        "median": 126.8086,
+        "min": 116.9971,
+        "max": 141.2067
+      },
+      "nativeLoadMs": {
+        "median": 5.13885,
+        "min": 4.6356,
+        "max": 5.8015
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 326.59175,
+        "min": 319.6105,
+        "max": 336.0005
+      },
+      "appXamlMs": {
+        "median": 1.53865,
+        "min": 1.4518,
+        "max": 1.8109
+      },
+      "windowConstructMs": {
+        "median": 11.90115,
+        "min": 11.1375,
+        "max": 12.2616
+      },
+      "windowXamlMs": {
+        "median": 8.452300000000001,
+        "min": 7.8843,
+        "max": 8.9858
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0018000000000002,
+        "min": 2.9139,
+        "max": 3.089
+      },
+      "windowOpenedMs": {
+        "median": 552.0856,
+        "min": 504.5995,
+        "max": 562.2723
+      },
+      "inputAcceptedMs": {
+        "median": 649.6894,
+        "min": 608.3311,
+        "max": 666.2033
+      },
+      "cpuReadyDrawMs": {
+        "median": 672.08385,
+        "min": 620.4935,
+        "max": 683.6018
+      },
+      "rasterObservedMs": {
+        "median": 795.6381,
+        "min": 756.2066,
+        "max": 829.3022
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 127.43914999999998,
+        "min": 98.8505,
+        "max": 208.8087
+      },
+      "captureAckRestoreMs": {
+        "median": 9.4259,
+        "min": 0.7218,
+        "max": 14.1697
+      },
+      "maxUiGapMs": {
+        "median": 58.01445,
+        "min": 55.9405,
+        "max": 67.2395
+      },
+      "sampleCount": {
+        "median": 363.5,
+        "min": 354,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 125.369140625,
+        "min": 125.1875,
+        "max": 125.68359375
+      },
+      "privateAt4sMiB": {
+        "median": 111.314453125,
+        "min": 110.4140625,
+        "max": 112.078125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 126.880859375,
+        "min": 125.1875,
+        "max": 127.19921875
+      },
+      "osPeakCommitMiB": {
+        "median": 113.4765625,
+        "min": 110.8046875,
+        "max": 114.1953125
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.357421875,
+        "min": 110.42578125,
+        "max": 112.1171875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 312.5,
+        "min": 109.375,
+        "max": 328.125
+      },
+      "observedThroughMs": {
+        "median": 3998.67555,
+        "min": 3991.7347,
+        "max": 4007.6765
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "log256",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 26.65595,
+        "min": 12.9082,
+        "max": 52.1589
+      },
+      "profileMs": {
+        "median": 1.1952,
+        "min": 1.0976,
+        "max": 1.613
+      },
+      "singleInstanceMs": {
+        "median": 1.2071,
+        "min": 0.8744,
+        "max": 8.2117
+      },
+      "nativeTotalMs": {
+        "median": 22.2534,
+        "min": 21.6568,
+        "max": 23.7017
+      },
+      "nativeCacheMs": {
+        "median": 8.0149,
+        "min": 7.8345,
+        "max": 8.258
+      },
+      "nativeLoadMs": {
+        "median": 13.9588,
+        "min": 13.4586,
+        "max": 15.1907
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 345.38995,
+        "min": 319.6418,
+        "max": 384.01
+      },
+      "appXamlMs": {
+        "median": 1.6745,
+        "min": 1.5077,
+        "max": 2.2895
+      },
+      "windowConstructMs": {
+        "median": 11.84615,
+        "min": 11.1751,
+        "max": 12.8531
+      },
+      "windowXamlMs": {
+        "median": 8.531,
+        "min": 7.8968,
+        "max": 9.6123
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0275499999999997,
+        "min": 2.8584,
+        "max": 3.2307
+      },
+      "windowOpenedMs": {
+        "median": 460.9048,
+        "min": 421.0672,
+        "max": 474.7533
+      },
+      "inputAcceptedMs": {
+        "median": 570.45935,
+        "min": 521.9122,
+        "max": 579.402
+      },
+      "cpuReadyDrawMs": {
+        "median": 589.6361999999999,
+        "min": 537.8399,
+        "max": 613.7716
+      },
+      "rasterObservedMs": {
+        "median": 719.5309,
+        "min": 656.8315,
+        "max": 997.2103
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 118.07195,
+        "min": 99.7493,
+        "max": 409.3188
+      },
+      "captureAckRestoreMs": {
+        "median": 14.533,
+        "min": 2.0895,
+        "max": 16.2176
+      },
+      "maxUiGapMs": {
+        "median": 60.54075,
+        "min": 56.1526,
+        "max": 71.5147
+      },
+      "sampleCount": {
+        "median": 363.0,
+        "min": 335,
+        "max": 365
+      },
+      "workingSetAt4sMiB": {
+        "median": 107.259765625,
+        "min": 106.76171875,
+        "max": 107.39453125
+      },
+      "privateAt4sMiB": {
+        "median": 110.80078125,
+        "min": 110.31640625,
+        "max": 111.7578125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 108.015625,
+        "min": 106.76171875,
+        "max": 109.421875
+      },
+      "osPeakCommitMiB": {
+        "median": 112.037109375,
+        "min": 110.88671875,
+        "max": 114.171875
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.05078125,
+        "min": 110.54296875,
+        "max": 112.91015625
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 296.875,
+        "min": 234.375,
+        "max": 546.875
+      },
+      "observedThroughMs": {
+        "median": 3997.4895500000002,
+        "min": 3990.8474,
+        "max": 3999.5047
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text1",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 16.49475,
+        "min": 13.4275,
+        "max": 38.2672
+      },
+      "profileMs": {
+        "median": 1.268,
+        "min": 1.0804,
+        "max": 1.7994
+      },
+      "singleInstanceMs": {
+        "median": 0.9863500000000001,
+        "min": 0.7945,
+        "max": 1.7427
+      },
+      "nativeTotalMs": {
+        "median": 127.98385,
+        "min": 122.1349,
+        "max": 232.7016
+      },
+      "nativeCacheMs": {
+        "median": 122.97874999999999,
+        "min": 117.4574,
+        "max": 225.7816
+      },
+      "nativeLoadMs": {
+        "median": 4.731199999999999,
+        "min": 4.4627,
+        "max": 6.456199999999999
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 339.05920000000003,
+        "min": 313.2645,
+        "max": 480.247
+      },
+      "appXamlMs": {
+        "median": 1.49565,
+        "min": 1.4389,
+        "max": 2.4141
+      },
+      "windowConstructMs": {
+        "median": 11.82405,
+        "min": 11.0116,
+        "max": 14.5895
+      },
+      "windowXamlMs": {
+        "median": 8.32855,
+        "min": 7.6252,
+        "max": 9.5449
+      },
+      "windowAfterXamlMs": {
+        "median": 3.1463,
+        "min": 2.8981,
+        "max": 4.692
+      },
+      "windowOpenedMs": {
+        "median": 540.79285,
+        "min": 498.2755,
+        "max": 798.3713
+      },
+      "fileReadMs": {
+        "median": 2.2157,
+        "min": 1.9382,
+        "max": 2.4322
+      },
+      "attachMs": {
+        "median": 3.11175,
+        "min": 2.9291,
+        "max": 3.8993
+      },
+      "inputAcceptedMs": {
+        "median": 653.07465,
+        "min": 604.8425,
+        "max": 911.7115
+      },
+      "cpuReadyDrawMs": {
+        "median": 683.3906999999999,
+        "min": 624.7079,
+        "max": 956.6351
+      },
+      "rasterObservedMs": {
+        "median": 828.5699,
+        "min": 752.634,
+        "max": 1105.7533
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 124.98384999999999,
+        "min": 104.002,
+        "max": 232.5898
+      },
+      "captureAckRestoreMs": {
+        "median": 9.538900000000002,
+        "min": 5.0241,
+        "max": 15.9555
+      },
+      "maxUiGapMs": {
+        "median": 58.8713,
+        "min": 56.3955,
+        "max": 68.451
+      },
+      "sampleCount": {
+        "median": 361.5,
+        "min": 351,
+        "max": 366
+      },
+      "workingSetAt4sMiB": {
+        "median": 133.89453125,
+        "min": 133.38671875,
+        "max": 137.0859375
+      },
+      "privateAt4sMiB": {
+        "median": 119.640625,
+        "min": 118.8046875,
+        "max": 120.9609375
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 134.8828125,
+        "min": 134.25390625,
+        "max": 138.05078125
+      },
+      "osPeakCommitMiB": {
+        "median": 121.060546875,
+        "min": 119.70703125,
+        "max": 121.8984375
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 119.640625,
+        "min": 118.8046875,
+        "max": 120.9609375
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 335.9375,
+        "min": 203.125,
+        "max": 453.125
+      },
+      "observedThroughMs": {
+        "median": 3998.1769999999997,
+        "min": 3987.097,
+        "max": 4002.8034
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text1",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.3912,
+        "min": 13.1313,
+        "max": 18.3849
+      },
+      "profileMs": {
+        "median": 1.1266500000000002,
+        "min": 1.08,
+        "max": 2.2043
+      },
+      "singleInstanceMs": {
+        "median": 0.92905,
+        "min": 0.8394,
+        "max": 4.8889
+      },
+      "nativeTotalMs": {
+        "median": 23.19775,
+        "min": 20.8744,
+        "max": 39.4918
+      },
+      "nativeCacheMs": {
+        "median": 7.72675,
+        "min": 7.6444,
+        "max": 18.8031
+      },
+      "nativeLoadMs": {
+        "median": 15.116,
+        "min": 13.0097,
+        "max": 26.004
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 325.3852,
+        "min": 317.4636,
+        "max": 531.7022
+      },
+      "appXamlMs": {
+        "median": 1.5747,
+        "min": 1.5052,
+        "max": 1.8952
+      },
+      "windowConstructMs": {
+        "median": 11.8606,
+        "min": 11.242,
+        "max": 15.001
+      },
+      "windowXamlMs": {
+        "median": 8.648499999999999,
+        "min": 7.9994,
+        "max": 10.6549
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0133,
+        "min": 2.8817,
+        "max": 4.0322
+      },
+      "windowOpenedMs": {
+        "median": 423.38800000000003,
+        "min": 406.133,
+        "max": 666.622
+      },
+      "fileReadMs": {
+        "median": 2.3834999999999997,
+        "min": 2.0353,
+        "max": 2.6287
+      },
+      "attachMs": {
+        "median": 3.5159000000000002,
+        "min": 2.9231,
+        "max": 4.5543
+      },
+      "inputAcceptedMs": {
+        "median": 535.5835,
+        "min": 518.372,
+        "max": 807.5669
+      },
+      "cpuReadyDrawMs": {
+        "median": 567.8592,
+        "min": 535.8859,
+        "max": 859.8277
+      },
+      "rasterObservedMs": {
+        "median": 723.26415,
+        "min": 644.682,
+        "max": 1001.7272
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 128.70635,
+        "min": 108.7961,
+        "max": 224.9855
+      },
+      "captureAckRestoreMs": {
+        "median": 9.7327,
+        "min": 1.2033,
+        "max": 21.3834
+      },
+      "maxUiGapMs": {
+        "median": 63.8797,
+        "min": 57.7897,
+        "max": 72.6097
+      },
+      "sampleCount": {
+        "median": 360.0,
+        "min": 351,
+        "max": 363
+      },
+      "workingSetAt4sMiB": {
+        "median": 115.662109375,
+        "min": 115.203125,
+        "max": 115.765625
+      },
+      "privateAt4sMiB": {
+        "median": 119.24609375,
+        "min": 118.66015625,
+        "max": 119.93359375
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 116.490234375,
+        "min": 116.20703125,
+        "max": 116.71484375
+      },
+      "osPeakCommitMiB": {
+        "median": 120.677734375,
+        "min": 119.3203125,
+        "max": 120.93359375
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 119.734375,
+        "min": 118.66015625,
+        "max": 120.44140625
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 320.3125,
+        "min": 218.75,
+        "max": 406.25
+      },
+      "observedThroughMs": {
+        "median": 3994.11085,
+        "min": 3988.0552,
+        "max": 4000.5465
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text40",
+      "condition": "absent",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.496500000000001,
+        "min": 13.2045,
+        "max": 13.9142
+      },
+      "profileMs": {
+        "median": 1.1532499999999999,
+        "min": 1.0733,
+        "max": 1.4245
+      },
+      "singleInstanceMs": {
+        "median": 0.9025,
+        "min": 0.8524,
+        "max": 1.2559
+      },
+      "nativeTotalMs": {
+        "median": 128.3312,
+        "min": 125.6181,
+        "max": 138.9472
+      },
+      "nativeCacheMs": {
+        "median": 123.168,
+        "min": 120.9213,
+        "max": 133.2317
+      },
+      "nativeLoadMs": {
+        "median": 4.6924,
+        "min": 4.4338999999999995,
+        "max": 5.1229000000000005
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 329.5421,
+        "min": 319.7901,
+        "max": 336.8798
+      },
+      "appXamlMs": {
+        "median": 1.4817,
+        "min": 1.4355,
+        "max": 1.6683
+      },
+      "windowConstructMs": {
+        "median": 11.65705,
+        "min": 11.0996,
+        "max": 13.0606
+      },
+      "windowXamlMs": {
+        "median": 8.22795,
+        "min": 7.9361,
+        "max": 9.7866
+      },
+      "windowAfterXamlMs": {
+        "median": 2.8776,
+        "min": 2.8287,
+        "max": 3.2293
+      },
+      "windowOpenedMs": {
+        "median": 528.04315,
+        "min": 510.4256,
+        "max": 536.9975
+      },
+      "fileReadMs": {
+        "median": 184.0967,
+        "min": 180.9633,
+        "max": 206.9462
+      },
+      "documentModelMs": {
+        "median": 177.0478,
+        "min": 173.2759,
+        "max": 187.5415
+      },
+      "attachMs": {
+        "median": 83.48935,
+        "min": 80.0042,
+        "max": 130.3803
+      },
+      "inputAcceptedMs": {
+        "median": 1073.2116,
+        "min": 1062.9596,
+        "max": 1147.4115
+      },
+      "cpuReadyDrawMs": {
+        "median": 1087.1224,
+        "min": 1075.6548,
+        "max": 1165.9385
+      },
+      "rasterObservedMs": {
+        "median": 1203.1374,
+        "min": 1186.7898,
+        "max": 1286.6502
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 118.16784999999999,
+        "min": 109.7235,
+        "max": 131.7224
+      },
+      "captureAckRestoreMs": {
+        "median": 6.26815,
+        "min": 1.4156,
+        "max": 10.9999
+      },
+      "maxUiGapMs": {
+        "median": 126.25,
+        "min": 114.0093,
+        "max": 163.6142
+      },
+      "sampleCount": {
+        "median": 361.5,
+        "min": 360,
+        "max": 364
+      },
+      "workingSetAt4sMiB": {
+        "median": 360.490234375,
+        "min": 360.15625,
+        "max": 374.0546875
+      },
+      "privateAt4sMiB": {
+        "median": 350.75,
+        "min": 349.6015625,
+        "max": 363.9609375
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 362.939453125,
+        "min": 360.73828125,
+        "max": 375.06640625
+      },
+      "osPeakCommitMiB": {
+        "median": 352.77734375,
+        "min": 351.90625,
+        "max": 365.15625
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 351.095703125,
+        "min": 349.6015625,
+        "max": 363.9609375
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 492.1875,
+        "min": 375.0,
+        "max": 718.75
+      },
+      "observedThroughMs": {
+        "median": 4000.0903,
+        "min": 3988.3788,
+        "max": 4009.7415
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text40",
+      "condition": "valid",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 13.7625,
+        "min": 12.9076,
+        "max": 18.7973
+      },
+      "profileMs": {
+        "median": 1.16555,
+        "min": 1.1033,
+        "max": 1.5559
+      },
+      "singleInstanceMs": {
+        "median": 0.9205,
+        "min": 0.8293,
+        "max": 1.3724
+      },
+      "nativeTotalMs": {
+        "median": 22.56935,
+        "min": 21.7452,
+        "max": 23.4429
+      },
+      "nativeCacheMs": {
+        "median": 8.14425,
+        "min": 7.5446,
+        "max": 8.8038
+      },
+      "nativeLoadMs": {
+        "median": 13.9757,
+        "min": 13.5067,
+        "max": 14.524000000000001
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 322.23249999999996,
+        "min": 309.2118,
+        "max": 342.3224
+      },
+      "appXamlMs": {
+        "median": 1.4691,
+        "min": 1.4418,
+        "max": 1.5288
+      },
+      "windowConstructMs": {
+        "median": 11.52535,
+        "min": 10.8996,
+        "max": 12.3655
+      },
+      "windowXamlMs": {
+        "median": 8.1734,
+        "min": 7.6938,
+        "max": 9.1186
+      },
+      "windowAfterXamlMs": {
+        "median": 2.99525,
+        "min": 2.873,
+        "max": 3.2011
+      },
+      "windowOpenedMs": {
+        "median": 412.4208,
+        "min": 394.5701,
+        "max": 432.3855
+      },
+      "fileReadMs": {
+        "median": 184.4976,
+        "min": 174.4503,
+        "max": 191.2134
+      },
+      "documentModelMs": {
+        "median": 176.50574999999998,
+        "min": 169.2118,
+        "max": 183.1281
+      },
+      "attachMs": {
+        "median": 81.69909999999999,
+        "min": 77.6026,
+        "max": 84.4822
+      },
+      "inputAcceptedMs": {
+        "median": 956.44575,
+        "min": 917.1684,
+        "max": 973.7479
+      },
+      "cpuReadyDrawMs": {
+        "median": 973.8316,
+        "min": 932.0321,
+        "max": 985.8891
+      },
+      "rasterObservedMs": {
+        "median": 1088.46495,
+        "min": 1047.7425,
+        "max": 1126.923
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 114.379,
+        "min": 102.1361,
+        "max": 151.806
+      },
+      "captureAckRestoreMs": {
+        "median": 11.034099999999999,
+        "min": 5.307,
+        "max": 15.9622
+      },
+      "maxUiGapMs": {
+        "median": 118.53595,
+        "min": 107.7844,
+        "max": 125.5392
+      },
+      "sampleCount": {
+        "median": 362.0,
+        "min": 358,
+        "max": 364
+      },
+      "workingSetAt4sMiB": {
+        "median": 341.923828125,
+        "min": 341.0625,
+        "max": 343.171875
+      },
+      "privateAt4sMiB": {
+        "median": 349.3203125,
+        "min": 345.0,
+        "max": 351.23046875
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 343.232421875,
+        "min": 342.08984375,
+        "max": 345.78515625
+      },
+      "osPeakCommitMiB": {
+        "median": 351.013671875,
+        "min": 346.2734375,
+        "max": 353.36328125
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 350.25,
+        "min": 345.61328125,
+        "max": 351.30078125
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 500.0,
+        "min": 328.125,
+        "max": 609.375
+      },
+      "observedThroughMs": {
+        "median": 3997.08385,
+        "min": 3989.7435,
+        "max": 4000.0682
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "profile",
+      "scenario": "empty",
+      "condition": "initialized",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.08085,
+        "min": 10.6956,
+        "max": 12.3117
+      },
+      "profileMs": {
+        "median": 0.3476,
+        "min": 0.3303,
+        "max": 0.3579
+      },
+      "singleInstanceMs": {
+        "median": 0.6265499999999999,
+        "min": 0.6046,
+        "max": 0.6849
+      },
+      "nativeTotalMs": {
+        "median": 22.43385,
+        "min": 21.4333,
+        "max": 22.6232
+      },
+      "nativeCacheMs": {
+        "median": 7.984,
+        "min": 7.7764,
+        "max": 8.4403
+      },
+      "nativeLoadMs": {
+        "median": 13.95525,
+        "min": 13.353,
+        "max": 14.185500000000001
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 325.34659999999997,
+        "min": 316.566,
+        "max": 368.4886
+      },
+      "appXamlMs": {
+        "median": 1.4741499999999998,
+        "min": 1.4348,
+        "max": 1.5469
+      },
+      "windowConstructMs": {
+        "median": 11.8582,
+        "min": 11.121,
+        "max": 12.4608
+      },
+      "windowXamlMs": {
+        "median": 8.532150000000001,
+        "min": 7.9022,
+        "max": 9.1568
+      },
+      "windowAfterXamlMs": {
+        "median": 3.0379,
+        "min": 2.877,
+        "max": 3.2257
+      },
+      "windowOpenedMs": {
+        "median": 410.83715,
+        "min": 397.3419,
+        "max": 456.7441
+      },
+      "attachMs": {
+        "median": 1.9656500000000001,
+        "min": 1.9029,
+        "max": 2.7427
+      },
+      "inputAcceptedMs": {
+        "median": 494.2895,
+        "min": 476.0616,
+        "max": 558.9121
+      },
+      "cpuReadyDrawMs": {
+        "median": 500.7236,
+        "min": 477.4206,
+        "max": 586.3098
+      },
+      "rasterObservedMs": {
+        "median": 644.11835,
+        "min": 611.3294,
+        "max": 702.5669
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 133.32365,
+        "min": 110.7842,
+        "max": 149.142
+      },
+      "captureAckRestoreMs": {
+        "median": 8.36305,
+        "min": 1.9618,
+        "max": 14.1513
+      },
+      "maxUiGapMs": {
+        "median": 64.52879999999999,
+        "min": 61.0956,
+        "max": 78.7238
+      },
+      "sampleCount": {
+        "median": 364.0,
+        "min": 363,
+        "max": 366
+      },
+      "workingSetAt4sMiB": {
+        "median": 106.25390625,
+        "min": 105.77734375,
+        "max": 106.375
+      },
+      "privateAt4sMiB": {
+        "median": 109.36328125,
+        "min": 108.32421875,
+        "max": 109.73828125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 107.00390625,
+        "min": 106.921875,
+        "max": 107.80078125
+      },
+      "osPeakCommitMiB": {
+        "median": 110.25390625,
+        "min": 109.63671875,
+        "max": 111.85546875
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 109.373046875,
+        "min": 108.32421875,
+        "max": 110.10546875
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 296.875,
+        "min": 203.125,
+        "max": 359.375
+      },
+      "observedThroughMs": {
+        "median": 3999.6637499999997,
+        "min": 3991.3448,
+        "max": 4002.7966
+      }
+    },
+    {
+      "repeat": 2,
+      "group": "profile",
+      "scenario": "empty",
+      "condition": "new",
+      "n": 6,
+      "managedEntryMs": {
+        "median": 11.3687,
+        "min": 10.6023,
+        "max": 34.9917
+      },
+      "profileMs": {
+        "median": 1.19085,
+        "min": 1.1006,
+        "max": 1.4011
+      },
+      "singleInstanceMs": {
+        "median": 0.9189499999999999,
+        "min": 0.8414,
+        "max": 1.1176
+      },
+      "nativeTotalMs": {
+        "median": 21.832050000000002,
+        "min": 21.569,
+        "max": 22.0912
+      },
+      "nativeCacheMs": {
+        "median": 7.97875,
+        "min": 7.7179,
+        "max": 8.36
+      },
+      "nativeLoadMs": {
+        "median": 13.621950000000002,
+        "min": 13.1802,
+        "max": 13.8233
+      },
+      "avaloniaBeforeXamlMs": {
+        "median": 332.37865,
+        "min": 317.1837,
+        "max": 362.0367
+      },
+      "appXamlMs": {
+        "median": 1.62255,
+        "min": 1.4886,
+        "max": 1.8425
+      },
+      "windowConstructMs": {
+        "median": 11.786999999999999,
+        "min": 11.0106,
+        "max": 14.1468
+      },
+      "windowXamlMs": {
+        "median": 8.56345,
+        "min": 7.7864,
+        "max": 10.3299
+      },
+      "windowAfterXamlMs": {
+        "median": 3.05415,
+        "min": 2.8791,
+        "max": 3.428
+      },
+      "windowOpenedMs": {
+        "median": 419.98425,
+        "min": 401.8882,
+        "max": 454.5844
+      },
+      "attachMs": {
+        "median": 6.6888000000000005,
+        "min": 6.177,
+        "max": 7.0848
+      },
+      "inputAcceptedMs": {
+        "median": 523.1811,
+        "min": 510.3885,
+        "max": 563.7553
+      },
+      "cpuReadyDrawMs": {
+        "median": 556.10885,
+        "min": 534.2106,
+        "max": 614.8633
+      },
+      "rasterObservedMs": {
+        "median": 693.8752999999999,
+        "min": 660.5901,
+        "max": 778.6833
+      },
+      "captureObserveOverCpuDrawMs": {
+        "median": 127.4291,
+        "min": 112.8577,
+        "max": 224.4888
+      },
+      "captureAckRestoreMs": {
+        "median": 7.3455,
+        "min": 2.8263,
+        "max": 24.4649
+      },
+      "maxUiGapMs": {
+        "median": 62.03815,
+        "min": 60.6757,
+        "max": 68.3804
+      },
+      "sampleCount": {
+        "median": 362.0,
+        "min": 354,
+        "max": 364
+      },
+      "workingSetAt4sMiB": {
+        "median": 107.603515625,
+        "min": 107.37109375,
+        "max": 108.0546875
+      },
+      "privateAt4sMiB": {
+        "median": 110.73046875,
+        "min": 110.1796875,
+        "max": 111.36328125
+      },
+      "osPeakWorkingSetMiB": {
+        "median": 108.80078125,
+        "min": 108.625,
+        "max": 109.4375
+      },
+      "osPeakCommitMiB": {
+        "median": 112.322265625,
+        "min": 111.609375,
+        "max": 113.2421875
+      },
+      "sampledPeakPrivateMiB": {
+        "median": 111.12109375,
+        "min": 110.48046875,
+        "max": 112.05078125
+      },
+      "mainProcessCpuAt4sMs": {
+        "median": 257.8125,
+        "min": 93.75,
+        "max": 328.125
+      },
+      "observedThroughMs": {
+        "median": 3997.4796,
+        "min": 3988.4486,
+        "max": 4003.3667
+      }
+    }
+  ],
+  "pairedRatios": [
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        5.755514966743115,
+        5.7678123122353835,
+        5.677093540013281,
+        5.4098978588449995,
+        5.463761919568823,
+        5.476516981828162
+      ],
+      "median": 5.576805260920722,
+      "min": 5.4098978588449995,
+      "max": 5.7678123122353835
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.2474166005677385,
+        1.1924500590259925,
+        1.1853445156405704,
+        1.2070179625830322,
+        1.2394579831757297,
+        1.1867159656770836
+      ],
+      "median": 1.1997340108045123,
+      "min": 1.1853445156405704,
+      "max": 1.2474166005677385
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.2748997568925495,
+        1.1923808756738445,
+        1.1695257495055702,
+        1.1851972650541884,
+        1.2173271858155066,
+        1.1983151086531285
+      ],
+      "median": 1.1953479921634864,
+      "min": 1.1695257495055702,
+      "max": 1.2748997568925495
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.2332215908600053,
+        1.1629890761443353,
+        0.956691310832055,
+        1.1705246649807384,
+        1.1890926216437947,
+        1.343193461858324
+      ],
+      "median": 1.1798086433122665,
+      "min": 0.956691310832055,
+      "max": 1.343193461858324
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        5.647823355823591,
+        4.866995343955954,
+        5.7824988618815105,
+        5.826839731602684,
+        5.862773810293697,
+        5.5209984380047175
+      ],
+      "median": 5.71516110885255,
+      "min": 4.866995343955954,
+      "max": 5.862773810293697
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.15076582760106,
+        1.214537106666164,
+        1.278833295982187,
+        1.256631521533209,
+        1.2541634308482181,
+        1.2541496545036737
+      ],
+      "median": 1.254156542675946,
+      "min": 1.15076582760106,
+      "max": 1.278833295982187
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.1691768387380408,
+        1.2111735178497813,
+        1.2822434921180028,
+        1.1714827778053678,
+        1.198528640626847,
+        1.2097205997708818
+      ],
+      "median": 1.2041246201988645,
+      "min": 1.1691768387380408,
+      "max": 1.2822434921180028
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.0193156850640983,
+        1.1728106966534175,
+        1.04017476089157,
+        1.1987069033868127,
+        1.3295885748615242,
+        1.3842059920504568
+      ],
+      "median": 1.1857588000201151,
+      "min": 1.0193156850640983,
+      "max": 1.3842059920504568
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        5.567430520833794,
+        5.267568724621512,
+        5.544900528834047,
+        5.520969005863756,
+        5.774293502953203,
+        6.117388676389844
+      ],
+      "median": 5.55616552483392,
+      "min": 5.267568724621512,
+      "max": 6.117388676389844
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.2566396202557168,
+        1.2033817656588757,
+        1.1808579055749937,
+        1.1528607228582173,
+        1.2486815764356136,
+        1.257686844751467
+      ],
+      "median": 1.2260316710472448,
+      "min": 1.1528607228582173,
+      "max": 1.257686844751467
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.243325030721655,
+        1.1984215583160844,
+        1.2207085877763906,
+        1.1692547378088494,
+        1.244803948524539,
+        1.2371166460281773
+      ],
+      "median": 1.228912616902284,
+      "min": 1.1692547378088494,
+      "max": 1.244803948524539
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.3392270756375326,
+        1.3022891327908213,
+        1.0088754330402445,
+        1.3000792391903264,
+        1.1812792532871568,
+        1.2093968924114515
+      ],
+      "median": 1.2547380658008889,
+      "min": 1.0088754330402445,
+      "max": 1.3392270756375326
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        5.61043247715727,
+        5.6710296762996375,
+        9.977763738610479,
+        6.0119693961148055,
+        6.101787712876978,
+        5.522593043761241
+      ],
+      "median": 5.8414995362072215,
+      "min": 5.522593043761241,
+      "max": 9.977763738610479
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.051146719398142,
+        1.0743763905470858,
+        1.2068281274158712,
+        1.0971779622509557,
+        1.0857407536600745,
+        1.1133858619817687
+      ],
+      "median": 1.091459357955515,
+      "min": 1.051146719398142,
+      "max": 1.2068281274158712
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.051499172281466,
+        1.0760372213329898,
+        1.2096560028074443,
+        1.098805517166902,
+        1.0817689619452047,
+        1.1180305577547045
+      ],
+      "median": 1.0902872395560532,
+      "min": 1.051499172281466,
+      "max": 1.2096560028074443
+    },
+    {
+      "repeat": 1,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.030107209938089,
+        1.074263155965444,
+        1.189822094707645,
+        1.0957089588760023,
+        1.069958612706741,
+        1.0957290613615567
+      ],
+      "median": 1.084986057420723,
+      "min": 1.030107209938089,
+      "max": 1.189822094707645
+    },
+    {
+      "repeat": 1,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "nativeTotalMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        0.9859683712531266,
+        0.9852926422167294,
+        1.5560561458146522,
+        1.655271157917594,
+        0.9872148791375831,
+        0.873465204551623
+      ],
+      "median": 0.9865916251953548,
+      "min": 0.873465204551623,
+      "max": 1.655271157917594
+    },
+    {
+      "repeat": 1,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "inputAcceptedMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.0553460807684028,
+        0.9975957957765086,
+        1.0394361681052722,
+        1.1496696780397684,
+        0.9275509202535177,
+        1.0520967191996538
+      ],
+      "median": 1.045766443652463,
+      "min": 0.9275509202535177,
+      "max": 1.1496696780397684
+    },
+    {
+      "repeat": 1,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.0956773101968529,
+        0.9702307643510507,
+        1.0968237812249895,
+        1.1228350645052012,
+        0.9178468760034186,
+        1.118416522018037
+      ],
+      "median": 1.0962505457109213,
+      "min": 0.9178468760034186,
+      "max": 1.1228350645052012
+    },
+    {
+      "repeat": 1,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "rasterObservedMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.0496554688676796,
+        0.9735073279472556,
+        1.205079549649927,
+        1.128218131816317,
+        1.065733127476981,
+        0.9193351175582113
+      ],
+      "median": 1.0576942981723303,
+      "min": 0.9193351175582113,
+      "max": 1.205079549649927
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        4.953370846242635,
+        5.540123641781332,
+        5.7739562563536495,
+        5.61091111344685,
+        5.44156845975508,
+        5.405445003280123
+      ],
+      "median": 5.490846050768207,
+      "min": 4.953370846242635,
+      "max": 5.7739562563536495
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.246513457330935,
+        1.2016177041772167,
+        1.2806591484589211,
+        1.2606365950987881,
+        1.2135331652696024,
+        1.1540830409052674
+      ],
+      "median": 1.2300233113002688,
+      "min": 1.1540830409052674,
+      "max": 1.2806591484589211
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.2318720064415598,
+        1.1860596407829396,
+        1.2548008467983662,
+        1.269458868636249,
+        1.1909239062304124,
+        1.1193236559632922
+      ],
+      "median": 1.2113979563359862,
+      "min": 1.1193236559632922,
+      "max": 1.269458868636249
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "empty",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.1616132651855136,
+        1.1405973364651103,
+        1.2083966570017446,
+        1.2375689040635454,
+        1.3359442514412532,
+        1.115934070401081
+      ],
+      "median": 1.185004961093629,
+      "min": 1.115934070401081,
+      "max": 1.3359442514412532
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        5.141103802680821,
+        5.670826173283592,
+        6.50742491965572,
+        6.685754075902052,
+        6.0170786477430225,
+        5.888400090476432
+      ],
+      "median": 5.952739369109727,
+      "min": 5.141103802680821,
+      "max": 6.685754075902052
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.1655812989234589,
+        1.148948441100175,
+        1.1498118750021573,
+        1.1289011227967831,
+        1.1512773381866426,
+        1.1207646704161915
+      ],
+      "median": 1.1493801580511662,
+      "min": 1.1207646704161915,
+      "max": 1.1655812989234589
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.1536769585149784,
+        1.1687617215114263,
+        1.1419073077260005,
+        1.1137722892359307,
+        1.1138513691918872,
+        1.058320449645905
+      ],
+      "median": 1.1278793384589438,
+      "min": 1.058320449645905,
+      "max": 1.1687617215114263
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "log256",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.2625798245059805,
+        0.935555034328643,
+        0.8093272803138917,
+        1.1059432665648976,
+        1.105604250308779,
+        1.0941593928322044
+      ],
+      "median": 1.0998818215704917,
+      "min": 0.8093272803138917,
+      "max": 1.2625798245059805
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        11.147702448932664,
+        3.1595191913257943,
+        5.817152538358891,
+        3.579569167643611,
+        6.0755451544946855,
+        5.50901272435154
+      ],
+      "median": 5.663082631355215,
+      "min": 3.1595191913257943,
+      "max": 11.147702448932664
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.7587977359888267,
+        0.7870952858518595,
+        1.1379821895505535,
+        1.1464821885049732,
+        1.2999831798286097,
+        1.1472747033130046
+      ],
+      "median": 1.146878445908989,
+      "min": 0.7870952858518595,
+      "max": 1.7587977359888267
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.7851469874463948,
+        0.754374393846581,
+        1.200384832222578,
+        1.2092665789133545,
+        1.345738907547682,
+        1.0535419186160544
+      ],
+      "median": 1.2048257055679663,
+      "min": 0.754374393846581,
+      "max": 1.7851469874463948
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text1",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.7151918310112584,
+        0.7513362919565326,
+        1.1486020908709074,
+        1.0412913655339926,
+        1.27879426730015,
+        1.1726378390030814
+      ],
+      "median": 1.1606199649369944,
+      "min": 0.7513362919565326,
+      "max": 1.7151918310112584
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "nativeTotalMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        5.739828794191326,
+        5.566110314252184,
+        5.8711387683467215,
+        5.846559086119892,
+        6.109019283698109,
+        5.776819711936427
+      ],
+      "median": 5.811689399028159,
+      "min": 5.566110314252184,
+      "max": 6.109019283698109
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "inputAcceptedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.1115753144110052,
+        1.109287835177873,
+        1.1146090216087177,
+        1.1387622116214846,
+        1.2147947045052614,
+        1.1607917368282639
+      ],
+      "median": 1.1266856166151011,
+      "min": 1.109287835177873,
+      "max": 1.2147947045052614
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.1098169758090568,
+        1.1076736724242109,
+        1.110813141833262,
+        1.1434712049621623,
+        1.220445551021502,
+        1.154096302047966
+      ],
+      "median": 1.1271421733977123,
+      "min": 1.1076736724242109,
+      "max": 1.220445551021502
+    },
+    {
+      "repeat": 2,
+      "group": "cache",
+      "scenario": "text40",
+      "metric": "rasterObservedMs",
+      "ratio": "absent/valid",
+      "pairs": [
+        1.0688466736414113,
+        1.1045395823552617,
+        1.098297307376853,
+        1.1474771321291404,
+        1.2042933920886272,
+        1.13271132935812
+      ],
+      "median": 1.1186254558566908,
+      "min": 1.0688466736414113,
+      "max": 1.2042933920886272
+    },
+    {
+      "repeat": 2,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "nativeTotalMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.017524133007983,
+        0.9761130167261926,
+        0.9710604488347131,
+        0.9886689707648445,
+        0.977499701323469,
+        0.9750691532078165
+      ],
+      "median": 0.9768063590248308,
+      "min": 0.9710604488347131,
+      "max": 1.017524133007983
+    },
+    {
+      "repeat": 2,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "inputAcceptedMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.1641753924282068,
+        1.0086654055261999,
+        1.0503381070540387,
+        1.0456727200351785,
+        1.048885281621797,
+        1.0547834286979063
+      ],
+      "median": 1.049611694337918,
+      "min": 1.0086654055261999,
+      "max": 1.1641753924282068
+    },
+    {
+      "repeat": 2,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "cpuReadyDrawMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.2324373937781485,
+        1.0487003628457174,
+        1.1055301549540155,
+        0.97978259317192,
+        1.1157731869512433,
+        1.0911447253635869
+      ],
+      "median": 1.0983374401588013,
+      "min": 0.97978259317192,
+      "max": 1.2324373937781485
+    },
+    {
+      "repeat": 2,
+      "group": "profile",
+      "scenario": "empty",
+      "metric": "rasterObservedMs",
+      "ratio": "new/initialized",
+      "pairs": [
+        1.172640641853639,
+        1.0626008711768231,
+        1.0259714738471524,
+        0.9901747489581457,
+        1.2371255239864036,
+        1.0413842136335727
+      ],
+      "median": 1.051992542405198,
+      "min": 0.9901747489581457,
+      "max": 1.2371255239864036
+    }
+  ]
+}

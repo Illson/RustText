@@ -1,0 +1,78 @@
+{
+  "application_base": "99cf1ddbdbfa47b7f17abed308733ca0f5de5c44",
+  "dependency_checkpoint": "6c304f3a10b5ee5bd6f157b92b97f970a57030b9",
+  "experiment_commit": "c8654f1319d874f0b4d9fe579948052f072e8d93",
+  "os": "Microsoft Windows NT 10.0.22621.0",
+  "cpu": "AMD Ryzen 7 5800X3D 8-Core Processor           ",
+  "sdk": "11.0.100",
+  "runtime": ".NET 11.0.0",
+  "avalonia": "12.1.6",
+  "avaloniaedit": "12.0.0",
+  "skia_native": "3.119.4",
+  "backend": "Avalonia Headless with Skia software offscreen raster",
+  "font": "Consolas 13 (minimap correctness also 17)",
+  "dpi": 96,
+  "window": "900x600 logical DIP (correctness resize760x600)",
+  "minimap": "72x600 logical DIP",
+  "aot_exe_sha256": "598C11AB40D140D7F5B647D3AA324892708998F39B97980B4C6C834191CFA372",
+  "aot_exe_bytes": 52133888,
+  "pe_clr_directory_rva": 0,
+  "source_sha256": [
+    {
+      "path": "tools/Performance/Ideas/MinimapRendererExperiments.cs",
+      "sha256": "D8884AFF93816EAE927E82937B20E1AFC3E378F88B412902D8F0E2AC0F11372E"
+    },
+    {
+      "path": "tools/Performance/MinimapRenderer/Program.cs",
+      "sha256": "D7B834A35F213819147E2BEE01FA71889A8CC9EDFFE14FF9DA8E62E7078B078A"
+    },
+    {
+      "path": "tools/Performance/MinimapRenderer/MinimapRenderer.csproj",
+      "sha256": "3AFBBC68B7E3E7864D181E3569FCBD33F5E1F9BA59EB799C1A64E031021C0444"
+    }
+  ],
+  "build_command": "dotnet publish tools/Performance/MinimapRenderer/MinimapRenderer.csproj -c Release -r win-x64 -p:UsedAvaloniaProducts= -p:RestorePackagesPath=C:/Users/Invok/.nuget/packages/ --configfile target/validation/NuGet.Config -o target/validation/aot",
+  "build_notes": [
+    "Build0warnings0errors before publish; existing Avalonia Win32 ILC diagnostics for non-blittable Boolean COM signatures retained in log.",
+    "PublishAot is a Release project setting; native PE CLR directory0 independently verified."
+  ],
+  "measurement_scope": "CPU offscreen bitmap raster submission; managed caller-thread allocations; no GPU frame/presentation/VRAM claims",
+  "excluded": [
+    "DPI other than96",
+    "Retained heap/weak reference lifecycle test",
+    "Selection, caret, IME, accessibility, editable replacement",
+    "Physical presentation and60/120Hz frame distributions",
+    "GPU glyph atlas/device loss/VRAM",
+    "Wrapped read-only timings (failed pixel differential)"
+  ],
+  "readonly_fixture_sha256": [
+    {
+      "name": "ascii",
+      "utf16": 82890,
+      "sha256": "A5716A0753BA99A91609397BA5A6D7B72F67258B5AB4DD3492F9A1D49296950C"
+    },
+    {
+      "name": "unicode",
+      "utf16": 42000,
+      "sha256": "60C345599854FFC8F9C0642E2E12E89D1E48FEA699509638F64781BC6B61195C"
+    }
+  ],
+  "readonly_hash_note": "Computed offline from the unchanged c8654f1 fixture definitions; benchmark reuses these exact string formulas.",
+  "accepted_final_series": [
+    {
+      "series": 1,
+      "pid": 82384,
+      "startedUtc": "2026-11-30T17:42:57.6056957+03:00",
+      "endedUtc": "2026-11-30T17:43:09.9551608+03:00",
+      "exitCode": 0
+    },
+    {
+      "series": 2,
+      "pid": 40336,
+      "startedUtc": "2026-11-30T17:43:09.9901552+03:00",
+      "endedUtc": "2026-11-30T17:43:22.8740371+03:00",
+      "exitCode": 0
+    }
+  ],
+  "accepted_final_note": "Exclusive slot authorized by root; no concurrent agent builds/tests; both Native AOT workers exited0; slot released before analysis; no cleanup ran."
+}

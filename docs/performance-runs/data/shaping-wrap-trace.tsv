@@ -1,0 +1,107 @@
+manifest	series=trace	utc=2026-11-30T14:40:49.4673216Z	sha256=A536C450D94E05EA0AFA7CAD72C5F77602458CA4C5A360F537F89A969E5042A5	pe=AMD64-native	trace=True
+runtime	.NET 11.0.0	X64	DynamicCode=False
+shaping-instrumentation	enabled=True	font=Consolas	size=14	dpi=96	backend=Skia-Headless
+negative	InvalidateFrom-edit-offset	mismatch=True	shaperCalls=0
+negative	old-wrapping-break-after-edit	mismatch=True
+verified	shaping-layout=36	Unicode/bidi/tab/ligature/pixels/hit-testing/invalidation	owner-collected=True
+incremental-prototype	position=0.05	oldLines=1334	reformatted=3	cleanupLines=1266	shaperCalls=1	shapedUtf16=79896	boundaryMatch=True
+incremental-prototype	position=0.5	oldLines=1334	reformatted=3	cleanupLines=666	shaperCalls=1	shapedUtf16=42096	boundaryMatch=True
+incremental-prototype	position=0.95	oldLines=1334	reformatted=3	cleanupLines=66	shaperCalls=1	shapedUtf16=4296	boundaryMatch=True
+verified	incremental-ascii-offsets=3	complex-context-fallback=5	full-editor-integration=False
+fixture	json-2000	utf16=28001	sha256=514A3283217672B9B1A413604D9FEC101DC389353D51353A223E411D73D85B28
+shaping-result	json-2000	baseline	1	1	512	11.364700	1056504	1	28001	2	500
+shaping-result	json-2000	cache	1	2	512	5.126100	1056024	0	0	0	500
+shaping-result	json-2000	cache	2	1	544	3.640900	905552	0	0	0	401
+shaping-result	json-2000	baseline	2	2	544	10.854900	906032	1	28001	2	401
+shaping-result	json-2000	baseline	3	1	512	11.319300	1056504	1	28001	2	500
+shaping-result	json-2000	cache	3	2	512	4.810500	1056024	0	0	0	500
+shaping-result	json-2000	cache	4	1	544	3.824600	905552	0	0	0	401
+shaping-result	json-2000	baseline	4	2	544	14.439400	906032	1	28001	2	401
+shaping-result	json-2000	baseline	5	1	512	11.032300	1056504	1	28001	2	500
+shaping-result	json-2000	cache	5	2	512	4.288300	1056024	0	0	0	500
+shaping-result	json-2000	cache	6	1	544	3.964600	905552	0	0	0	401
+shaping-result	json-2000	baseline	6	2	544	13.892900	906032	1	28001	2	401
+editor-baseline	json-2000	first-layout	13.640500	1906600	1	28001	1	1	69206016	98258944
+editor-baseline	json-2000	scroll-within	0.133700	24112	0	0	1	1	65273856	98267136
+editor-baseline	json-2000	return	0.072500	23912	0	0	1	1	63025152	98267136
+editor-baseline	json-2000	resize	11.344700	879264	1	28001	1	1	59084800	98267136
+editor-baseline	json-2000	local-edit	12.901700	2220928	1	28002	1	1	57180160	98267136
+editor-baseline	json-2000	undo	11.675100	2222400	1	28001	1	1	59383808	98267136
+editor-baseline	json-2000	redo	14.663900	2227432	1	28002	1	1	61329408	98267136
+editor-baseline	json-2000	font-size	13.513200	2314520	2	28003	1	1	63537152	98267136
+editor-reuse	json-2000	within-scroll=True	textLength=28002	scroll120-then0=True
+fixture	json-6000	utf16=84001	sha256=42C7CBBCE82170B04A3FA924E327D6D07CCEB12FCCC1C7775F4E90F05D909F3A
+shaping-result	json-6000	baseline	1	1	512	38.713000	3177128	1	84001	2	1500
+shaping-result	json-6000	cache	1	2	512	13.024700	3176648	0	0	0	1500
+shaping-result	json-6000	cache	2	1	544	14.178900	2722176	0	0	0	1201
+shaping-result	json-6000	baseline	2	2	544	33.540900	2722656	1	84001	2	1201
+shaping-result	json-6000	baseline	3	1	512	34.182900	3177128	1	84001	2	1500
+shaping-result	json-6000	cache	3	2	512	12.705200	3176648	0	0	0	1500
+shaping-result	json-6000	cache	4	1	544	11.800500	2722176	0	0	0	1201
+shaping-result	json-6000	baseline	4	2	544	34.100400	2722656	1	84001	2	1201
+shaping-result	json-6000	baseline	5	1	512	41.151700	3177128	1	84001	2	1500
+shaping-result	json-6000	cache	5	2	512	13.427300	3176648	0	0	0	1500
+shaping-result	json-6000	cache	6	1	544	11.885100	2722176	0	0	0	1201
+shaping-result	json-6000	baseline	6	2	544	38.077100	2722656	1	84001	2	1201
+editor-baseline	json-6000	first-layout	36.809000	3417696	1	84001	1	1	73506816	102899712
+editor-baseline	json-6000	scroll-within	0.113800	49744	0	0	1	1	73306112	102899712
+editor-baseline	json-6000	return	0.151000	49512	0	0	1	1	72511488	102899712
+editor-baseline	json-6000	resize	35.792300	2582840	1	84001	1	1	69885952	102899712
+editor-baseline	json-6000	local-edit	32.974800	2635528	1	84002	1	1	72069120	102899712
+editor-baseline	json-6000	undo	34.856500	7878288	1	84001	1	1	80023552	106414080
+editor-baseline	json-6000	redo	35.262100	7879912	1	84002	1	1	87977984	112439296
+editor-baseline	json-6000	font-size	49.871200	8199176	2	84003	1	1	96092160	118620160
+editor-reuse	json-6000	within-scroll=True	textLength=84002	scroll120-then0=True
+fixture	single-1MiB	utf16=1048572	sha256=2AC3D48945D41E53B0C918C6603D72065C706B5CC542F5AD9B2A8F3E000A092A
+shaping-result	single-1MiB	baseline	1	1	512	475.485900	86940624	1	1048572	2	16644
+shaping-result	single-1MiB	cache	1	2	512	174.701300	36608448	0	0	0	16644
+shaping-result	single-1MiB	cache	2	1	544	172.597000	34765480	0	0	0	15604
+shaping-result	single-1MiB	baseline	2	2	544	476.966400	85097656	1	1048572	2	15604
+shaping-result	single-1MiB	baseline	3	1	512	472.403900	86940624	1	1048572	2	16644
+shaping-result	single-1MiB	cache	3	2	512	169.222300	36608448	0	0	0	16644
+shaping-result	single-1MiB	cache	4	1	544	175.855800	34765480	0	0	0	15604
+shaping-result	single-1MiB	baseline	4	2	544	459.858200	85097656	1	1048572	2	15604
+shaping-result	single-1MiB	baseline	5	1	512	445.937500	86940624	1	1048572	2	16644
+shaping-result	single-1MiB	cache	5	2	512	163.378500	36608448	0	0	0	16644
+shaping-result	single-1MiB	cache	6	1	544	157.497000	34765480	0	0	0	15604
+shaping-result	single-1MiB	baseline	6	2	544	436.740900	85097656	1	1048572	2	15604
+editor-baseline	single-1MiB	first-layout	441.061600	85450736	1	1048572	1	1	357879808	380264448
+editor-baseline	single-1MiB	scroll-within	1.582200	455312	0	0	1	1	316203008	380264448
+editor-baseline	single-1MiB	return	1.240600	454952	0	0	1	1	315777024	380264448
+editor-baseline	single-1MiB	resize	433.811100	82373104	1	1048572	1	1	358285312	380264448
+editor-baseline	single-1MiB	local-edit	443.746500	126833424	1	1048573	1	1	429576192	435658752
+editor-baseline	single-1MiB	undo	463.631800	125784896	1	1048572	1	1	503099392	509546496
+editor-baseline	single-1MiB	redo	460.861300	126835200	1	1048573	1	1	579223552	582848512
+editor-baseline	single-1MiB	font-size	477.190400	129737800	2	1048574	1	1	654737408	658485248
+editor-reuse	single-1MiB	within-scroll=True	textLength=1048573	scroll120-then0=True
+editor-baseline	multiline-1MiB	first-layout	2.425200	706776	22	924	1	22	628944896	668721152
+editor-baseline	multiline-1MiB	scroll-within	0.491100	94496	6	252	1	22	629116928	668721152
+editor-baseline	multiline-1MiB	return	0.545900	93216	6	252	1	22	629288960	668721152
+editor-baseline	multiline-1MiB	resize	1.161100	266216	22	924	1	22	629657600	668721152
+editor-baseline	multiline-1MiB	local-edit	0.410600	52376	1	43	1	22	629764096	668721152
+editor-baseline	multiline-1MiB	undo	0.586100	51328	1	42	1	22	629870592	668721152
+editor-baseline	multiline-1MiB	redo	0.473900	53048	1	43	1	22	629977088	668721152
+editor-baseline	multiline-1MiB	font-size	2.875100	238392	20	800	1	19	630280192	668721152
+editor-reuse	multiline-1MiB	within-scroll=False	textLength=1073538	scroll120-then0=True
+fixture	single-8MiB	utf16=8388576	sha256=0813EBD34F446016CBC73D7AAEA10A5B79D0444F70A53EAD7AD4B326C106F3FF
+shaping-result	single-8MiB	baseline	1	1	512	3913.737300	703908856	1	8388576	2	133152
+shaping-result	single-8MiB	cache	1	2	512	1640.001700	292867880	0	0	0	133152
+shaping-result	single-8MiB	cache	2	1	544	1476.399600	278121256	0	0	0	124830
+shaping-result	single-8MiB	baseline	2	2	544	4112.092400	689162232	1	8388576	2	124830
+shaping-result	single-8MiB	baseline	3	1	512	3898.488800	703908856	1	8388576	2	133152
+shaping-result	single-8MiB	cache	3	2	512	1616.976300	292867880	0	0	0	133152
+shaping-result	single-8MiB	cache	4	1	544	1578.959900	278121256	0	0	0	124830
+shaping-result	single-8MiB	baseline	4	2	544	3878.224800	689162232	1	8388576	2	124830
+shaping-result	single-8MiB	baseline	5	1	512	4503.230000	703908856	1	8388576	2	133152
+shaping-result	single-8MiB	cache	5	2	512	1625.922600	292867880	0	0	0	133152
+shaping-result	single-8MiB	cache	6	1	544	1466.590100	278121256	0	0	0	124830
+shaping-result	single-8MiB	baseline	6	2	544	4062.690900	689162232	1	8388576	2	124830
+editor-baseline	single-8MiB	first-layout	3899.690600	688698544	1	8388576	1	1	2467491840	2534739968
+editor-baseline	single-8MiB	scroll-within	29.021100	3562448	0	0	1	1	2451718144	2534739968
+editor-baseline	single-8MiB	return	27.853800	3561832	0	0	1	1	2252075008	2534739968
+editor-baseline	single-8MiB	resize	3585.229300	667214248	1	8388576	1	1	2691096576	2534739968
+editor-baseline	single-8MiB	local-edit	3859.203200	1005984584	1	8388577	1	1	3291865088	3129131008
+editor-baseline	single-8MiB	undo	4459.036600	1005985168	1	8388576	1	1	3915210752	3725688832
+editor-baseline	single-8MiB	redo	3709.857800	1005986896	1	8388577	1	1	4453638144	4279521280
+editor-baseline	single-8MiB	font-size	4581.468600	1037750664	2	8388578	1	1	5052612608	4868259840
+editor-reuse	single-8MiB	within-scroll=True	textLength=8388577	scroll120-then0=True

@@ -1,0 +1,30 @@
+using System.Security.Cryptography;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+
+if (args is not [var source, var output]) throw new ArgumentException("Instrument <original Avalonia.Base.dll> <new scratch copy>");
+source = Path.GetFullPath(source); output = Path.GetFullPath(output);
+if (source == output || File.Exists(output)) throw new InvalidOperationException("Output must be a new copy.");
+Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+using var assembly = AssemblyDefinition.ReadAssembly(source);
+var module = assembly.MainModule;
+var shaper = module.GetType("Avalonia.Media.TextFormatting.TextShaper") ?? throw new InvalidOperationException("TextShaper not found");
+var method = shaper.Methods.Single(m => m.Name == "ShapeText" && m.Parameters.Count == 2 && m.Parameters[0].ParameterType.FullName.StartsWith("System.ReadOnlyMemory`1<"));
+var counter = new TypeDefinition("Avalonia.Diagnostics", "RustTextLabShapingCounter",
+    TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, module.TypeSystem.Object);
+var calls = new FieldDefinition("Calls", FieldAttributes.Public | FieldAttributes.Static, module.TypeSystem.Int64);
+var characters = new FieldDefinition("Characters", FieldAttributes.Public | FieldAttributes.Static, module.TypeSystem.Int64);
+counter.Fields.Add(calls); counter.Fields.Add(characters); module.Types.Add(counter);
+var count = new MethodDefinition("Count", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void);
+count.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32)); counter.Methods.Add(count);
+var body = count.Body.GetILProcessor();
+body.Append(body.Create(OpCodes.Ldsfld, calls)); body.Append(body.Create(OpCodes.Ldc_I4_1)); body.Append(body.Create(OpCodes.Conv_I8));
+body.Append(body.Create(OpCodes.Add)); body.Append(body.Create(OpCodes.Stsfld, calls));
+body.Append(body.Create(OpCodes.Ldsfld, characters)); body.Append(body.Create(OpCodes.Ldarg_0)); body.Append(body.Create(OpCodes.Conv_I8));
+body.Append(body.Create(OpCodes.Add)); body.Append(body.Create(OpCodes.Stsfld, characters)); body.Append(body.Create(OpCodes.Ret));
+var length = module.ImportReference(typeof(ReadOnlyMemory<char>).GetProperty(nameof(ReadOnlyMemory<char>.Length))!.GetMethod!);
+var il = method.Body.GetILProcessor(); var first = method.Body.Instructions[0];
+il.InsertBefore(first, il.Create(OpCodes.Ldarga_S, method.Parameters[0]));
+il.InsertBefore(first, il.Create(OpCodes.Call, length)); il.InsertBefore(first, il.Create(OpCodes.Call, count));
+assembly.Write(output);
+Console.WriteLine($"instrumented\toriginal={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source)))}\tcopy={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(output)))}\tmethod={method.FullName}");

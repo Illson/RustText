@@ -26,6 +26,7 @@ internal static partial class NativePayloadBootstrap
 
             var assembly = typeof(NativePayloadBootstrap).Assembly;
             var embedded = ReadPayloadHashes(assembly);
+            StartupAudit.Mark("native-manifest-ready");
             if (embedded is null)
             {
                 if (RuntimeFeature.IsDynamicCodeSupported) return;
@@ -33,6 +34,7 @@ internal static partial class NativePayloadBootstrap
             }
 
             var directory = MaterializePayloads(assembly, embedded);
+            StartupAudit.Mark("native-materialize-ready");
 
             const uint loadLibrarySearchSystem32 = 0x00000800;
             const uint loadLibrarySearchUserDirs = 0x00000400;
@@ -51,7 +53,9 @@ internal static partial class NativePayloadBootstrap
             {
                 foreach (var name in NativeFiles)
                 {
+                    StartupAudit.Mark("native-load-" + name + "-start");
                     handles.Add(NativeLibrary.Load(Path.Combine(directory, name)));
+                    StartupAudit.Mark("native-load-" + name + "-ready");
                 }
 
                 _moduleHandles = handles.ToArray();

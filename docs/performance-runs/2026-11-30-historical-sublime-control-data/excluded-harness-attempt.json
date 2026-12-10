@@ -1,0 +1,35 @@
+{
+  "app": "rusttext-ordinary-current",
+  "scenario": "text1",
+  "iteration": 0,
+  "order": 1,
+  "startedUtc": "2026-11-30T14:50:36.979556+00:00",
+  "status": "failed",
+  "windowMs": null,
+  "responseMs": null,
+  "titleResponseMs": null,
+  "memoryAgeMs": null,
+  "workingSetBytes": null,
+  "peakWorkingSetBytes": null,
+  "privateBytes": null,
+  "signal": "WM_NULL/title + main-process WS at 4s, not document/model/raster readiness",
+  "instrumentedAudit": false,
+  "settings": {
+    "open_large_files_as_log": true,
+    "auto_check_updates": false,
+    "auto_check_updates_choice_made": true
+  },
+  "inactiveDesktop": true,
+  "inputDesktopSwitched": false,
+  "pid": 39248,
+  "error": "OSError: [WinError 0] Операция успешно завершена.",
+  "terminatedOwnChild": true,
+  "exitCode": 8,
+  "desktopClosed": true,
+  "postCloseHistoryCheck": {
+    "required": true,
+    "correct": false,
+    "error": "FileNotFoundError"
+  },
+  "exclusionReason": "Harness EnumDesktopWindows FALSE/LastError0 before any window; own child stopped; no measured sample; fixed in helper before both completed series"
+}

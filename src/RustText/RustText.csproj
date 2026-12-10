@@ -12,6 +12,8 @@
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <PublishDebugSymbols Condition="'$(Configuration)' == 'Release'">false</PublishDebugSymbols>
+    <DefineConstants Condition="'$(RustTextStartupAudit)' == 'true'">$(DefineConstants);RUSTTEXT_STARTUP_AUDIT</DefineConstants>
+    <AvaloniaAccessUnstablePrivateApis Condition="'$(RustTextStartupAudit)' == 'true'">true</AvaloniaAccessUnstablePrivateApis>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,9 +34,9 @@
     <PackageReference Include="Avalonia.Angle.Windows.Natives" Version="2.1.27548.20260419" GeneratePathProperty="true" PrivateAssets="all" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" Version="8.3.1.3" GeneratePathProperty="true" PrivateAssets="all" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" GeneratePathProperty="true" PrivateAssets="all" />
-    <NativePayload Include="$(NuGetPackageRoot)harfbuzzsharp.nativeassets.win32\8.3.1.3\runtimes\win-x64\native\libHarfBuzzSharp.dll" />
-    <NativePayload Include="$(NuGetPackageRoot)skiasharp.nativeassets.win32\3.119.4\runtimes\win-x64\native\libSkiaSharp.dll" />
-    <NativePayload Include="$(NuGetPackageRoot)avalonia.angle.windows.natives\2.1.27548.20260419\runtimes\win-x64\native\av_libglesv2.dll" />
+    <NativePayload Include="$(PkgHarfBuzzSharp_NativeAssets_Win32)\runtimes\win-x64\native\libHarfBuzzSharp.dll" />
+    <NativePayload Include="$(PkgSkiaSharp_NativeAssets_Win32)\runtimes\win-x64\native\libSkiaSharp.dll" />
+    <NativePayload Include="$(PkgAvalonia_Angle_Windows_Natives)\runtimes\win-x64\native\av_libglesv2.dll" />
     <EmbeddedResource Include="@(NativePayload)">
       <LogicalName>RustText.Demo.NativePayload.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

@@ -47,6 +47,24 @@ python tools/Performance/long-json-open.py target/baseline/rusttext.exe target/c
 
 Диапазоны пар по всем шести сценариям поиска в логе пересекают `1,0`; управляемые выделения в них совпали. Замер охватывает ядро без фильтра, работу фильтра с поиском проверили в Avalonia Headless. [Сырые наблюдения](performance-runs/2026-11-30-log-level-search-core.json)
 
+## 30.11.2026 — аудит гипотез на базе 2.8.6
+
+В [PR165](https://github.com/Illson/RustText/pull/165) опубликованы отдельные
+Native AOT эксперименты: I/O, snapshot/F3, SIMD, полные multicaret-команды,
+shaping/wrap, minimap/read-only submit, balanced buffers, directory pipeline,
+Nucleo и diagnostic startup. Это лабораторные кандидаты с разными контрактами,
+а не единый новый билд редактора. В отчётах разделены парные отношения двух
+серий, allocations, process memory, native requested bytes и не измеренный GPU.
+
+Открытие через альтернативный буфер с адаптером AvaloniaEdit оказалось медленнее
+во всех парах; текущая архитектура сохранена. TextRunCache и exact minimap replay
+дали локальный warm выигрыш, но их production lifecycle/DPI/IME ещё требуют
+проверки. Полный CST и bitmap/geometry под строгим pixel-контрактом отвергнуты.
+
+[Матрица всех гипотез и оставшихся критериев](performance-runs/2026-11-30-optimization-matrix.md).
+Историческое сравнение с Sublime обозначается отдельно от новых model+raster
+данных; разновременные наблюдения не считаются парными.
+
 ## 29.11.2026 — выпуск 2.8.5
 
 Сравнили `v2.8.4` (`ae51085`) и совмещённый кандидат 2.8.5 (`b21a627`). Windows 11 Pro x64 22621, Ryzen 7 5800X3D, .NET SDK 11.0.100, PowerShell 7.7.0, Release Native AOT. После малого прогона — шесть пар на полных входах: 60 наблюдений окна на отдельном неактивном рабочем столе с новыми профилями и 120 замеров ядра. Срез памяти через 4 с.

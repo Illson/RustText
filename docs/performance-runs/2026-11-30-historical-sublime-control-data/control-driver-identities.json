@@ -1,0 +1,17 @@
+[
+  {
+    "path": "tools/Performance/StartupReadiness/PublishOrdinary.ps1",
+    "sha256RawWorkingTreeBytes": "67a9ae80808d4432601e4708a13549f3ceb9e30939de53ec0a593d2e0acb0545",
+    "sha256Utf8Lf": "67a9ae80808d4432601e4708a13549f3ceb9e30939de53ec0a593d2e0acb0545"
+  },
+  {
+    "path": "tools/Performance/StartupReadiness/historical_control.py",
+    "sha256RawWorkingTreeBytes": "0d5d7bd8f41084301699b6bb73df9b0cdb7e98faff50119e8ac93dd2ffd3da95",
+    "sha256Utf8Lf": "0d5d7bd8f41084301699b6bb73df9b0cdb7e98faff50119e8ac93dd2ffd3da95"
+  },
+  {
+    "path": "tools/Performance/StartupReadiness/run.py",
+    "sha256RawWorkingTreeBytes": "82e5446175af776852fb674baeaa00d45bd00439bb05bdb379e3076d62283037",
+    "sha256Utf8Lf": "82e5446175af776852fb674baeaa00d45bd00439bb05bdb379e3076d62283037"
+  }
+]

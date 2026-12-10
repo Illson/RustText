@@ -1,0 +1,304 @@
+renderer-meta	runtime=.NET 11.0.0	dynamicCode=False	backend=headless-skia-offscreen	dpi=96
+renderer-fixture	json-2000	utf16=28001	sha256=514A3283217672B9B1A413604D9FEC101DC389353D51353A223E411D73D85B28
+minimap-pixels	json-2000	initial	different=0	maxDelta=0	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	json-2000	initial	different=994	maxDelta=1	layers=8	rectangles=8
+minimap-position-pixels	json-2000	initial	different=0	maxDelta=0
+minimap-pixels	json-2000	scroll-middle	different=0	maxDelta=0	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	json-2000	scroll-middle	different=994	maxDelta=1	layers=8	rectangles=8
+minimap-position-pixels	json-2000	scroll-middle	different=0	maxDelta=0
+minimap-pixels	json-2000	scroll-end	different=0	maxDelta=0	cacheBuilds=7	fallbacks=0
+minimap-geometry-pixels	json-2000	scroll-end	different=762	maxDelta=1	layers=16	rectangles=472
+minimap-position-pixels	json-2000	scroll-end	different=0	maxDelta=0
+minimap-pixels	json-2000	resize	different=1005	maxDelta=1	cacheBuilds=10	fallbacks=0
+minimap-geometry-pixels	json-2000	resize	different=1309	maxDelta=1	layers=12	rectangles=451
+minimap-position-pixels	json-2000	resize	different=0	maxDelta=0
+minimap-pixels	json-2000	zoom	different=881	maxDelta=1	cacheBuilds=13	fallbacks=0
+minimap-geometry-pixels	json-2000	zoom	different=832	maxDelta=1	layers=10	rectangles=965
+minimap-position-pixels	json-2000	zoom	different=0	maxDelta=0
+minimap-pixels	json-2000	edit	different=868	maxDelta=1	cacheBuilds=16	fallbacks=0
+minimap-geometry-pixels	json-2000	edit	different=826	maxDelta=1	layers=10	rectangles=955
+minimap-position-pixels	json-2000	edit	different=0	maxDelta=0
+minimap-pixels	json-2000	active-last	different=873	maxDelta=1	cacheBuilds=19	fallbacks=0
+minimap-geometry-pixels	json-2000	active-last	different=826	maxDelta=1	layers=10	rectangles=955
+minimap-position-pixels	json-2000	active-last	different=0	maxDelta=0
+minimap-pixels	json-2000	folding	different=993	maxDelta=1	cacheBuilds=22	fallbacks=0
+minimap-geometry-pixels	json-2000	folding	different=1008	maxDelta=1	layers=1005	rectangles=1155
+minimap-position-pixels	json-2000	folding	different=0	maxDelta=0
+minimap-pixels	json-2000	theme-neon	different=128	maxDelta=1	cacheBuilds=25	fallbacks=0
+minimap-geometry-pixels	json-2000	theme-neon	different=1084	maxDelta=2	layers=10	rectangles=955
+minimap-position-pixels	json-2000	theme-neon	different=0	maxDelta=0
+minimap-pixels	json-2000	alpha96	different=0	maxDelta=0	cacheBuilds=27	fallbacks=1
+minimap-geometry-pixels	json-2000	alpha96	different=1615	maxDelta=4	layers=10	rectangles=955
+minimap-position-pixels	json-2000	alpha96	different=0	maxDelta=0
+renderer-sample	minimap-warm-json-2000	baseline	1	1	20	1.271430	864	0	0
+renderer-sample	minimap-warm-json-2000	candidate	1	2	20	0.040280	992	0	0
+renderer-sample	minimap-warm-json-2000	candidate	2	1	20	0.040550	992	0	0
+renderer-sample	minimap-warm-json-2000	baseline	2	2	20	1.114120	864	0	0
+renderer-sample	minimap-warm-json-2000	baseline	3	1	20	1.243750	864	0	0
+renderer-sample	minimap-warm-json-2000	candidate	3	2	20	0.040365	992	0	0
+renderer-sample	minimap-warm-json-2000	candidate	4	1	20	0.042765	992	0	0
+renderer-sample	minimap-warm-json-2000	baseline	4	2	20	1.072340	864	0	0
+renderer-sample	minimap-warm-json-2000	baseline	5	1	20	1.089755	864	0	0
+renderer-sample	minimap-warm-json-2000	candidate	5	2	20	0.046335	992	0	0
+renderer-sample	minimap-warm-json-2000	candidate	6	1	20	0.040170	992	0	0
+renderer-sample	minimap-warm-json-2000	baseline	6	2	20	1.077755	864	0	0
+renderer-sample	minimap-search-invalidated-json-2000	baseline	1	1	1	5.084900	376504	0	0
+renderer-sample	minimap-search-invalidated-json-2000	candidate	1	2	1	5.298400	381576	1	0
+renderer-sample	minimap-search-invalidated-json-2000	candidate	2	1	1	5.374100	381576	1	0
+renderer-sample	minimap-search-invalidated-json-2000	baseline	2	2	1	5.133300	376504	0	0
+renderer-sample	minimap-search-invalidated-json-2000	baseline	3	1	1	5.280100	376504	0	0
+renderer-sample	minimap-search-invalidated-json-2000	candidate	3	2	1	5.101600	381576	1	0
+renderer-sample	minimap-search-invalidated-json-2000	candidate	4	1	1	5.181100	381576	1	0
+renderer-sample	minimap-search-invalidated-json-2000	baseline	4	2	1	5.218900	376504	0	0
+renderer-sample	minimap-search-invalidated-json-2000	baseline	5	1	1	5.182600	376504	0	0
+renderer-sample	minimap-search-invalidated-json-2000	candidate	5	2	1	5.176900	381576	1	0
+renderer-sample	minimap-search-invalidated-json-2000	candidate	6	1	1	5.872000	381576	1	0
+renderer-sample	minimap-search-invalidated-json-2000	baseline	6	2	1	5.121400	376504	0	0
+renderer-sample	minimap-scroll-json-2000	baseline	1	1	20	1.079570	864	0	0
+renderer-sample	minimap-scroll-json-2000	candidate	1	2	20	0.039950	992	0	0
+renderer-sample	minimap-scroll-json-2000	candidate	2	1	20	0.040020	992	0	0
+renderer-sample	minimap-scroll-json-2000	baseline	2	2	20	1.066420	864	0	0
+renderer-sample	minimap-scroll-json-2000	baseline	3	1	20	1.083655	864	0	0
+renderer-sample	minimap-scroll-json-2000	candidate	3	2	20	0.040305	992	0	0
+renderer-sample	minimap-scroll-json-2000	candidate	4	1	20	0.039845	992	0	0
+renderer-sample	minimap-scroll-json-2000	baseline	4	2	20	1.078305	864	0	0
+renderer-sample	minimap-scroll-json-2000	baseline	5	1	20	1.069115	864	0	0
+renderer-sample	minimap-scroll-json-2000	candidate	5	2	20	0.040455	992	0	0
+renderer-sample	minimap-scroll-json-2000	candidate	6	1	20	0.050530	992	0	0
+renderer-sample	minimap-scroll-json-2000	baseline	6	2	20	1.071855	864	0	0
+renderer-sample	minimap-positions-warm-json-2000	baseline	1	1	20	1.070765	864	0	0
+renderer-sample	minimap-positions-warm-json-2000	candidate	1	2	20	0.840395	992	0	0
+renderer-sample	minimap-positions-warm-json-2000	candidate	2	1	20	0.856125	992	0	0
+renderer-sample	minimap-positions-warm-json-2000	baseline	2	2	20	1.069835	864	0	0
+renderer-sample	minimap-positions-warm-json-2000	baseline	3	1	20	1.090330	864	0	0
+renderer-sample	minimap-positions-warm-json-2000	candidate	3	2	20	0.848910	992	0	0
+renderer-sample	minimap-positions-warm-json-2000	candidate	4	1	20	0.855745	992	0	0
+renderer-sample	minimap-positions-warm-json-2000	baseline	4	2	20	1.067220	864	0	0
+renderer-sample	minimap-positions-warm-json-2000	baseline	5	1	20	1.244130	864	0	0
+renderer-sample	minimap-positions-warm-json-2000	candidate	5	2	20	0.862435	992	0	0
+renderer-sample	minimap-positions-warm-json-2000	candidate	6	1	20	0.845355	992	0	0
+renderer-sample	minimap-positions-warm-json-2000	baseline	6	2	20	1.100755	864	0	0
+renderer-sample	minimap-positions-invalidated-json-2000	baseline	1	1	1	5.102600	376504	0	0
+renderer-sample	minimap-positions-invalidated-json-2000	candidate	1	2	1	5.029000	393072	1	0
+renderer-sample	minimap-positions-invalidated-json-2000	candidate	2	1	1	5.765900	393072	1	0
+renderer-sample	minimap-positions-invalidated-json-2000	baseline	2	2	1	5.264600	376504	0	0
+renderer-sample	minimap-positions-invalidated-json-2000	baseline	3	1	1	5.083500	376504	0	0
+renderer-sample	minimap-positions-invalidated-json-2000	candidate	3	2	1	5.158700	393072	1	0
+renderer-sample	minimap-positions-invalidated-json-2000	candidate	4	1	1	5.017900	393072	1	0
+renderer-sample	minimap-positions-invalidated-json-2000	baseline	4	2	1	5.240600	376504	0	0
+renderer-sample	minimap-positions-invalidated-json-2000	baseline	5	1	1	5.087300	376504	0	0
+renderer-sample	minimap-positions-invalidated-json-2000	candidate	5	2	1	5.035700	393072	1	0
+renderer-sample	minimap-positions-invalidated-json-2000	candidate	6	1	1	5.023200	393072	1	0
+renderer-sample	minimap-positions-invalidated-json-2000	baseline	6	2	1	5.489800	376504	0	0
+renderer-sample	minimap-positions-scroll-json-2000	baseline	1	1	20	1.074800	864	0	0
+renderer-sample	minimap-positions-scroll-json-2000	candidate	1	2	20	0.847090	992	0	0
+renderer-sample	minimap-positions-scroll-json-2000	candidate	2	1	20	0.847630	992	0	0
+renderer-sample	minimap-positions-scroll-json-2000	baseline	2	2	20	1.074160	864	0	0
+renderer-sample	minimap-positions-scroll-json-2000	baseline	3	1	20	1.071925	864	0	0
+renderer-sample	minimap-positions-scroll-json-2000	candidate	3	2	20	0.873015	992	0	0
+renderer-sample	minimap-positions-scroll-json-2000	candidate	4	1	20	0.894315	992	0	0
+renderer-sample	minimap-positions-scroll-json-2000	baseline	4	2	20	1.142200	864	0	0
+renderer-sample	minimap-positions-scroll-json-2000	baseline	5	1	20	1.142910	864	0	0
+renderer-sample	minimap-positions-scroll-json-2000	candidate	5	2	20	0.871025	992	0	0
+renderer-sample	minimap-positions-scroll-json-2000	candidate	6	1	20	0.857295	992	0	0
+renderer-sample	minimap-positions-scroll-json-2000	baseline	6	2	20	1.077280	864	0	0
+renderer-fixture	json-6000	utf16=84001	sha256=42C7CBBCE82170B04A3FA924E327D6D07CCEB12FCCC1C7775F4E90F05D909F3A
+minimap-pixels	json-6000	initial	different=0	maxDelta=0	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	json-6000	initial	different=558	maxDelta=1	layers=24	rectangles=1272
+minimap-position-pixels	json-6000	initial	different=0	maxDelta=0
+minimap-pixels	json-6000	scroll-middle	different=0	maxDelta=0	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	json-6000	scroll-middle	different=558	maxDelta=1	layers=24	rectangles=1272
+minimap-position-pixels	json-6000	scroll-middle	different=0	maxDelta=0
+minimap-pixels	json-6000	scroll-end	different=0	maxDelta=0	cacheBuilds=7	fallbacks=0
+minimap-geometry-pixels	json-6000	scroll-end	different=410	maxDelta=1	layers=24	rectangles=1464
+minimap-position-pixels	json-6000	scroll-end	different=0	maxDelta=0
+minimap-pixels	json-6000	resize	different=0	maxDelta=0	cacheBuilds=10	fallbacks=0
+minimap-geometry-pixels	json-6000	resize	different=748	maxDelta=1	layers=25	rectangles=1152
+minimap-position-pixels	json-6000	resize	different=0	maxDelta=0
+minimap-pixels	json-6000	zoom	different=0	maxDelta=0	cacheBuilds=13	fallbacks=0
+minimap-geometry-pixels	json-6000	zoom	different=1130	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	zoom	different=0	maxDelta=0
+minimap-pixels	json-6000	edit	different=0	maxDelta=0	cacheBuilds=16	fallbacks=0
+minimap-geometry-pixels	json-6000	edit	different=1126	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	edit	different=0	maxDelta=0
+minimap-pixels	json-6000	active-last	different=0	maxDelta=0	cacheBuilds=19	fallbacks=0
+minimap-geometry-pixels	json-6000	active-last	different=1126	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	active-last	different=0	maxDelta=0
+minimap-pixels	json-6000	folding	different=0	maxDelta=0	cacheBuilds=22	fallbacks=0
+minimap-geometry-pixels	json-6000	folding	different=1156	maxDelta=1	layers=3015	rectangles=3045
+minimap-position-pixels	json-6000	folding	different=0	maxDelta=0
+minimap-pixels	json-6000	theme-neon	different=209	maxDelta=1	cacheBuilds=25	fallbacks=0
+minimap-geometry-pixels	json-6000	theme-neon	different=572	maxDelta=1	layers=25	rectangles=90
+minimap-position-pixels	json-6000	theme-neon	different=0	maxDelta=0
+minimap-pixels	json-6000	alpha96	different=0	maxDelta=0	cacheBuilds=27	fallbacks=1
+minimap-geometry-pixels	json-6000	alpha96	different=1763	maxDelta=5	layers=25	rectangles=90
+minimap-position-pixels	json-6000	alpha96	different=0	maxDelta=0
+renderer-sample	minimap-warm-json-6000	baseline	1	1	20	3.247520	864	0	0
+renderer-sample	minimap-warm-json-6000	candidate	1	2	20	0.047145	992	0	0
+renderer-sample	minimap-warm-json-6000	candidate	2	1	20	0.042495	992	0	0
+renderer-sample	minimap-warm-json-6000	baseline	2	2	20	3.276530	864	0	0
+renderer-sample	minimap-warm-json-6000	baseline	3	1	20	3.212820	864	0	0
+renderer-sample	minimap-warm-json-6000	candidate	3	2	20	0.043085	992	0	0
+renderer-sample	minimap-warm-json-6000	candidate	4	1	20	0.042860	992	0	0
+renderer-sample	minimap-warm-json-6000	baseline	4	2	20	3.325365	864	0	0
+renderer-sample	minimap-warm-json-6000	baseline	5	1	20	3.223930	864	0	0
+renderer-sample	minimap-warm-json-6000	candidate	5	2	20	0.047365	992	0	0
+renderer-sample	minimap-warm-json-6000	candidate	6	1	20	0.042695	992	0	0
+renderer-sample	minimap-warm-json-6000	baseline	6	2	20	3.208475	864	0	0
+renderer-sample	minimap-search-invalidated-json-6000	baseline	1	1	1	36.611300	932288	0	0
+renderer-sample	minimap-search-invalidated-json-6000	candidate	1	2	1	38.089500	937360	1	0
+renderer-sample	minimap-search-invalidated-json-6000	candidate	2	1	1	35.148800	937360	1	0
+renderer-sample	minimap-search-invalidated-json-6000	baseline	2	2	1	36.915400	932288	0	0
+renderer-sample	minimap-search-invalidated-json-6000	baseline	3	1	1	36.730000	932288	0	0
+renderer-sample	minimap-search-invalidated-json-6000	candidate	3	2	1	37.112800	937360	1	0
+renderer-sample	minimap-search-invalidated-json-6000	candidate	4	1	1	34.723600	937360	1	0
+renderer-sample	minimap-search-invalidated-json-6000	baseline	4	2	1	38.357000	932288	0	0
+renderer-sample	minimap-search-invalidated-json-6000	baseline	5	1	1	35.465300	932288	0	0
+renderer-sample	minimap-search-invalidated-json-6000	candidate	5	2	1	36.548300	937360	1	0
+renderer-sample	minimap-search-invalidated-json-6000	candidate	6	1	1	33.604700	937360	1	0
+renderer-sample	minimap-search-invalidated-json-6000	baseline	6	2	1	35.957800	932288	0	0
+renderer-sample	minimap-scroll-json-6000	baseline	1	1	20	3.256185	864	0	0
+renderer-sample	minimap-scroll-json-6000	candidate	1	2	20	0.043845	992	0	0
+renderer-sample	minimap-scroll-json-6000	candidate	2	1	20	0.042300	992	0	0
+renderer-sample	minimap-scroll-json-6000	baseline	2	2	20	3.440905	864	0	0
+renderer-sample	minimap-scroll-json-6000	baseline	3	1	20	3.211030	864	0	0
+renderer-sample	minimap-scroll-json-6000	candidate	3	2	20	0.043765	992	0	0
+renderer-sample	minimap-scroll-json-6000	candidate	4	1	20	0.042710	992	0	0
+renderer-sample	minimap-scroll-json-6000	baseline	4	2	20	3.192240	864	0	0
+renderer-sample	minimap-scroll-json-6000	baseline	5	1	20	3.276880	864	0	0
+renderer-sample	minimap-scroll-json-6000	candidate	5	2	20	0.043205	992	0	0
+renderer-sample	minimap-scroll-json-6000	candidate	6	1	20	0.042760	992	0	0
+renderer-sample	minimap-scroll-json-6000	baseline	6	2	20	3.202480	864	0	0
+renderer-sample	minimap-positions-warm-json-6000	baseline	1	1	20	3.203440	864	0	0
+renderer-sample	minimap-positions-warm-json-6000	candidate	1	2	20	2.722680	992	0	0
+renderer-sample	minimap-positions-warm-json-6000	candidate	2	1	20	2.540300	992	0	0
+renderer-sample	minimap-positions-warm-json-6000	baseline	2	2	20	3.197550	864	0	0
+renderer-sample	minimap-positions-warm-json-6000	baseline	3	1	20	3.301340	864	0	0
+renderer-sample	minimap-positions-warm-json-6000	candidate	3	2	20	2.504995	992	0	0
+renderer-sample	minimap-positions-warm-json-6000	candidate	4	1	20	2.514965	992	0	0
+renderer-sample	minimap-positions-warm-json-6000	baseline	4	2	20	3.250685	864	0	0
+renderer-sample	minimap-positions-warm-json-6000	baseline	5	1	20	3.195745	864	0	0
+renderer-sample	minimap-positions-warm-json-6000	candidate	5	2	20	2.530555	992	0	0
+renderer-sample	minimap-positions-warm-json-6000	candidate	6	1	20	2.560555	992	0	0
+renderer-sample	minimap-positions-warm-json-6000	baseline	6	2	20	3.231635	864	0	0
+renderer-sample	minimap-positions-invalidated-json-6000	baseline	1	1	1	35.338800	932288	0	0
+renderer-sample	minimap-positions-invalidated-json-6000	candidate	1	2	1	37.714500	980856	1	0
+renderer-sample	minimap-positions-invalidated-json-6000	candidate	2	1	1	38.480400	980856	1	0
+renderer-sample	minimap-positions-invalidated-json-6000	baseline	2	2	1	37.370100	932288	0	0
+renderer-sample	minimap-positions-invalidated-json-6000	baseline	3	1	1	37.186700	932288	0	0
+renderer-sample	minimap-positions-invalidated-json-6000	candidate	3	2	1	38.245500	980856	1	0
+renderer-sample	minimap-positions-invalidated-json-6000	candidate	4	1	1	38.668500	980856	1	0
+renderer-sample	minimap-positions-invalidated-json-6000	baseline	4	2	1	36.486800	932288	0	0
+renderer-sample	minimap-positions-invalidated-json-6000	baseline	5	1	1	38.347800	932288	0	0
+renderer-sample	minimap-positions-invalidated-json-6000	candidate	5	2	1	38.844700	980856	1	0
+renderer-sample	minimap-positions-invalidated-json-6000	candidate	6	1	1	38.566600	980856	1	0
+renderer-sample	minimap-positions-invalidated-json-6000	baseline	6	2	1	37.933700	932288	0	0
+renderer-sample	minimap-positions-scroll-json-6000	baseline	1	1	20	3.190290	864	0	0
+renderer-sample	minimap-positions-scroll-json-6000	candidate	1	2	20	2.512640	992	0	0
+renderer-sample	minimap-positions-scroll-json-6000	candidate	2	1	20	2.744770	992	0	0
+renderer-sample	minimap-positions-scroll-json-6000	baseline	2	2	20	3.189090	864	0	0
+renderer-sample	minimap-positions-scroll-json-6000	baseline	3	1	20	3.189100	864	0	0
+renderer-sample	minimap-positions-scroll-json-6000	candidate	3	2	20	2.498780	992	0	0
+renderer-sample	minimap-positions-scroll-json-6000	candidate	4	1	20	2.636025	992	0	0
+renderer-sample	minimap-positions-scroll-json-6000	baseline	4	2	20	3.160165	864	0	0
+renderer-sample	minimap-positions-scroll-json-6000	baseline	5	1	20	3.451485	864	0	0
+renderer-sample	minimap-positions-scroll-json-6000	candidate	5	2	20	2.553510	992	0	0
+renderer-sample	minimap-positions-scroll-json-6000	candidate	6	1	20	2.686020	992	0	0
+renderer-sample	minimap-positions-scroll-json-6000	baseline	6	2	20	3.353605	864	0	0
+renderer-fixture	multiline	utf16=58890	sha256=C4D096E13811DADDAF34B8393DF5E8C7D12AC3F0B5815A00511B4E25474DB5A7
+minimap-pixels	multiline	initial	different=302	maxDelta=1	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	multiline	initial	different=384	maxDelta=1	layers=8	rectangles=154
+minimap-position-pixels	multiline	initial	different=0	maxDelta=0
+minimap-pixels	multiline	scroll-middle	different=301	maxDelta=1	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	multiline	scroll-middle	different=384	maxDelta=1	layers=8	rectangles=145
+minimap-position-pixels	multiline	scroll-middle	different=0	maxDelta=0
+minimap-pixels	multiline	scroll-end	different=177	maxDelta=1	cacheBuilds=7	fallbacks=0
+minimap-geometry-pixels	multiline	scroll-end	different=221	maxDelta=1	layers=8	rectangles=84
+minimap-position-pixels	multiline	scroll-end	different=0	maxDelta=0
+minimap-pixels	multiline	resize	different=177	maxDelta=1	cacheBuilds=10	fallbacks=0
+minimap-geometry-pixels	multiline	resize	different=221	maxDelta=1	layers=8	rectangles=84
+minimap-position-pixels	multiline	resize	different=0	maxDelta=0
+minimap-pixels	multiline	zoom	different=0	maxDelta=0	cacheBuilds=12	fallbacks=1
+minimap-geometry-pixels	multiline	zoom	different=0	maxDelta=0	layers=8	rectangles=84
+minimap-position-pixels	multiline	zoom	different=0	maxDelta=0
+minimap-pixels	multiline	edit	different=0	maxDelta=0	cacheBuilds=12	fallbacks=4
+minimap-geometry-pixels	multiline	edit	different=0	maxDelta=0	layers=8	rectangles=84
+minimap-position-pixels	multiline	edit	different=0	maxDelta=0
+minimap-pixels	multiline	active-last	different=0	maxDelta=0	cacheBuilds=12	fallbacks=7
+minimap-geometry-pixels	multiline	active-last	different=0	maxDelta=0	layers=8	rectangles=84
+minimap-position-pixels	multiline	active-last	different=0	maxDelta=0
+minimap-pixels	multiline	folding	different=226	maxDelta=1	cacheBuilds=13	fallbacks=9
+minimap-geometry-pixels	multiline	folding	different=749	maxDelta=1	layers=1022	rectangles=1190
+minimap-position-pixels	multiline	folding	different=0	maxDelta=0
+minimap-pixels	multiline	theme-neon	different=0	maxDelta=0	cacheBuilds=15	fallbacks=10
+minimap-geometry-pixels	multiline	theme-neon	different=0	maxDelta=0	layers=1022	rectangles=1190
+minimap-position-pixels	multiline	theme-neon	different=0	maxDelta=0
+minimap-pixels	multiline	alpha96	different=0	maxDelta=0	cacheBuilds=15	fallbacks=13
+minimap-geometry-pixels	multiline	alpha96	different=0	maxDelta=0	layers=1022	rectangles=1190
+minimap-position-pixels	multiline	alpha96	different=0	maxDelta=0
+renderer-fixture	expanded	utf16=280001	sha256=6CF64296A3B0F4E7EEA1FB809B361A3F6FEDD21D5CA3D68BCCFA1610B4536A59
+minimap-pixels	expanded	initial	different=0	maxDelta=0	cacheBuilds=1	fallbacks=0
+minimap-geometry-pixels	expanded	initial	different=686	maxDelta=1	layers=88	rectangles=1088
+minimap-position-pixels	expanded	initial	different=0	maxDelta=0
+minimap-pixels	expanded	scroll-middle	different=0	maxDelta=0	cacheBuilds=4	fallbacks=0
+minimap-geometry-pixels	expanded	scroll-middle	different=686	maxDelta=1	layers=88	rectangles=1088
+minimap-position-pixels	expanded	scroll-middle	different=0	maxDelta=0
+minimap-pixels	expanded	scroll-end	different=0	maxDelta=0	cacheBuilds=6	fallbacks=1
+minimap-geometry-pixels	expanded	scroll-end	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	scroll-end	different=0	maxDelta=0
+minimap-pixels	expanded	resize	different=0	maxDelta=0	cacheBuilds=6	fallbacks=4
+minimap-geometry-pixels	expanded	resize	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	resize	different=0	maxDelta=0
+minimap-pixels	expanded	zoom	different=0	maxDelta=0	cacheBuilds=6	fallbacks=7
+minimap-geometry-pixels	expanded	zoom	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	zoom	different=0	maxDelta=0
+minimap-pixels	expanded	edit	different=0	maxDelta=0	cacheBuilds=6	fallbacks=10
+minimap-geometry-pixels	expanded	edit	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	edit	different=0	maxDelta=0
+minimap-pixels	expanded	active-last	different=0	maxDelta=0	cacheBuilds=6	fallbacks=13
+minimap-geometry-pixels	expanded	active-last	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	active-last	different=0	maxDelta=0
+minimap-pixels	expanded	folding	different=0	maxDelta=0	cacheBuilds=6	fallbacks=16
+minimap-geometry-pixels	expanded	folding	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	folding	different=0	maxDelta=0
+minimap-pixels	expanded	theme-neon	different=0	maxDelta=0	cacheBuilds=6	fallbacks=19
+minimap-geometry-pixels	expanded	theme-neon	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	theme-neon	different=0	maxDelta=0
+minimap-pixels	expanded	alpha96	different=0	maxDelta=0	cacheBuilds=6	fallbacks=22
+minimap-geometry-pixels	expanded	alpha96	different=0	maxDelta=0	layers=88	rectangles=1088
+minimap-position-pixels	expanded	alpha96	different=0	maxDelta=0
+readonly-pixels	ascii	scroll=0	different=0	maxDelta=0	visualLines=34
+readonly-pixels	ascii	scroll=0,5	different=0	maxDelta=0	visualLines=34
+readonly-pixels	ascii	scroll=1	different=0	maxDelta=0	visualLines=2
+renderer-sample	readonly-ascii	baseline	1	1	30	0.284583	6712	0	0
+renderer-sample	readonly-ascii	candidate	1	2	30	0.269050	4896	0	0
+renderer-sample	readonly-ascii	candidate	2	1	30	0.264997	4896	0	0
+renderer-sample	readonly-ascii	baseline	2	2	30	0.287643	6712	0	0
+renderer-sample	readonly-ascii	baseline	3	1	30	0.275463	6712	0	0
+renderer-sample	readonly-ascii	candidate	3	2	30	0.260483	4896	0	0
+renderer-sample	readonly-ascii	candidate	4	1	30	0.318200	4896	0	0
+renderer-sample	readonly-ascii	baseline	4	2	30	0.282900	6712	0	0
+renderer-sample	readonly-ascii	baseline	5	1	30	0.285930	6712	0	0
+renderer-sample	readonly-ascii	candidate	5	2	30	0.272167	4896	0	0
+renderer-sample	readonly-ascii	candidate	6	1	30	0.257723	4896	0	0
+renderer-sample	readonly-ascii	baseline	6	2	30	0.278567	6712	0	0
+readonly-pixels	unicode	scroll=0	different=0	maxDelta=0	visualLines=31
+readonly-pixels	unicode	scroll=0,5	different=0	maxDelta=0	visualLines=31
+readonly-pixels	unicode	scroll=1	different=0	maxDelta=0	visualLines=1
+renderer-sample	readonly-unicode	baseline	1	1	30	0.304823	19192	0	0
+renderer-sample	readonly-unicode	candidate	1	2	30	0.280563	17456	0	0
+renderer-sample	readonly-unicode	candidate	2	1	30	0.286030	17456	0	0
+renderer-sample	readonly-unicode	baseline	2	2	30	0.314040	19192	0	0
+renderer-sample	readonly-unicode	baseline	3	1	30	0.477070	19192	0	0
+renderer-sample	readonly-unicode	candidate	3	2	30	0.282540	17456	0	0
+renderer-sample	readonly-unicode	candidate	4	1	30	0.349560	17456	0	0
+renderer-sample	readonly-unicode	baseline	4	2	30	0.295637	19192	0	0
+renderer-sample	readonly-unicode	baseline	5	1	30	0.313417	19192	0	0
+renderer-sample	readonly-unicode	candidate	5	2	30	0.300693	17456	0	0
+renderer-sample	readonly-unicode	candidate	6	1	30	0.278480	17456	0	0
+renderer-sample	readonly-unicode	baseline	6	2	30	0.298450	19192	0	0
+readonly-pixels	wrapped-json	scroll=0	different=0	maxDelta=0	visualLines=1
+readonly-pixels	wrapped-json	scroll=0,5	different=361046	maxDelta=255	visualLines=1
+readonly-pixels	wrapped-json	scroll=1	different=745	maxDelta=255	visualLines=1
+renderer-skipped	readonly-wrapped-json	pixel-differential-failed-no-performance-claim
+renderer-verified	position-replay=exact	bitmap-pixel-tolerance=1-with-translucent-fallback	geometry=experimental-deltas-recorded	projection/resize/zoom/edit/folding/theme/alpha/active

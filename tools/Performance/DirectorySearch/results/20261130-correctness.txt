@@ -1,0 +1,13 @@
+Post-measurement verification-only build; no timing rerun
+PE AMD64/PE32+ CLR=0 pass
+acl	verified-denied-file
+deletion-observation	deleted=1	partial=True	errors=1	messages=vanish.txt: FileNotFoundException	hits=0
+cancel-observation	36.641900
+junction	verified-no-follow
+verified	directory=40	ignore/glob/encoding/ranges/partial/rotation/cancel/bounds
+ExitCode=0
+CorrectnessExeSHA256=F0EDD2F90F57B35FE650E9EF93EB06DBA0FE2094023269BAB3979C026B675998
+ProgramSHA256=6E5E6BD46EB9D26F421E03FC3ED9C90405E4338281879BFACE80EFBD90E56C83
+MeasuredHelperUnchanged DirectoryPipeline.cs 7C6494720087F116936BE1F260E4FBF60B4ED90C31CAAADD6FC7955F9DB67E0F
+MeasuredHelperUnchanged RipgrepReference.cs 914CB31D40775A3BFCDC204C86888FF2BDAC45ECFFC61103BFE1358623E8B139
+MeasuredHelperUnchanged Resources.cs 45357BFD3997EAE7F54F797D2FB68A1757CAA839C2C290674F7F57946B7129A7

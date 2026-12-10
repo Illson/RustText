@@ -1,0 +1,1440 @@
+baseline	1	1	binary	Amd64	CLR=False
+baseline	1	1	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	1	command	1	left	1	5.538700	28088	0.172400	0	0	0	0	0	0	0	1
+baseline	1	1	command	1	shift-right	1	5.898200	94832	0.234500	0	0	0	0	1	1	1	1
+baseline	1	1	command	1	insert	1	7.382000	108312	0.178000	1	1	1	1	1	1	0	2
+baseline	1	1	command	1	delete	1	6.900000	98376	0.174000	1	1	1	1	1	1	0	1
+baseline	1	1	command	1	backspace	1	7.274300	102056	0.124500	1	1	1	1	1	1	0	1
+baseline	1	1	command	1	paste-lines	1	0.106500	34104	0.740900	1	1	1	1	1	1	0	2
+baseline	1	1	command	1	undo	1	0.168800	59072	0.198800	1	1	1	1	1	1	0	1
+baseline	1	1	command	1	redo	1	0.139900	58600	0.150800	1	1	1	1	1	1	0	1
+baseline	1	1	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	1	binary	Amd64	CLR=False
+candidate	1	1	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	1	command	1	left	1	4.438800	28088	0.143500	0	0	0	0	0	0	0	1
+candidate	1	1	command	1	shift-right	1	8.187600	94304	0.245000	0	0	0	0	1	1	1	1
+candidate	1	1	command	1	insert	1	5.746200	108064	0.106600	1	1	1	1	1	1	0	2
+candidate	1	1	command	1	delete	1	5.806000	98688	0.131100	1	1	1	1	1	1	0	1
+candidate	1	1	command	1	backspace	1	6.709200	102368	0.239900	1	1	1	1	1	1	0	1
+candidate	1	1	command	1	paste-lines	1	0.084100	34104	0.602800	1	1	1	1	1	1	0	2
+candidate	1	1	command	1	undo	1	0.160200	59072	0.201800	1	1	1	1	1	1	0	1
+candidate	1	1	command	1	redo	1	0.196800	58600	0.208700	1	1	1	1	1	1	0	1
+candidate	1	1	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	1	binary	Amd64	CLR=False
+baseline	1	1	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	1	command	10	left	1	5.771600	278608	0.215200	0	0	0	0	1	8	1	1
+baseline	1	1	command	10	shift-right	1	5.988900	261152	0.247000	0	0	0	0	1	8	1	1
+baseline	1	1	command	10	insert	1	6.563900	294000	0.282600	10	1	1	1	1	8	2	1
+baseline	1	1	command	10	delete	1	5.891100	259496	0.193600	10	1	1	1	1	8	2	1
+baseline	1	1	command	10	backspace	1	6.516200	283352	0.326600	10	1	1	1	1	8	2	1
+baseline	1	1	command	10	paste-lines	1	0.256100	70968	1.834200	10	1	1	1	1	8	2	1
+baseline	1	1	command	10	undo	1	0.326100	69280	1.297500	10	1	1	1	1	8	2	1
+baseline	1	1	command	10	redo	1	0.216300	63944	0.702300	10	1	1	1	1	8	2	1
+baseline	1	1	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	1	binary	Amd64	CLR=False
+candidate	1	1	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	1	command	10	left	1	6.273800	278008	0.337300	0	0	0	0	1	8	1	1
+candidate	1	1	command	10	shift-right	1	7.176900	260552	0.224800	0	0	0	0	1	8	1	1
+candidate	1	1	command	10	insert	1	5.856200	293400	0.214300	10	1	1	1	1	8	2	1
+candidate	1	1	command	10	delete	1	6.225600	257984	0.190500	10	1	1	1	1	8	2	1
+candidate	1	1	command	10	backspace	1	5.894800	281840	0.206900	10	1	1	1	1	8	2	1
+candidate	1	1	command	10	paste-lines	1	0.238600	70368	1.488800	10	1	1	1	1	8	2	1
+candidate	1	1	command	10	undo	1	0.180100	69280	0.553400	10	1	1	1	1	8	2	1
+candidate	1	1	command	10	redo	1	0.157300	63944	0.508100	10	1	1	1	1	8	2	1
+candidate	1	1	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	1	binary	Amd64	CLR=False
+baseline	1	1	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	1	command	100	left	1	7.127100	668368	0.371500	0	0	0	0	1	19	1	1
+baseline	1	1	command	100	shift-right	1	6.676700	620136	0.426000	0	0	0	0	1	19	1	1
+baseline	1	1	command	100	insert	1	6.992900	732216	0.383800	100	1	1	1	1	19	2	1
+baseline	1	1	command	100	delete	1	6.472600	646488	0.316400	100	1	1	1	1	19	2	1
+baseline	1	1	command	100	backspace	1	6.469900	700712	0.343800	100	1	1	1	1	19	2	1
+baseline	1	1	command	100	paste-lines	1	0.406800	171792	2.011900	100	1	1	1	1	19	2	1
+baseline	1	1	command	100	undo	1	0.339600	135344	1.463200	100	1	1	1	1	19	2	1
+baseline	1	1	command	100	redo	1	0.226200	127168	1.381100	100	1	1	1	1	19	2	1
+baseline	1	1	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	1	binary	Amd64	CLR=False
+candidate	1	1	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	1	command	100	left	1	7.463200	665520	0.500600	0	0	0	0	1	19	1	1
+candidate	1	1	command	100	shift-right	1	8.668000	617984	0.442400	0	0	0	0	1	19	1	1
+candidate	1	1	command	100	insert	1	7.363700	729816	0.387800	100	1	1	1	1	19	2	1
+candidate	1	1	command	100	delete	1	8.103300	641376	0.348200	100	1	1	1	1	19	2	1
+candidate	1	1	command	100	backspace	1	7.150900	695664	0.415600	100	1	1	1	1	19	2	1
+candidate	1	1	command	100	paste-lines	1	0.301200	169392	2.278200	100	1	1	1	1	19	2	1
+candidate	1	1	command	100	undo	1	0.273400	135344	1.001800	100	1	1	1	1	19	2	1
+candidate	1	1	command	100	redo	1	0.220500	127168	1.054400	100	1	1	1	1	19	2	1
+candidate	1	1	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	1	binary	Amd64	CLR=False
+baseline	1	1	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	1	command	1000	left	1	12.142400	1603104	1.499600	0	0	0	0	1	19	1	1
+baseline	1	1	command	1000	shift-right	1	10.097200	1636816	1.349800	0	0	0	0	1	19	1	1
+baseline	1	1	command	1000	insert	1	11.571800	2605240	1.386500	1000	1	1	1	1	19	2	1
+baseline	1	1	command	1000	delete	1	16.015800	2451424	1.404000	1000	1	1	1	1	19	2	1
+baseline	1	1	command	1000	backspace	1	13.898800	2468792	1.358400	1000	1	1	1	1	19	2	1
+baseline	1	1	command	1000	paste-lines	1	1.390300	1275040	3.113800	1000	1	1	1	1	19	2	1
+baseline	1	1	command	1000	undo	1	1.159900	842064	2.240900	1000	1	1	1	1	19	2	1
+baseline	1	1	command	1000	redo	1	1.019600	946416	2.274300	1000	1	1	1	1	19	2	1
+baseline	1	1	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	1	binary	Amd64	CLR=False
+candidate	1	1	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	1	command	1000	left	1	10.086300	1582256	1.355500	0	0	0	0	1	19	1	1
+candidate	1	1	command	1000	shift-right	1	8.983200	1616416	1.317100	0	0	0	0	1	19	1	1
+candidate	1	1	command	1000	insert	1	10.432700	2584840	1.330100	1000	1	1	1	1	19	2	1
+candidate	1	1	command	1000	delete	1	12.060900	2410624	2.172600	1000	1	1	1	1	19	2	1
+candidate	1	1	command	1000	backspace	1	9.901100	2428552	1.303500	1000	1	1	1	1	19	2	1
+candidate	1	1	command	1000	paste-lines	1	1.349500	1254640	3.349600	1000	1	1	1	1	19	2	1
+candidate	1	1	command	1000	undo	1	1.213800	842064	2.254800	1000	1	1	1	1	19	2	1
+candidate	1	1	command	1000	redo	1	1.033000	946416	2.338100	1000	1	1	1	1	19	2	1
+candidate	1	1	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	1	binary	Amd64	CLR=False
+baseline	1	1	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	1	command	10000	left	1	46.905800	11377352	12.133100	0	0	0	0	1	19	1	1
+baseline	1	1	command	10000	shift-right	1	38.543900	11855336	12.665800	0	0	0	0	1	19	1	1
+baseline	1	1	command	10000	insert	1	52.750600	22555720	12.936300	10000	1	1	1	1	19	2	1
+baseline	1	1	command	10000	delete	1	54.025400	21833480	12.030900	10000	1	1	1	1	19	2	1
+baseline	1	1	command	10000	backspace	1	54.968600	21479928	13.547600	10000	1	1	1	1	19	2	1
+baseline	1	1	command	10000	paste-lines	1	12.773500	13587896	19.283500	10000	1	1	1	1	19	2	1
+baseline	1	1	command	10000	undo	1	11.946600	9237464	16.948100	10000	1	1	1	1	19	2	1
+baseline	1	1	command	10000	redo	1	12.803300	10187824	21.016200	10000	1	1	1	1	19	2	1
+baseline	1	1	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	1	binary	Amd64	CLR=False
+candidate	1	1	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	1	command	10000	left	1	40.098700	11176504	15.492300	0	0	0	0	1	19	1	1
+candidate	1	1	command	10000	shift-right	1	40.030000	11654936	15.336500	0	0	0	0	1	19	1	1
+candidate	1	1	command	10000	insert	1	52.774700	22355320	14.696800	10000	1	1	1	1	19	2	1
+candidate	1	1	command	10000	delete	1	49.587900	21432680	12.191300	10000	1	1	1	1	19	2	1
+candidate	1	1	command	10000	backspace	1	52.012600	21079128	13.111500	10000	1	1	1	1	19	2	1
+candidate	1	1	command	10000	paste-lines	1	11.500400	13387496	18.681500	10000	1	1	1	1	19	2	1
+candidate	1	1	command	10000	undo	1	13.386600	9237464	24.965100	10000	1	1	1	1	19	2	1
+candidate	1	1	command	10000	redo	1	10.240900	10187824	17.184700	10000	1	1	1	1	19	2	1
+candidate	1	1	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	2	binary	Amd64	CLR=False
+candidate	1	2	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	2	command	1	left	1	4.456900	28088	0.137000	0	0	0	0	0	0	0	1
+candidate	1	2	command	1	shift-right	1	4.905300	94616	0.160400	0	0	0	0	1	1	1	1
+candidate	1	2	command	1	insert	1	6.466100	108064	0.171800	1	1	1	1	1	1	0	2
+candidate	1	2	command	1	delete	1	5.764400	98688	0.112800	1	1	1	1	1	1	0	1
+candidate	1	2	command	1	backspace	1	5.130700	102368	0.121400	1	1	1	1	1	1	0	1
+candidate	1	2	command	1	paste-lines	1	0.104200	34104	0.735300	1	1	1	1	1	1	0	2
+candidate	1	2	command	1	undo	1	0.166500	59072	0.242700	1	1	1	1	1	1	0	1
+candidate	1	2	command	1	redo	1	0.141800	58600	0.161500	1	1	1	1	1	1	0	1
+candidate	1	2	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	2	binary	Amd64	CLR=False
+baseline	1	2	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	2	command	1	left	1	3.293100	28088	0.095200	0	0	0	0	0	0	0	1
+baseline	1	2	command	1	shift-right	1	5.113700	94584	0.135900	0	0	0	0	1	1	1	1
+baseline	1	2	command	1	insert	1	4.838300	107752	0.097400	1	1	1	1	1	1	0	2
+baseline	1	2	command	1	delete	1	4.609900	98936	0.086700	1	1	1	1	1	1	0	1
+baseline	1	2	command	1	backspace	1	4.822500	102616	0.096100	1	1	1	1	1	1	0	1
+baseline	1	2	command	1	paste-lines	1	0.076500	34104	0.513100	1	1	1	1	1	1	0	2
+baseline	1	2	command	1	undo	1	0.146700	59072	0.184700	1	1	1	1	1	1	0	1
+baseline	1	2	command	1	redo	1	0.141200	58600	0.158300	1	1	1	1	1	1	0	1
+baseline	1	2	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	2	binary	Amd64	CLR=False
+candidate	1	2	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	2	command	10	left	1	5.349900	278008	0.209200	0	0	0	0	1	8	1	1
+candidate	1	2	command	10	shift-right	1	5.287100	261112	0.295600	0	0	0	0	1	8	1	1
+candidate	1	2	command	10	insert	1	5.371300	293960	0.217500	10	1	1	1	1	8	2	1
+candidate	1	2	command	10	delete	1	5.513600	258544	0.264500	10	1	1	1	1	8	2	1
+candidate	1	2	command	10	backspace	1	5.964500	282400	0.226900	10	1	1	1	1	8	2	1
+candidate	1	2	command	10	paste-lines	1	0.168400	70368	1.283100	10	1	1	1	1	8	2	1
+candidate	1	2	command	10	undo	1	0.167700	69280	0.528000	10	1	1	1	1	8	2	1
+candidate	1	2	command	10	redo	1	0.211100	63944	0.755500	10	1	1	1	1	8	2	1
+candidate	1	2	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	2	binary	Amd64	CLR=False
+baseline	1	2	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	2	command	10	left	1	7.448400	278608	0.312000	0	0	0	0	1	8	1	1
+baseline	1	2	command	10	shift-right	1	5.532900	261152	0.224000	0	0	0	0	1	8	1	1
+baseline	1	2	command	10	insert	1	6.278300	294000	0.218800	10	1	1	1	1	8	2	1
+baseline	1	2	command	10	delete	1	5.830400	259184	0.200900	10	1	1	1	1	8	2	1
+baseline	1	2	command	10	backspace	1	5.547300	283040	0.233200	10	1	1	1	1	8	2	1
+baseline	1	2	command	10	paste-lines	1	0.168700	70968	1.315000	10	1	1	1	1	8	2	1
+baseline	1	2	command	10	undo	1	0.173600	69280	0.525700	10	1	1	1	1	8	2	1
+baseline	1	2	command	10	redo	1	0.152000	63944	0.501500	10	1	1	1	1	8	2	1
+baseline	1	2	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	2	binary	Amd64	CLR=False
+candidate	1	2	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	2	command	100	left	1	6.382300	665520	0.386600	0	0	0	0	1	19	1	1
+candidate	1	2	command	100	shift-right	1	6.708400	617424	0.458200	0	0	0	0	1	19	1	1
+candidate	1	2	command	100	insert	1	7.226400	730128	0.390700	100	1	1	1	1	19	2	1
+candidate	1	2	command	100	delete	1	6.123600	641688	0.320100	100	1	1	1	1	19	2	1
+candidate	1	2	command	100	backspace	1	6.348700	695912	0.350800	100	1	1	1	1	19	2	1
+candidate	1	2	command	100	paste-lines	1	0.278000	169392	2.198300	100	1	1	1	1	19	2	1
+candidate	1	2	command	100	undo	1	0.263700	135344	1.101500	100	1	1	1	1	19	2	1
+candidate	1	2	command	100	redo	1	0.222400	127168	1.013200	100	1	1	1	1	19	2	1
+candidate	1	2	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	2	binary	Amd64	CLR=False
+baseline	1	2	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	2	command	100	left	1	6.818100	668928	0.396200	0	0	0	0	1	19	1	1
+baseline	1	2	command	100	shift-right	1	6.247900	619824	0.375200	0	0	0	0	1	19	1	1
+baseline	1	2	command	100	insert	1	6.576300	732528	0.387800	100	1	1	1	1	19	2	1
+baseline	1	2	command	100	delete	1	6.547500	646488	0.319000	100	1	1	1	1	19	2	1
+baseline	1	2	command	100	backspace	1	9.301400	700712	0.419800	100	1	1	1	1	19	2	1
+baseline	1	2	command	100	paste-lines	1	0.332600	171792	2.022600	100	1	1	1	1	19	2	1
+baseline	1	2	command	100	undo	1	0.253600	135344	0.981500	100	1	1	1	1	19	2	1
+baseline	1	2	command	100	redo	1	0.226900	127168	1.074700	100	1	1	1	1	19	2	1
+baseline	1	2	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	2	binary	Amd64	CLR=False
+candidate	1	2	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	2	command	1000	left	1	8.709000	1582816	1.292900	0	0	0	0	1	19	1	1
+candidate	1	2	command	1000	shift-right	1	9.105900	1616976	1.545600	0	0	0	0	1	19	1	1
+candidate	1	2	command	1000	insert	1	9.572800	2585400	1.247800	1000	1	1	1	1	19	2	1
+candidate	1	2	command	1000	delete	1	9.500000	2411184	1.209800	1000	1	1	1	1	19	2	1
+candidate	1	2	command	1000	backspace	1	9.557200	2428552	1.272300	1000	1	1	1	1	19	2	1
+candidate	1	2	command	1000	paste-lines	1	1.182600	1254640	3.125300	1000	1	1	1	1	19	2	1
+candidate	1	2	command	1000	undo	1	1.201600	842064	2.293100	1000	1	1	1	1	19	2	1
+candidate	1	2	command	1000	redo	1	1.037000	946416	2.572300	1000	1	1	1	1	19	2	1
+candidate	1	2	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	2	binary	Amd64	CLR=False
+baseline	1	2	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	2	command	1000	left	1	8.475200	1603104	1.292700	0	0	0	0	1	19	1	1
+baseline	1	2	command	1000	shift-right	1	11.379300	1636816	1.337500	0	0	0	0	1	19	1	1
+baseline	1	2	command	1000	insert	1	9.505300	2605800	1.286600	1000	1	1	1	1	19	2	1
+baseline	1	2	command	1000	delete	1	9.459600	2451984	1.203800	1000	1	1	1	1	19	2	1
+baseline	1	2	command	1000	backspace	1	9.447000	2469352	1.274000	1000	1	1	1	1	19	2	1
+baseline	1	2	command	1000	paste-lines	1	1.268100	1275040	3.285000	1000	1	1	1	1	19	2	1
+baseline	1	2	command	1000	undo	1	1.259400	842064	2.197700	1000	1	1	1	1	19	2	1
+baseline	1	2	command	1000	redo	1	1.003800	946416	2.287000	1000	1	1	1	1	19	2	1
+baseline	1	2	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	2	binary	Amd64	CLR=False
+candidate	1	2	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	2	command	10000	left	1	34.749300	11176504	12.385500	0	0	0	0	1	19	1	1
+candidate	1	2	command	10000	shift-right	1	36.900700	11654936	13.313000	0	0	0	0	1	19	1	1
+candidate	1	2	command	10000	insert	1	45.175900	22355320	13.681000	10000	1	1	1	1	19	2	1
+candidate	1	2	command	10000	delete	1	48.677700	21432680	11.882400	10000	1	1	1	1	19	2	1
+candidate	1	2	command	10000	backspace	1	46.716900	21079128	14.078200	10000	1	1	1	1	19	2	1
+candidate	1	2	command	10000	paste-lines	1	12.058300	13387496	17.238000	10000	1	1	1	1	19	2	1
+candidate	1	2	command	10000	undo	1	11.785700	9237464	15.806000	10000	1	1	1	1	19	2	1
+candidate	1	2	command	10000	redo	1	10.018100	10187824	16.321500	10000	1	1	1	1	19	2	1
+candidate	1	2	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	2	binary	Amd64	CLR=False
+baseline	1	2	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	2	command	10000	left	1	38.246300	11377352	14.178100	0	0	0	0	1	19	1	1
+baseline	1	2	command	10000	shift-right	1	38.363600	11855336	12.231700	0	0	0	0	1	19	1	1
+baseline	1	2	command	10000	insert	1	45.120200	22555720	12.204400	10000	1	1	1	1	19	2	1
+baseline	1	2	command	10000	delete	1	48.879500	21833480	12.055100	10000	1	1	1	1	19	2	1
+baseline	1	2	command	10000	backspace	1	52.069900	21479928	12.152200	10000	1	1	1	1	19	2	1
+baseline	1	2	command	10000	paste-lines	1	12.360900	13587896	17.123300	10000	1	1	1	1	19	2	1
+baseline	1	2	command	10000	undo	1	11.856800	9237464	16.064900	10000	1	1	1	1	19	2	1
+baseline	1	2	command	10000	redo	1	10.259500	10187824	15.902600	10000	1	1	1	1	19	2	1
+baseline	1	2	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	3	binary	Amd64	CLR=False
+baseline	1	3	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	3	command	1	left	1	3.238000	28088	0.095000	0	0	0	0	0	0	0	1
+baseline	1	3	command	1	shift-right	1	5.015100	94584	0.122700	0	0	0	0	1	1	1	1
+baseline	1	3	command	1	insert	1	4.927000	108064	0.094400	1	1	1	1	1	1	0	2
+baseline	1	3	command	1	delete	1	5.000400	98376	0.088500	1	1	1	1	1	1	0	1
+baseline	1	3	command	1	backspace	1	4.471400	102056	0.093500	1	1	1	1	1	1	0	1
+baseline	1	3	command	1	paste-lines	1	0.076900	34104	0.510700	1	1	1	1	1	1	0	2
+baseline	1	3	command	1	undo	1	0.143700	59072	0.175200	1	1	1	1	1	1	0	1
+baseline	1	3	command	1	redo	1	0.138700	58600	0.145400	1	1	1	1	1	1	0	1
+baseline	1	3	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	3	binary	Amd64	CLR=False
+candidate	1	3	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	3	command	1	left	1	3.341600	28088	0.094700	0	0	0	0	0	0	0	1
+candidate	1	3	command	1	shift-right	1	5.020100	94616	0.124300	0	0	0	0	1	1	1	1
+candidate	1	3	command	1	insert	1	4.925800	107752	0.095000	1	1	1	1	1	1	0	2
+candidate	1	3	command	1	delete	1	4.622700	98376	0.089400	1	1	1	1	1	1	0	1
+candidate	1	3	command	1	backspace	1	4.765600	102368	0.089800	1	1	1	1	1	1	0	1
+candidate	1	3	command	1	paste-lines	1	0.075100	34104	0.533100	1	1	1	1	1	1	0	2
+candidate	1	3	command	1	undo	1	0.161800	59072	0.170100	1	1	1	1	1	1	0	1
+candidate	1	3	command	1	redo	1	0.135000	58600	0.143200	1	1	1	1	1	1	0	1
+candidate	1	3	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	3	binary	Amd64	CLR=False
+baseline	1	3	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	3	command	10	left	1	5.283500	278048	0.205500	0	0	0	0	1	8	1	1
+baseline	1	3	command	10	shift-right	1	5.473500	261712	0.284700	0	0	0	0	1	8	1	1
+baseline	1	3	command	10	insert	1	7.329100	294000	0.232400	10	1	1	1	1	8	2	1
+baseline	1	3	command	10	delete	1	5.139000	259184	0.178100	10	1	1	1	1	8	2	1
+baseline	1	3	command	10	backspace	1	5.700200	283040	0.192200	10	1	1	1	1	8	2	1
+baseline	1	3	command	10	paste-lines	1	0.165900	70968	1.287800	10	1	1	1	1	8	2	1
+baseline	1	3	command	10	undo	1	0.160500	69280	0.479600	10	1	1	1	1	8	2	1
+baseline	1	3	command	10	redo	1	0.147700	63944	0.593800	10	1	1	1	1	8	2	1
+baseline	1	3	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	3	binary	Amd64	CLR=False
+candidate	1	3	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	3	command	10	left	1	5.415900	278008	0.205300	0	0	0	0	1	8	1	1
+candidate	1	3	command	10	shift-right	1	5.314100	260552	0.194200	0	0	0	0	1	8	1	1
+candidate	1	3	command	10	insert	1	5.310300	293400	0.198500	10	1	1	1	1	8	2	1
+candidate	1	3	command	10	delete	1	5.337300	257984	0.174400	10	1	1	1	1	8	2	1
+candidate	1	3	command	10	backspace	1	5.390900	281840	0.188200	10	1	1	1	1	8	2	1
+candidate	1	3	command	10	paste-lines	1	0.183500	70368	1.292100	10	1	1	1	1	8	2	1
+candidate	1	3	command	10	undo	1	0.182100	69280	0.519600	10	1	1	1	1	8	2	1
+candidate	1	3	command	10	redo	1	0.146700	63944	0.476600	10	1	1	1	1	8	2	1
+candidate	1	3	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	3	binary	Amd64	CLR=False
+baseline	1	3	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	3	command	100	left	1	6.956500	668368	0.582000	0	0	0	0	1	19	1	1
+baseline	1	3	command	100	shift-right	1	6.624600	620136	0.430300	0	0	0	0	1	19	1	1
+baseline	1	3	command	100	insert	1	6.951800	732776	0.376100	100	1	1	1	1	19	2	1
+baseline	1	3	command	100	delete	1	6.142900	646736	0.317300	100	1	1	1	1	19	2	1
+baseline	1	3	command	100	backspace	1	6.650100	700152	0.349000	100	1	1	1	1	19	2	1
+baseline	1	3	command	100	paste-lines	1	0.275000	171792	2.122500	100	1	1	1	1	19	2	1
+baseline	1	3	command	100	undo	1	0.271900	135344	0.979900	100	1	1	1	1	19	2	1
+baseline	1	3	command	100	redo	1	0.227600	127168	1.011400	100	1	1	1	1	19	2	1
+baseline	1	3	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	3	binary	Amd64	CLR=False
+candidate	1	3	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	3	command	100	left	1	6.301900	666080	0.372700	0	0	0	0	1	19	1	1
+candidate	1	3	command	100	shift-right	1	6.483500	617424	0.405500	0	0	0	0	1	19	1	1
+candidate	1	3	command	100	insert	1	6.589400	729816	0.367300	100	1	1	1	1	19	2	1
+candidate	1	3	command	100	delete	1	5.955600	641688	0.330000	100	1	1	1	1	19	2	1
+candidate	1	3	command	100	backspace	1	6.253900	695664	0.345500	100	1	1	1	1	19	2	1
+candidate	1	3	command	100	paste-lines	1	0.274700	169392	2.131500	100	1	1	1	1	19	2	1
+candidate	1	3	command	100	undo	1	0.254500	135344	0.995900	100	1	1	1	1	19	2	1
+candidate	1	3	command	100	redo	1	0.213900	127168	1.413100	100	1	1	1	1	19	2	1
+candidate	1	3	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	3	binary	Amd64	CLR=False
+baseline	1	3	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	3	command	1000	left	1	9.085800	1603104	1.481900	0	0	0	0	1	19	1	1
+baseline	1	3	command	1000	shift-right	1	8.773100	1637376	1.309200	0	0	0	0	1	19	1	1
+baseline	1	3	command	1000	insert	1	9.459900	2605800	1.355000	1000	1	1	1	1	19	2	1
+baseline	1	3	command	1000	delete	1	9.488300	2451984	1.440400	1000	1	1	1	1	19	2	1
+baseline	1	3	command	1000	backspace	1	9.936000	2469352	1.450700	1000	1	1	1	1	19	2	1
+baseline	1	3	command	1000	paste-lines	1	1.258000	1275040	3.076800	1000	1	1	1	1	19	2	1
+baseline	1	3	command	1000	undo	1	1.226700	842064	2.444600	1000	1	1	1	1	19	2	1
+baseline	1	3	command	1000	redo	1	1.013100	946416	2.332200	1000	1	1	1	1	19	2	1
+baseline	1	3	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	3	binary	Amd64	CLR=False
+candidate	1	3	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	3	command	1000	left	1	8.587400	1582256	1.289700	0	0	0	0	1	19	1	1
+candidate	1	3	command	1000	shift-right	1	8.437700	1616976	1.297700	0	0	0	0	1	19	1	1
+candidate	1	3	command	1000	insert	1	9.782900	2585400	1.267100	1000	1	1	1	1	19	2	1
+candidate	1	3	command	1000	delete	1	9.237000	2411184	1.254000	1000	1	1	1	1	19	2	1
+candidate	1	3	command	1000	backspace	1	9.388400	2427992	1.256200	1000	1	1	1	1	19	2	1
+candidate	1	3	command	1000	paste-lines	1	1.186200	1254640	3.106700	1000	1	1	1	1	19	2	1
+candidate	1	3	command	1000	undo	1	1.145100	842064	2.159600	1000	1	1	1	1	19	2	1
+candidate	1	3	command	1000	redo	1	1.024300	946416	2.336900	1000	1	1	1	1	19	2	1
+candidate	1	3	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	3	binary	Amd64	CLR=False
+baseline	1	3	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	3	command	10000	left	1	36.551300	11377352	11.886800	0	0	0	0	1	19	1	1
+baseline	1	3	command	10000	shift-right	1	37.472900	11855336	12.096600	0	0	0	0	1	19	1	1
+baseline	1	3	command	10000	insert	1	47.598000	22555720	12.494300	10000	1	1	1	1	19	2	1
+baseline	1	3	command	10000	delete	1	48.617900	21833480	12.197500	10000	1	1	1	1	19	2	1
+baseline	1	3	command	10000	backspace	1	47.929500	21479928	12.136800	10000	1	1	1	1	19	2	1
+baseline	1	3	command	10000	paste-lines	1	12.743700	13587896	17.990900	10000	1	1	1	1	19	2	1
+baseline	1	3	command	10000	undo	1	11.659100	9237464	17.249500	10000	1	1	1	1	19	2	1
+baseline	1	3	command	10000	redo	1	9.692700	10187824	16.312000	10000	1	1	1	1	19	2	1
+baseline	1	3	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	3	binary	Amd64	CLR=False
+candidate	1	3	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	3	command	10000	left	1	36.114000	11176504	12.729400	0	0	0	0	1	19	1	1
+candidate	1	3	command	10000	shift-right	1	43.621000	11654936	12.860800	0	0	0	0	1	19	1	1
+candidate	1	3	command	10000	insert	1	45.501600	22355320	12.135300	10000	1	1	1	1	19	2	1
+candidate	1	3	command	10000	delete	1	49.519700	21432680	12.513000	10000	1	1	1	1	19	2	1
+candidate	1	3	command	10000	backspace	1	52.107300	21079128	12.132900	10000	1	1	1	1	19	2	1
+candidate	1	3	command	10000	paste-lines	1	11.045800	13387496	17.577700	10000	1	1	1	1	19	2	1
+candidate	1	3	command	10000	undo	1	11.686800	9237464	16.142500	10000	1	1	1	1	19	2	1
+candidate	1	3	command	10000	redo	1	10.186600	10187824	16.427400	10000	1	1	1	1	19	2	1
+candidate	1	3	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	4	binary	Amd64	CLR=False
+candidate	1	4	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	4	command	1	left	1	3.481000	28088	0.109400	0	0	0	0	0	0	0	1
+candidate	1	4	command	1	shift-right	1	5.389800	94616	0.130000	0	0	0	0	1	1	1	1
+candidate	1	4	command	1	insert	1	5.184400	108064	0.090700	1	1	1	1	1	1	0	2
+candidate	1	4	command	1	delete	1	5.393000	98688	0.096700	1	1	1	1	1	1	0	1
+candidate	1	4	command	1	backspace	1	9.645200	102616	0.103000	1	1	1	1	1	1	0	1
+candidate	1	4	command	1	paste-lines	1	0.086200	34104	0.537500	1	1	1	1	1	1	0	2
+candidate	1	4	command	1	undo	1	0.158400	59072	0.174600	1	1	1	1	1	1	0	1
+candidate	1	4	command	1	redo	1	0.136400	58600	0.146400	1	1	1	1	1	1	0	1
+candidate	1	4	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	4	binary	Amd64	CLR=False
+baseline	1	4	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	4	command	1	left	1	3.874900	28088	0.096500	0	0	0	0	0	0	0	1
+baseline	1	4	command	1	shift-right	1	5.609700	94584	0.132800	0	0	0	0	1	1	1	1
+baseline	1	4	command	1	insert	1	5.311500	108064	0.107300	1	1	1	1	1	1	0	2
+baseline	1	4	command	1	delete	1	5.311900	98688	0.089400	1	1	1	1	1	1	0	1
+baseline	1	4	command	1	backspace	1	5.426000	102368	0.094500	1	1	1	1	1	1	0	1
+baseline	1	4	command	1	paste-lines	1	0.074800	34104	0.545400	1	1	1	1	1	1	0	2
+baseline	1	4	command	1	undo	1	0.156700	59072	0.170400	1	1	1	1	1	1	0	1
+baseline	1	4	command	1	redo	1	0.138000	58600	0.145200	1	1	1	1	1	1	0	1
+baseline	1	4	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	4	binary	Amd64	CLR=False
+candidate	1	4	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	4	command	10	left	1	5.969600	278008	0.208100	0	0	0	0	1	8	1	1
+candidate	1	4	command	10	shift-right	1	5.990000	260552	0.201200	0	0	0	0	1	8	1	1
+candidate	1	4	command	10	insert	1	6.016300	293400	0.210200	10	1	1	1	1	8	2	1
+candidate	1	4	command	10	delete	1	5.980000	257984	0.234800	10	1	1	1	1	8	2	1
+candidate	1	4	command	10	backspace	1	6.049400	281840	0.194000	10	1	1	1	1	8	2	1
+candidate	1	4	command	10	paste-lines	1	0.165000	70368	1.357600	10	1	1	1	1	8	2	1
+candidate	1	4	command	10	undo	1	0.184800	69280	0.526300	10	1	1	1	1	8	2	1
+candidate	1	4	command	10	redo	1	0.146600	63944	0.497100	10	1	1	1	1	8	2	1
+candidate	1	4	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	4	binary	Amd64	CLR=False
+baseline	1	4	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	4	command	10	left	1	5.626700	278608	0.208300	0	0	0	0	1	8	1	1
+baseline	1	4	command	10	shift-right	1	5.378600	261712	0.195500	0	0	0	0	1	8	1	1
+baseline	1	4	command	10	insert	1	5.683700	294560	0.202200	10	1	1	1	1	8	2	1
+baseline	1	4	command	10	delete	1	5.751700	259184	0.186700	10	1	1	1	1	8	2	1
+baseline	1	4	command	10	backspace	1	5.840700	283040	0.193600	10	1	1	1	1	8	2	1
+baseline	1	4	command	10	paste-lines	1	0.165100	70968	1.301800	10	1	1	1	1	8	2	1
+baseline	1	4	command	10	undo	1	0.160800	69280	0.496800	10	1	1	1	1	8	2	1
+baseline	1	4	command	10	redo	1	0.146800	63944	0.512900	10	1	1	1	1	8	2	1
+baseline	1	4	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	4	binary	Amd64	CLR=False
+candidate	1	4	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	4	command	100	left	1	7.554200	666080	0.416900	0	0	0	0	1	19	1	1
+candidate	1	4	command	100	shift-right	1	6.652900	617424	0.381600	0	0	0	0	1	19	1	1
+candidate	1	4	command	100	insert	1	9.073100	730128	0.491000	100	1	1	1	1	19	2	1
+candidate	1	4	command	100	delete	1	6.166100	641936	0.314700	100	1	1	1	1	19	2	1
+candidate	1	4	command	100	backspace	1	7.431800	695912	0.351700	100	1	1	1	1	19	2	1
+candidate	1	4	command	100	paste-lines	1	0.295400	169392	2.042100	100	1	1	1	1	19	2	1
+candidate	1	4	command	100	undo	1	0.256500	135344	0.994300	100	1	1	1	1	19	2	1
+candidate	1	4	command	100	redo	1	0.214600	127168	1.006000	100	1	1	1	1	19	2	1
+candidate	1	4	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	4	binary	Amd64	CLR=False
+baseline	1	4	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	4	command	100	left	1	13.422000	668368	0.407700	0	0	0	0	1	19	1	1
+baseline	1	4	command	100	shift-right	1	7.674400	620384	0.401000	0	0	0	0	1	19	1	1
+baseline	1	4	command	100	insert	1	6.660300	732528	0.375700	100	1	1	1	1	19	2	1
+baseline	1	4	command	100	delete	1	6.271900	646176	0.321400	100	1	1	1	1	19	2	1
+baseline	1	4	command	100	backspace	1	6.807300	700152	0.357600	100	1	1	1	1	19	2	1
+baseline	1	4	command	100	paste-lines	1	0.279700	171792	1.938900	100	1	1	1	1	19	2	1
+baseline	1	4	command	100	undo	1	0.278000	135344	0.988400	100	1	1	1	1	19	2	1
+baseline	1	4	command	100	redo	1	0.216600	127168	1.013700	100	1	1	1	1	19	2	1
+baseline	1	4	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	4	binary	Amd64	CLR=False
+candidate	1	4	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	4	command	1000	left	1	9.891300	1582256	1.321200	0	0	0	0	1	19	1	1
+candidate	1	4	command	1000	shift-right	1	9.088400	1616976	1.302400	0	0	0	0	1	19	1	1
+candidate	1	4	command	1000	insert	1	10.004100	2585400	1.274800	1000	1	1	1	1	19	2	1
+candidate	1	4	command	1000	delete	1	9.742800	2410624	1.209500	1000	1	1	1	1	19	2	1
+candidate	1	4	command	1000	backspace	1	10.092500	2428552	1.250200	1000	1	1	1	1	19	2	1
+candidate	1	4	command	1000	paste-lines	1	1.516700	1254640	3.370200	1000	1	1	1	1	19	2	1
+candidate	1	4	command	1000	undo	1	1.203200	842064	2.252100	1000	1	1	1	1	19	2	1
+candidate	1	4	command	1000	redo	1	1.023100	946416	3.519500	1000	1	1	1	1	19	2	1
+candidate	1	4	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	4	binary	Amd64	CLR=False
+baseline	1	4	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	4	command	1000	left	1	9.027200	1603104	1.258600	0	0	0	0	1	19	1	1
+baseline	1	4	command	1000	shift-right	1	11.315600	1637376	1.291400	0	0	0	0	1	19	1	1
+baseline	1	4	command	1000	insert	1	12.811600	2605240	1.830700	1000	1	1	1	1	19	2	1
+baseline	1	4	command	1000	delete	1	10.191000	2451424	1.254000	1000	1	1	1	1	19	2	1
+baseline	1	4	command	1000	backspace	1	9.768500	2469352	1.282500	1000	1	1	1	1	19	2	1
+baseline	1	4	command	1000	paste-lines	1	1.240800	1275040	3.140200	1000	1	1	1	1	19	2	1
+baseline	1	4	command	1000	undo	1	1.211700	842064	2.252700	1000	1	1	1	1	19	2	1
+baseline	1	4	command	1000	redo	1	1.028600	946416	2.356000	1000	1	1	1	1	19	2	1
+baseline	1	4	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	4	binary	Amd64	CLR=False
+candidate	1	4	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	4	command	10000	left	1	35.709700	11176504	11.993500	0	0	0	0	1	19	1	1
+candidate	1	4	command	10000	shift-right	1	37.099800	11654936	12.108500	0	0	0	0	1	19	1	1
+candidate	1	4	command	10000	insert	1	52.788600	22355320	12.175500	10000	1	1	1	1	19	2	1
+candidate	1	4	command	10000	delete	1	47.354700	21432680	11.932000	10000	1	1	1	1	19	2	1
+candidate	1	4	command	10000	backspace	1	48.003200	21079128	12.243000	10000	1	1	1	1	19	2	1
+candidate	1	4	command	10000	paste-lines	1	11.116700	13387496	17.346300	10000	1	1	1	1	19	2	1
+candidate	1	4	command	10000	undo	1	11.426600	9237464	16.717000	10000	1	1	1	1	19	2	1
+candidate	1	4	command	10000	redo	1	10.116000	10187824	16.010900	10000	1	1	1	1	19	2	1
+candidate	1	4	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	4	binary	Amd64	CLR=False
+baseline	1	4	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	4	command	10000	left	1	36.649500	11377352	12.393000	0	0	0	0	1	19	1	1
+baseline	1	4	command	10000	shift-right	1	38.714800	11855336	13.933200	0	0	0	0	1	19	1	1
+baseline	1	4	command	10000	insert	1	59.942400	22555720	16.376900	10000	1	1	1	1	19	2	1
+baseline	1	4	command	10000	delete	1	63.554500	21833480	16.893400	10000	1	1	1	1	19	2	1
+baseline	1	4	command	10000	backspace	1	50.374900	21479928	13.006700	10000	1	1	1	1	19	2	1
+baseline	1	4	command	10000	paste-lines	1	11.882800	13587896	17.977100	10000	1	1	1	1	19	2	1
+baseline	1	4	command	10000	undo	1	11.605900	9237464	16.696900	10000	1	1	1	1	19	2	1
+baseline	1	4	command	10000	redo	1	11.141100	10187824	16.977000	10000	1	1	1	1	19	2	1
+baseline	1	4	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	5	binary	Amd64	CLR=False
+baseline	1	5	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	5	command	1	left	1	3.480500	28088	0.099100	0	0	0	0	0	0	0	1
+baseline	1	5	command	1	shift-right	1	5.041900	94584	0.142600	0	0	0	0	1	1	1	1
+baseline	1	5	command	1	insert	1	5.015300	108064	0.110900	1	1	1	1	1	1	0	2
+baseline	1	5	command	1	delete	1	5.203300	98376	0.127800	1	1	1	1	1	1	0	1
+baseline	1	5	command	1	backspace	1	4.822600	102616	0.095800	1	1	1	1	1	1	0	1
+baseline	1	5	command	1	paste-lines	1	0.075600	34104	0.519000	1	1	1	1	1	1	0	2
+baseline	1	5	command	1	undo	1	0.142500	59072	0.173000	1	1	1	1	1	1	0	1
+baseline	1	5	command	1	redo	1	0.139500	58600	0.144100	1	1	1	1	1	1	0	1
+baseline	1	5	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	5	binary	Amd64	CLR=False
+candidate	1	5	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	5	command	1	left	1	3.442200	28088	0.099300	0	0	0	0	0	0	0	1
+candidate	1	5	command	1	shift-right	1	4.316900	94616	0.126100	0	0	0	0	1	1	1	1
+candidate	1	5	command	1	insert	1	4.618500	107752	0.099800	1	1	1	1	1	1	0	2
+candidate	1	5	command	1	delete	1	4.595700	98936	0.088200	1	1	1	1	1	1	0	1
+candidate	1	5	command	1	backspace	1	4.873700	102368	0.099200	1	1	1	1	1	1	0	1
+candidate	1	5	command	1	paste-lines	1	0.078700	34104	0.521600	1	1	1	1	1	1	0	2
+candidate	1	5	command	1	undo	1	0.141100	59072	0.189000	1	1	1	1	1	1	0	1
+candidate	1	5	command	1	redo	1	0.134400	58600	0.138900	1	1	1	1	1	1	0	1
+candidate	1	5	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	5	binary	Amd64	CLR=False
+baseline	1	5	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	5	command	10	left	1	5.396500	278048	0.286900	0	0	0	0	1	8	1	1
+baseline	1	5	command	10	shift-right	1	4.982600	261712	0.197600	0	0	0	0	1	8	1	1
+baseline	1	5	command	10	insert	1	5.254000	294560	0.206900	10	1	1	1	1	8	2	1
+baseline	1	5	command	10	delete	1	5.171800	259744	0.187100	10	1	1	1	1	8	2	1
+baseline	1	5	command	10	backspace	1	5.322300	283600	0.189900	10	1	1	1	1	8	2	1
+baseline	1	5	command	10	paste-lines	1	0.166800	70968	1.292300	10	1	1	1	1	8	2	1
+baseline	1	5	command	10	undo	1	0.177200	69280	0.595500	10	1	1	1	1	8	2	1
+baseline	1	5	command	10	redo	1	0.142700	63944	0.483700	10	1	1	1	1	8	2	1
+baseline	1	5	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	5	binary	Amd64	CLR=False
+candidate	1	5	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	5	command	10	left	1	5.656000	278008	0.217300	0	0	0	0	1	8	1	1
+candidate	1	5	command	10	shift-right	1	5.459100	261112	0.198100	0	0	0	0	1	8	1	1
+candidate	1	5	command	10	insert	1	5.817400	293960	0.210900	10	1	1	1	1	8	2	1
+candidate	1	5	command	10	delete	1	5.327500	258544	0.180000	10	1	1	1	1	8	2	1
+candidate	1	5	command	10	backspace	1	5.489300	282400	0.188400	10	1	1	1	1	8	2	1
+candidate	1	5	command	10	paste-lines	1	0.167300	70368	1.290800	10	1	1	1	1	8	2	1
+candidate	1	5	command	10	undo	1	0.186100	69280	0.487800	10	1	1	1	1	8	2	1
+candidate	1	5	command	10	redo	1	0.147400	63944	0.487100	10	1	1	1	1	8	2	1
+candidate	1	5	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	5	binary	Amd64	CLR=False
+baseline	1	5	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	5	command	100	left	1	6.317400	668928	0.368200	0	0	0	0	1	19	1	1
+baseline	1	5	command	100	shift-right	1	6.770300	619824	0.381200	0	0	0	0	1	19	1	1
+baseline	1	5	command	100	insert	1	6.754900	732528	0.449200	100	1	1	1	1	19	2	1
+baseline	1	5	command	100	delete	1	6.267100	646488	0.327000	100	1	1	1	1	19	2	1
+baseline	1	5	command	100	backspace	1	6.987200	700712	0.356600	100	1	1	1	1	19	2	1
+baseline	1	5	command	100	paste-lines	1	0.279800	171792	1.993900	100	1	1	1	1	19	2	1
+baseline	1	5	command	100	undo	1	0.264100	135344	1.060500	100	1	1	1	1	19	2	1
+baseline	1	5	command	100	redo	1	0.215400	127168	1.038700	100	1	1	1	1	19	2	1
+baseline	1	5	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	5	binary	Amd64	CLR=False
+candidate	1	5	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	5	command	100	left	1	7.105600	666080	0.379500	0	0	0	0	1	19	1	1
+candidate	1	5	command	100	shift-right	1	7.182400	617424	0.448500	0	0	0	0	1	19	1	1
+candidate	1	5	command	100	insert	1	6.649100	730128	0.364900	100	1	1	1	1	19	2	1
+candidate	1	5	command	100	delete	1	6.542200	641688	0.341900	100	1	1	1	1	19	2	1
+candidate	1	5	command	100	backspace	1	6.500300	695912	0.343300	100	1	1	1	1	19	2	1
+candidate	1	5	command	100	paste-lines	1	0.271900	169392	1.928400	100	1	1	1	1	19	2	1
+candidate	1	5	command	100	undo	1	0.273300	135344	0.989500	100	1	1	1	1	19	2	1
+candidate	1	5	command	100	redo	1	0.322700	127168	1.576300	100	1	1	1	1	19	2	1
+candidate	1	5	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	5	binary	Amd64	CLR=False
+baseline	1	5	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	5	command	1000	left	1	10.748800	1603104	2.017700	0	0	0	0	1	19	1	1
+baseline	1	5	command	1000	shift-right	1	8.500800	1637376	1.276600	0	0	0	0	1	19	1	1
+baseline	1	5	command	1000	insert	1	9.677800	2605800	1.383000	1000	1	1	1	1	19	2	1
+baseline	1	5	command	1000	delete	1	9.472100	2451984	1.287900	1000	1	1	1	1	19	2	1
+baseline	1	5	command	1000	backspace	1	10.007400	2469352	1.241300	1000	1	1	1	1	19	2	1
+baseline	1	5	command	1000	paste-lines	1	1.198200	1275040	3.095300	1000	1	1	1	1	19	2	1
+baseline	1	5	command	1000	undo	1	1.167700	842064	2.194800	1000	1	1	1	1	19	2	1
+baseline	1	5	command	1000	redo	1	1.010100	946416	2.227600	1000	1	1	1	1	19	2	1
+baseline	1	5	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	5	binary	Amd64	CLR=False
+candidate	1	5	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	5	command	1000	left	1	8.817600	1582256	1.345000	0	0	0	0	1	19	1	1
+candidate	1	5	command	1000	shift-right	1	9.103200	1616416	1.271700	0	0	0	0	1	19	1	1
+candidate	1	5	command	1000	insert	1	10.264900	2585400	1.500200	1000	1	1	1	1	19	2	1
+candidate	1	5	command	1000	delete	1	9.587000	2411184	1.211800	1000	1	1	1	1	19	2	1
+candidate	1	5	command	1000	backspace	1	9.766100	2428552	1.244600	1000	1	1	1	1	19	2	1
+candidate	1	5	command	1000	paste-lines	1	1.181200	1254640	3.138700	1000	1	1	1	1	19	2	1
+candidate	1	5	command	1000	undo	1	1.126200	842064	2.567200	1000	1	1	1	1	19	2	1
+candidate	1	5	command	1000	redo	1	1.000100	946416	2.248000	1000	1	1	1	1	19	2	1
+candidate	1	5	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	5	binary	Amd64	CLR=False
+baseline	1	5	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	5	command	10000	left	1	36.585700	11377352	12.360900	0	0	0	0	1	19	1	1
+baseline	1	5	command	10000	shift-right	1	39.988200	11855336	12.043500	0	0	0	0	1	19	1	1
+baseline	1	5	command	10000	insert	1	46.708200	22555720	12.126100	10000	1	1	1	1	19	2	1
+baseline	1	5	command	10000	delete	1	49.278700	21833480	13.283500	10000	1	1	1	1	19	2	1
+baseline	1	5	command	10000	backspace	1	47.900100	21479928	12.122500	10000	1	1	1	1	19	2	1
+baseline	1	5	command	10000	paste-lines	1	12.082900	13587896	17.389300	10000	1	1	1	1	19	2	1
+baseline	1	5	command	10000	undo	1	11.493600	9237464	16.172000	10000	1	1	1	1	19	2	1
+baseline	1	5	command	10000	redo	1	9.941800	10187824	16.441200	10000	1	1	1	1	19	2	1
+baseline	1	5	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	5	binary	Amd64	CLR=False
+candidate	1	5	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	5	command	10000	left	1	40.026200	11176504	12.623200	0	0	0	0	1	19	1	1
+candidate	1	5	command	10000	shift-right	1	41.172200	11654936	13.092100	0	0	0	0	1	19	1	1
+candidate	1	5	command	10000	insert	1	45.769300	22355320	12.154500	10000	1	1	1	1	19	2	1
+candidate	1	5	command	10000	delete	1	47.197900	21432680	12.251100	10000	1	1	1	1	19	2	1
+candidate	1	5	command	10000	backspace	1	53.784700	21079128	12.177900	10000	1	1	1	1	19	2	1
+candidate	1	5	command	10000	paste-lines	1	11.735500	13387496	17.062400	10000	1	1	1	1	19	2	1
+candidate	1	5	command	10000	undo	1	14.099800	9237464	16.902500	10000	1	1	1	1	19	2	1
+candidate	1	5	command	10000	redo	1	9.995100	10187824	15.857500	10000	1	1	1	1	19	2	1
+candidate	1	5	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	6	binary	Amd64	CLR=False
+candidate	1	6	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	6	command	1	left	1	4.427600	28088	0.128100	0	0	0	0	0	0	0	1
+candidate	1	6	command	1	shift-right	1	4.604000	94616	0.129400	0	0	0	0	1	1	1	1
+candidate	1	6	command	1	insert	1	4.519200	107752	0.091700	1	1	1	1	1	1	0	2
+candidate	1	6	command	1	delete	1	4.910600	98936	0.091700	1	1	1	1	1	1	0	1
+candidate	1	6	command	1	backspace	1	5.452500	102616	0.094900	1	1	1	1	1	1	0	1
+candidate	1	6	command	1	paste-lines	1	0.075000	34104	0.509100	1	1	1	1	1	1	0	2
+candidate	1	6	command	1	undo	1	0.142800	59072	0.172300	1	1	1	1	1	1	0	1
+candidate	1	6	command	1	redo	1	0.131100	58600	0.138100	1	1	1	1	1	1	0	1
+candidate	1	6	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	6	binary	Amd64	CLR=False
+baseline	1	6	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	6	command	1	left	1	3.187000	28088	0.093700	0	0	0	0	0	0	0	1
+baseline	1	6	command	1	shift-right	1	5.138200	94584	0.198100	0	0	0	0	1	1	1	1
+baseline	1	6	command	1	insert	1	5.018900	108064	0.093800	1	1	1	1	1	1	0	2
+baseline	1	6	command	1	delete	1	5.064800	98376	0.088800	1	1	1	1	1	1	0	1
+baseline	1	6	command	1	backspace	1	4.815900	102616	0.090500	1	1	1	1	1	1	0	1
+baseline	1	6	command	1	paste-lines	1	0.128900	34104	0.642800	1	1	1	1	1	1	0	2
+baseline	1	6	command	1	undo	1	0.140100	59072	0.167600	1	1	1	1	1	1	0	1
+baseline	1	6	command	1	redo	1	0.135400	58600	0.145500	1	1	1	1	1	1	0	1
+baseline	1	6	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	6	binary	Amd64	CLR=False
+candidate	1	6	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	6	command	10	left	1	5.156400	278008	0.199300	0	0	0	0	1	8	1	1
+candidate	1	6	command	10	shift-right	1	5.346600	261112	0.212300	0	0	0	0	1	8	1	1
+candidate	1	6	command	10	insert	1	5.345200	293960	0.204500	10	1	1	1	1	8	2	1
+candidate	1	6	command	10	delete	1	5.364900	258544	0.206500	10	1	1	1	1	8	2	1
+candidate	1	6	command	10	backspace	1	5.796600	282400	0.187500	10	1	1	1	1	8	2	1
+candidate	1	6	command	10	paste-lines	1	0.164200	70368	1.274700	10	1	1	1	1	8	2	1
+candidate	1	6	command	10	undo	1	0.163000	69280	0.543000	10	1	1	1	1	8	2	1
+candidate	1	6	command	10	redo	1	0.142700	63944	0.474800	10	1	1	1	1	8	2	1
+candidate	1	6	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	6	binary	Amd64	CLR=False
+baseline	1	6	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	6	command	10	left	1	5.925700	278048	0.292300	0	0	0	0	1	8	1	1
+baseline	1	6	command	10	shift-right	1	5.376700	261712	0.201500	0	0	0	0	1	8	1	1
+baseline	1	6	command	10	insert	1	5.493300	294000	0.202800	10	1	1	1	1	8	2	1
+baseline	1	6	command	10	delete	1	5.473900	259184	0.207500	10	1	1	1	1	8	2	1
+baseline	1	6	command	10	backspace	1	5.630200	283040	0.195500	10	1	1	1	1	8	2	1
+baseline	1	6	command	10	paste-lines	1	0.183000	70968	1.324600	10	1	1	1	1	8	2	1
+baseline	1	6	command	10	undo	1	0.161700	69280	0.514900	10	1	1	1	1	8	2	1
+baseline	1	6	command	10	redo	1	0.148300	63944	0.487100	10	1	1	1	1	8	2	1
+baseline	1	6	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	6	binary	Amd64	CLR=False
+candidate	1	6	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	6	command	100	left	1	7.746500	665520	0.383200	0	0	0	0	1	19	1	1
+candidate	1	6	command	100	shift-right	1	7.914300	617736	0.395300	0	0	0	0	1	19	1	1
+candidate	1	6	command	100	insert	1	7.035500	730376	0.367500	100	1	1	1	1	19	2	1
+candidate	1	6	command	100	delete	1	6.323000	641376	0.312500	100	1	1	1	1	19	2	1
+candidate	1	6	command	100	backspace	1	6.545800	695352	0.344000	100	1	1	1	1	19	2	1
+candidate	1	6	command	100	paste-lines	1	0.280700	169392	1.954100	100	1	1	1	1	19	2	1
+candidate	1	6	command	100	undo	1	0.274300	135344	0.963100	100	1	1	1	1	19	2	1
+candidate	1	6	command	100	redo	1	0.212500	127168	1.074000	100	1	1	1	1	19	2	1
+candidate	1	6	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	6	binary	Amd64	CLR=False
+baseline	1	6	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	6	command	100	left	1	6.265600	668368	0.371000	0	0	0	0	1	19	1	1
+baseline	1	6	command	100	shift-right	1	7.236900	620136	0.425600	0	0	0	0	1	19	1	1
+baseline	1	6	command	100	insert	1	7.338500	732776	0.381700	100	1	1	1	1	19	2	1
+baseline	1	6	command	100	delete	1	6.862600	646176	0.318600	100	1	1	1	1	19	2	1
+baseline	1	6	command	100	backspace	1	7.324400	700464	0.347300	100	1	1	1	1	19	2	1
+baseline	1	6	command	100	paste-lines	1	0.318300	171792	1.929600	100	1	1	1	1	19	2	1
+baseline	1	6	command	100	undo	1	0.360500	135344	1.118000	100	1	1	1	1	19	2	1
+baseline	1	6	command	100	redo	1	0.217200	127168	1.061300	100	1	1	1	1	19	2	1
+baseline	1	6	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	6	binary	Amd64	CLR=False
+candidate	1	6	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	6	command	1000	left	1	9.908500	1582256	1.723200	0	0	0	0	1	19	1	1
+candidate	1	6	command	1000	shift-right	1	9.925000	1616976	1.533900	0	0	0	0	1	19	1	1
+candidate	1	6	command	1000	insert	1	11.125100	2585400	1.288200	1000	1	1	1	1	19	2	1
+candidate	1	6	command	1000	delete	1	10.102500	2410624	1.233000	1000	1	1	1	1	19	2	1
+candidate	1	6	command	1000	backspace	1	9.574400	2428552	1.228900	1000	1	1	1	1	19	2	1
+candidate	1	6	command	1000	paste-lines	1	1.176100	1254640	3.349200	1000	1	1	1	1	19	2	1
+candidate	1	6	command	1000	undo	1	1.150500	842064	2.228900	1000	1	1	1	1	19	2	1
+candidate	1	6	command	1000	redo	1	1.052200	946416	2.385000	1000	1	1	1	1	19	2	1
+candidate	1	6	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	6	binary	Amd64	CLR=False
+baseline	1	6	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	6	command	1000	left	1	9.683800	1603104	1.847400	0	0	0	0	1	19	1	1
+baseline	1	6	command	1000	shift-right	1	9.018800	1637376	1.319600	0	0	0	0	1	19	1	1
+baseline	1	6	command	1000	insert	1	9.784600	2605800	1.482500	1000	1	1	1	1	19	2	1
+baseline	1	6	command	1000	delete	1	9.692400	2451984	1.248900	1000	1	1	1	1	19	2	1
+baseline	1	6	command	1000	backspace	1	9.342200	2468792	1.243500	1000	1	1	1	1	19	2	1
+baseline	1	6	command	1000	paste-lines	1	1.449100	1275040	3.764000	1000	1	1	1	1	19	2	1
+baseline	1	6	command	1000	undo	1	1.175400	842064	2.260700	1000	1	1	1	1	19	2	1
+baseline	1	6	command	1000	redo	1	1.046500	946416	2.332600	1000	1	1	1	1	19	2	1
+baseline	1	6	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	1	6	binary	Amd64	CLR=False
+candidate	1	6	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	1	6	command	10000	left	1	40.278300	11176504	12.586900	0	0	0	0	1	19	1	1
+candidate	1	6	command	10000	shift-right	1	42.443200	11654936	12.354900	0	0	0	0	1	19	1	1
+candidate	1	6	command	10000	insert	1	44.841500	22355320	12.123700	10000	1	1	1	1	19	2	1
+candidate	1	6	command	10000	delete	1	47.383400	21432680	14.219500	10000	1	1	1	1	19	2	1
+candidate	1	6	command	10000	backspace	1	47.531400	21079128	12.071300	10000	1	1	1	1	19	2	1
+candidate	1	6	command	10000	paste-lines	1	12.682900	13387496	18.807600	10000	1	1	1	1	19	2	1
+candidate	1	6	command	10000	undo	1	12.232200	9237464	16.062900	10000	1	1	1	1	19	2	1
+candidate	1	6	command	10000	redo	1	11.698700	10187824	17.097800	10000	1	1	1	1	19	2	1
+candidate	1	6	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	1	6	binary	Amd64	CLR=False
+baseline	1	6	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	1	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	1	6	command	10000	left	1	35.958000	11377352	12.332300	0	0	0	0	1	19	1	1
+baseline	1	6	command	10000	shift-right	1	35.825600	11855336	12.292600	0	0	0	0	1	19	1	1
+baseline	1	6	command	10000	insert	1	46.820600	22555720	12.664000	10000	1	1	1	1	19	2	1
+baseline	1	6	command	10000	delete	1	50.008300	21833480	13.144300	10000	1	1	1	1	19	2	1
+baseline	1	6	command	10000	backspace	1	52.816500	21479928	12.537400	10000	1	1	1	1	19	2	1
+baseline	1	6	command	10000	paste-lines	1	15.871600	13587896	24.445400	10000	1	1	1	1	19	2	1
+baseline	1	6	command	10000	undo	1	11.843700	9237464	16.341500	10000	1	1	1	1	19	2	1
+baseline	1	6	command	10000	redo	1	10.283100	10187824	16.970000	10000	1	1	1	1	19	2	1
+baseline	1	6	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	1	binary	Amd64	CLR=False
+baseline	2	1	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	1	command	1	left	1	3.885000	28088	0.088600	0	0	0	0	0	0	0	1
+baseline	2	1	command	1	shift-right	1	5.134900	94584	0.134300	0	0	0	0	1	1	1	1
+baseline	2	1	command	1	insert	1	5.020700	108064	0.096700	1	1	1	1	1	1	0	2
+baseline	2	1	command	1	delete	1	5.364500	98376	0.095900	1	1	1	1	1	1	0	1
+baseline	2	1	command	1	backspace	1	4.892800	102616	0.090800	1	1	1	1	1	1	0	1
+baseline	2	1	command	1	paste-lines	1	0.073700	34104	0.509000	1	1	1	1	1	1	0	2
+baseline	2	1	command	1	undo	1	0.148400	59072	0.177600	1	1	1	1	1	1	0	1
+baseline	2	1	command	1	redo	1	0.136100	58600	0.136900	1	1	1	1	1	1	0	1
+baseline	2	1	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	1	binary	Amd64	CLR=False
+candidate	2	1	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	1	command	1	left	1	3.693700	28088	0.098900	0	0	0	0	0	0	0	1
+candidate	2	1	command	1	shift-right	1	4.889400	94616	0.128700	0	0	0	0	1	1	1	1
+candidate	2	1	command	1	insert	1	5.029900	108064	0.094600	1	1	1	1	1	1	0	2
+candidate	2	1	command	1	delete	1	5.363100	98688	0.114600	1	1	1	1	1	1	0	1
+candidate	2	1	command	1	backspace	1	5.761900	102056	0.129500	1	1	1	1	1	1	0	1
+candidate	2	1	command	1	paste-lines	1	0.076500	34104	0.551100	1	1	1	1	1	1	0	2
+candidate	2	1	command	1	undo	1	0.143100	59072	0.199400	1	1	1	1	1	1	0	1
+candidate	2	1	command	1	redo	1	0.161800	58600	0.144800	1	1	1	1	1	1	0	1
+candidate	2	1	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	1	binary	Amd64	CLR=False
+baseline	2	1	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	1	command	10	left	1	5.671300	278608	0.211000	0	0	0	0	1	8	1	1
+baseline	2	1	command	10	shift-right	1	5.500900	261712	0.201300	0	0	0	0	1	8	1	1
+baseline	2	1	command	10	insert	1	5.650200	294560	0.198900	10	1	1	1	1	8	2	1
+baseline	2	1	command	10	delete	1	5.522000	259744	0.179100	10	1	1	1	1	8	2	1
+baseline	2	1	command	10	backspace	1	5.530600	283600	0.192800	10	1	1	1	1	8	2	1
+baseline	2	1	command	10	paste-lines	1	0.166200	70968	1.323000	10	1	1	1	1	8	2	1
+baseline	2	1	command	10	undo	1	0.167100	69280	0.493700	10	1	1	1	1	8	2	1
+baseline	2	1	command	10	redo	1	0.152600	63944	0.485700	10	1	1	1	1	8	2	1
+baseline	2	1	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	1	binary	Amd64	CLR=False
+candidate	2	1	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	1	command	10	left	1	5.754700	277448	0.203700	0	0	0	0	1	8	1	1
+candidate	2	1	command	10	shift-right	1	5.803700	261112	0.220400	0	0	0	0	1	8	1	1
+candidate	2	1	command	10	insert	1	5.672500	293400	0.207800	10	1	1	1	1	8	2	1
+candidate	2	1	command	10	delete	1	5.514600	257984	0.185800	10	1	1	1	1	8	2	1
+candidate	2	1	command	10	backspace	1	5.732900	281840	0.190400	10	1	1	1	1	8	2	1
+candidate	2	1	command	10	paste-lines	1	0.166100	70368	1.388400	10	1	1	1	1	8	2	1
+candidate	2	1	command	10	undo	1	0.171800	69280	0.503300	10	1	1	1	1	8	2	1
+candidate	2	1	command	10	redo	1	0.143300	63944	0.633800	10	1	1	1	1	8	2	1
+candidate	2	1	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	1	binary	Amd64	CLR=False
+baseline	2	1	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	1	command	100	left	1	7.138300	668928	0.388400	0	0	0	0	1	19	1	1
+baseline	2	1	command	100	shift-right	1	6.850400	619824	0.382400	0	0	0	0	1	19	1	1
+baseline	2	1	command	100	insert	1	7.088700	732528	0.375100	100	1	1	1	1	19	2	1
+baseline	2	1	command	100	delete	1	6.727300	646488	0.319600	100	1	1	1	1	19	2	1
+baseline	2	1	command	100	backspace	1	6.887200	700712	0.349900	100	1	1	1	1	19	2	1
+baseline	2	1	command	100	paste-lines	1	0.284900	171792	2.249400	100	1	1	1	1	19	2	1
+baseline	2	1	command	100	undo	1	0.275500	135344	1.049900	100	1	1	1	1	19	2	1
+baseline	2	1	command	100	redo	1	0.214400	127168	1.010300	100	1	1	1	1	19	2	1
+baseline	2	1	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	1	binary	Amd64	CLR=False
+candidate	2	1	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	1	command	100	left	1	7.454300	665520	0.369000	0	0	0	0	1	19	1	1
+candidate	2	1	command	100	shift-right	1	6.623600	617736	0.395300	0	0	0	0	1	19	1	1
+candidate	2	1	command	100	insert	1	6.719400	730376	0.370300	100	1	1	1	1	19	2	1
+candidate	2	1	command	100	delete	1	6.300600	641936	0.319700	100	1	1	1	1	19	2	1
+candidate	2	1	command	100	backspace	1	6.498300	695352	0.351400	100	1	1	1	1	19	2	1
+candidate	2	1	command	100	paste-lines	1	0.274700	169392	1.984800	100	1	1	1	1	19	2	1
+candidate	2	1	command	100	undo	1	0.257000	135344	0.964500	100	1	1	1	1	19	2	1
+candidate	2	1	command	100	redo	1	0.211400	127168	1.004100	100	1	1	1	1	19	2	1
+candidate	2	1	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	1	binary	Amd64	CLR=False
+baseline	2	1	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	1	command	1000	left	1	8.864300	1603104	1.294100	0	0	0	0	1	19	1	1
+baseline	2	1	command	1000	shift-right	1	9.763400	1637376	1.533800	0	0	0	0	1	19	1	1
+baseline	2	1	command	1000	insert	1	9.907500	2605240	1.259700	1000	1	1	1	1	19	2	1
+baseline	2	1	command	1000	delete	1	9.711900	2451984	1.207500	1000	1	1	1	1	19	2	1
+baseline	2	1	command	1000	backspace	1	10.346400	2469352	1.250100	1000	1	1	1	1	19	2	1
+baseline	2	1	command	1000	paste-lines	1	1.229200	1275040	3.191000	1000	1	1	1	1	19	2	1
+baseline	2	1	command	1000	undo	1	1.147100	842064	2.169200	1000	1	1	1	1	19	2	1
+baseline	2	1	command	1000	redo	1	0.990800	946416	2.234700	1000	1	1	1	1	19	2	1
+baseline	2	1	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	1	binary	Amd64	CLR=False
+candidate	2	1	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	1	command	1000	left	1	8.850400	1582256	1.269100	0	0	0	0	1	19	1	1
+candidate	2	1	command	1000	shift-right	1	8.592200	1616976	1.278500	0	0	0	0	1	19	1	1
+candidate	2	1	command	1000	insert	1	9.308200	2585400	1.253700	1000	1	1	1	1	19	2	1
+candidate	2	1	command	1000	delete	1	11.512900	2411184	1.211600	1000	1	1	1	1	19	2	1
+candidate	2	1	command	1000	backspace	1	9.403600	2428552	1.229600	1000	1	1	1	1	19	2	1
+candidate	2	1	command	1000	paste-lines	1	1.143500	1254640	3.397400	1000	1	1	1	1	19	2	1
+candidate	2	1	command	1000	undo	1	1.136400	842064	2.153900	1000	1	1	1	1	19	2	1
+candidate	2	1	command	1000	redo	1	0.992500	946416	2.206800	1000	1	1	1	1	19	2	1
+candidate	2	1	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	1	binary	Amd64	CLR=False
+baseline	2	1	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	1	command	10000	left	1	37.408400	11377352	12.147700	0	0	0	0	1	19	1	1
+baseline	2	1	command	10000	shift-right	1	37.810200	11855336	12.286000	0	0	0	0	1	19	1	1
+baseline	2	1	command	10000	insert	1	45.670700	22555720	13.064200	10000	1	1	1	1	19	2	1
+baseline	2	1	command	10000	delete	1	49.819700	21833480	12.723800	10000	1	1	1	1	19	2	1
+baseline	2	1	command	10000	backspace	1	49.785100	21479928	11.950500	10000	1	1	1	1	19	2	1
+baseline	2	1	command	10000	paste-lines	1	12.956000	13587896	16.829900	10000	1	1	1	1	19	2	1
+baseline	2	1	command	10000	undo	1	11.640800	9237464	16.493400	10000	1	1	1	1	19	2	1
+baseline	2	1	command	10000	redo	1	10.175500	10187824	16.147600	10000	1	1	1	1	19	2	1
+baseline	2	1	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	1	binary	Amd64	CLR=False
+candidate	2	1	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	1	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	1	command	10000	left	1	35.716200	11176504	12.819300	0	0	0	0	1	19	1	1
+candidate	2	1	command	10000	shift-right	1	39.133900	11654936	12.001000	0	0	0	0	1	19	1	1
+candidate	2	1	command	10000	insert	1	46.494900	22355320	12.413300	10000	1	1	1	1	19	2	1
+candidate	2	1	command	10000	delete	1	49.617500	21432680	12.129200	10000	1	1	1	1	19	2	1
+candidate	2	1	command	10000	backspace	1	46.726000	21079128	12.189800	10000	1	1	1	1	19	2	1
+candidate	2	1	command	10000	paste-lines	1	11.331400	13387496	17.746400	10000	1	1	1	1	19	2	1
+candidate	2	1	command	10000	undo	1	11.970900	9237464	16.886500	10000	1	1	1	1	19	2	1
+candidate	2	1	command	10000	redo	1	10.342000	10187824	16.743100	10000	1	1	1	1	19	2	1
+candidate	2	1	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	2	binary	Amd64	CLR=False
+candidate	2	2	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	2	command	1	left	1	3.982600	28088	0.097700	0	0	0	0	0	0	0	1
+candidate	2	2	command	1	shift-right	1	5.623300	94616	0.132700	0	0	0	0	1	1	1	1
+candidate	2	2	command	1	insert	1	5.173800	108064	0.100000	1	1	1	1	1	1	0	2
+candidate	2	2	command	1	delete	1	5.187800	98376	0.094100	1	1	1	1	1	1	0	1
+candidate	2	2	command	1	backspace	1	5.120500	102056	0.100900	1	1	1	1	1	1	0	1
+candidate	2	2	command	1	paste-lines	1	0.076200	34104	0.520400	1	1	1	1	1	1	0	2
+candidate	2	2	command	1	undo	1	0.168700	59072	0.169400	1	1	1	1	1	1	0	1
+candidate	2	2	command	1	redo	1	0.133500	58600	0.139800	1	1	1	1	1	1	0	1
+candidate	2	2	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	2	binary	Amd64	CLR=False
+baseline	2	2	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	2	command	1	left	1	3.775600	28088	0.097600	0	0	0	0	0	0	0	1
+baseline	2	2	command	1	shift-right	1	5.117800	94584	0.137600	0	0	0	0	1	1	1	1
+baseline	2	2	command	1	insert	1	4.984300	108064	0.093900	1	1	1	1	1	1	0	2
+baseline	2	2	command	1	delete	1	4.980800	98376	0.089600	1	1	1	1	1	1	0	1
+baseline	2	2	command	1	backspace	1	5.619400	102616	0.118200	1	1	1	1	1	1	0	1
+baseline	2	2	command	1	paste-lines	1	0.077300	34104	0.571400	1	1	1	1	1	1	0	2
+baseline	2	2	command	1	undo	1	0.168900	59072	0.208800	1	1	1	1	1	1	0	1
+baseline	2	2	command	1	redo	1	0.137400	58600	0.153600	1	1	1	1	1	1	0	1
+baseline	2	2	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	2	binary	Amd64	CLR=False
+candidate	2	2	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	2	command	10	left	1	5.941200	278008	0.246400	0	0	0	0	1	8	1	1
+candidate	2	2	command	10	shift-right	1	6.677400	260552	0.222200	0	0	0	0	1	8	1	1
+candidate	2	2	command	10	insert	1	6.374700	293400	0.216800	10	1	1	1	1	8	2	1
+candidate	2	2	command	10	delete	1	5.787800	258296	0.185000	10	1	1	1	1	8	2	1
+candidate	2	2	command	10	backspace	1	6.509100	282152	0.329600	10	1	1	1	1	8	2	1
+candidate	2	2	command	10	paste-lines	1	0.174000	70368	1.436200	10	1	1	1	1	8	2	1
+candidate	2	2	command	10	undo	1	0.204000	69280	0.638600	10	1	1	1	1	8	2	1
+candidate	2	2	command	10	redo	1	0.174400	63944	0.822300	10	1	1	1	1	8	2	1
+candidate	2	2	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	2	binary	Amd64	CLR=False
+baseline	2	2	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	2	command	10	left	1	5.763200	278608	0.231600	0	0	0	0	1	8	1	1
+baseline	2	2	command	10	shift-right	1	5.557400	261152	0.204900	0	0	0	0	1	8	1	1
+baseline	2	2	command	10	insert	1	5.261300	294000	0.201200	10	1	1	1	1	8	2	1
+baseline	2	2	command	10	delete	1	5.294200	259184	0.182200	10	1	1	1	1	8	2	1
+baseline	2	2	command	10	backspace	1	6.261100	283040	0.236400	10	1	1	1	1	8	2	1
+baseline	2	2	command	10	paste-lines	1	0.167400	70968	1.357000	10	1	1	1	1	8	2	1
+baseline	2	2	command	10	undo	1	0.165400	69280	0.512500	10	1	1	1	1	8	2	1
+baseline	2	2	command	10	redo	1	0.148500	63944	0.489700	10	1	1	1	1	8	2	1
+baseline	2	2	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	2	binary	Amd64	CLR=False
+candidate	2	2	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	2	command	100	left	1	6.925600	665520	0.387100	0	0	0	0	1	19	1	1
+candidate	2	2	command	100	shift-right	1	7.556600	617736	0.463900	0	0	0	0	1	19	1	1
+candidate	2	2	command	100	insert	1	6.882400	729816	0.369000	100	1	1	1	1	19	2	1
+candidate	2	2	command	100	delete	1	6.234500	641376	0.317300	100	1	1	1	1	19	2	1
+candidate	2	2	command	100	backspace	1	7.246300	695352	0.349200	100	1	1	1	1	19	2	1
+candidate	2	2	command	100	paste-lines	1	0.287600	169392	1.921600	100	1	1	1	1	19	2	1
+candidate	2	2	command	100	undo	1	0.265600	135344	0.990600	100	1	1	1	1	19	2	1
+candidate	2	2	command	100	redo	1	0.213900	127168	0.998300	100	1	1	1	1	19	2	1
+candidate	2	2	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	2	binary	Amd64	CLR=False
+baseline	2	2	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	2	command	100	left	1	7.354100	668368	0.387500	0	0	0	0	1	19	1	1
+baseline	2	2	command	100	shift-right	1	6.702300	620136	0.395800	0	0	0	0	1	19	1	1
+baseline	2	2	command	100	insert	1	6.712400	732776	0.371800	100	1	1	1	1	19	2	1
+baseline	2	2	command	100	delete	1	6.406900	646176	0.330800	100	1	1	1	1	19	2	1
+baseline	2	2	command	100	backspace	1	6.697300	700152	0.346400	100	1	1	1	1	19	2	1
+baseline	2	2	command	100	paste-lines	1	0.278300	171792	1.960600	100	1	1	1	1	19	2	1
+baseline	2	2	command	100	undo	1	0.253700	135344	1.126400	100	1	1	1	1	19	2	1
+baseline	2	2	command	100	redo	1	0.211900	127168	1.091100	100	1	1	1	1	19	2	1
+baseline	2	2	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	2	binary	Amd64	CLR=False
+candidate	2	2	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	2	command	1000	left	1	9.009200	1582256	1.323100	0	0	0	0	1	19	1	1
+candidate	2	2	command	1000	shift-right	1	8.853200	1616976	1.273400	0	0	0	0	1	19	1	1
+candidate	2	2	command	1000	insert	1	9.401300	2585400	1.255000	1000	1	1	1	1	19	2	1
+candidate	2	2	command	1000	delete	1	9.477400	2411184	1.421800	1000	1	1	1	1	19	2	1
+candidate	2	2	command	1000	backspace	1	9.887000	2428552	1.246100	1000	1	1	1	1	19	2	1
+candidate	2	2	command	1000	paste-lines	1	1.208100	1254640	3.467300	1000	1	1	1	1	19	2	1
+candidate	2	2	command	1000	undo	1	1.153100	842064	2.208000	1000	1	1	1	1	19	2	1
+candidate	2	2	command	1000	redo	1	0.994300	946416	2.225900	1000	1	1	1	1	19	2	1
+candidate	2	2	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	2	binary	Amd64	CLR=False
+baseline	2	2	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	2	command	1000	left	1	8.738900	1603104	1.300400	0	0	0	0	1	19	1	1
+baseline	2	2	command	1000	shift-right	1	8.730200	1637376	1.450100	0	0	0	0	1	19	1	1
+baseline	2	2	command	1000	insert	1	9.487900	2605800	1.301200	1000	1	1	1	1	19	2	1
+baseline	2	2	command	1000	delete	1	9.561900	2451984	1.238500	1000	1	1	1	1	19	2	1
+baseline	2	2	command	1000	backspace	1	9.577200	2469352	1.240500	1000	1	1	1	1	19	2	1
+baseline	2	2	command	1000	paste-lines	1	1.223300	1275040	3.101200	1000	1	1	1	1	19	2	1
+baseline	2	2	command	1000	undo	1	1.124500	842064	2.322300	1000	1	1	1	1	19	2	1
+baseline	2	2	command	1000	redo	1	1.258600	946416	2.425300	1000	1	1	1	1	19	2	1
+baseline	2	2	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	2	binary	Amd64	CLR=False
+candidate	2	2	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	2	command	10000	left	1	37.880100	11176504	12.131600	0	0	0	0	1	19	1	1
+candidate	2	2	command	10000	shift-right	1	36.340500	11654936	12.256500	0	0	0	0	1	19	1	1
+candidate	2	2	command	10000	insert	1	45.151600	22355320	11.890000	10000	1	1	1	1	19	2	1
+candidate	2	2	command	10000	delete	1	46.927700	21432680	13.675600	10000	1	1	1	1	19	2	1
+candidate	2	2	command	10000	backspace	1	46.776500	21079128	12.125400	10000	1	1	1	1	19	2	1
+candidate	2	2	command	10000	paste-lines	1	11.680100	13387496	18.855900	10000	1	1	1	1	19	2	1
+candidate	2	2	command	10000	undo	1	11.611400	9237464	16.365500	10000	1	1	1	1	19	2	1
+candidate	2	2	command	10000	redo	1	10.031600	10187824	17.197800	10000	1	1	1	1	19	2	1
+candidate	2	2	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	2	binary	Amd64	CLR=False
+baseline	2	2	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	2	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	2	command	10000	left	1	37.198300	11377352	12.503700	0	0	0	0	1	19	1	1
+baseline	2	2	command	10000	shift-right	1	37.773800	11855336	12.220200	0	0	0	0	1	19	1	1
+baseline	2	2	command	10000	insert	1	45.940100	22555720	12.311300	10000	1	1	1	1	19	2	1
+baseline	2	2	command	10000	delete	1	52.389400	21833480	12.019900	10000	1	1	1	1	19	2	1
+baseline	2	2	command	10000	backspace	1	48.578900	21479928	12.643200	10000	1	1	1	1	19	2	1
+baseline	2	2	command	10000	paste-lines	1	12.200600	13587896	18.224400	10000	1	1	1	1	19	2	1
+baseline	2	2	command	10000	undo	1	11.568900	9237464	16.508400	10000	1	1	1	1	19	2	1
+baseline	2	2	command	10000	redo	1	10.050400	10187824	16.651500	10000	1	1	1	1	19	2	1
+baseline	2	2	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	3	binary	Amd64	CLR=False
+baseline	2	3	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	3	command	1	left	1	3.665100	28088	0.108500	0	0	0	0	0	0	0	1
+baseline	2	3	command	1	shift-right	1	4.833400	94584	0.130400	0	0	0	0	1	1	1	1
+baseline	2	3	command	1	insert	1	4.853000	107752	0.090300	1	1	1	1	1	1	0	2
+baseline	2	3	command	1	delete	1	4.958700	98936	0.091200	1	1	1	1	1	1	0	1
+baseline	2	3	command	1	backspace	1	4.921200	102616	0.122300	1	1	1	1	1	1	0	1
+baseline	2	3	command	1	paste-lines	1	0.096800	34104	0.576600	1	1	1	1	1	1	0	2
+baseline	2	3	command	1	undo	1	0.149200	59072	0.202800	1	1	1	1	1	1	0	1
+baseline	2	3	command	1	redo	1	0.134300	58600	0.146800	1	1	1	1	1	1	0	1
+baseline	2	3	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	3	binary	Amd64	CLR=False
+candidate	2	3	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	3	command	1	left	1	3.623500	28088	0.099600	0	0	0	0	0	0	0	1
+candidate	2	3	command	1	shift-right	1	5.276500	94616	0.178800	0	0	0	0	1	1	1	1
+candidate	2	3	command	1	insert	1	5.040600	108064	0.093400	1	1	1	1	1	1	0	2
+candidate	2	3	command	1	delete	1	4.903900	98376	0.094800	1	1	1	1	1	1	0	1
+candidate	2	3	command	1	backspace	1	6.382500	102616	0.153700	1	1	1	1	1	1	0	1
+candidate	2	3	command	1	paste-lines	1	0.097700	34104	0.537200	1	1	1	1	1	1	0	2
+candidate	2	3	command	1	undo	1	0.150700	59072	0.182100	1	1	1	1	1	1	0	1
+candidate	2	3	command	1	redo	1	0.144500	58600	0.158800	1	1	1	1	1	1	0	1
+candidate	2	3	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	3	binary	Amd64	CLR=False
+baseline	2	3	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	3	command	10	left	1	5.793300	278608	0.218900	0	0	0	0	1	8	1	1
+baseline	2	3	command	10	shift-right	1	5.812200	261712	0.203800	0	0	0	0	1	8	1	1
+baseline	2	3	command	10	insert	1	5.564900	294000	0.218400	10	1	1	1	1	8	2	1
+baseline	2	3	command	10	delete	1	5.652900	259184	0.189600	10	1	1	1	1	8	2	1
+baseline	2	3	command	10	backspace	1	6.572900	283040	0.266600	10	1	1	1	1	8	2	1
+baseline	2	3	command	10	paste-lines	1	0.169200	70968	1.387200	10	1	1	1	1	8	2	1
+baseline	2	3	command	10	undo	1	0.164900	69280	0.495800	10	1	1	1	1	8	2	1
+baseline	2	3	command	10	redo	1	0.150400	63944	0.542800	10	1	1	1	1	8	2	1
+baseline	2	3	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	3	binary	Amd64	CLR=False
+candidate	2	3	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	3	command	10	left	1	6.502800	277448	0.255500	0	0	0	0	1	8	1	1
+candidate	2	3	command	10	shift-right	1	5.585800	260552	0.294600	0	0	0	0	1	8	1	1
+candidate	2	3	command	10	insert	1	6.151900	293400	0.308400	10	1	1	1	1	8	2	1
+candidate	2	3	command	10	delete	1	5.581700	257664	0.181300	10	1	1	1	1	8	2	1
+candidate	2	3	command	10	backspace	1	5.922000	281840	0.208600	10	1	1	1	1	8	2	1
+candidate	2	3	command	10	paste-lines	1	0.168600	70368	1.286500	10	1	1	1	1	8	2	1
+candidate	2	3	command	10	undo	1	0.185200	69280	0.502900	10	1	1	1	1	8	2	1
+candidate	2	3	command	10	redo	1	0.153900	63944	0.506000	10	1	1	1	1	8	2	1
+candidate	2	3	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	3	binary	Amd64	CLR=False
+baseline	2	3	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	3	command	100	left	1	8.541500	668368	0.401200	0	0	0	0	1	19	1	1
+baseline	2	3	command	100	shift-right	1	6.934400	620136	0.397600	0	0	0	0	1	19	1	1
+baseline	2	3	command	100	insert	1	7.337400	732776	0.384400	100	1	1	1	1	19	2	1
+baseline	2	3	command	100	delete	1	7.016000	646176	0.321100	100	1	1	1	1	19	2	1
+baseline	2	3	command	100	backspace	1	6.680600	700464	0.357400	100	1	1	1	1	19	2	1
+baseline	2	3	command	100	paste-lines	1	0.282400	171792	1.955000	100	1	1	1	1	19	2	1
+baseline	2	3	command	100	undo	1	0.255400	135344	1.031900	100	1	1	1	1	19	2	1
+baseline	2	3	command	100	redo	1	0.216100	127168	1.532700	100	1	1	1	1	19	2	1
+baseline	2	3	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	3	binary	Amd64	CLR=False
+candidate	2	3	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	3	command	100	left	1	6.405600	666080	0.365500	0	0	0	0	1	19	1	1
+candidate	2	3	command	100	shift-right	1	6.365300	617424	0.383100	0	0	0	0	1	19	1	1
+candidate	2	3	command	100	insert	1	6.660000	729816	0.423500	100	1	1	1	1	19	2	1
+candidate	2	3	command	100	delete	1	6.638500	641376	0.320000	100	1	1	1	1	19	2	1
+candidate	2	3	command	100	backspace	1	6.666800	695352	0.355200	100	1	1	1	1	19	2	1
+candidate	2	3	command	100	paste-lines	1	0.506200	169392	2.337400	100	1	1	1	1	19	2	1
+candidate	2	3	command	100	undo	1	0.279000	135344	0.982300	100	1	1	1	1	19	2	1
+candidate	2	3	command	100	redo	1	0.267500	127168	1.034700	100	1	1	1	1	19	2	1
+candidate	2	3	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	3	binary	Amd64	CLR=False
+baseline	2	3	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	3	command	1000	left	1	9.167600	1603104	1.261200	0	0	0	0	1	19	1	1
+baseline	2	3	command	1000	shift-right	1	9.455600	1637376	1.632900	0	0	0	0	1	19	1	1
+baseline	2	3	command	1000	insert	1	12.182300	2605240	1.271600	1000	1	1	1	1	19	2	1
+baseline	2	3	command	1000	delete	1	9.998600	2451984	1.249900	1000	1	1	1	1	19	2	1
+baseline	2	3	command	1000	backspace	1	10.551400	2469352	1.423900	1000	1	1	1	1	19	2	1
+baseline	2	3	command	1000	paste-lines	1	1.242800	1275040	3.109700	1000	1	1	1	1	19	2	1
+baseline	2	3	command	1000	undo	1	1.148900	842064	2.239300	1000	1	1	1	1	19	2	1
+baseline	2	3	command	1000	redo	1	1.048300	946416	2.376100	1000	1	1	1	1	19	2	1
+baseline	2	3	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	3	binary	Amd64	CLR=False
+candidate	2	3	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	3	command	1000	left	1	9.469800	1582256	1.396200	0	0	0	0	1	19	1	1
+candidate	2	3	command	1000	shift-right	1	8.832500	1616976	1.338300	0	0	0	0	1	19	1	1
+candidate	2	3	command	1000	insert	1	11.048100	2584840	1.601400	1000	1	1	1	1	19	2	1
+candidate	2	3	command	1000	delete	1	10.474400	2410624	1.296500	1000	1	1	1	1	19	2	1
+candidate	2	3	command	1000	backspace	1	10.587500	2427992	1.306100	1000	1	1	1	1	19	2	1
+candidate	2	3	command	1000	paste-lines	1	1.180300	1254640	3.100200	1000	1	1	1	1	19	2	1
+candidate	2	3	command	1000	undo	1	1.146000	842064	2.183200	1000	1	1	1	1	19	2	1
+candidate	2	3	command	1000	redo	1	1.133300	946416	3.014700	1000	1	1	1	1	19	2	1
+candidate	2	3	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	3	binary	Amd64	CLR=False
+baseline	2	3	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	3	command	10000	left	1	36.867300	11377352	13.006100	0	0	0	0	1	19	1	1
+baseline	2	3	command	10000	shift-right	1	37.205400	11855336	12.201400	0	0	0	0	1	19	1	1
+baseline	2	3	command	10000	insert	1	48.498000	22555720	12.234900	10000	1	1	1	1	19	2	1
+baseline	2	3	command	10000	delete	1	47.886400	21833480	11.879400	10000	1	1	1	1	19	2	1
+baseline	2	3	command	10000	backspace	1	48.823100	21479928	12.719600	10000	1	1	1	1	19	2	1
+baseline	2	3	command	10000	paste-lines	1	12.367900	13587896	18.284100	10000	1	1	1	1	19	2	1
+baseline	2	3	command	10000	undo	1	11.628000	9237464	16.094100	10000	1	1	1	1	19	2	1
+baseline	2	3	command	10000	redo	1	10.010700	10187824	16.207200	10000	1	1	1	1	19	2	1
+baseline	2	3	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	3	binary	Amd64	CLR=False
+candidate	2	3	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	3	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	3	command	10000	left	1	38.227700	11176504	12.189200	0	0	0	0	1	19	1	1
+candidate	2	3	command	10000	shift-right	1	36.275700	11654936	12.329800	0	0	0	0	1	19	1	1
+candidate	2	3	command	10000	insert	1	44.665700	22355320	11.997500	10000	1	1	1	1	19	2	1
+candidate	2	3	command	10000	delete	1	47.227300	21432680	13.407900	10000	1	1	1	1	19	2	1
+candidate	2	3	command	10000	backspace	1	46.986700	21079128	12.470000	10000	1	1	1	1	19	2	1
+candidate	2	3	command	10000	paste-lines	1	11.173200	13387496	17.740400	10000	1	1	1	1	19	2	1
+candidate	2	3	command	10000	undo	1	11.566700	9237464	16.459800	10000	1	1	1	1	19	2	1
+candidate	2	3	command	10000	redo	1	9.855800	10187824	15.988100	10000	1	1	1	1	19	2	1
+candidate	2	3	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	4	binary	Amd64	CLR=False
+candidate	2	4	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	4	command	1	left	1	3.563500	28088	0.094900	0	0	0	0	0	0	0	1
+candidate	2	4	command	1	shift-right	1	4.851400	94616	0.127200	0	0	0	0	1	1	1	1
+candidate	2	4	command	1	insert	1	4.987700	108064	0.094900	1	1	1	1	1	1	0	2
+candidate	2	4	command	1	delete	1	4.907100	98376	0.086500	1	1	1	1	1	1	0	1
+candidate	2	4	command	1	backspace	1	5.315800	102616	0.088400	1	1	1	1	1	1	0	1
+candidate	2	4	command	1	paste-lines	1	0.074900	34104	0.496000	1	1	1	1	1	1	0	2
+candidate	2	4	command	1	undo	1	0.142700	59072	0.168700	1	1	1	1	1	1	0	1
+candidate	2	4	command	1	redo	1	0.137500	58600	0.136200	1	1	1	1	1	1	0	1
+candidate	2	4	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	4	binary	Amd64	CLR=False
+baseline	2	4	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	4	command	1	left	1	3.664600	28120	0.101700	0	0	0	0	0	0	0	1
+baseline	2	4	command	1	shift-right	1	5.833800	94584	0.138800	0	0	0	0	1	1	1	1
+baseline	2	4	command	1	insert	1	4.926400	108064	0.096000	1	1	1	1	1	1	0	2
+baseline	2	4	command	1	delete	1	4.766400	98376	0.091300	1	1	1	1	1	1	0	1
+baseline	2	4	command	1	backspace	1	4.781300	102056	0.092900	1	1	1	1	1	1	0	1
+baseline	2	4	command	1	paste-lines	1	0.090500	34104	0.531900	1	1	1	1	1	1	0	2
+baseline	2	4	command	1	undo	1	0.144400	59072	0.172200	1	1	1	1	1	1	0	1
+baseline	2	4	command	1	redo	1	0.138800	58600	0.139300	1	1	1	1	1	1	0	1
+baseline	2	4	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	4	binary	Amd64	CLR=False
+candidate	2	4	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	4	command	10	left	1	5.486400	278008	0.196100	0	0	0	0	1	8	1	1
+candidate	2	4	command	10	shift-right	1	5.383100	261112	0.193700	0	0	0	0	1	8	1	1
+candidate	2	4	command	10	insert	1	5.568300	293960	0.197200	10	1	1	1	1	8	2	1
+candidate	2	4	command	10	delete	1	5.302100	258544	0.169900	10	1	1	1	1	8	2	1
+candidate	2	4	command	10	backspace	1	5.416200	282400	0.182900	10	1	1	1	1	8	2	1
+candidate	2	4	command	10	paste-lines	1	0.185800	70368	1.296400	10	1	1	1	1	8	2	1
+candidate	2	4	command	10	undo	1	0.171700	69280	0.497600	10	1	1	1	1	8	2	1
+candidate	2	4	command	10	redo	1	0.143500	63944	0.479700	10	1	1	1	1	8	2	1
+candidate	2	4	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	4	binary	Amd64	CLR=False
+baseline	2	4	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	4	command	10	left	1	5.986600	278608	0.243000	0	0	0	0	1	8	1	1
+baseline	2	4	command	10	shift-right	1	5.395600	261712	0.202600	0	0	0	0	1	8	1	1
+baseline	2	4	command	10	insert	1	5.943600	294560	0.212700	10	1	1	1	1	8	2	1
+baseline	2	4	command	10	delete	1	6.277000	259744	0.193400	10	1	1	1	1	8	2	1
+baseline	2	4	command	10	backspace	1	5.434600	283040	0.190300	10	1	1	1	1	8	2	1
+baseline	2	4	command	10	paste-lines	1	0.188900	70968	1.307800	10	1	1	1	1	8	2	1
+baseline	2	4	command	10	undo	1	0.190100	69280	0.569000	10	1	1	1	1	8	2	1
+baseline	2	4	command	10	redo	1	0.148600	63944	0.521700	10	1	1	1	1	8	2	1
+baseline	2	4	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	4	binary	Amd64	CLR=False
+candidate	2	4	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	4	command	100	left	1	6.988400	666080	0.379100	0	0	0	0	1	19	1	1
+candidate	2	4	command	100	shift-right	1	6.747600	617424	0.507900	0	0	0	0	1	19	1	1
+candidate	2	4	command	100	insert	1	6.684100	730128	0.371000	100	1	1	1	1	19	2	1
+candidate	2	4	command	100	delete	1	6.153700	641936	0.309400	100	1	1	1	1	19	2	1
+candidate	2	4	command	100	backspace	1	6.436300	695912	0.345100	100	1	1	1	1	19	2	1
+candidate	2	4	command	100	paste-lines	1	0.292300	169392	1.933600	100	1	1	1	1	19	2	1
+candidate	2	4	command	100	undo	1	0.269700	135344	1.056800	100	1	1	1	1	19	2	1
+candidate	2	4	command	100	redo	1	0.208900	127168	1.062300	100	1	1	1	1	19	2	1
+candidate	2	4	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	4	binary	Amd64	CLR=False
+baseline	2	4	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	4	command	100	left	1	8.785200	668928	0.402900	0	0	0	0	1	19	1	1
+baseline	2	4	command	100	shift-right	1	6.694800	619824	0.401800	0	0	0	0	1	19	1	1
+baseline	2	4	command	100	insert	1	6.862900	732528	0.392400	100	1	1	1	1	19	2	1
+baseline	2	4	command	100	delete	1	6.665600	646488	0.349200	100	1	1	1	1	19	2	1
+baseline	2	4	command	100	backspace	1	6.552300	700712	0.347900	100	1	1	1	1	19	2	1
+baseline	2	4	command	100	paste-lines	1	0.295500	171792	2.011600	100	1	1	1	1	19	2	1
+baseline	2	4	command	100	undo	1	0.291600	135344	0.963200	100	1	1	1	1	19	2	1
+baseline	2	4	command	100	redo	1	0.214700	127168	1.115900	100	1	1	1	1	19	2	1
+baseline	2	4	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	4	binary	Amd64	CLR=False
+candidate	2	4	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	4	command	1000	left	1	8.675700	1582256	1.254900	0	0	0	0	1	19	1	1
+candidate	2	4	command	1000	shift-right	1	8.890700	1616976	1.279500	0	0	0	0	1	19	1	1
+candidate	2	4	command	1000	insert	1	9.535600	2585400	1.253900	1000	1	1	1	1	19	2	1
+candidate	2	4	command	1000	delete	1	10.588600	2411184	1.296100	1000	1	1	1	1	19	2	1
+candidate	2	4	command	1000	backspace	1	9.721800	2428552	1.246200	1000	1	1	1	1	19	2	1
+candidate	2	4	command	1000	paste-lines	1	1.174600	1254640	3.189800	1000	1	1	1	1	19	2	1
+candidate	2	4	command	1000	undo	1	1.163600	842064	2.494600	1000	1	1	1	1	19	2	1
+candidate	2	4	command	1000	redo	1	1.008100	946416	2.237800	1000	1	1	1	1	19	2	1
+candidate	2	4	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	4	binary	Amd64	CLR=False
+baseline	2	4	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	4	command	1000	left	1	8.663400	1603104	1.271300	0	0	0	0	1	19	1	1
+baseline	2	4	command	1000	shift-right	1	8.971400	1637376	1.389200	0	0	0	0	1	19	1	1
+baseline	2	4	command	1000	insert	1	9.758400	2605800	1.265900	1000	1	1	1	1	19	2	1
+baseline	2	4	command	1000	delete	1	9.747900	2451984	1.289900	1000	1	1	1	1	19	2	1
+baseline	2	4	command	1000	backspace	1	9.983800	2469352	1.287500	1000	1	1	1	1	19	2	1
+baseline	2	4	command	1000	paste-lines	1	1.261500	1275040	3.358600	1000	1	1	1	1	19	2	1
+baseline	2	4	command	1000	undo	1	1.638200	842064	4.182900	1000	1	1	1	1	19	2	1
+baseline	2	4	command	1000	redo	1	1.069700	946416	2.271400	1000	1	1	1	1	19	2	1
+baseline	2	4	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	4	binary	Amd64	CLR=False
+candidate	2	4	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	4	command	10000	left	1	38.446900	11176504	14.049200	0	0	0	0	1	19	1	1
+candidate	2	4	command	10000	shift-right	1	37.445000	11654936	12.854100	0	0	0	0	1	19	1	1
+candidate	2	4	command	10000	insert	1	46.606900	22355320	13.040400	10000	1	1	1	1	19	2	1
+candidate	2	4	command	10000	delete	1	48.323200	21432680	11.943300	10000	1	1	1	1	19	2	1
+candidate	2	4	command	10000	backspace	1	47.393800	21079128	11.962800	10000	1	1	1	1	19	2	1
+candidate	2	4	command	10000	paste-lines	1	11.810600	13387496	19.962300	10000	1	1	1	1	19	2	1
+candidate	2	4	command	10000	undo	1	11.771200	9237464	16.068600	10000	1	1	1	1	19	2	1
+candidate	2	4	command	10000	redo	1	9.766000	10187824	16.130300	10000	1	1	1	1	19	2	1
+candidate	2	4	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	4	binary	Amd64	CLR=False
+baseline	2	4	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	4	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	4	command	10000	left	1	38.562500	11377352	12.264700	0	0	0	0	1	19	1	1
+baseline	2	4	command	10000	shift-right	1	41.835900	11855336	12.937900	0	0	0	0	1	19	1	1
+baseline	2	4	command	10000	insert	1	48.353100	22555720	15.684700	10000	1	1	1	1	19	2	1
+baseline	2	4	command	10000	delete	1	50.159100	21833480	12.243100	10000	1	1	1	1	19	2	1
+baseline	2	4	command	10000	backspace	1	48.687300	21479928	12.303900	10000	1	1	1	1	19	2	1
+baseline	2	4	command	10000	paste-lines	1	14.075400	13587896	18.561400	10000	1	1	1	1	19	2	1
+baseline	2	4	command	10000	undo	1	11.817900	9237464	16.611100	10000	1	1	1	1	19	2	1
+baseline	2	4	command	10000	redo	1	10.890900	10187824	16.842200	10000	1	1	1	1	19	2	1
+baseline	2	4	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	5	binary	Amd64	CLR=False
+baseline	2	5	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	5	command	1	left	1	3.796700	28088	0.108800	0	0	0	0	0	0	0	1
+baseline	2	5	command	1	shift-right	1	4.924300	94584	0.126800	0	0	0	0	1	1	1	1
+baseline	2	5	command	1	insert	1	5.124800	107752	0.100500	1	1	1	1	1	1	0	2
+baseline	2	5	command	1	delete	1	5.446500	98936	0.095700	1	1	1	1	1	1	0	1
+baseline	2	5	command	1	backspace	1	5.268400	102616	0.098400	1	1	1	1	1	1	0	1
+baseline	2	5	command	1	paste-lines	1	0.076700	34104	0.515000	1	1	1	1	1	1	0	2
+baseline	2	5	command	1	undo	1	0.144300	59072	0.174800	1	1	1	1	1	1	0	1
+baseline	2	5	command	1	redo	1	0.139900	58600	0.145800	1	1	1	1	1	1	0	1
+baseline	2	5	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	5	binary	Amd64	CLR=False
+candidate	2	5	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	5	command	1	left	1	4.013800	28088	0.102500	0	0	0	0	0	0	0	1
+candidate	2	5	command	1	shift-right	1	4.634500	94616	0.127600	0	0	0	0	1	1	1	1
+candidate	2	5	command	1	insert	1	4.742800	108064	0.093200	1	1	1	1	1	1	0	2
+candidate	2	5	command	1	delete	1	5.729500	98688	0.100600	1	1	1	1	1	1	0	1
+candidate	2	5	command	1	backspace	1	4.895000	102368	0.093700	1	1	1	1	1	1	0	1
+candidate	2	5	command	1	paste-lines	1	0.074500	34104	0.524400	1	1	1	1	1	1	0	2
+candidate	2	5	command	1	undo	1	0.145400	59072	0.183300	1	1	1	1	1	1	0	1
+candidate	2	5	command	1	redo	1	0.137600	58600	0.165800	1	1	1	1	1	1	0	1
+candidate	2	5	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	5	binary	Amd64	CLR=False
+baseline	2	5	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	5	command	10	left	1	6.160600	278608	0.267000	0	0	0	0	1	8	1	1
+baseline	2	5	command	10	shift-right	1	6.198100	261152	0.205800	0	0	0	0	1	8	1	1
+baseline	2	5	command	10	insert	1	5.758800	294000	0.207800	10	1	1	1	1	8	2	1
+baseline	2	5	command	10	delete	1	6.067800	259184	0.178800	10	1	1	1	1	8	2	1
+baseline	2	5	command	10	backspace	1	5.775300	283040	0.210600	10	1	1	1	1	8	2	1
+baseline	2	5	command	10	paste-lines	1	0.173600	70968	1.370700	10	1	1	1	1	8	2	1
+baseline	2	5	command	10	undo	1	0.163800	69280	0.503000	10	1	1	1	1	8	2	1
+baseline	2	5	command	10	redo	1	0.192000	63944	0.518800	10	1	1	1	1	8	2	1
+baseline	2	5	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	5	binary	Amd64	CLR=False
+candidate	2	5	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	5	command	10	left	1	6.109500	278008	0.215900	0	0	0	0	1	8	1	1
+candidate	2	5	command	10	shift-right	1	5.653800	261112	0.212400	0	0	0	0	1	8	1	1
+candidate	2	5	command	10	insert	1	6.069100	293400	0.199600	10	1	1	1	1	8	2	1
+candidate	2	5	command	10	delete	1	5.662400	257984	0.180100	10	1	1	1	1	8	2	1
+candidate	2	5	command	10	backspace	1	5.683400	281840	0.186800	10	1	1	1	1	8	2	1
+candidate	2	5	command	10	paste-lines	1	0.164500	70368	1.319900	10	1	1	1	1	8	2	1
+candidate	2	5	command	10	undo	1	0.164400	69280	0.491700	10	1	1	1	1	8	2	1
+candidate	2	5	command	10	redo	1	0.150600	63944	0.494800	10	1	1	1	1	8	2	1
+candidate	2	5	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	5	binary	Amd64	CLR=False
+baseline	2	5	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	5	command	100	left	1	7.213700	668368	0.413900	0	0	0	0	1	19	1	1
+baseline	2	5	command	100	shift-right	1	7.040800	620136	0.386300	0	0	0	0	1	19	1	1
+baseline	2	5	command	100	insert	1	7.295400	732776	0.374400	100	1	1	1	1	19	2	1
+baseline	2	5	command	100	delete	1	7.521500	646176	0.352200	100	1	1	1	1	19	2	1
+baseline	2	5	command	100	backspace	1	6.944400	700464	0.349600	100	1	1	1	1	19	2	1
+baseline	2	5	command	100	paste-lines	1	0.279800	171792	2.101100	100	1	1	1	1	19	2	1
+baseline	2	5	command	100	undo	1	0.311300	135344	1.141000	100	1	1	1	1	19	2	1
+baseline	2	5	command	100	redo	1	0.217000	127168	1.133600	100	1	1	1	1	19	2	1
+baseline	2	5	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	5	binary	Amd64	CLR=False
+candidate	2	5	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	5	command	100	left	1	6.851600	665520	0.393500	0	0	0	0	1	19	1	1
+candidate	2	5	command	100	shift-right	1	6.794400	617736	0.399000	0	0	0	0	1	19	1	1
+candidate	2	5	command	100	insert	1	6.509200	730376	0.367000	100	1	1	1	1	19	2	1
+candidate	2	5	command	100	delete	1	6.805700	641376	0.317600	100	1	1	1	1	19	2	1
+candidate	2	5	command	100	backspace	1	6.687900	695352	0.353700	100	1	1	1	1	19	2	1
+candidate	2	5	command	100	paste-lines	1	0.278700	169392	1.977100	100	1	1	1	1	19	2	1
+candidate	2	5	command	100	undo	1	0.382300	135344	1.399800	100	1	1	1	1	19	2	1
+candidate	2	5	command	100	redo	1	0.218000	127168	1.024700	100	1	1	1	1	19	2	1
+candidate	2	5	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	5	binary	Amd64	CLR=False
+baseline	2	5	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	5	command	1000	left	1	9.487800	1603104	1.300200	0	0	0	0	1	19	1	1
+baseline	2	5	command	1000	shift-right	1	9.766300	1637376	1.625200	0	0	0	0	1	19	1	1
+baseline	2	5	command	1000	insert	1	9.854100	2605800	1.282000	1000	1	1	1	1	19	2	1
+baseline	2	5	command	1000	delete	1	9.910700	2451984	1.224000	1000	1	1	1	1	19	2	1
+baseline	2	5	command	1000	backspace	1	10.229000	2469352	1.255300	1000	1	1	1	1	19	2	1
+baseline	2	5	command	1000	paste-lines	1	1.240900	1275040	3.123000	1000	1	1	1	1	19	2	1
+baseline	2	5	command	1000	undo	1	1.171300	842064	2.549100	1000	1	1	1	1	19	2	1
+baseline	2	5	command	1000	redo	1	1.306700	946416	2.221900	1000	1	1	1	1	19	2	1
+baseline	2	5	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	5	binary	Amd64	CLR=False
+candidate	2	5	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	5	command	1000	left	1	9.054500	1582256	1.330400	0	0	0	0	1	19	1	1
+candidate	2	5	command	1000	shift-right	1	9.505300	1616976	1.313900	0	0	0	0	1	19	1	1
+candidate	2	5	command	1000	insert	1	10.402700	2585400	1.400300	1000	1	1	1	1	19	2	1
+candidate	2	5	command	1000	delete	1	10.145300	2410624	1.243800	1000	1	1	1	1	19	2	1
+candidate	2	5	command	1000	backspace	1	10.693600	2427992	1.385800	1000	1	1	1	1	19	2	1
+candidate	2	5	command	1000	paste-lines	1	1.233400	1254640	3.178200	1000	1	1	1	1	19	2	1
+candidate	2	5	command	1000	undo	1	1.493900	842064	2.767000	1000	1	1	1	1	19	2	1
+candidate	2	5	command	1000	redo	1	1.037600	946416	2.227300	1000	1	1	1	1	19	2	1
+candidate	2	5	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	5	binary	Amd64	CLR=False
+baseline	2	5	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	5	command	10000	left	1	36.420700	11377352	12.399700	0	0	0	0	1	19	1	1
+baseline	2	5	command	10000	shift-right	1	37.940800	11855336	12.682600	0	0	0	0	1	19	1	1
+baseline	2	5	command	10000	insert	1	46.966000	22555720	12.680400	10000	1	1	1	1	19	2	1
+baseline	2	5	command	10000	delete	1	48.175100	21833480	13.374500	10000	1	1	1	1	19	2	1
+baseline	2	5	command	10000	backspace	1	48.313000	21479928	12.587700	10000	1	1	1	1	19	2	1
+baseline	2	5	command	10000	paste-lines	1	13.652100	13587896	19.579300	10000	1	1	1	1	19	2	1
+baseline	2	5	command	10000	undo	1	12.042200	9237464	16.097000	10000	1	1	1	1	19	2	1
+baseline	2	5	command	10000	redo	1	10.005500	10187824	17.578100	10000	1	1	1	1	19	2	1
+baseline	2	5	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	5	binary	Amd64	CLR=False
+candidate	2	5	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	5	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	5	command	10000	left	1	36.314800	11176504	12.506800	0	0	0	0	1	19	1	1
+candidate	2	5	command	10000	shift-right	1	41.255500	11654936	12.511600	0	0	0	0	1	19	1	1
+candidate	2	5	command	10000	insert	1	46.860400	22355320	12.350900	10000	1	1	1	1	19	2	1
+candidate	2	5	command	10000	delete	1	47.874000	21432680	12.253000	10000	1	1	1	1	19	2	1
+candidate	2	5	command	10000	backspace	1	47.438700	21079128	12.292100	10000	1	1	1	1	19	2	1
+candidate	2	5	command	10000	paste-lines	1	11.273500	13387496	18.394600	10000	1	1	1	1	19	2	1
+candidate	2	5	command	10000	undo	1	11.793800	9237464	16.719200	10000	1	1	1	1	19	2	1
+candidate	2	5	command	10000	redo	1	10.154300	10187824	16.407800	10000	1	1	1	1	19	2	1
+candidate	2	5	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	6	binary	Amd64	CLR=False
+candidate	2	6	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	6	command	1	left	1	3.758500	28088	0.091300	0	0	0	0	0	0	0	1
+candidate	2	6	command	1	shift-right	1	4.846600	94616	0.123800	0	0	0	0	1	1	1	1
+candidate	2	6	command	1	insert	1	4.925100	108064	0.089500	1	1	1	1	1	1	0	2
+candidate	2	6	command	1	delete	1	4.980600	98376	0.087200	1	1	1	1	1	1	0	1
+candidate	2	6	command	1	backspace	1	5.120800	102616	0.121800	1	1	1	1	1	1	0	1
+candidate	2	6	command	1	paste-lines	1	0.074700	34104	0.486400	1	1	1	1	1	1	0	2
+candidate	2	6	command	1	undo	1	0.140900	59072	0.167600	1	1	1	1	1	1	0	1
+candidate	2	6	command	1	redo	1	0.136100	58600	0.188600	1	1	1	1	1	1	0	1
+candidate	2	6	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	6	binary	Amd64	CLR=False
+baseline	2	6	environment	.NET=11.0.0	K=1	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	6	command	1	left	1	3.635200	28088	0.093500	0	0	0	0	0	0	0	1
+baseline	2	6	command	1	shift-right	1	4.988900	94584	0.134300	0	0	0	0	1	1	1	1
+baseline	2	6	command	1	insert	1	4.836600	108064	0.089400	1	1	1	1	1	1	0	2
+baseline	2	6	command	1	delete	1	5.045200	98376	0.087100	1	1	1	1	1	1	0	1
+baseline	2	6	command	1	backspace	1	4.948000	102616	0.093900	1	1	1	1	1	1	0	1
+baseline	2	6	command	1	paste-lines	1	0.075900	34104	0.493100	1	1	1	1	1	1	0	2
+baseline	2	6	command	1	undo	1	0.143300	59072	0.187900	1	1	1	1	1	1	0	1
+baseline	2	6	command	1	redo	1	0.138200	58600	0.137200	1	1	1	1	1	1	0	1
+baseline	2	6	verified	K=1	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	6	binary	Amd64	CLR=False
+candidate	2	6	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	6	command	10	left	1	6.368900	278008	0.207600	0	0	0	0	1	8	1	1
+candidate	2	6	command	10	shift-right	1	6.481500	260552	0.201700	0	0	0	0	1	8	1	1
+candidate	2	6	command	10	insert	1	6.390500	293400	0.225100	10	1	1	1	1	8	2	1
+candidate	2	6	command	10	delete	1	6.017400	257984	0.181200	10	1	1	1	1	8	2	1
+candidate	2	6	command	10	backspace	1	6.230000	281840	0.198400	10	1	1	1	1	8	2	1
+candidate	2	6	command	10	paste-lines	1	0.163600	70368	1.367200	10	1	1	1	1	8	2	1
+candidate	2	6	command	10	undo	1	0.167400	69280	0.495300	10	1	1	1	1	8	2	1
+candidate	2	6	command	10	redo	1	0.146300	63944	0.477200	10	1	1	1	1	8	2	1
+candidate	2	6	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	6	binary	Amd64	CLR=False
+baseline	2	6	environment	.NET=11.0.0	K=10	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	6	command	10	left	1	6.680300	278048	0.205800	0	0	0	0	1	8	1	1
+baseline	2	6	command	10	shift-right	1	7.143700	261712	0.240600	0	0	0	0	1	8	1	1
+baseline	2	6	command	10	insert	1	5.583200	294000	0.207500	10	1	1	1	1	8	2	1
+baseline	2	6	command	10	delete	1	5.467200	259184	0.176100	10	1	1	1	1	8	2	1
+baseline	2	6	command	10	backspace	1	5.578700	283040	0.229300	10	1	1	1	1	8	2	1
+baseline	2	6	command	10	paste-lines	1	0.166600	70968	1.309400	10	1	1	1	1	8	2	1
+baseline	2	6	command	10	undo	1	0.187200	69280	0.534200	10	1	1	1	1	8	2	1
+baseline	2	6	command	10	redo	1	0.145700	63944	0.473100	10	1	1	1	1	8	2	1
+baseline	2	6	verified	K=10	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	6	binary	Amd64	CLR=False
+candidate	2	6	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	6	command	100	left	1	6.396400	666080	0.362100	0	0	0	0	1	19	1	1
+candidate	2	6	command	100	shift-right	1	6.298700	617424	0.379100	0	0	0	0	1	19	1	1
+candidate	2	6	command	100	insert	1	7.324800	730128	0.376400	100	1	1	1	1	19	2	1
+candidate	2	6	command	100	delete	1	6.214700	641688	0.355000	100	1	1	1	1	19	2	1
+candidate	2	6	command	100	backspace	1	6.417200	695912	0.356500	100	1	1	1	1	19	2	1
+candidate	2	6	command	100	paste-lines	1	0.276400	169392	1.955300	100	1	1	1	1	19	2	1
+candidate	2	6	command	100	undo	1	0.279300	135344	1.046300	100	1	1	1	1	19	2	1
+candidate	2	6	command	100	redo	1	0.210900	127168	1.089300	100	1	1	1	1	19	2	1
+candidate	2	6	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	6	binary	Amd64	CLR=False
+baseline	2	6	environment	.NET=11.0.0	K=100	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	6	command	100	left	1	7.005100	668368	0.374700	0	0	0	0	1	19	1	1
+baseline	2	6	command	100	shift-right	1	7.271400	620136	0.385700	0	0	0	0	1	19	1	1
+baseline	2	6	command	100	insert	1	6.658700	732776	0.384800	100	1	1	1	1	19	2	1
+baseline	2	6	command	100	delete	1	6.388700	646736	0.313300	100	1	1	1	1	19	2	1
+baseline	2	6	command	100	backspace	1	7.468900	700152	0.471900	100	1	1	1	1	19	2	1
+baseline	2	6	command	100	paste-lines	1	0.288900	171792	2.009000	100	1	1	1	1	19	2	1
+baseline	2	6	command	100	undo	1	0.299000	135344	1.084900	100	1	1	1	1	19	2	1
+baseline	2	6	command	100	redo	1	0.212600	127168	1.023100	100	1	1	1	1	19	2	1
+baseline	2	6	verified	K=100	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	6	binary	Amd64	CLR=False
+candidate	2	6	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	6	command	1000	left	1	9.334900	1582256	1.297900	0	0	0	0	1	19	1	1
+candidate	2	6	command	1000	shift-right	1	8.290100	1616976	1.295700	0	0	0	0	1	19	1	1
+candidate	2	6	command	1000	insert	1	9.444600	2585400	1.251400	1000	1	1	1	1	19	2	1
+candidate	2	6	command	1000	delete	1	9.645300	2411184	1.200200	1000	1	1	1	1	19	2	1
+candidate	2	6	command	1000	backspace	1	9.616800	2428552	1.227700	1000	1	1	1	1	19	2	1
+candidate	2	6	command	1000	paste-lines	1	1.157800	1254640	3.119200	1000	1	1	1	1	19	2	1
+candidate	2	6	command	1000	undo	1	1.142500	842064	2.214800	1000	1	1	1	1	19	2	1
+candidate	2	6	command	1000	redo	1	1.048700	946416	2.319000	1000	1	1	1	1	19	2	1
+candidate	2	6	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	6	binary	Amd64	CLR=False
+baseline	2	6	environment	.NET=11.0.0	K=1000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	6	command	1000	left	1	9.492500	1603104	2.127300	0	0	0	0	1	19	1	1
+baseline	2	6	command	1000	shift-right	1	8.819100	1637376	1.282200	0	0	0	0	1	19	1	1
+baseline	2	6	command	1000	insert	1	9.619300	2605240	1.252900	1000	1	1	1	1	19	2	1
+baseline	2	6	command	1000	delete	1	9.418100	2451984	1.203900	1000	1	1	1	1	19	2	1
+baseline	2	6	command	1000	backspace	1	9.626000	2469352	1.247300	1000	1	1	1	1	19	2	1
+baseline	2	6	command	1000	paste-lines	1	1.247300	1275040	3.119600	1000	1	1	1	1	19	2	1
+baseline	2	6	command	1000	undo	1	1.133500	842064	2.164500	1000	1	1	1	1	19	2	1
+baseline	2	6	command	1000	redo	1	0.985800	946416	2.819000	1000	1	1	1	1	19	2	1
+baseline	2	6	verified	K=1000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+candidate	2	6	binary	Amd64	CLR=False
+candidate	2	6	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+candidate	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+candidate	2	6	command	10000	left	1	35.778900	11176504	12.438800	0	0	0	0	1	19	1	1
+candidate	2	6	command	10000	shift-right	1	38.478700	11654936	13.400900	0	0	0	0	1	19	1	1
+candidate	2	6	command	10000	insert	1	46.460600	22355320	12.424000	10000	1	1	1	1	19	2	1
+candidate	2	6	command	10000	delete	1	47.239700	21432680	12.077200	10000	1	1	1	1	19	2	1
+candidate	2	6	command	10000	backspace	1	47.957600	21079128	13.212000	10000	1	1	1	1	19	2	1
+candidate	2	6	command	10000	paste-lines	1	11.159200	13387496	17.094000	10000	1	1	1	1	19	2	1
+candidate	2	6	command	10000	undo	1	11.785300	9237464	16.383200	10000	1	1	1	1	19	2	1
+candidate	2	6	command	10000	redo	1	9.960600	10187824	16.103500	10000	1	1	1	1	19	2	1
+candidate	2	6	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
+baseline	2	6	binary	Amd64	CLR=False
+baseline	2	6	environment	.NET=11.0.0	K=10000	viewport=640x400	wrap=True	input=synthetic UTF16	clock=10000000
+baseline	2	6	command	K	name	repetition	command_ms	managed_bytes	headless_update_render_ms	document_changed	text_changed	update_started	update_finished	visual_lines_changed	colorized_lines	selection_changed	caret_changed
+baseline	2	6	command	10000	left	1	36.547000	11377352	12.061200	0	0	0	0	1	19	1	1
+baseline	2	6	command	10000	shift-right	1	37.170900	11855336	11.887100	0	0	0	0	1	19	1	1
+baseline	2	6	command	10000	insert	1	45.558600	22555720	12.175700	10000	1	1	1	1	19	2	1
+baseline	2	6	command	10000	delete	1	49.161900	21833480	11.888800	10000	1	1	1	1	19	2	1
+baseline	2	6	command	10000	backspace	1	47.985000	21479928	11.924200	10000	1	1	1	1	19	2	1
+baseline	2	6	command	10000	paste-lines	1	12.512300	13587896	17.635200	10000	1	1	1	1	19	2	1
+baseline	2	6	command	10000	undo	1	11.511600	9237464	16.446300	10000	1	1	1	1	19	2	1
+baseline	2	6	command	10000	redo	1	10.205100	10187824	15.870300	10000	1	1	1	1	19	2	1
+baseline	2	6	verified	K=10000	commands=8	repetitions=1	read-only=True	text/primary/segments/undo/redo/event-groups=True
