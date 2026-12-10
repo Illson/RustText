@@ -12,7 +12,7 @@ namespace RustText.Demo.Editor;
 internal sealed class GroupedLineNumberMargin : LineNumberMargin
 {
     private IReadOnlyList<int>? _sourceLines;
-    private readonly Dictionary<long, TextLayout> _labels = [];
+    private readonly Dictionary<(long Number, bool IsPageLine), TextLayout> _labels = [];
     private Typeface _labelTypeface;
     private double _labelSize;
     private IBrush? _labelBrush;
@@ -37,7 +37,7 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
         }
     } = 1;
 
-    private long SourceNumber(int row) => _sourceLines is null ? (FirstLineNumber + row - 1 ?? 0) : _sourceLines[row - 1];
+    private long SourceNumber(int row) => _sourceLines is null ? (FirstLineNumber ?? 1) + row - 1 : _sourceLines[row - 1];
 
     internal static GroupedLineNumberMargin? ReplaceExisting(TextEditor editor)
     {
@@ -68,7 +68,7 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
     protected override Size MeasureOverride(Size availableSize)
     {
         var size = base.MeasureOverride(availableSize);
-        var lastNumber = _sourceLines is { Count: > 0 } ? _sourceLines[^1] : (FirstLineNumber + (Document?.LineCount ?? 1) - 1 ?? 0);
+        var lastNumber = _sourceLines is { Count: > 0 } ? _sourceLines[^1] : (FirstLineNumber ?? 1) + (Document?.LineCount ?? 1) - 1;
         UpdateLabelStyle();
         return new Size(Math.Max(size.Width, GetLabel(lastNumber).Width), size.Height);
     }
@@ -137,11 +137,13 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
 
     private TextLayout GetLabel(long number)
     {
-        if (_labels.TryGetValue(number, out var label)) return label;
+        var key = (number, IsPageLine: FirstLineNumber is null && _sourceLines is null);
+        if (_labels.TryGetValue(key, out var label)) return label;
         // Keep scrolling through a large document from retaining its entire line-number index.
         if (_labels.Count >= 256) ClearLabels();
-        label = new TextLayout(number == 0 ? "?" : LineNumbers.Format(number), _labelTypeface, _labelSize, _labelBrush);
-        _labels.Add(number, label);
+        var text = key.IsPageLine ? LineNumbers.FormatPageLine(number) : LineNumbers.Format(number);
+        label = new TextLayout(text, _labelTypeface, _labelSize, _labelBrush);
+        _labels.Add(key, label);
         return label;
     }
 

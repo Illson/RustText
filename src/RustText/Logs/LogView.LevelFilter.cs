@@ -172,6 +172,7 @@ internal sealed partial class LogView
             _filteredSourceLineNumbers = [];
             _filteredPage = null;
             _lineGutterText.Text = string.Empty;
+            RefreshLineCount();
             _filterStatus.Text = _levelFilter.SelectedLevels == 0 ? "Выберите уровень" : "Поиск по логу…";
         }
         if (_levelFilter.SelectedLevels == 0)
@@ -263,9 +264,7 @@ internal sealed partial class LogView
             _filteredPage = page;
             UpdateFilteredLineGutter(page);
             UpdateFilteredMinimap(page);
-            if (page.Rows.Count > 0 && page.Rows[0].SourceLine is null
-                && page.Rows[0].StartOffset <= _indexedTo)
-                _ = RefreshFilteredLineNumbersAsync(_reader, page, generation);
+            _ = RefreshFilteredLineNumbersAsync();
             _filterNext = page.Next;
             _filterStatus.Text = page.Rows.Count == 0 ? "Совпадений нет" : page.Rows[0].SourceLine is { } line
                 ? $"От строки {LineNumbers.Format(line)}" : $"От байта {LineNumbers.Format(page.Rows[0].StartOffset)}";
@@ -372,19 +371,24 @@ internal sealed partial class LogView
         RefreshLineCount();
     }
 
-    private async Task RefreshFilteredLineNumbersAsync(LogDataReader reader, FilterPage page, long generation)
+    private async Task RefreshFilteredLineNumbersAsync()
     {
-        if (page.Rows.Count == 0) return;
+        if (_levelFilterViewport?.IsVisible != true || _filteredPage is not { Rows.Count: > 0 } page
+            || page.Rows[0].StartOffset > _indexedTo || !page.Rows.Any(row => row.SourceLine is null)) return;
+
+        var reader = _reader;
+        var generation = _filterGeneration;
         try
         {
             var first = page.Rows[0];
-            var firstLine = await Task.Run(() => FindLineNumber(reader, first.StartOffset, _closing.Token), _closing.Token);
+            var firstLine = first.SourceLine
+                ?? await Task.Run(() => FindLineNumber(reader, first.StartOffset, _closing.Token), _closing.Token);
             if (firstLine is null || _closed || generation != _filterGeneration
                 || !ReferenceEquals(reader, _reader) || !ReferenceEquals(page, _filteredPage)
                 || _levelFilterViewport?.IsVisible != true) return;
             var rows = page.Rows.Select(row => row with
             {
-                SourceLine = firstLine + row.RelativeLine - first.RelativeLine
+                SourceLine = row.SourceLine ?? (firstLine + row.RelativeLine - first.RelativeLine)
             }).ToList();
             _filteredPage = page with { Rows = rows };
             UpdateFilteredLineGutter(_filteredPage);
