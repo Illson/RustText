@@ -2201,11 +2201,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 {
                     _ = RefreshCurrentPageNumbersAsync(reader, page, generation);
                 }
-                if (_levelFilterViewport?.IsVisible == true && _filteredPage is { Rows.Count: > 0 } filteredPage
-                    && filteredPage.Rows[0].SourceLine is null && filteredPage.Rows[0].StartOffset <= _indexedTo)
-                {
-                    _ = RefreshFilteredLineNumbersAsync(reader, filteredPage, _filterGeneration);
-                }
+                _ = RefreshFilteredLineNumbersAsync();
                 if (_indexedTo > start.Offset && _indexedTo < _file.Length && !_indexPaused)
                 {
                     StartIndexIfNeeded();
@@ -2299,14 +2295,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         _displayRowStarts = [.. rowStarts];
         _displaySourceLineNumbers = [.. lineNumbers];
 
-        var first = _displaySourceLineNumbers.FirstOrDefault(value => value.HasValue);
-        var last = _displaySourceLineNumbers.LastOrDefault(value => value.HasValue);
-        _lineNumberLabel.Text = first is { } firstLine && last is { } lastLine
-            ? $"Строки {LineNumbers.Format(firstLine)}–{LineNumbers.Format(lastLine)}"
-            : lineNumbers.Count == 0 ? "" : PageLineNumberHint;
         RefreshLineCount();
         if (_pageEdit is null) UpdateLineGutterText();
-        else _pageLineNumbers!.FirstLineNumber = first;
+        else _pageLineNumbers!.FirstLineNumber = lineNumbers.FirstOrDefault();
         TextPositionChanged?.Invoke();
     }
 
@@ -2341,17 +2332,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         _indexLabel.Text = KnownLineCount is null && _indexedLineCount > 0
             ? $"Посчитано · {LineNumbers.Format(_indexedLineCount)}"
             : "";
-        var last = _displaySourceLineNumbers.LastOrDefault(value => value.HasValue);
-        var max = Math.Max(KnownLineCount ?? 0, last ?? 0);
-        var isFiltered = _levelFilterViewport?.IsVisible == true;
-        if (isFiltered)
-            max = Math.Max(max, _filteredSourceLineNumbers.LastOrDefault(value => value.HasValue) ?? 0);
+        var sourceLineNumbers = _levelFilterViewport?.IsVisible == true ? _filteredSourceLineNumbers : _displaySourceLineNumbers;
+        var last = sourceLineNumbers.LastOrDefault();
+        var lastPageLine = Array.FindLastIndex(sourceLineNumbers, static value => value is null) + 1;
+        _lineNumberLabel.Text = lastPageLine > 0 ? PageLineNumberHint
+            : last is { } lastLine ? $"Строки {LineNumbers.Format(sourceLineNumbers[0]!.Value)}–{LineNumbers.Format(lastLine)}"
+            : string.Empty;
+
         var typeface = new Typeface(_lineGutterText.FontFamily);
         double Measure(string label) => new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             typeface, _lineGutterText.FontSize, _lineGutterText.Foreground).Width;
-        var width = Measure(LineNumbers.Format(max));
-        var sourceLineNumbers = isFiltered ? _filteredSourceLineNumbers : _displaySourceLineNumbers;
-        var lastPageLine = Array.FindLastIndex(sourceLineNumbers, static value => value is null) + 1;
+        var lastKnown = last ?? sourceLineNumbers.LastOrDefault(value => value.HasValue) ?? 0;
+        var width = Measure(LineNumbers.Format(Math.Max(KnownLineCount ?? 0, lastKnown)));
         if (lastPageLine > 0)
             width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)));
         _lineGutterScrollViewer.Width = Math.Max(32, Math.Ceiling(width) + 16);
