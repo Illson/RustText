@@ -700,7 +700,15 @@ internal sealed partial class LogDataReader
         if (_codeUnitBytes == 2)
         {
             var relativeOffset = Math.Max(0, offset - _bomLength);
-            return Math.Min(length, _bomLength + relativeOffset - relativeOffset % 2);
+            var aligned = Math.Min(length, _bomLength + relativeOffset - relativeOffset % 2);
+            if (aligned < _bomLength + 2 || aligned + 2 > length) return aligned;
+            Span<byte> pair = stackalloc byte[4];
+            if (ReadWindowInto(_file.SafeFileHandle, aligned - 2, pair, default) != pair.Length) return aligned;
+            var previous = Encoding == TextEncodingKind.Utf16LittleEndian
+                ? (char)(pair[0] | pair[1] << 8) : (char)(pair[1] | pair[0] << 8);
+            var current = Encoding == TextEncodingKind.Utf16LittleEndian
+                ? (char)(pair[2] | pair[3] << 8) : (char)(pair[3] | pair[2] << 8);
+            return char.IsSurrogatePair(previous, current) ? aligned + 2 : aligned;
         }
         if (offset <= _bomLength || offset >= length || Encoding == TextEncodingKind.Windows1251)
         {
