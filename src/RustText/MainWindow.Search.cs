@@ -364,11 +364,12 @@ public partial class MainWindow
         var incomplete = false;
         var results = new List<SearchResult>(100);
         var total = 0L;
-        EditorSearchResult? firstMatch = null;
+        var initialSelection = jumpToFirst && active?.SearchEditor is { } target
+            ? MultiCaretEditing.Primary(target.TextArea) : (CaretRange?)null;
         SearchSummary? selection = null;
         TextEditor? selectionEditor = null;
         long selectionRevision = 0;
-        var initialFocus = selectAll ? FocusManager?.GetFocusedElement() as InputElement : null;
+        var initialFocus = selectAll || jumpToFirst ? FocusManager?.GetFocusedElement() as InputElement : null;
         var focusMoved = false;
         void OnLostFocus(object? sender, RoutedEventArgs args) => focusMoved = true;
         if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
@@ -445,9 +446,23 @@ public partial class MainWindow
                 var caretLimit = selectAll ? MultiCaretEditing.MaxCarets : 0;
                 var minimap = filter is null ? tab.Minimap : null;
                 var lineCount = minimap is null ? 0 : document.LineCount;
-                var result = await Task.Run(
-                    () => editorSnapshot.Find(options, query, resultLimit, source.Token, caretLimit, lineCount, anchors),
-                    source.Token).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+                var first = captureFirst ? new TaskCompletionSource<SearchHit>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+                var scan = Task.Run(() => editorSnapshot.Find(options, query, resultLimit, source.Token,
+                    caretLimit, lineCount, anchors, first is null ? null : first.SetResult), source.Token);
+                // A miss completes only the scan. A hit can be selected while the same pass keeps counting.
+                Task ready = first is null ? scan : Task.WhenAny(first.Task, scan);
+                await ready.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+                if (first?.Task.IsCompletedSuccessfully == true && !source.IsCancellationRequested
+                    && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
+                    && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor)
+                    && tab.Revision == revision && ReferenceEquals(editor.Document.Version, editorSnapshot.Version)
+                    && (initialSelection is null || initialSelection == MultiCaretEditing.Primary(editor.TextArea)))
+                {
+                    var hit = await first.Task;
+                    _searchFocus = (tab, hit);
+                    SelectText(tab, hit.Offset, hit.Length, focusEditor: false, searchEditor: editor);
+                }
+                var result = await scan;
                 source.Token.ThrowIfCancellationRequested();
                 if (tab.Revision != revision || !ReferenceEquals(tab.SearchEditor?.Document.Version, editorSnapshot.Version))
                 {
@@ -469,8 +484,6 @@ public partial class MainWindow
                         results.Add(new EditorSearchResult(tab, hit with { Line = line }, revision, document));
                     }
                 }
-                if (captureFirst && result.Hits.Count > 0)
-                    firstMatch = new EditorSearchResult(tab, result.Hits[0], revision, document);
                 if (selectAll)
                 {
                     selection = result;
@@ -495,17 +508,7 @@ public partial class MainWindow
             _searchStatus.Text = incomplete ? $"Найдено {total:N0} · результаты неполные" : $"Найдено {total:N0}";
             if (!preserveResults && total > results.Count)
                 ToolTip.SetTip(_searchStatus, $"В списке первые {results.Count:N0} совпадений");
-            if (!selectAll)
-            {
-                if (_searchInput.IsFocused && firstMatch is { } first && ReferenceEquals(first.Tab, ActiveTab)
-                    && first.Tab.Revision == first.Revision && first.Tab.SearchEditor is { } editor
-                    && ReferenceEquals(editor.Document, first.Document))
-                {
-                    _searchFocus = (first.Tab, first.Hit);
-                    SelectText(first.Tab, first.Hit.Offset, first.Hit.Length, focusEditor: false, searchEditor: editor);
-                }
-                return;
-            }
+            if (!selectAll) return;
             if (!ReferenceEquals(ActiveTab, active) || active?.MultiCaret is not { } multiCaret || active.Revision != selectionRevision
                 || !ReferenceEquals(active.Editor, selectionEditor) || selectionEditor is not { IsReadOnly: false }
                 || selection is null) return;

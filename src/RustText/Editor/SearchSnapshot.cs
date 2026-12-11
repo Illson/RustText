@@ -18,14 +18,14 @@ internal sealed record SearchSnapshot(ITextSource Source)
         && options.Pattern.Length <= 2 * BlockSize;
 
     public SearchSummary Find(SearchOptions options, Regex query, int resultLimit, CancellationToken token,
-        int caretLimit, int lineCount, List<int>? anchors)
+        int caretLimit, int lineCount, List<int>? anchors, Action<SearchHit>? onFirst = null)
     {
         token.ThrowIfCancellationRequested();
         var matcher = new TextMatcher(options, query);
         return UseBlocks(options)
             ? TextOperations.Find(Blocks(options.Pattern.Length, 0, Source.TextLength), Source.TextLength, matcher, resultLimit,
-                token, caretLimit, lineCount, anchors)
-            : TextOperations.Find(Text.Value, matcher, resultLimit, token, caretLimit, lineCount, anchors);
+                token, caretLimit, lineCount, anchors, onFirst)
+            : TextOperations.Find(Text.Value, matcher, resultLimit, token, caretLimit, lineCount, anchors, onFirst);
     }
 
     // The overlap supplies context for a preview and any match starting before End.

@@ -12,7 +12,7 @@ public sealed record FileStamp(long Length, DateTime LastWriteUtc, string Sha256
 {
     public static async Task<FileStamp> CaptureAsync(string path, CancellationToken cancellationToken = default)
     {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using var stream = DocumentFiles.OpenForRead(path);
         return await CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
     }
 
@@ -71,21 +71,28 @@ public static class DocumentFiles
     internal static async Task<LoadedDocument?> ReadSnapshotAsync(string path, TextEncodingKind? encoding,
         FileStamp? decodedStamp, CancellationToken cancellationToken)
     {
-        var snapshot = await ReadVerifiedBytesAsync(path, cancellationToken, decodedStamp).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        await using var stream = OpenForRead(Path.GetFullPath(path));
+        var snapshot = await ReadVerifiedBytesAsync(stream, DocumentLength(stream), cancellationToken, decodedStamp).ConfigureAwait(false);
         return snapshot is { } verified
             ? DecodeLoadedDocument(verified.Bytes, verified.Stamp, encoding, cancellationToken)
             : null;
     }
 
-    internal static async Task<(byte[] Bytes, FileStamp Stamp)?> ReadVerifiedBytesAsync(
-        string path, CancellationToken cancellationToken, FileStamp? decodedStamp = null)
+    internal static FileStream OpenForRead(string path) => new(path, FileMode.Open, FileAccess.Read,
+        FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    internal static int DocumentLength(FileStream stream)
     {
-        const string changedDuringRead = "Файл изменился во время чтения.";
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var fullPath = Path.GetFullPath(path);
-        await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var length = stream.Length;
         if (length > MaximumDocumentBytes) throw new IOException("Файл больше лимита редактора (50 МиБ).");
+        return checked((int)length);
+    }
+
+    internal static async Task<(byte[] Bytes, FileStamp Stamp)?> ReadVerifiedBytesAsync(
+        FileStream stream, int length, CancellationToken cancellationToken, FileStamp? decodedStamp = null)
+    {
+        const string changedDuringRead = "Файл изменился во время чтения.";
         var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
         if (decodedStamp is not null && decodedStamp.Length == length && decodedStamp.LastWriteUtc == modified)
         {
@@ -102,7 +109,7 @@ public static class DocumentFiles
             stream.Position = 0;
         }
 
-        var bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
+        var bytes = GC.AllocateUninitializedArray<byte>(length);
         await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var stamp = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));

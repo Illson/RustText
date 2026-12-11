@@ -20,6 +20,82 @@ namespace RustText.Tests;
 public sealed class DocumentMinimapReplayTests
 {
     [Fact]
+    public Task LocalTypingReusesUnchangedRowsAndMatchesFullPreview() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("row \tline\n", 1200)), WordWrap = true };
+        using var minimap = new DocumentMinimap(editor);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 600, Height = 400 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            await HeadlessTests.WaitForAsync(() => view.IsMeasureValid && view.VisualLinesValid);
+            using var bitmap = new RenderTargetBitmap(new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height));
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var preview = typeof(DocumentMinimap).GetField("_preview", flags)!;
+            var dirty = typeof(DocumentMinimap).GetField("_previewDirty", flags)!;
+            var original = Capture();
+            // A full repaint would overwrite a sentinel far below the edited first row.
+            const int sentinel = unchecked((int)0xffff00ff);
+            using (var pixels = Pixels()) Marshal.WriteInt32(pixels.Address + 100 * pixels.RowBytes, sentinel);
+            var doc = editor.Document;
+            doc.Insert(0, "!");
+            var partial = Capture();
+            using (var pixels = Pixels())
+            {
+                Assert.Equal(sentinel, Marshal.ReadInt32(pixels.Address + 100 * pixels.RowBytes));
+                original.AsSpan(100 * pixels.RowBytes, 4).CopyTo(partial.AsSpan(100 * pixels.RowBytes));
+            }
+            Assert.NotEqual(original, partial);
+            AssertFresh(partial);
+            doc.Replace(0, 1, " ");
+            AssertFresh(Capture());
+            doc.Remove(0, 1);
+            Assert.Equal(original, Capture());
+            doc.Insert(2, new string('w', 240));
+            AssertFresh(Capture());
+            doc.Insert(3, "\n\n");
+            AssertFresh(Capture());
+            using (doc.RunUpdate())
+            {
+                doc.Replace(0, 2, "\t");
+                doc.Insert(doc.TextLength, "last");
+            }
+            AssertFresh(Capture());
+            doc.UndoStack.Undo();
+            AssertFresh(Capture());
+            editor.Document = new TextDocument(editor.Text.Replace("row", "  !"));
+            AssertFresh(Capture());
+
+            ILockedFramebuffer Pixels() => Assert.IsType<WriteableBitmap>(preview.GetValue(minimap)).Lock();
+
+            byte[] Capture()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                bitmap.Render(minimap);
+                using var pixels = Pixels();
+                var result = new byte[pixels.RowBytes * pixels.Size.Height];
+                Marshal.Copy(pixels.Address, result, 0, result.Length);
+                return result;
+            }
+
+            void AssertFresh(byte[] actual)
+            {
+                dirty.SetValue(minimap, true);
+                Assert.Equal(Capture(), actual);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task TallPreviewBoundsItsSamplesAndReleasesThemWhileDetached() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("row\n", 3000)) + "last" };

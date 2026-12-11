@@ -40,7 +40,7 @@ internal sealed class StartupDocument : IDisposable
                 || info.Length is < OpenedFileText.StreamingThresholdBytes or > DocumentFiles.MaximumDocumentBytes
                 || LogLevels.HasLogRecords(_path, null, token)) return null;
 
-            var file = await OpenedFileText.ReadAsync(_path, null, token);
+            var file = await OpenedFileText.ReadForPreparationAsync(_path, null, token);
             return (file, await file.BuildDocumentAsync(owner, token));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
@@ -54,11 +54,7 @@ internal sealed class StartupDocument : IDisposable
         using var registration = token.Register(_stop.Cancel);
         token.ThrowIfCancellationRequested();
         if (await pending.WaitAsync(token) is not { } ready) return null;
-        // A replace during startup can preserve both the size and the timestamp.
-        var info = new FileInfo(path);
-        if (info.Length != ready.File.Stamp.Length || info.LastWriteTimeUtc != ready.File.Stamp.LastWriteUtc)
-            return null;
-        return await DocumentFiles.GetStampAsync(path, token) == ready.File.Stamp ? ready : null;
+        return await Task.Run(() => ready.File.MatchesFileAsync(path, token), token) ? ready : null;
     }
 
     public void Dispose()

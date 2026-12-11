@@ -32,7 +32,8 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private SearchMarkerReplay? _searchMarkerReplay;
     private WriteableBitmap? _preview;
     private (int Offset, int Length)[] _previewSamples = [];
-    private (double Height, double Width, double LineHeight) _previewLayout;
+    private ITextSourceVersion? _previewVersion;
+    private (double Height, double Width, double LineHeight, int TabWidth) _previewLayout;
     private bool _previewDirty = true;
     private bool _verifyPreviewSamples;
     private bool _dragging;
@@ -89,6 +90,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         _preview?.Dispose();
         _preview = null;
         _previewSamples = [];
+        _previewVersion = null;
         _previewDirty = true;
     }
 
@@ -120,14 +122,15 @@ internal sealed class DocumentMinimap : Control, IDisposable
             _previewDirty = true;
         }
 
-        var layout = layoutHeight > 0 ? (layoutHeight, view.Bounds.Width, view.DefaultLineHeight) : default;
+        var layout = (layoutHeight, view.Bounds.Width, view.DefaultLineHeight, _editor.Options.IndentationSize);
         var repaint = _previewDirty || _previewLayout != layout;
         if (repaint || _verifyPreviewSamples)
         {
-            var samplesChanged = UpdatePreviewSamples(document, rows, lineCount, layoutHeight);
-            if (repaint || samplesChanged)
-                PaintPreview(_preview, document);
+            var (first, end) = UpdatePreviewSamples(document, rows, lineCount, layoutHeight);
+            if (repaint) PaintPreview(_preview, document, 0, rows);
+            else if (first < end) PaintPreview(_preview, document, first, end);
             _previewLayout = layout;
+            _previewVersion = document.Version;
             _previewDirty = false;
             _verifyPreviewSamples = false;
         }
@@ -333,10 +336,11 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private static double GetPreviewHeight(int lineCount, double height) =>
         Math.Clamp(height - Padding * 2, 0, lineCount * (double)RowPitch);
 
-    private bool UpdatePreviewSamples(TextDocument document, int rows, int lineCount, double layoutHeight)
+    private (int First, int End) UpdatePreviewSamples(TextDocument document, int rows, int lineCount, double layoutHeight)
     {
-        var changed = _previewSamples.Length != rows;
-        if (changed) _previewSamples = new (int, int)[rows];
+        if (_previewSamples.Length != rows) _previewSamples = new (int, int)[rows];
+        var first = rows;
+        var end = 0;
         var view = _editor.TextArea.TextView;
         var lineHeight = view.DefaultLineHeight;
         var sampleHeight = layoutHeight / lineCount;
@@ -364,21 +368,23 @@ internal sealed class DocumentMinimap : Control, IDisposable
             if (_previewSamples[row] != sample)
             {
                 _previewSamples[row] = sample;
-                changed = true;
+                first = Math.Min(row, first);
+                end = row + 1;
             }
         }
-        return changed;
+        return (first, end);
     }
 
-    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document)
+    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document, int first, int end)
     {
         using var pixels = preview.Lock();
-        new Span<byte>((void*)pixels.Address, pixels.RowBytes * pixels.Size.Height).Clear();
+        var stride = pixels.RowBytes * RowPitch;
+        new Span<byte>((void*)(pixels.Address + first * stride), (end - first) * stride).Clear();
         var color = FocusTheme.DocumentMinimapInk.Color;
         var letter = PremultipliedPixel(color, 65);
         var punctuation = PremultipliedPixel(color, 40);
         var tabWidth = Math.Max(1, _editor.Options.IndentationSize);
-        for (var row = 0; row < _previewSamples.Length; row++)
+        for (var row = first; row < end; row++)
         {
             var (offset, length) = _previewSamples[row];
             var scanline = (uint*)(pixels.Address + row * RowPitch * pixels.RowBytes);
@@ -480,6 +486,28 @@ internal sealed class DocumentMinimap : Control, IDisposable
         _searchOffsets = [];
         ClearSearchPositions();
         _currentMatchOffset = null;
+        var previous = _previewVersion;
+        _previewVersion = null;
+        if (!_previewDirty && previous is not null && _editor.Document?.Version is { } current
+            && previous.BelongsToSameDocumentAs(current))
+        {
+            using var changes = previous.GetChangesTo(current).GetEnumerator();
+            if (changes.MoveNext() && changes.Current is { } edit && !changes.MoveNext())
+            {
+                // Shift unchanged samples into the new revision. Layout still decides which rows are visible.
+                foreach (ref var sample in _previewSamples.AsSpan())
+                {
+                    if (sample.Offset + sample.Length <= edit.Offset) continue;
+                    if (sample.Offset >= edit.Offset + edit.RemovalLength)
+                        sample.Offset += edit.InsertionLength - edit.RemovalLength;
+                    else
+                        sample.Offset = -1;
+                }
+                _verifyPreviewSamples = true;
+                InvalidateVisual();
+                return;
+            }
+        }
         InvalidatePreview();
     }
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)

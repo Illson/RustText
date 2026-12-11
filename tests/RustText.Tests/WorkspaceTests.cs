@@ -1534,6 +1534,80 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task FirstHitPrecedesTheResultsListAndDoesNotStealFocus() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "first-hit.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("a needle here\n", 4096)));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            var results = (ListBox)Field(window, "_searchResults");
+            var status = (TextBlock)Field(window, "_searchStatus");
+            input.Text = "needle";
+            var selections = 0;
+            editor.TextArea.SelectionChanged += OnSelection;
+            await CallAsync(window, "FindAsync");
+            editor.TextArea.SelectionChanged -= OnSelection;
+            Assert.Equal(1, selections);
+            Assert.True(input.IsFocused);
+            Assert.Equal(100, results.ItemCount);
+            Assert.Equal($"Найдено {4096:N0}", status.Text);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+
+            void OnSelection(object? sender, EventArgs args)
+            {
+                if (editor.SelectedText != "needle") return;
+                selections++;
+                Assert.Equal(2, editor.SelectionStart);
+                Assert.Equal(0, results.ItemCount);
+                Assert.Equal("Поиск…", status.Text);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData("selection")]
+    [InlineData("query")]
+    [InlineData("revision")]
+    [InlineData("focus")]
+    [InlineData("escape")]
+    public Task FirstHitDropsStaleJumps(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "stale-hit.txt");
+        await File.WriteAllTextAsync(path, "old marker\nnew marker");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "marker";
+            var pending = CallAsync(window, "FindAsync");
+            switch (action)
+            {
+                case "selection": editor.Select(0, 3); break;
+                case "query": input.Text = "new"; break;
+                case "revision": editor.Document.Insert(0, "!"); break;
+                case "focus":
+                    Assert.True(editor.TextArea.Focus());
+                    Assert.False(input.IsFocused);
+                    Assert.True(input.Focus());
+                    break;
+                case "escape": Invoke(window, "CloseSearchPanel"); break;
+            }
+            await pending;
+            Assert.Equal(action == "selection" ? "old" : "", editor.SelectedText);
+            if (action is "query" or "revision" or "escape")
+                Assert.Empty(((ListBox)Field(window, "_searchResults")).Items);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task PendingBackwardSearchDoesNotOverrideManualSelection() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "late-result.txt");

@@ -153,6 +153,24 @@ public sealed class TextOperationTests
     }
 
     [Fact]
+    public void FirstSearchHitIsDeliveredBeforeReadingTheNextBlock()
+    {
+        var delivered = new List<SearchHit>();
+        var matcher = new TextMatcher(new("hit", false, false, false));
+        var result = TextOperations.Find(Blocks(), 12, matcher, 100, default, 0, 3, null, delivered.Add);
+        Assert.Equal(3, result.Count);
+        Assert.Equal(result.Hits[0], Assert.Single(delivered));
+        Assert.Equal([0, 4, 8], result.MinimapOffsets);
+
+        IEnumerable<SearchBlock> Blocks()
+        {
+            yield return new("hit\n".AsMemory(), 0, 0, 4);
+            Assert.Equal(new SearchHit(0, 3, 1, "hit"), Assert.Single(delivered));
+            yield return new("hit\nhit\n".AsMemory(), 4, 4, 12);
+        }
+    }
+
+    [Fact]
     public void LiteralSnapshotSearchKeepsPreviewsCountsMarkersCaretsAndNonOverlappingBackwardsJumps()
     {
         const int block = SearchSnapshot.BlockSize;

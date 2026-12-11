@@ -55,12 +55,12 @@ internal static class TextOperations
     }
 
     public static SearchSummary Find(string text, TextMatcher matcher, int resultLimit, CancellationToken cancellationToken,
-        int caretLimit = 0, int minimapLineCount = 0, List<int>? anchors = null) =>
+        int caretLimit = 0, int minimapLineCount = 0, List<int>? anchors = null, Action<SearchHit>? onFirst = null) =>
         Find([new(text.AsMemory(), 0, 0, text.Length)], text.Length, matcher, resultLimit, cancellationToken,
-            caretLimit, minimapLineCount, anchors);
+            caretLimit, minimapLineCount, anchors, onFirst);
 
     internal static SearchSummary Find(IEnumerable<SearchBlock> blocks, int textLength, TextMatcher matcher, int resultLimit,
-        CancellationToken cancellationToken, int caretLimit, int minimapLineCount, List<int>? anchors)
+        CancellationToken cancellationToken, int caretLimit, int minimapLineCount, List<int>? anchors, Action<SearchHit>? onFirst)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
@@ -150,6 +150,7 @@ internal static class TextOperations
                 var newline = preview.IndexOf('\n');
                 if (newline >= 0) preview = preview[..newline];
                 hits.Add(new SearchHit(match.Index, match.Length, line, preview.ToString()));
+                if (hits.Count == 1) onFirst?.Invoke(hits[0]);
             }
             if (block.End < textLength && (hits.Count < resultLimit || minimapLineCount > 0))
                 AdvanceLines(block, block.End);
