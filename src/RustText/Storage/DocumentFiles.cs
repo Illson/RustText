@@ -262,7 +262,7 @@ public static class DocumentFiles
 
         using var publishLock = AcquireSaveLock(target);
         await using var guard = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-            1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var current = await FileStamp.CaptureAsync(guard, token).ConfigureAwait(false);
         if (current != expectedStamp)
             throw new IOException("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения.");

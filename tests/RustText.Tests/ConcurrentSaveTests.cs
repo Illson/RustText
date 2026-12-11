@@ -80,6 +80,26 @@ public sealed class ConcurrentSaveTests
     }
 
     [Fact]
+    public async Task SaveDetectsChangedLastBytePastFullBlocksWithSameLengthAndTimestamp()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "changed.txt");
+        var prefix = new string('a', 128 * 1024);
+        await File.WriteAllTextAsync(path, prefix + "1");
+        var expected = await DocumentFiles.GetStampAsync(path);
+        await File.WriteAllTextAsync(path, prefix + "2");
+        File.SetLastWriteTimeUtc(path, expected.LastWriteUtc);
+        Assert.Equal(expected.LastWriteUtc, File.GetLastWriteTimeUtc(path));
+        Assert.Equal(expected.Length, new FileInfo(path).Length);
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            DocumentFiles.SaveAsync(path, "mine", TextEncodingKind.Utf8, LineEndingKind.Lf, expected));
+
+        Assert.Equal(prefix + "2", await File.ReadAllTextAsync(path));
+        Assert.Equal([path], Directory.GetFiles(directory.Path));
+    }
+
+    [Fact]
     public async Task ConcurrentSavesWithSameStamp_OnlyOneCommitsAndReturnsItsPayloadStamp()
     {
         using var directory = new TempDirectory();
