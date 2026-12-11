@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Editing;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 
@@ -34,8 +35,6 @@ public partial class MainWindow
     private LogView? _workspaceSearchLog;
     private CancellationTokenSource? _workspaceResultNavigation;
     private CancellationTokenSource? _editorNavigation;
-    private sealed record SearchSnapshot(ITextSourceVersion Version, Lazy<string> Text,
-        SearchOptions? Query = null, List<int>? Anchors = null);
     private SearchSnapshot? _searchSnapshot;
     private WeakReference<SearchSnapshot>? _lastNavigation;
     private Regex? _highlightPattern;
@@ -45,10 +44,7 @@ public partial class MainWindow
         var cached = _searchSnapshot;
         if (cached is null) _lastNavigation?.TryGetTarget(out cached);
         if (cached is null || !ReferenceEquals(cached.Version, document.Version))
-        {
-            var snapshot = document.CreateSnapshot();
-            cached = new(document.Version, new Lazy<string>(() => snapshot.Text));
-        }
+            cached = new(document.CreateSnapshot());
         if (active && PanelHost.IsVisible) _searchSnapshot = cached;
         else if (active) _lastNavigation = new(cached);
         return cached;
@@ -572,7 +568,6 @@ public partial class MainWindow
             offset = selection.Length > 0 ? selection.End : AfterEmptyMatch(selection.Start, editor.Document.TextLength);
         }
         var snapshot = GetSearchSnapshot(editor.Document);
-        var anchors = snapshot.Query == options ? snapshot.Anchors : null;
         var revision = tab.Revision;
         _editorNavigation?.Cancel();
         using var navigation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -580,8 +575,7 @@ public partial class MainWindow
         TextMatch? result;
         try
         {
-            result = await Task.Run(() => TextOperations.FindNext(snapshot.Text.Value, new TextMatcher(options, query), offset,
-                backward, anchors, navigation.Token), navigation.Token);
+            result = await Task.Run(() => snapshot.FindNext(options, query, offset, backward, navigation.Token), navigation.Token);
         }
         catch (OperationCanceledException) when (navigation.IsCancellationRequested) { return; }
         catch (RegexMatchTimeoutException) when (navigation.IsCancellationRequested) { return; }
@@ -620,17 +614,28 @@ public partial class MainWindow
         {
             MultiCaretEditing.CollapseToPrimary(editor.TextArea);
             var offset = editor.SelectionStart;
-            var selection = editor.SelectedText;
-            var match = query.Match(editor.Text, offset);
-            int? nextOffset = null;
-            if (match.Success && match.Index == offset && match.Length == selection.Length)
+            var rectangle = editor.TextArea.Selection is RectangleSelection;
+            var length = rectangle ? editor.SelectedText.Length : editor.SelectionLength;
+            string? inserted = null;
+            if (!rectangle && !options.IsRegex && !options.WholeWord)
             {
-                var inserted = options.IsRegex ? match.Result(replacement) : replacement;
-                editor.Document.Replace(offset, selection.Length, inserted);
+                if (length == options.Pattern.Length && query.IsMatch(editor.Document.GetTextAsMemory(offset, length).Span))
+                    inserted = replacement;
+            }
+            else
+            {
+                var match = query.Match(editor.Text, offset);
+                if (match.Success && match.Index == offset && match.Length == length)
+                    inserted = options.IsRegex ? match.Result(replacement) : replacement;
+            }
+            int? nextOffset = null;
+            if (inserted is not null)
+            {
+                editor.Document.Replace(offset, length, inserted);
                 var end = offset + inserted.Length;
                 editor.Select(end, 0);
                 editor.CaretOffset = end;
-                nextOffset = match.Length == 0 ? AfterEmptyMatch(end, editor.Document.TextLength) : end;
+                nextOffset = length == 0 ? AfterEmptyMatch(end, editor.Document.TextLength) : end;
             }
 
             await NavigateSearchFromAsync(false, nextOffset);

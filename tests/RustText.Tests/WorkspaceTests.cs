@@ -1404,6 +1404,31 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task SingleLiteralReplaceUsesSelectionAndFindsNextOnNewSnapshot() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replace-large.txt");
+        var middle = string.Concat(Enumerable.Repeat("padding\n", 4096));
+        await File.WriteAllTextAsync(path, "K" + middle + "k");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = "K";
+            ((TextBox)Field(window, "_replacement")).Text = "$&";
+            editor.Select(0, 1);
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal("$&", editor.Document.GetText(0, 2));
+            Assert.Equal("k", editor.SelectedText);
+            Assert.Equal(middle.Length + 2, editor.SelectionStart);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+            editor.Undo();
+            Assert.Equal("K" + middle + "k", editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task ZeroLengthReplaceAtEndWrapsToFirstOccurrence() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "anchors.txt");

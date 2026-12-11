@@ -151,8 +151,7 @@ internal static class TextOperations
             return next.MoveNext() ? next.Current : null;
         }
 
-        // A unique first character rules out overlapping matches.
-        if (matcher.Literal is { } literal && !literal.AsSpan(1).Contains(literal[0]))
+        if (matcher.Literal is { } literal && matcher.CanReverseLiteral)
         {
             var start = Math.Clamp(offset, 0, text.Length);
             var end = (int)Math.Min(text.Length, (long)start + literal.Length - 1);

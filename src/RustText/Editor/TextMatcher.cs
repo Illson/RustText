@@ -22,6 +22,8 @@ internal readonly struct TextMatcher
     }
 
     public string? Literal { get; }
+    // A unique first character rules out overlapping matches when scanning backwards.
+    public bool CanReverseLiteral => Literal is { } literal && !literal.AsSpan(1).Contains(literal[0]);
     public bool IsRegex { get; }
     public Regex? Expression { get; }
     private readonly string? _ignoreCaseLiteral;
