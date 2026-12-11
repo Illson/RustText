@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
@@ -627,9 +628,89 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     {
         _editor = editor;
         editor.TextArea.SelectionChanged += (_, _) => UpdateCurrentSelection();
+        editor.TextChanged += (_, _) => ResetRanges();
     }
 
-    public Regex? Pattern { get; set; }
+    internal IReadOnlyList<TextMatch> Ranges { get; private set; } = [];
+    private bool _complete;
+    private bool _pending;
+    private (int Offset, int Length)[]? _spans;
+    public Regex? Pattern
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            ResetRanges();
+        }
+    }
+
+    private void ResetRanges()
+    {
+        Ranges = [];
+        _complete = false;
+        _spans = null;
+    }
+
+    internal void SetResults(Regex pattern, SearchSummary result)
+    {
+        Pattern = pattern;
+        // Do not retry a timed-out expression on every paint.
+        if (result.RegexRanges is not null || result.TimedOut || result.Count == result.Hits.Count)
+        {
+            Ranges = result.RegexRanges ?? result.Hits.Where(h => h.Length > 0).Select(h => new TextMatch(h.Offset, h.Length)).ToArray();
+            _complete = true;
+        }
+    }
+
+    private void RequestVisibleMatches(TextView view, TextDocument document, Regex regex)
+    {
+        if (_complete || _pending) return;
+        var spans = VisibleDocumentLines(view, document).Where(line => line.Length <= 16 * 1024)
+            .Select(line => (line.Offset, line.Length)).ToArray();
+        if (_spans is not null && spans.AsSpan().SequenceEqual(_spans)) return;
+        Ranges = [];
+        _spans = null;
+        if (spans.Length == 0) return;
+        _pending = true;
+        var version = document.Version;
+        var snapshot = document.CreateSnapshot();
+        var dispatcher = Dispatcher.UIThread;
+        _ = Task.Run(() =>
+        {
+            var matches = new List<TextMatch>();
+            var timedOut = false;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                foreach (var (offset, length) in spans)
+                {
+                    foreach (var match in regex.EnumerateMatches(snapshot.GetText(offset, length)))
+                    {
+                        if (match.Length == 0) continue;
+                        matches.Add(new(offset + match.Index, match.Length));
+                        if (matches.Count == TextOperations.MaximumHighlights) break;
+                    }
+                    if (matches.Count == TextOperations.MaximumHighlights
+                        || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
+                }
+            }
+            catch (RegexMatchTimeoutException) { timedOut = true; }
+            dispatcher.Post(() =>
+            {
+                _pending = false;
+                if (!_complete && ReferenceEquals(Pattern, regex) && ReferenceEquals(_editor.Document?.Version, version))
+                {
+                    _spans = spans;
+                    Ranges = matches;
+                    _complete = timedOut;
+                }
+                EditorSelection.InvalidateHighlights(view);
+            });
+        });
+    }
+
     public bool OnlyCurrent { get; set; }
     public (int Offset, int Length)? Current
     {
@@ -656,40 +737,18 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         }
 
         var all = new BackgroundGeometryBuilder();
-        if (Pattern is { } regex && !OnlyCurrent)
+        if (Pattern is { } regex && !OnlyCurrent && view.VisualLines.Count > 0)
         {
-            try
+            RequestVisibleMatches(view, document, regex);
+            var first = view.VisualLines[0].FirstDocumentLine.Offset;
+            var end = view.VisualLines[^1].LastDocumentLine.EndOffset;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            foreach (var match in Ranges)
             {
-                var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                var count = 0;
-                foreach (var line in VisibleDocumentLines(view, document))
-                {
-                    if (line.Length > 16 * 1024)
-                    {
-                        continue;
-                    }
-
-                    foreach (Match match in regex.Matches(document.GetText(line.Offset, line.Length)))
-                    {
-                        if (match.Length > 0)
-                        {
-                            all.AddSegment(view, new TextSegment { StartOffset = line.Offset + match.Index, Length = match.Length });
-                        }
-
-                        if (++count >= 5000 || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25)
-                        {
-                            break;
-                        }
-                    }
-
-                    if (count >= 5000 || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25)
-                    {
-                        break;
-                    }
-                }
-            }
-            catch (RegexMatchTimeoutException)
-            {
+                if (match.Index + match.Length <= first) continue;
+                if (match.Index > end) break;
+                all.AddSegment(view, new TextSegment { StartOffset = match.Index, Length = match.Length });
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
             }
         }
 

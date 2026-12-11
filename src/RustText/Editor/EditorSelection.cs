@@ -32,6 +32,13 @@ internal sealed class EditorSelection : Control
             view.InsertLayer(new EditorSelection(area), KnownLayer.Selection, LayerInsertionPosition.Replace);
     }
 
+    internal static void InvalidateHighlights(TextView view)
+    {
+        // TextView.InvalidateLayer in AvaloniaEdit 12 invalidates measure, including the visual lines.
+        foreach (var layer in view.Layers)
+            if (layer is EditorSelection selection) selection.InvalidateVisual();
+    }
+
     public override void Render(DrawingContext drawingContext)
     {
         if (!_view.VisualLinesValid) return;

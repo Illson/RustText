@@ -15,6 +15,30 @@ namespace RustText.Tests;
 public sealed class WrappedSelectionTests
 {
     [Fact]
+    public Task HighlightLayerChangesDoNotRemeasureWrappedText() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor { Text = new string('x', 10000), WordWrap = true };
+        var window = new Window { Content = editor, Width = 260, Height = 180 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            EditorSelection.Attach(editor.TextArea);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var wrapped = view.VisualLines[0];
+            Assert.True(wrapped.TextLines.Count > 128);
+            var marker = new JsonErrorMarker(view);
+            marker.SetOffset(30);
+            Assert.True(view.IsMeasureValid);
+            window.UpdateLayout();
+            Assert.Same(wrapped, view.VisualLines[0]);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task LongWrappedSelectionMatchesVisibleStockRectangles() => HeadlessTests.RunAsync(_ =>
     {
         var editor = new TextEditor

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
+using RustText.Demo.Editor;
 using RustText.Demo.Platform;
 
 namespace RustText.Demo;
@@ -75,6 +76,7 @@ internal static class Program
 
         try
         {
+            using var startup = StartupDocument.Start(args);
             try
             {
                 NativePayloadBootstrap.EnsureLoaded();
@@ -88,7 +90,7 @@ internal static class Program
             }
 
             FileAssociations.TryRegisterOnStartup(Environment.ProcessPath, Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
-            return AppBuilder.Configure<App>()
+            return AppBuilder.Configure(() => new App { Startup = startup })
                 .UsePlatformDetect()
                 .StartWithClassicDesktopLifetime(args);
         }

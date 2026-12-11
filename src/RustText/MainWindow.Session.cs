@@ -161,10 +161,16 @@ public partial class MainWindow
         }
         _pendingSession = null;
 
-        if (SelectedIn(_active) is { } selected)
-            await GuardAsync(() => OpenDeferredTabAsync(selected));
-
         RefreshHistoryMenus();
+    }
+
+    private bool WillCoverRestoredTab(WorkTab selected)
+    {
+        if (_startupPaths is not [var path] || selected.Deferred is not
+            { Path: { } previous, DraftRef: null, Log: null, LogOffset: null } || EncryptedTabFile.HasExtension(previous)
+            || EncryptedTabFile.HasExtension(path) || !File.Exists(path)) return false;
+        var fullPath = Path.GetFullPath(path);
+        return !_tabs.Values.Any(tab => SamePath(tab.Path, fullPath));
     }
 
     private void AddEmptyStartupHistory(SessionState state)
@@ -813,9 +819,9 @@ public partial class MainWindow
                             new LogTabState(encoding, WordWrap: _wordWrap, AutoRefresh: tab.AutoRefresh, EditPages: true));
                     else
                     {
-                        var loaded = await OpenedFileText.ReadAsync(path, encoding, token);
+                        var (loaded, prepared) = await ReadEditorFileAsync(path, encoding, token);
                         if (!IsCurrentTab()) return;
-                        await AttachOpenedEditorAsync(tab, loaded, encoding, token);
+                        await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared);
                     }
                 }
             }

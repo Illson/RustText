@@ -11,7 +11,7 @@ namespace RustText.Demo.Editor;
 internal sealed record SearchOptions(string Pattern, bool IsRegex, bool MatchCase, bool WholeWord);
 internal readonly record struct SearchHit(int Offset, int Length, int Line, string Preview);
 internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, bool TimedOut,
-    IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets);
+    IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges);
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
 internal sealed record ListComparison(string Common, string LeftOnly, string RightOnly);
 internal sealed record ReplaceAllResult(string Text, int Count, ImmutableList<LineEndingKind>? MixedEndings = null);
@@ -20,6 +20,7 @@ internal static class TextOperations
 {
     internal const int JsonByteLimit = 64 * 1024 * 1024;
     internal const int MaximumEditorCharacters = 8 * 1024 * 1024;
+    internal const int MaximumHighlights = 5000;
     internal const long AutomaticSearchMaxBytes = 1024L * 1024 * 1024;
     private static readonly TimeSpan SearchBudget = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan BulkOperationBudget = TimeSpan.FromSeconds(10);
@@ -48,10 +49,12 @@ internal static class TextOperations
     }
 
     public static SearchSummary Find(string text, TextMatcher matcher, int resultLimit, CancellationToken cancellationToken,
-        int caretLimit = 0, int minimapLineCount = 0)
+        int caretLimit = 0, int minimapLineCount = 0, List<int>? anchors = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
+        // A multiline expression cannot in general be replayed one visible line at a time.
+        var regexRanges = matcher.IsRegex ? new List<TextMatch>() : null;
         var carets = caretLimit > 0 ? new List<CaretRange>() : null;
         var budget = carets is null ? SearchBudget : BulkOperationBudget;
         const int bucketsPerDimension = 1024;
@@ -71,7 +74,7 @@ internal static class TextOperations
         var started = Stopwatch.GetTimestamp();
         try
         {
-            foreach (var match in matcher.Enumerate(text))
+            foreach (var match in matcher.EnumerateDocument(text))
             {
                 if ((count & 63) == 0)
                 {
@@ -80,6 +83,12 @@ internal static class TextOperations
                         return Summary(timedOut: true);
                 }
 
+                if ((count & 255) == 0 && anchors is { Count: < 65536 }) anchors.Add(match.Index);
+                if (regexRanges is not null && match.Length > 0)
+                {
+                    if (regexRanges.Count < MaximumHighlights) regexRanges.Add(match);
+                    else regexRanges = null;
+                }
                 count++;
                 if (carets is not null && carets.Count < caretLimit)
                     carets.Add(new CaretRange(match.Index, match.Index + match.Length));
@@ -125,13 +134,15 @@ internal static class TextOperations
         return Summary(Stopwatch.GetElapsedTime(started) >= budget);
 
         SearchSummary Summary(bool timedOut) =>
-            new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets);
+            new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets, regexRanges);
 
         int EndOfLine(int start) => text.IndexOf('\n', start) is var end && end >= 0 ? end : text.Length;
     }
 
-    public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward)
+    public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward,
+        List<int>? anchors = null, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (!backward)
         {
             var next = matcher.Enumerate(text, Math.Clamp(offset, 0, text.Length));
@@ -151,13 +162,25 @@ internal static class TextOperations
             return wrapIndex >= 0 ? new(start + wrapIndex, literal.Length) : null;
         }
 
+        var startAt = 0;
+        if (anchors is { Count: > 0 })
+        {
+            // Restart at a known non-overlapping hit, never at an arbitrary block boundary.
+            var index = anchors.BinarySearch(offset);
+            var before = (index < 0 ? ~index : index) - 1;
+            startAt = before < 0 ? anchors[^1] : anchors[before];
+        }
         var started = Stopwatch.GetTimestamp();
         TextMatch? previous = null;
         TextMatch? last = null;
         var count = 0;
-        foreach (var match in matcher.Enumerate(text))
+        foreach (var match in matcher.Enumerate(text, startAt))
         {
-            if ((count++ & 63) == 0) CheckBudget(started, SearchBudget);
+            if ((count++ & 63) == 0)
+            {
+                token.ThrowIfCancellationRequested();
+                CheckBudget(started, SearchBudget);
+            }
             if (match.Index < offset)
             {
                 previous = match;

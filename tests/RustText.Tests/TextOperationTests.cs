@@ -90,6 +90,40 @@ public sealed class TextOperationTests
     }
 
     [Fact]
+    public void FullLiteralSearchMatchesInvariantRegexThroughAsciiAndUnicodeBoundaries()
+    {
+        foreach (var text in new[] { "abABA\\.+\nKk KI\tk\nAAA", "abABA\\.+\nKK KI\tk\nAAA", "İıiI Жж 𐐀𐐨" })
+        foreach (var pattern in new[] { "aba", "a", "\\.+", "k", "i", "k\nA", "ж", "𐐨" })
+        {
+            var options = new SearchOptions(pattern, false, false, false);
+            var expected = TextOperations.BuildRegex(options).Matches(text).Select(m => (m.Index, m.Length));
+            var actual = TextOperations.Find(text, new TextMatcher(options), 100, default);
+            Assert.Equal(expected, actual.Hits.Select(m => (m.Offset, m.Length)));
+        }
+    }
+
+    [Fact]
+    public void BackwardIndexKeepsOverlapsWrapAndInvariantCaseSemantics()
+    {
+        var text = string.Concat(Enumerable.Repeat("aBaBa:ABA:KkK:kk\n", 600));
+        foreach (var query in new[] { "aba", "kK", "missing" })
+        {
+            var matcher = new TextMatcher(new(query, false, false, false));
+            var anchors = new List<int>();
+            var summary = TextOperations.Find(text, matcher, 1, default, anchors: anchors);
+            Assert.False(summary.TimedOut);
+            Assert.Equal((summary.Count + 255) / 256, anchors.Count);
+            foreach (var offset in anchors.Prepend(0).Append(text.Length).SelectMany(i => new[] { i - 1, i, i + 1 }))
+            {
+                Assert.Equal(TextOperations.FindNext(text, matcher, offset, true),
+                    TextOperations.FindNext(text, matcher, offset, true, anchors));
+            }
+            Assert.Throws<OperationCanceledException>(() =>
+                TextOperations.FindNext(text, matcher, 0, true, anchors, new CancellationToken(true)));
+        }
+    }
+
+    [Fact]
     public void OrdinalEditorMatchesAreNonoverlappingAndWrapFromTheSameOffsets()
     {
         const string text = "ababa\naba ABa";

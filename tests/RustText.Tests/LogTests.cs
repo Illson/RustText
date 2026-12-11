@@ -382,6 +382,9 @@ public sealed class LogTests
     [InlineData(@"(?x)M A R K E R", true, "MARKER", 0, 6)]
     [InlineData(@"\x61nd", true, "and", 0, 3)]
     [InlineData("K", false, "K", 0, 1)]
+    [InlineData("ignorE_Z", false, "ignore_z", 0, 8)]
+    [InlineData("iZnore", false, "iiiiznoRe", 3, 6)]
+    [InlineData("ignOreZ", false, "ignoreZ", 0, 7)]
     public void SearchPrefilterDoesNotChangeRegexOrInvariantCaseMatching(string query, bool matchCase, string text, int index, int length)
     {
         using var directory = new TempDirectory();

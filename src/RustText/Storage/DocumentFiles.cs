@@ -149,22 +149,92 @@ public static class DocumentFiles
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(text);
-        var fullPath = Path.GetFullPath(path);
         var bytes = Encode(text, encoding, lineEnding, originalLineEndings);
+        return await SaveCoreAsync(path, expectedStamp, async output =>
+        {
+            await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            return Convert.ToHexString(SHA256.HashData(bytes));
+        }, cancellationToken, bufferSize: 64 * 1024).ConfigureAwait(false);
+    }
+
+    internal static async Task<(FileStamp Stamp, bool ValidUtf8)> SaveSnapshotAsync(string path, TextReader reader,
+        TextEncodingKind encoding, LineEndingKind ending, FileStamp? expectedStamp,
+        IReadOnlyList<LineEndingKind>? endings, CancellationToken token)
+    {
+        var validUtf8 = encoding is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom;
+        var stamp = await SaveCoreAsync(path, expectedStamp, output => Task.Run(() =>
+        {
+            const int block = 32 * 1024;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var selected = GetEncoding(encoding);
+            var encoder = selected.GetEncoder();
+            var input = new char[block];
+            var normalized = new char[block * 2];
+            var bytes = new byte[selected.GetMaxByteCount(normalized.Length)];
+            using var map = endings?.GetEnumerator();
+            var afterCr = false;
+            var wroteCr = false;
+            Write(Preamble(encoding));
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var read = reader.Read(input, 0, input.Length);
+                var span = input.AsSpan(0, read);
+                if (span.Contains('\0')) validUtf8 = false;
+                var count = 0;
+                while (!span.IsEmpty)
+                {
+                    if (afterCr && span[0] == '\n') span = span[1..];
+                    afterCr = false;
+                    var index = span.IndexOfAny('\r', '\n');
+                    var run = index < 0 ? span : span[..index];
+                    run.CopyTo(normalized.AsSpan(count));
+                    count += run.Length;
+                    if (!run.IsEmpty) wroteCr = false;
+                    if (index < 0) break;
+                    afterCr = span[index] == '\r';
+                    span = span[(index + 1)..];
+                    var kind = map?.MoveNext() == true ? map.Current : ending;
+                    // Keep adjacent CR and LF entries distinct, as in RestoreLineEndingMap.
+                    if (kind is LineEndingKind.Cr or LineEndingKind.CrLf || wroteCr) normalized[count++] = '\r';
+                    wroteCr = kind == LineEndingKind.Cr;
+                    if (!wroteCr) normalized[count++] = '\n';
+                }
+                var length = encoder.GetBytes(normalized.AsSpan(0, count), bytes, flush: read == 0);
+                Write(bytes.AsSpan(0, length));
+                if (read == 0) break;
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
+
+            void Write(ReadOnlySpan<byte> buffer)
+            {
+                output.Write(buffer);
+                hash.AppendData(buffer);
+            }
+        }, token), token, bufferSize: 1024 * 1024).ConfigureAwait(false);
+        return (stamp, validUtf8);
+    }
+
+    private static async Task<FileStamp> SaveCoreAsync(string path, FileStamp? expectedStamp,
+        Func<FileStream, Task<string>> write, CancellationToken cancellationToken, int bufferSize)
+    {
+        var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException("Не удалось определить папку файла.");
         Directory.CreateDirectory(directory);
         var temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.pending");
         try
         {
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            string hash;
+            long length;
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                hash = await write(output).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
+                length = output.Length;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var stamp = new FileStamp(bytes.LongLength, File.GetLastWriteTimeUtc(temporary),
-                Convert.ToHexString(SHA256.HashData(bytes)));
+            var stamp = new FileStamp(length, File.GetLastWriteTimeUtc(temporary), hash);
             await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken).ConfigureAwait(false);
             return stamp;
         }
@@ -272,20 +342,22 @@ public static class DocumentFiles
             }
             : RestoreLineEndingMap(normalized, lineEnding, originalEndings);
         var selected = GetEncoding(encoding);
-        var preamble = encoding switch
-        {
-            TextEncodingKind.Utf8Bom => new byte[] { 0xEF, 0xBB, 0xBF },
-            TextEncodingKind.Utf16LittleEndian => new byte[] { 0xFF, 0xFE },
-            TextEncodingKind.Utf16BigEndian => new byte[] { 0xFE, 0xFF },
-            _ => []
-        };
+        var preamble = Preamble(encoding);
         var body = selected.GetBytes(textToWrite);
         if (preamble.Length == 0) return body;
         var result = new byte[preamble.Length + body.Length];
-        preamble.CopyTo(result, 0);
+        preamble.CopyTo(result);
         body.CopyTo(result, preamble.Length);
         return result;
     }
+
+    private static ReadOnlySpan<byte> Preamble(TextEncodingKind encoding) => encoding switch
+    {
+        TextEncodingKind.Utf8Bom => [0xEF, 0xBB, 0xBF],
+        TextEncodingKind.Utf16LittleEndian => [0xFF, 0xFE],
+        TextEncodingKind.Utf16BigEndian => [0xFE, 0xFF],
+        _ => []
+    };
 
     private static (string Text, TextEncodingKind Encoding) Decode(ReadOnlySpan<byte> bytes, TextEncodingKind? requested)
     {

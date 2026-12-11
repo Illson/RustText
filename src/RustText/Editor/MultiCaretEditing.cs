@@ -554,7 +554,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
 
     public KnownLayer Layer => KnownLayer.Selection;
 
-    private void FocusChanged(object? sender, RoutedEventArgs args) => _area.TextView.InvalidateLayer(Layer);
+    private void FocusChanged(object? sender, RoutedEventArgs args) => EditorSelection.InvalidateHighlights(_area.TextView);
 
     internal static IEnumerable<SelectionSegment> VisibleSelectionSegments(Selection selection, TextView view) =>
         selection is MultiSelection multi

@@ -1,14 +1,31 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Text;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Utils;
 
 namespace RustText.Demo.Editor;
 
 internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, EditorFileFormat Format, FileStamp Stamp)
 {
-    private const int StreamingThresholdBytes = 4 * 1024 * 1024;
+    internal const int StreamingThresholdBytes = 4 * 1024 * 1024;
     private const int CharacterBlockSize = 32 * 1024;
+    private static readonly SemaphoreSlim LargeDocumentGate = new(1, 1);
+
+    internal async Task<TextDocument> BuildDocumentAsync(Thread owner, CancellationToken token)
+    {
+        await LargeDocumentGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                var result = new TextDocument(Text);
+                result.SetOwnerThread(owner);
+                return result;
+            }, token).ConfigureAwait(false);
+        }
+        finally { LargeDocumentGate.Release(); }
+    }
 
     public static async Task<OpenedFileText> ReadAsync(string path, TextEncodingKind? encoding, CancellationToken token)
     {

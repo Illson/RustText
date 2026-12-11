@@ -26,6 +26,7 @@ public partial class MainWindow
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
     private const int BackgroundDocumentLength = 1024 * 1024;
     private const int MaxEditorLineLength = 64 * 1024;
+    internal StartupDocument? Startup { get; init; }
     private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
     private static readonly FilePickerFileType OpenableFiles = new("Текст, логи и зашифрованные файлы")
     {
@@ -270,8 +271,8 @@ public partial class MainWindow
         UpdateTab(tab);
         try
         {
-            var loaded = await OpenedFileText.ReadAsync(path, encoding, source.Token);
-            await AttachOpenedEditorAsync(tab, loaded, encoding, source.Token);
+            var (file, prepared) = await ReadEditorFileAsync(path, encoding, source.Token);
+            await AttachOpenedEditorAsync(tab, file, encoding, source.Token, prepared);
         }
         finally
         {
@@ -280,36 +281,27 @@ public partial class MainWindow
         }
     }
 
+    private async Task<(OpenedFileText File, TextDocument? Prepared)> ReadEditorFileAsync(string path,
+        TextEncodingKind? encoding, CancellationToken token)
+    {
+        if (encoding is null && Startup is { } startup && await startup.TakeAsync(path, token) is { } ready)
+            return ready;
+        return (await OpenedFileText.ReadAsync(path, encoding, token), null);
+    }
+
     private async Task AttachOpenedEditorAsync(WorkTab tab, OpenedFileText loaded,
-        TextEncodingKind? readEncoding, CancellationToken token)
+        TextEncodingKind? readEncoding, CancellationToken token, TextDocument? prepared)
     {
         token.ThrowIfCancellationRequested();
-        if (loaded.Length < BackgroundDocumentLength)
+        if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
+        if (prepared is null && loaded.Length >= BackgroundDocumentLength)
         {
-            if (!TryShareFileEditor(tab, loaded.Format.Encoding))
-                AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp, loaded.Format, readEncoding);
-            return;
-        }
-        await _workspace.LargeDocumentGate.WaitAsync(token);
-        try
-        {
-            token.ThrowIfCancellationRequested();
-            if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
-
-            var owner = Thread.CurrentThread;
-            var document = await Task.Run(() =>
-            {
-                var result = new TextDocument(loaded.Text);
-                result.SetOwnerThread(owner);
-                return result;
-            }, token);
-
+            prepared = await loaded.BuildDocumentAsync(Thread.CurrentThread, token);
             token.ThrowIfCancellationRequested();
             // Another window may have opened this file while the model was being built.
-            if (!TryShareFileEditor(tab, loaded.Format.Encoding))
-                AttachDiskSnapshot(tab, document, loaded.Stamp, loaded.Format, readEncoding);
+            if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
         }
-        finally { _workspace.LargeDocumentGate.Release(); }
+        AttachDiskSnapshot(tab, prepared ?? new TextDocument(loaded.Text), loaded.Stamp, loaded.Format, readEncoding);
     }
 
     private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded, TextEncodingKind? readEncoding)
@@ -923,14 +915,24 @@ public partial class MainWindow
         }
 
         var savedText = editor.Document.CreateSnapshot(0, editor.Document.TextLength);
-        var text = editor.Text;
         var revision = tab.Revision;
         var format = tab.Format;
         TextEncodingKind? diskEncoding = changedPath ? null : tab.DiskEncoding ?? tab.Encoding;
         var iconPosition = expected is null ? null : await DesktopIconPosition.CaptureAsync(path, _lifetime.Token);
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
-        var stamp = await DocumentFiles.SaveAsync(path, text, format.Encoding, format.Ending, expected,
-            format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+        FileStamp stamp;
+        var validUtf8 = false;
+        if (savedText.TextLength >= 64 * 1024)
+        {
+            using var reader = savedText.CreateReader();
+            (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
+                expected, format.MixedEndings, _lifetime.Token);
+        }
+        else
+        {
+            stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
+                format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+        }
         var views = DocumentViews(tab);
         if (changedPath && views.Length > 1)
         {
@@ -963,6 +965,8 @@ public partial class MainWindow
         {
             savedTab.Stamp = stamp;
             savedTab.DiskEncoding = format.Encoding;
+            // Strict UTF-8 output without NUL can be verified by hash on our own watcher event.
+            if (validUtf8) savedTab.DecodedSnapshot = (stamp, savedTab.ReadEncoding);
             savedTab.DiskStatus = null;
             savedTab.RestoredDirty = false;
             savedTab.Dirty = history.IsSaved != true;
