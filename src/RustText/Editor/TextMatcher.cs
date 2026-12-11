@@ -29,8 +29,9 @@ internal readonly struct TextMatcher
     private readonly string? _ignoreCaseLiteral;
 
     // Only a full scan can amortize checking the entire input. Unicode folding stays with Regex.
-    public Matches EnumerateDocument(string text) => _ignoreCaseLiteral is { } literal && Ascii.IsValid(literal) && Ascii.IsValid(text)
-        ? new(text, 0, literal, null, ignoreCase: true) : Enumerate(text);
+    public Matches EnumerateDocument(ReadOnlySpan<char> text, int start = 0) =>
+        _ignoreCaseLiteral is { } literal && Ascii.IsValid(literal) && Ascii.IsValid(text)
+            ? new(text, start, literal, null, ignoreCase: true) : Enumerate(text, start);
 
     public Matches Enumerate(ReadOnlySpan<char> text, int start = 0) => new(text, start, Literal, Expression);
 

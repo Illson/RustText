@@ -1424,6 +1424,12 @@ public sealed class WorkspaceTests
             Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
             editor.Undo();
             Assert.Equal("K" + middle + "k", editor.Text);
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(2, ((ListBox)Field(window, "_searchResults")).ItemCount);
+            editor.Select(0, 0);
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal(middle.Length + 1, editor.SelectionStart);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
         }
         finally { await CloseAsync(window); }
     });

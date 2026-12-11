@@ -106,7 +106,6 @@ public sealed class TextOperationTests
                 var snapshot = new SearchSnapshot(document.CreateSnapshot());
                 foreach (var backward in new[] { false, true })
                 {
-                    if (backward && !matcher.CanReverseLiteral) continue;
                     foreach (var offset in new[] { 0, block - 1, block, text.Length - literal.Length, text.Length - 1, text.Length })
                         Assert.Equal(TextOperations.FindNext(text, matcher, offset, backward),
                             snapshot.FindNext(options, regex, offset, backward, default));
@@ -150,6 +149,63 @@ public sealed class TextOperationTests
                 Assert.Equal(TextOperations.FindNext(text, new TextMatcher(options), offset, backward),
                     snapshot.FindNext(options, query, offset, backward, default));
         }
+        Assert.False(snapshot.Text.IsValueCreated);
+    }
+
+    [Fact]
+    public void LiteralSnapshotSearchKeepsPreviewsCountsMarkersCaretsAndNonOverlappingBackwardsJumps()
+    {
+        const int block = SearchSnapshot.BlockSize;
+        var longPattern = "Q" + new string('a', block * 2 - 2) + "Q";
+        var text = new string('.', block - 2) + "ababa\nЯ🍏\n" + new string('x', block - 9) +
+            "KKk\n" + longPattern + longPattern + "\n" +
+            string.Concat(Enumerable.Repeat("abaBA ababa Kk\n", 2400)) + "Я🍏";
+        var document = new TextDocument(text);
+        foreach (var pattern in new[] { "aba", "k", "Я🍏", "🍏\n", "x", "\n", longPattern, "absent" })
+        foreach (var exact in new[] { true, false })
+        {
+            var options = new SearchOptions(pattern, false, exact, false);
+            var regex = TextOperations.BuildRegex(options);
+            var snapshot = new SearchSnapshot(document.CreateSnapshot());
+            var matcher = new TextMatcher(options, regex);
+            var expectedAnchors = new List<int>();
+            var anchors = new List<int>();
+            var expected = TextOperations.Find(text, matcher, 100, default, 30000, document.LineCount, expectedAnchors);
+            var actual = snapshot.Find(options, regex, 100, default, 30000, document.LineCount, anchors);
+            Assert.False(actual.TimedOut);
+            Assert.Equal(expected.Count, actual.Count);
+            Assert.Equal(expected.Hits, actual.Hits);
+            Assert.Equal(expected.Carets, actual.Carets);
+            Assert.Equal(expected.MinimapOffsets, actual.MinimapOffsets);
+            Assert.Equal(expectedAnchors, anchors);
+            foreach (var hit in actual.Hits)
+            {
+                var line = document.GetLineByOffset(hit.Offset);
+                var begin = Math.Max(hit.Offset - 40, line.Offset);
+                Assert.Equal(line.LineNumber, hit.Line);
+                Assert.Equal(text[begin..Math.Min(line.EndOffset, begin + 180)], hit.Preview);
+            }
+            snapshot = snapshot with { Query = options, Anchors = anchors };
+            foreach (var offset in new[] { 0, block, 2 * block, anchors.LastOrDefault(), text.Length })
+                Assert.Equal(TextOperations.FindNext(text, matcher, offset, true),
+                    snapshot.FindNext(options, regex, offset, true, default));
+            Assert.False(snapshot.Text.IsValueCreated);
+        }
+    }
+
+    [Fact]
+    public void SnapshotMissWithNoPreviewsUsesBoundedStorageAndHonorsCancellation()
+    {
+        var snapshot = new SearchSnapshot(new TextDocument(new string('a', 2 * 1024 * 1024)).CreateSnapshot());
+        var options = new SearchOptions("aaab", false, true, false);
+        var regex = TextOperations.BuildRegex(options);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = snapshot.Find(options, regex, 0, default, 0, 0, null);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.False(result.TimedOut);
+        Assert.Equal(0, result.Count);
+        Assert.True(allocated < 512 * 1024, $"Allocated {allocated:N0} bytes on a miss.");
+        Assert.Throws<OperationCanceledException>(() => snapshot.Find(options, regex, 0, new(true), 0, 0, null));
         Assert.False(snapshot.Text.IsValueCreated);
     }
 

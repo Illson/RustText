@@ -13,53 +13,82 @@ internal sealed record SearchSnapshot(ITextSource Source)
     public SearchOptions? Query { get; init; }
     public List<int>? Anchors { get; init; }
 
+    private bool UseBlocks(SearchOptions options) => !Text.IsValueCreated && Source is RopeTextSource
+        && Source.TextLength > BlockSize && !options.IsRegex && !options.WholeWord
+        && options.Pattern.Length <= 2 * BlockSize;
+
+    public SearchSummary Find(SearchOptions options, Regex query, int resultLimit, CancellationToken token,
+        int caretLimit, int lineCount, List<int>? anchors)
+    {
+        token.ThrowIfCancellationRequested();
+        var matcher = new TextMatcher(options, query);
+        return UseBlocks(options)
+            ? TextOperations.Find(Blocks(options.Pattern.Length, 0, Source.TextLength), Source.TextLength, matcher, resultLimit,
+                token, caretLimit, lineCount, anchors)
+            : TextOperations.Find(Text.Value, matcher, resultLimit, token, caretLimit, lineCount, anchors);
+    }
+
+    // The overlap supplies context for a preview and any match starting before End.
+    private IEnumerable<SearchBlock> Blocks(int length, int start, int end, bool backward = false)
+    {
+        var rope = ((RopeTextSource)Source).GetRope();
+        var tail = Math.Max(length, SearchBlock.PreviewLength) - 1;
+        var buffer = ArrayPool<char>.Shared.Rent(SearchBlock.PreviewBefore + BlockSize + tail);
+        try
+        {
+            while (start < end)
+            {
+                var count = Math.Min(BlockSize, end - start);
+                var first = backward ? end - count : start;
+                var offset = Math.Max(0, first - SearchBlock.PreviewBefore);
+                var size = Math.Min(rope.Length, first + count + tail) - offset;
+                rope.CopyTo(offset, buffer, 0, size);
+                yield return new(buffer.AsMemory(0, size), offset, first, first + count);
+                if (backward) end -= count;
+                else start += count;
+            }
+        }
+        finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
+    }
+
     public TextMatch? FindNext(SearchOptions options, Regex query, int offset, bool backward, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var matcher = new TextMatcher(options, query);
         var length = options.Pattern.Length;
-        if (Text.IsValueCreated || Source is not RopeTextSource source || source.TextLength <= BlockSize
-            || options.IsRegex || options.WholeWord || length > 2 * BlockSize
-            || backward && !matcher.CanReverseLiteral)
+        var anchors = Query == options ? Anchors : null;
+        if (!UseBlocks(options))
+            return TextOperations.FindNext(Text.Value, matcher, offset, backward, anchors, token);
+        if (backward && !matcher.CanReverseLiteral)
         {
-            return TextOperations.FindNext(Text.Value, matcher, offset, backward, Query == options ? Anchors : null, token);
+            var start = TextOperations.PreviousStart(anchors, offset);
+            return TextOperations.FindPrevious(Blocks(length, start, Source.TextLength), matcher, offset, token);
         }
 
-        var limit = source.TextLength - length + 1;
+        var limit = Source.TextLength - length + 1;
         if (limit <= 0) return null;
         var split = Math.Clamp(offset, 0, limit);
-        var rope = source.GetRope();
-        var buffer = ArrayPool<char>.Shared.Rent(BlockSize + length - 1);
-        try
-        {
-            return backward ? Scan(0, split) ?? Scan(split, limit) : Scan(split, limit) ?? Scan(0, split);
-        }
-        finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
+        return backward ? Scan(0, split) ?? Scan(split, limit) : Scan(split, limit) ?? Scan(0, split);
 
         // Partition possible start positions, including enough following characters for the last one.
         TextMatch? Scan(int start, int end)
         {
             var started = Stopwatch.GetTimestamp();
-            while (start < end)
+            foreach (var block in Blocks(length, start, end, backward))
             {
                 token.ThrowIfCancellationRequested();
                 if (matcher.Expression is not null && Stopwatch.GetElapsedTime(started) >= query.MatchTimeout)
                     throw new RegexMatchTimeoutException();
-                var count = Math.Min(BlockSize, end - start);
-                var index = backward ? end - count : start;
-                var span = buffer.AsSpan(0, count + length - 1);
-                rope.CopyTo(index, span, 0, span.Length);
+                var span = block.Text.Span.Slice(block.Start - block.Offset, block.End - block.Start + length - 1);
                 if (backward)
                 {
                     var last = span.LastIndexOf(options.Pattern, StringComparison.Ordinal);
-                    if (last >= 0) return new(index + last, length);
-                    end -= count;
+                    if (last >= 0) return new(block.Start + last, length);
                 }
                 else
                 {
                     var matches = matcher.Enumerate(span);
-                    if (matches.MoveNext()) return new(index + matches.Current.Index, length);
-                    start += count;
+                    if (matches.MoveNext()) return new(block.Start + matches.Current.Index, length);
                 }
             }
             return null;

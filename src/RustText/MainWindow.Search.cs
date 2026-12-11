@@ -435,7 +435,7 @@ public partial class MainWindow
                 var document = editor.Document;
                 var isActive = ReferenceEquals(tab, active);
                 var editorSnapshot = GetSearchSnapshot(document, isActive);
-                var anchors = isActive && !options.MatchCase && !options.IsRegex && !options.WholeWord
+                var anchors = isActive && !options.IsRegex && !options.WholeWord
                     ? new List<int>() : null;
                 var revision = tab.Revision;
                 var filter = tab.EditorLogFilter is { IsFiltering: true } activeFilter ? activeFilter : null;
@@ -446,8 +446,7 @@ public partial class MainWindow
                 var minimap = filter is null ? tab.Minimap : null;
                 var lineCount = minimap is null ? 0 : document.LineCount;
                 var result = await Task.Run(
-                    () => TextOperations.Find(editorSnapshot.Text.Value, new TextMatcher(options, query), resultLimit,
-                        source.Token, caretLimit, lineCount, anchors),
+                    () => editorSnapshot.Find(options, query, resultLimit, source.Token, caretLimit, lineCount, anchors),
                     source.Token).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
                 source.Token.ThrowIfCancellationRequested();
                 if (tab.Revision != revision || !ReferenceEquals(tab.SearchEditor?.Document.Version, editorSnapshot.Version))

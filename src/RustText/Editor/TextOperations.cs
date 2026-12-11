@@ -10,6 +10,12 @@ namespace RustText.Demo.Editor;
 
 internal sealed record SearchOptions(string Pattern, bool IsRegex, bool MatchCase, bool WholeWord);
 internal readonly record struct SearchHit(int Offset, int Length, int Line, string Preview);
+// Text starts at Offset and may include preview context outside the owned match starts [Start, End).
+internal readonly record struct SearchBlock(ReadOnlyMemory<char> Text, int Offset, int Start, int End)
+{
+    public const int PreviewBefore = 40;
+    public const int PreviewLength = 180;
+}
 internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, bool TimedOut,
     IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges);
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
@@ -49,7 +55,12 @@ internal static class TextOperations
     }
 
     public static SearchSummary Find(string text, TextMatcher matcher, int resultLimit, CancellationToken cancellationToken,
-        int caretLimit = 0, int minimapLineCount = 0, List<int>? anchors = null)
+        int caretLimit = 0, int minimapLineCount = 0, List<int>? anchors = null) =>
+        Find([new(text.AsMemory(), 0, 0, text.Length)], text.Length, matcher, resultLimit, cancellationToken,
+            caretLimit, minimapLineCount, anchors);
+
+    internal static SearchSummary Find(IEnumerable<SearchBlock> blocks, int textLength, TextMatcher matcher, int resultLimit,
+        CancellationToken cancellationToken, int caretLimit, int minimapLineCount, List<int>? anchors)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
@@ -64,23 +75,43 @@ internal static class TextOperations
         var sampleMinimap = false;
         // When markers exceed the limit, keep coverage across physical rows and long wrapped rows.
         var linesPerMarker = Math.Max(1, (minimapLineCount - 1) / bucketsPerDimension + 1);
-        var charsPerMarker = Math.Max(1, (text.Length - 1) / bucketsPerDimension + 1);
+        var charsPerMarker = Math.Max(1, (textLength - 1) / bucketsPerDimension + 1);
         var lastLineBucket = -1;
         var lastOffsetBucket = -1;
         var count = 0;
         var line = 1;
         var lineStart = 0;
-        var lineEnd = -1;
+        var scanned = 0;
+        var next = 0;
         var started = Stopwatch.GetTimestamp();
         try
         {
-            foreach (var match in matcher.EnumerateDocument(text))
+            foreach (var block in blocks)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Stopwatch.GetElapsedTime(started) >= budget || !Scan(block)) return Summary(timedOut: true);
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Summary(timedOut: true);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return Summary(Stopwatch.GetElapsedTime(started) >= budget);
+
+        bool Scan(SearchBlock block)
+        {
+            var text = block.Text.Span;
+            foreach (var local in matcher.EnumerateDocument(text, Math.Max(next, block.Start) - block.Offset))
+            {
+                var match = new TextMatch(block.Offset + local.Index, local.Length);
+                if (match.Index >= block.End && match.Length > 0) break;
+                next = match.Index + match.Length;
                 if ((count & 63) == 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (Stopwatch.GetElapsedTime(started) >= budget)
-                        return Summary(timedOut: true);
+                    if (Stopwatch.GetElapsedTime(started) >= budget) return false;
                 }
 
                 if ((count & 255) == 0 && anchors is { Count: < 65536 }) anchors.Add(match.Index);
@@ -96,13 +127,7 @@ internal static class TextOperations
                 var showOnMinimap = minimapLineCount > 0 && match.Length > 0;
                 if (!showInResults && !showOnMinimap) continue;
 
-                if (lineEnd < 0) lineEnd = EndOfLine(0);
-                while (lineEnd < match.Index)
-                {
-                    line++;
-                    lineStart = lineEnd + 1;
-                    lineEnd = EndOfLine(lineStart);
-                }
+                AdvanceLines(block, match.Index);
 
                 if (showOnMinimap)
                 {
@@ -120,23 +145,29 @@ internal static class TextOperations
                 }
 
                 if (!showInResults) continue;
-                var begin = Math.Max(lineStart, match.Index - 40);
-                var end = Math.Min(lineEnd, begin + 180);
-                hits.Add(new SearchHit(match.Index, match.Length, line, text[begin..end]));
+                var begin = Math.Max(lineStart, match.Index - SearchBlock.PreviewBefore) - block.Offset;
+                var preview = text[begin..Math.Min(text.Length, begin + SearchBlock.PreviewLength)];
+                var newline = preview.IndexOf('\n');
+                if (newline >= 0) preview = preview[..newline];
+                hits.Add(new SearchHit(match.Index, match.Length, line, preview.ToString()));
             }
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return Summary(timedOut: true);
+            if (block.End < textLength && (hits.Count < resultLimit || minimapLineCount > 0))
+                AdvanceLines(block, block.End);
+            return true;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        return Summary(Stopwatch.GetElapsedTime(started) >= budget);
+        void AdvanceLines(SearchBlock block, int until)
+        {
+            var skipped = block.Text.Span[(scanned - block.Offset)..(until - block.Offset)];
+            scanned = until;
+            var breaks = skipped.Count('\n');
+            if (breaks == 0) return;
+            line += breaks;
+            if (hits.Count < resultLimit) lineStart = until - skipped.Length + skipped.LastIndexOf('\n') + 1;
+        }
 
         SearchSummary Summary(bool timedOut) =>
             new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets, regexRanges);
-
-        int EndOfLine(int start) => text.IndexOf('\n', start) is var end && end >= 0 ? end : text.Length;
     }
 
     public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward,
@@ -161,35 +192,45 @@ internal static class TextOperations
             return wrapIndex >= 0 ? new(start + wrapIndex, literal.Length) : null;
         }
 
-        var startAt = 0;
-        if (anchors is { Count: > 0 })
-        {
-            // Restart at a known non-overlapping hit, never at an arbitrary block boundary.
-            var index = anchors.BinarySearch(offset);
-            var before = (index < 0 ? ~index : index) - 1;
-            startAt = before < 0 ? anchors[^1] : anchors[before];
-        }
+        return FindPrevious([new(text.AsMemory(), 0, PreviousStart(anchors, offset), text.Length)], matcher, offset, token);
+    }
+
+    internal static int PreviousStart(List<int>? anchors, int offset)
+    {
+        if (anchors is not { Count: > 0 }) return 0;
+        // Restart at a known non-overlapping hit, never at an arbitrary block boundary.
+        var index = anchors.BinarySearch(offset);
+        var before = (index < 0 ? ~index : index) - 1;
+        return before < 0 ? anchors[^1] : anchors[before];
+    }
+
+    internal static TextMatch? FindPrevious(IEnumerable<SearchBlock> blocks, TextMatcher matcher, int offset,
+        CancellationToken token)
+    {
         var started = Stopwatch.GetTimestamp();
         TextMatch? previous = null;
         TextMatch? last = null;
+        var next = 0;
         var count = 0;
-        foreach (var match in matcher.Enumerate(text, startAt))
+        foreach (var block in blocks)
         {
-            if ((count++ & 63) == 0)
+            token.ThrowIfCancellationRequested();
+            CheckBudget(started, SearchBudget);
+            foreach (var local in matcher.Enumerate(block.Text.Span, Math.Max(next, block.Start) - block.Offset))
             {
-                token.ThrowIfCancellationRequested();
-                CheckBudget(started, SearchBudget);
+                var match = new TextMatch(block.Offset + local.Index, local.Length);
+                if (match.Index >= block.End && match.Length > 0) break;
+                next = match.Index + match.Length;
+                if ((count++ & 63) == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    CheckBudget(started, SearchBudget);
+                }
+                if (match.Index < offset) previous = match;
+                else if (previous is not null) return previous;
+                last = match;
             }
-            if (match.Index < offset)
-            {
-                previous = match;
-            }
-            else if (previous is not null)
-            {
-                return previous;
-            }
-
-            last = match;
+            if (block.End >= offset && previous is not null) return previous;
         }
 
         return previous ?? last;
