@@ -943,31 +943,29 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             var y = visual.VisualTop + 1;
             var x = view.ScrollOffset.X;
             var rightX = x + view.Bounds.Width;
-            // Only clip an edge inside a left-to-right run anchored to the same
-            // logical and visual end. Keep the reordered region on either side.
-            var keepPrefix = false;
-            var keepSuffix = false;
-            if (row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 }))
-            {
-                var bounds = row.GetTextBounds(0, visual.VisualLength);
-                if (bounds.Count == 0) continue;
-                var prefix = bounds[0];
-                var suffix = bounds[^1];
-                var prefixEnd = prefix.FlowDirection == FlowDirection.LeftToRight && prefix.Rectangle.Left <= 0
-                    && prefix.TextRunBounds is [{ TextSourceCharacterIndex: 0 }, ..] ? prefix.Rectangle.Right : 0;
-                var suffixStart = suffix.FlowDirection == FlowDirection.LeftToRight
-                    && suffix.Rectangle.Right >= row.WidthIncludingTrailingWhitespace
-                    && suffix.TextRunBounds is [.., var last] && last.TextSourceCharacterIndex + last.Length == visual.VisualLength
-                    ? suffix.Rectangle.Left : double.PositiveInfinity;
-                keepPrefix = x >= prefixEnd && x <= suffixStart;
-                keepSuffix = rightX >= prefixEnd && rightX <= suffixStart;
-                if (keepPrefix && keepSuffix) continue;
-            }
             if (view.GetPositionFloor(new Point(x, y)) is not { } left || left.Line != line.LineNumber
                 || view.GetPositionFloor(new Point(rightX, y)) is not { } right || right.Line != left.Line) continue;
+            var start = Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
+            var end = Math.Min(line.Length, Math.Max(left.Column, right.Column));
+            if (row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 }))
+            {
+                // The logical extremes can occur at a change in direction inside the
+                // viewport. Include visible run boundaries, not the whole reordered line.
+                foreach (var bounds in row.GetTextBounds(0, visual.VisualLength))
+                {
+                    if (bounds.TextRunBounds is not { } runs) continue;
+                    var rtl = bounds.FlowDirection == FlowDirection.RightToLeft;
+                    foreach (var run in runs)
+                    {
+                        if (run.Rectangle.Right < x || run.Rectangle.Left > rightX) continue;
+                        if (rtl ? run.Rectangle.Right <= rightX : run.Rectangle.Left >= x)
+                            start = Math.Min(start, visual.GetRelativeOffset(run.TextSourceCharacterIndex));
+                        if (rtl ? run.Rectangle.Left >= x : run.Rectangle.Right <= rightX)
+                            end = Math.Max(end, visual.GetRelativeOffset(run.TextSourceCharacterIndex + run.Length));
+                    }
+                }
+            }
             while (lines[index].Offset < line.Offset) index++;
-            var start = keepPrefix ? 0 : Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
-            var end = keepSuffix ? line.Length : Math.Min(line.Length, Math.Max(left.Column, right.Column));
             if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
             spans[index] = (line.Offset + start, end - start);
         }

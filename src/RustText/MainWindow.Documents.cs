@@ -293,7 +293,7 @@ public partial class MainWindow
     {
         token.ThrowIfCancellationRequested();
         var path = tab.Path!;
-        var other = FindSharedFileEditor(tab, loaded.Format.Encoding);
+        var other = FindPeer();
         if (prepared is null && (loaded.Length >= BackgroundDocumentLength ||
             loaded.Stamp.Length >= OpenedFileText.StreamingThresholdBytes))
         {
@@ -302,7 +302,7 @@ public partial class MainWindow
             {
                 if (loaded.Stamp.Length >= OpenedFileText.StreamingThresholdBytes || other.Stamp != loaded.Stamp)
                     await VerifyAsync();
-                if (TryShareCurrentEditor(tab, loaded.Format, loaded.Stamp, readEncoding)) return;
+                if (TryShareCurrentEditor()) return;
             }
             prepared = await loaded.BuildDocumentAsync(Thread.CurrentThread, token);
             await VerifyAsync();
@@ -313,15 +313,25 @@ public partial class MainWindow
             await VerifyAsync();
         }
         // A peer may have changed or become dirty while the model was being built.
-        if (TryShareCurrentEditor(tab, loaded.Format, loaded.Stamp, readEncoding)) return;
+        if (TryShareCurrentEditor()) return;
         var snapshot = prepared ?? new TextDocument(loaded.Text);
-        if (FindSharedFileEditor(tab, loaded.Format.Encoding) is { } peer)
+        if (FindPeer() is { } peer)
         {
             foreach (var (owner, view) in DocumentViews(peer))
                 if (CanShareDecodedText(view, loaded.Format, loaded.MatchesAutoDetection))
                     owner.ReplaceDiskView(view, snapshot, loaded.Stamp, loaded.Format, view.ReadEncoding, null);
         }
         AttachDiskSnapshot(tab, snapshot, loaded.Stamp, loaded.Format, readEncoding);
+
+        WorkTab? FindPeer() => FindSharedFileEditor(tab, loaded.Format.Encoding, loaded.MatchesAutoDetection);
+
+        bool TryShareCurrentEditor()
+        {
+            if (FindPeer() is not { } shared || !CanReuseEditor(shared, loaded.Format, loaded.Stamp, readEncoding)) return false;
+            ShareFileEditor(tab, shared);
+            if (tab.Stamp == loaded.Stamp) tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
+            return true;
+        }
 
         async Task VerifyAsync()
         {
@@ -334,22 +344,15 @@ public partial class MainWindow
 
     private bool TrySharePendingEditor(WorkTab tab, TextEncodingKind encoding)
     {
-        if (FindSharedFileEditor(tab, encoding) is not { } other || !HasPendingFileWork(other)) return false;
+        // Until the bytes have been read we cannot tell whether automatic detection still agrees.
+        if (FindSharedFileEditor(tab, encoding, allowAutoDetected: false) is not { } other || !HasPendingFileWork(other))
+            return false;
         ShareFileEditor(tab, other);
         return true;
     }
 
     private bool HasPendingFileWork(WorkTab tab) =>
         DocumentViews(tab).Any(view => view.Tab.Dirty || view.Tab.Saving || view.Tab.Loading);
-
-    private bool TryShareCurrentEditor(WorkTab tab, EditorFileFormat format, FileStamp stamp, TextEncodingKind? readEncoding)
-    {
-        if (FindSharedFileEditor(tab, format.Encoding) is not { } other ||
-            !CanReuseEditor(other, format, stamp, readEncoding)) return false;
-        ShareFileEditor(tab, other);
-        if (tab.Stamp == stamp) tab.DecodedSnapshot = (stamp, readEncoding);
-        return true;
-    }
 
     private bool CanReuseEditor(WorkTab other, EditorFileFormat format, FileStamp stamp, TextEncodingKind? readEncoding)
     {
@@ -938,7 +941,7 @@ public partial class MainWindow
             diskStatus = ExternalDraftStatus;
         }
         // Views can split after a BOM change even when their effective encoding stays the same.
-        if (FindSharedFileEditor(tab, format.Encoding, matchesAutoDetection) is { } other)
+        if (FindSharedFileEditor(tab, format.Encoding, matchesAutoDetection, replacing: editor.Document) is { } other)
         {
             if (CanReuseEditor(other, format, stamp, readEncoding))
             {

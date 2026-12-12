@@ -256,11 +256,13 @@ public partial class MainWindow
         }
     }
 
+    private bool IsSearchingAllTabs => _searchCancellation is not null && _allTabs.IsChecked == true;
+
     private void ForgetSearchTab(WorkTab tab)
     {
         var isSearchSource = ReferenceEquals(_searchTab, tab);
-        if (isSearchSource || _allTabs.IsChecked == true && _searchCancellation is not null)
-            CancelSearch();
+        var searching = IsSearchingAllTabs;
+        if (isSearchSource || searching) CancelSearch();
 
         if (isSearchSource) _searchTab = null;
         // F3 can cache a different tab from the one that started an all-tabs search.
@@ -279,6 +281,11 @@ public partial class MainWindow
         foreach (var item in matchingItems)
         {
             _searchResults.Items.Remove(item);
+        }
+        if (!searching && matchingItems.Length > 0)
+        {
+            _searchStatus.Text = "";
+            ToolTip.SetTip(_searchStatus, null);
         }
     }
 

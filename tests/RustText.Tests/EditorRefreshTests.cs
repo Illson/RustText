@@ -158,6 +158,32 @@ public sealed class EditorRefreshTests
             Assert.Same(Editor(one).Document, Editor(two).Document);
         });
 
+    [Fact]
+    public Task RestoringAClosedBookmarkKeepsTheReopenedFileShared() =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            await second.ReceivePathsAsync([path], activate: false);
+            var two = Property(second, "ActiveTab");
+            var document = Editor(two).Document;
+            Editor(one).Select(1, 3);
+            await (Task)typeof(MainWindow).GetMethod("CloseTabAsync", Hidden)!.Invoke(first, [one])!;
+            await first.ReceivePathsAsync([path], activate: false);
+            var reopened = Property(first, "ActiveTab");
+            Assert.Same(document, Editor(reopened).Document);
+
+            await (Task)typeof(MainWindow).GetMethod("RestoreLastClosedAsync", Hidden)!.Invoke(first, null)!;
+
+            Assert.Same(reopened, Property(first, "ActiveTab"));
+            Assert.Equal("rig", Editor(reopened).SelectedText);
+            Assert.Same(document, Editor(reopened).Document);
+            document.Insert(0, "!");
+            Assert.Equal("!original", Editor(reopened).Text);
+            Assert.True((bool)Property(reopened, "Dirty"));
+            Editor(reopened).Undo();
+            Assert.Equal("original", Editor(two).Text);
+            Assert.False((bool)Property(two, "Dirty"));
+        });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -249,6 +275,44 @@ public sealed class EditorRefreshTests
             Assert.True((bool)Property(one, "Dirty"));
             Assert.Equal(Encoding.Unicode.GetString("XYZW"u8), Editor(two).Text);
             Assert.False((bool)Property(two, "Dirty"));
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ThirdWindowFindsTheMatchingExplicitViewAfterBomRemoval(bool dirty) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(second, [two, forced])!;
+            var document = Editor(two).Document;
+            Assert.NotSame(Editor(one).Document, document);
+            document.Insert(0, "!");
+            if (!dirty) document.UndoStack.Undo();
+
+            var workspace = typeof(MainWindow).GetField("_workspaceId", Hidden)!.GetValue(second);
+            await (Task)typeof(MainWindow).GetMethod("OpenWorkspaceWindowAsync", Hidden)!.Invoke(first, [workspace])!;
+            var third = Assert.IsType<MainWindow>(first.FindOtherWindow());
+            Assert.NotSame(second, third);
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => Flag(third, "_restoreFinished"));
+                await (Task)typeof(MainWindow).GetMethod("OpenPathAsync", Hidden)!.Invoke(third, [path, false, forced])!;
+                var three = Property(third, "ActiveTab");
+
+                Assert.Same(document, Editor(three).Document);
+                Assert.Equal(forced, Property(three, "ReadEncoding"));
+                Assert.Equal(dirty, Property(three, "Dirty"));
+                if (!dirty) Editor(three).Redo();
+                Assert.Equal("!" + Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+                Editor(three).Undo();
+                Assert.Equal(Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+                Assert.False((bool)Property(two, "Dirty"));
+                Assert.Null(Property(one, "ReadEncoding"));
+                Assert.Equal("original", Editor(one).Text);
+            }
+            finally { await CloseAsync(third); }
         });
 
     [Theory]

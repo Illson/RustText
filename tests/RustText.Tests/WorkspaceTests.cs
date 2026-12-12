@@ -1257,8 +1257,10 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task ClosingAllTabsSearchResultReleasesItsNavigationSnapshot() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ClosingAllTabsSearchResultReleasesItsNavigationSnapshot(bool unloadFirst) => HeadlessTests.RunAsync(async profile =>
     {
         var resultPath = Path.Combine(profile, "result.txt");
         var sourcePath = Path.Combine(profile, "source.txt");
@@ -1283,6 +1285,18 @@ public sealed class WorkspaceTests
             var snapshot = (SearchSnapshot)Field(window, "_searchSnapshot");
             Assert.Same(Read<TextEditor>(result, "Editor").Document.Version, snapshot.Version);
             Assert.True(snapshot.Text.IsValueCreated);
+
+            if (unloadFirst)
+            {
+                Invoke(window, "Select", source);
+                result.GetType().GetProperty("LastWorked")!.SetValue(result, DateTimeOffset.Now.AddMinutes(-10));
+                await CallAsync(window, "UnloadIdleEditorsAsync");
+                Assert.Null(Property(result, "Editor"));
+                Assert.IsType<SessionTab>(Property(result, "Deferred"));
+                Assert.Null(Field(window, "_searchSnapshot"));
+                Assert.Null(Field(window, "_searchFocus"));
+                Assert.Contains("source needle", Assert.Single(results.Items.OfType<ListBoxItem>()).Content!.ToString());
+            }
 
             await CallAsync(window, "CloseTabAsync", result);
             Assert.Same(source, Assert.Single(Tabs(window)));
@@ -2720,15 +2734,19 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task ExplicitStartupPathDefersOnlyTheCoveredFileAndRestoresSelection() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ExplicitStartupPathDefersOnlyTheCoveredFileAndRestoresSelection(bool viaRecent) => HeadlessTests.RunAsync(async profile =>
     {
         var old = Path.Combine(profile, "previous.txt");
         var path = Path.Combine(profile, "requested.txt");
         await File.WriteAllTextAsync(old, "left right");
         await File.WriteAllTextAsync(path, "new");
         var window = await OpenWorkspaceAsync(old);
-        Read<TextEditor>(ActiveTab(window), "Editor").Select(5, 5);
+        var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+        editor.Select(5, 5);
+        editor.CaretOffset = 5;
         await CloseAsync(window);
         window = await OpenWorkspaceAsync(path);
         try
@@ -2737,9 +2755,23 @@ public sealed class WorkspaceTests
             var covered = Tabs(window).Single(tab => Equals(Property(tab, "Path"), old));
             Assert.Null(Property(covered, "Editor"));
             Assert.NotNull(Property(covered, "Deferred"));
-            Invoke(window, "Select", covered);
-            await HeadlessTests.WaitForAsync(() => Property(covered, "Deferred") is null);
-            Assert.Equal("right", Read<TextEditor>(covered, "Editor").SelectedText);
+            if (viaRecent)
+            {
+                await CallAsync(window, "CloseTabAsync", covered);
+                var recent = ((IEnumerable<RecentFileEntry>)Field(window, "_recent")).Single(item => item.Path == old);
+                Assert.True(recent.Reversed);
+                Assert.Equal(1, recent.LineCount);
+                await CallAsync(window, "OpenRecentAsync", recent);
+            }
+            else
+            {
+                Invoke(window, "Select", covered);
+                await HeadlessTests.WaitForAsync(() => Property(covered, "Deferred") is null);
+            }
+            Assert.Equal(old, Property(ActiveTab(window), "Path"));
+            var restored = Read<TextEditor>(ActiveTab(window), "Editor");
+            Assert.Equal("right", restored.SelectedText);
+            Assert.Equal(5, restored.CaretOffset);
         }
         finally { await CloseAsync(window); }
     });

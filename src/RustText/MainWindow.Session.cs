@@ -1153,16 +1153,13 @@ public partial class MainWindow
             return null;
         }
 
-        var editor = tab.Editor;
-        var log = tab.Log?.CaptureState();
-        var selection = editor is null ? default : MultiCaretEditing.Primary(editor.TextArea);
-        var entry = new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, selection.Start,
-            selection.Length, log?.Offset, editor?.Document.LineCount,
-            Reversed: editor is not null && editor.CaretOffset < selection.End,
-            ScrollX: editor?.HorizontalOffset ?? 0,
-            ScrollY: editor?.VerticalOffset ?? 0,
-            JsonValidationDisabled: tab.JsonDisabled,
-            Log: log);
+        // A tab can be closed before its editor has been loaded.
+        var view = CaptureTab(tab, includeEndings: false);
+        var entry = new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
+            view.SelectionLength, view.LogOffset, view.LineCount,
+            Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,
+            JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
+            SelectionUsesUtf8: view.SelectionUsesUtf8);
         try
         {
             await _storage.AddRecentAsync(entry, _lifetime.Token);

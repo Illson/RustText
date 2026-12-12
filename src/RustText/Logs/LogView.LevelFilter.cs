@@ -39,6 +39,8 @@ internal sealed partial class LogView
     private int _sourceCaretIndex;
     private long?[] _filteredSourceLineNumbers = [];
     private FilterPage? _filteredPage;
+    private LogIndexCache? _filterVersion;
+    private long _recheckAfterFilterRead;
     private bool _recheckFilteredOffsets;
     private ScrollViewer? _filteredLogScrollViewer;
     private long _noFilteredMatchesBefore;
@@ -143,9 +145,48 @@ internal sealed partial class LogView
     private bool CanReadEarlierMatches => _filteredPage is { Rows.Count: > 0 }
         && _filterCurrent.Offset > Math.Max(_hiddenOffset, _noFilteredMatchesBefore);
 
+    private void RecheckFilteredPage()
+    {
+        if (_closed || !_autoRefresh || _levelFilterViewport?.IsVisible != true) return;
+        if (_filterReading is not null)
+        {
+            // Let a pending jump finish. A change of levels supersedes this request.
+            _recheckAfterFilterRead = _filterGeneration;
+            return;
+        }
+        if (_filteredPage is not { } page) return;
+        // Reclassify from the original cursor, including skipped lines before the first hit.
+        // Keep the text, selection and Back stack until a replacement is ready.
+        _ = LoadFilteredPageAsync(_filterCurrent with { SourceLine = null }, previous: page, recheck: true);
+    }
+
+    private static LogLevel ReadContinuedLevel(LogDataReader reader, long lower, long offset, long length, CancellationToken token)
+    {
+        // A page can begin partway through a long record whose header was rewritten.
+        // Only decode the block containing its header, not all the continuation frames.
+        var start = offset;
+        var end = offset;
+        while (start > Math.Max(lower, reader.PreambleLength) && !reader.IsNewlineBefore(start))
+        {
+            end = start;
+            start = Math.Max(lower, reader.GetPreviousPageOffset(end, token, fullBlock: true));
+            if (start >= end) return LogLevel.Other;
+        }
+        if (start == offset) return LogLevel.Other;
+        // The block boundary may be inside the severity token. Allow one extra frame for its header.
+        end += Math.Min(LogDataReader.DefaultFrameBytes, length - end);
+        var level = LogLevel.Other;
+        foreach (var row in LogLevelFilter.FileRows(reader, start, end, token))
+        {
+            if (row.StartOffset >= offset) break;
+            if (!row.StartsWithinLine) level = LogLevels.Classify(row.Text);
+        }
+        return level;
+    }
+
     private async Task LoadFilteredPageAsync(FilterCursor cursor, FilterPage? previous = null, FilterScroll? scroll = null,
         bool readBefore = false, LogSearchSnapshot? search = null, int minimumCharacters = 0,
-        CancellationToken searchToken = default)
+        CancellationToken searchToken = default, bool recheck = false)
     {
         if (_closed || _levelFilter is null) return;
         _filterReading?.Cancel();
@@ -172,6 +213,7 @@ internal sealed partial class LogView
             _filteredLogText.Text = string.Empty;
             _filteredSourceLineNumbers = [];
             _filteredPage = null;
+            _filterVersion = null;
             _lineGutterText.Text = string.Empty;
             RefreshLineCount();
             _filterStatus.Text = _levelFilter.SelectedLevels == 0 ? "Выберите уровень" : "Поиск по логу…";
@@ -191,6 +233,9 @@ internal sealed partial class LogView
         var encoding = _reader.Encoding;
         var levels = SearchLevels;
         var firstOffset = _hiddenOffset;
+        // Only a fresh read can certify all rows. Appends and scrolling retain part of the old page.
+        var captureVersion = _autoRefresh && !IsConsole && scroll is null && (previous is null || recheck);
+        LogIndexCache? version = null;
         void CancelAbandonedRead()
         {
             if (ReferenceEquals(_filterReading, reading) && scroll?.DragStillAtEdge?.Invoke() == false)
@@ -207,6 +252,9 @@ internal sealed partial class LogView
                 if (now != stamp && !(now.Identity == stamp.Identity && now.Length > stamp.Length && originalDigest is not null
                     && originalDigest.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length))))
                     throw new IOException("Файл изменился. Закройте фильтр и повторите попытку.");
+                if (captureVersion) version = LogIndexCache.Open(file, reader, stamp.Length);
+                if (recheck)
+                    cursor = cursor with { ContinuedLevel = ReadContinuedLevel(reader, firstOffset, cursor.Offset, stamp.Length, token) };
                 var sourceLine = cursor.SourceLine ?? (cursor.Offset < reader.PreambleLength
                     ? 1 : FindLineNumber(reader, cursor.Offset, token));
                 var start = cursor with { SourceLine = sourceLine };
@@ -215,7 +263,7 @@ internal sealed partial class LogView
                 if (scroll is { Forward: false } backward)
                     return PrependFilteredRows(backward, LogLevelFilter.ReadBefore(reader, firstOffset, start, levels, token));
                 // The last frame may not be a complete line yet. Keep earlier results and reread that frame.
-                var prefix = previous?.Rows.Where(row => row.StartOffset < cursor.Offset).ToList();
+                var prefix = recheck ? null : previous?.Rows.Where(row => row.StartOffset < cursor.Offset).ToList();
                 IEnumerable<LogRow> ReadRows(long offset, CancellationToken token) =>
                     LogLevelFilter.FileRows(reader, offset, stamp.Length, token);
                 var result = LogLevelFilter.Read(ReadRows, start, levels, token, prefix,
@@ -248,7 +296,13 @@ internal sealed partial class LogView
                 return;
             }
             if (readBefore) _filterCurrent = CursorAt(page.Rows[0]);
-            if (reset && cursor.Offset == firstOffset && page.Rows.Count > 0) _noFilteredMatchesBefore = page.Rows[0].StartOffset;
+            if (recheck)
+            {
+                _filterCurrent = cursor;
+                _noFilteredMatchesBefore = 0;
+            }
+            if ((reset || recheck) && cursor.Offset == firstOffset && page.Rows.Count > 0)
+                _noFilteredMatchesBefore = page.Rows[0].StartOffset;
             if (scroll is { } pending)
             {
                 if (ReferenceEquals(page, pending.Page))
@@ -266,12 +320,16 @@ internal sealed partial class LogView
                 _filterCurrent = CursorAt(page.Rows[0]);
             }
             _filterSnapshotLength = stamp.Length;
+            if (scroll is null && (previous is null || recheck)) _filterVersion = version;
             if (previous is null && scroll is null) new ScrollSelection(0, 0, 0).Restore(_filteredLogText);
             if ((previous ?? scroll?.Page) is not { } old || !page.Rows.SequenceEqual(old.Rows))
-                _filteredLogText.Text = _filteredLevelBands?.SetFilteredPage(page) ?? string.Empty;
+            {
+                var text = _filteredLevelBands?.SetFilteredPage(page) ?? string.Empty;
+                if (text != _filteredLogText.Text) _filteredLogText.Text = text;
+            }
             selection?.Restore(_filteredLogText);
             _recheckFilteredOffsets = index != _lineIndex
-                || (_recheckFilteredOffsets && (previous is not null || scroll is not null));
+                || (_recheckFilteredOffsets && !recheck && (previous is not null || scroll is not null));
             _filteredPage = page;
             UpdateFilteredLineGutter(page);
             UpdateFilteredMinimap(page);
@@ -299,7 +357,7 @@ internal sealed partial class LogView
             if (scroll?.DragStillAtEdge is not null) _filteredSelection.PointerChanged -= CancelAbandonedRead;
             if (ReferenceEquals(_filterReading, reading))
             {
-                if ((scroll is not null || readBefore || search is not null) && generation == _filterGeneration)
+                if ((scroll is not null || readBefore || search is not null || recheck) && generation == _filterGeneration)
                 {
                     _filterNext = _filteredPage?.Next;
                     if (_filterStatus.Text == scrollingStatus) _filterStatus.Text = oldStatus;
@@ -310,7 +368,11 @@ internal sealed partial class LogView
                 if (search is not null && token.IsCancellationRequested && generation == _filterGeneration && _filteredPage is null)
                     _ = LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
                 else
+                {
                     RefreshButtons();
+                    if (generation == _filterGeneration && generation == _recheckAfterFilterRead)
+                        RecheckFilteredPage();
+                }
             }
         }
     }
@@ -571,6 +633,7 @@ internal sealed partial class LogView
         ((Grid)_contentViewport.Children[0]).Children.Remove(_levelFilterViewport);
         _filterStatus.IsVisible = false;
         _filteredPage = null;
+        _filterVersion = null;
         _filteredSourceLineNumbers = [];
         AttachFilteredScrollViewer(null);
         _lineGutterScrollViewer.Height = double.NaN;

@@ -2314,10 +2314,15 @@ internal sealed partial class LogView : UserControl, IDisposable
                 var stamp = _fileStamp;
                 var witness = _autoRefresh && stamp.Length == length ? _observedDigest : null;
                 var visible = _autoRefresh && stamp.Length == length ? _page : null;
+                var filterGeneration = _filterGeneration;
+                var filterVersion = _filterVersion;
+                var recheckFilter = _autoRefresh && stamp.Length == length && _levelFilterViewport?.IsVisible == true;
                 var check = await Task.Run(() =>
                 {
                     if (stamp.Length > length || FileStamp.Read(_path, file).Identity != stamp.Identity)
                         return ResumeCheck.ReloadFile;
+                    // The index can be newer than the filtered view if automatic refresh was off.
+                    if (recheckFilter && filterVersion?.IsCurrent(file, reader) == true) recheckFilter = false;
                     if (version?.IsCurrent(file, reader) == true) return ResumeCheck.Verified;
                     var fresh = new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride));
                     if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
@@ -2358,8 +2363,10 @@ internal sealed partial class LogView : UserControl, IDisposable
                 {
                     ResetLineIndex(keepPage: true);
                     follow = true;
-                    return;
                 }
+                if (recheckFilter && filterGeneration == _filterGeneration)
+                    RecheckFilteredPage();
+                if (follow) return;
                 if (start.Offset == length && _totalLineCount.HasValue) return;
             }
             var result = await Task.Run(async () =>

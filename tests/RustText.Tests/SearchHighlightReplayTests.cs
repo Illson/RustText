@@ -69,6 +69,8 @@ public sealed class SearchHighlightReplayTests
     [InlineData(false, true, "", " אבג z")]
     [InlineData(false, false, "", " אבג")]
     [InlineData(false, true, "", " אבג")]
+    [InlineData(false, false, "אבג ", " אבג")]
+    [InlineData(false, true, "אבג ", " אבג")]
     public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex, string prefix = "", string suffix = "")
         => HeadlessTests.RunAsync(async _ =>
     {
@@ -89,6 +91,11 @@ public sealed class SearchHighlightReplayTests
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 240));
             await CheckAsync(prefix.Length);
+            if (!wrap)
+            {
+                scroll.Offset = new Vector((scroll.Extent.Width - scroll.Viewport.Width) / 2, 0);
+                await CheckAsync(prefix.Length + 6000);
+            }
             scroll.Offset = wrap ? new Vector(0, scroll.Extent.Height) : new Vector(scroll.Extent.Width, 0);
             await CheckAsync(prefix.Length + 11998);
             Assert.All(highlights.Ranges, range => Assert.Equal(0, range.Index % 2));
