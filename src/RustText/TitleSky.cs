@@ -9,11 +9,12 @@ namespace RustText.Demo;
 
 internal sealed class TitleSky : Control
 {
-    private const double MeteorPeriod = 4.2;
-    private const double StarSpacing = 8;
+    private const double MeteorDuration = 2;
+    private const double StarSpacing = 40;
     private const double MinimumSkyWidth = 36;
-    private const int TwinkleIntervalMs = 65;
+    private const int TwinkleIntervalMs = 200;
     private readonly Stopwatch _clock = new();
+    private (double Start, double Position) _meteor = NextMeteor(0);
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
     private readonly Random _random = new(63);
     private readonly List<(double X, double Y, double Phase, double Speed)> _stars = [];
@@ -83,8 +84,7 @@ internal sealed class TitleSky : Control
             && _window is { IsActive: true, IsVisible: true, WindowState: not WindowState.Minimized }
             && WindowsMotionSettings.AnimationsEnabled;
         if (_timer.IsEnabled) _clock.Start();
-        else if (IsVisible) _clock.Stop();
-        else _clock.Reset();
+        else _clock.Stop();
         InvalidateVisual();
     }
 
@@ -92,13 +92,12 @@ internal sealed class TitleSky : Control
     {
         if (Bounds.Width < MinimumSkyWidth) return;
         var seconds = _clock.Elapsed.TotalSeconds;
-        var phase = seconds + MeteorPeriod - 1.2;
-        var progress = phase % MeteorPeriod;
+        var meteor = AdvanceMeteor(seconds);
         // Twinkling needs fewer frames than a moving trail.
-        _timer.Interval = TimeSpan.FromMilliseconds(progress < 1 ? 16 : TwinkleIntervalMs);
+        _timer.Interval = TimeSpan.FromMilliseconds(meteor.HasValue ? 16 : TwinkleIntervalMs);
         DrawStars(context, seconds);
         if (FocusTheme.Current == AppTheme.Saturn) DrawSaturn(context);
-        if (progress < 1) DrawMeteor(context, progress, Math.Floor(phase / MeteorPeriod));
+        if (meteor is { } progress) DrawMeteor(context, progress);
     }
 
     private void DrawStars(DrawingContext context, double seconds)
@@ -107,7 +106,7 @@ internal sealed class TitleSky : Control
         var count = (int)(Bounds.Width / StarSpacing);
         while (_stars.Count < count)
             _stars.Add(((_stars.Count + _random.NextDouble()) * StarSpacing, _random.NextDouble(),
-                _random.NextDouble() * Math.Tau, 1.8 + _random.NextDouble() * 3));
+                _random.NextDouble() * Math.Tau, Math.Tau / (10 + _random.NextDouble() * 15)));
         for (var i = 0; i < count; i++)
         {
             var (x, y, phase, speed) = _stars[i];
@@ -115,7 +114,7 @@ internal sealed class TitleSky : Control
             var light = .5 + .5 * Math.Sin(seconds * speed + phase);
             var sideFade = Math.Min(x, Bounds.Width - x) / 32;
             var verticalFade = Math.Min(center.Y, Bounds.Height - center.Y) / 9;
-            var radius = (.22 + light * (i % 9 == 0 ? 1.08 : .48)) * Math.Min(1, Math.Min(sideFade, verticalFade));
+            var radius = (.35 + light * (i % 9 == 0 ? .8 : .3)) * Math.Min(1, Math.Min(sideFade, verticalFade));
             if (radius > .9)
             {
                 using var glow = context.PushOpacity(radius - .9);
@@ -147,10 +146,19 @@ internal sealed class TitleSky : Control
         context.DrawEllipse(FocusTheme.Accent, null, center + new Vector(0, -2), 6.7, 3);
     }
 
-    private void DrawMeteor(DrawingContext context, double progress, double pass)
+    private static (double Start, double Position) NextMeteor(double seconds) =>
+        (seconds + Random.Shared.Next(60, 181), Random.Shared.NextDouble());
+
+    internal double? AdvanceMeteor(double seconds)
+    {
+        if (seconds >= _meteor.Start + MeteorDuration) _meteor = NextMeteor(seconds);
+        return seconds < _meteor.Start ? null : (seconds - _meteor.Start) / MeteorDuration;
+    }
+
+    private void DrawMeteor(DrawingContext context, double progress)
     {
         var distance = Math.Min(260, (Bounds.Width - 16) * .67);
-        var left = 8 + (Bounds.Width - 16 - distance) * (.5 + .4 * Math.Sin(pass * 2.4));
+        var left = 8 + (Bounds.Width - 16 - distance) * _meteor.Position;
         var start = new Point(left + distance, 7);
         var path = new Vector(-distance, Bounds.Height - 14);
         var head = start + path * progress;

@@ -25,6 +25,25 @@ public sealed class ThemeMenuTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task MeteorsWaitAtLeastAMinuteEvenOnStartup() => HeadlessTests.RunAsync(_ =>
+    {
+        var sky = new TitleSky();
+        var seconds = 0;
+        for (var flight = 0; flight < 3; flight++)
+        {
+            var previousEnd = seconds;
+            while (seconds - previousEnd <= 180 && sky.AdvanceMeteor(seconds) is null) seconds++;
+            Assert.InRange(seconds - previousEnd, 60, 180);
+            Assert.Equal(.5, sky.AdvanceMeteor(seconds + 1));
+            seconds += 2;
+            Assert.Null(sky.AdvanceMeteor(seconds));
+        }
+        // A missed flight must not be replayed after a long gap between frames.
+        Assert.Null(sky.AdvanceMeteor(seconds + 3600));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task AnimatedGlassUsesWallpaperAndJoinsTheTabStripWithoutASeam() => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
