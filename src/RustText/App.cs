@@ -15,6 +15,7 @@ internal sealed class App : Application
     private static readonly ConcurrentQueue<LaunchRequest> Pending = new();
     private static MainWindow? _window;
     private static bool _drainingRequests;
+    internal StartupDocument? Startup { get; init; }
 
     static App() => TextArea.LoadedEvent.AddClassHandler<TextArea>(static (area, _) => EditorSelection.Attach(area));
 
@@ -42,7 +43,7 @@ internal sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var window = new MainWindow(desktop.Args ?? []);
+            var window = new MainWindow(desktop.Args ?? []) { Startup = Startup };
             _window = window;
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
             desktop.MainWindow = window;

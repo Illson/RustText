@@ -149,9 +149,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        using var startup = Startup;
         await GuardAsync(async () =>
         {
             await RestoreSessionAsync();
+            if (_closed) return;
+            var restored = SelectedIn(_active);
+            if (restored is not null && !WillCoverRestoredTab(restored))
+            {
+                await GuardAsync(() => OpenDeferredTabAsync(restored));
+                restored = null;
+            }
             if (_closed) return;
             await RestoreAssignedWorkspaceWindowsAsync();
             if (_closeAfterStartupValidation)
@@ -160,6 +168,8 @@ public partial class MainWindow : Window
                 return;
             }
             await OpenPathsAsync(_startupPaths);
+            if (!_closed && restored is not null && ReferenceEquals(restored, SelectedIn(restored.Group)))
+                await GuardAsync(() => OpenDeferredTabAsync(restored));
             if (!_closed && _tabs.Count == 0)
             {
                 await ShowHomeAsync();

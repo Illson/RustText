@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using AvaloniaEdit.Document;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
@@ -87,6 +88,177 @@ public sealed class TextOperationTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         Assert.Throws<InvalidDataException>(() => TextOperations.ReplaceAll(input, matcher, replacement, true));
         Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 16 * 1024 * 1024);
+    }
+
+    [Fact]
+    public void FreshSnapshotNavigatesLiteralWindowsWithoutCreatingTheFullString()
+    {
+        const int block = SearchSnapshot.BlockSize;
+        foreach (var literal in new[] { "я", "Я😀\n!", "KK", "aba", "Z" + new string('x', block + 3) })
+        {
+            var text = new string('.', block - 1) + literal + new string('.', block + 1) + literal;
+            var document = new TextDocument(text);
+            foreach (var exact in new[] { true, false })
+            {
+                var options = new SearchOptions(literal, false, exact, false);
+                var regex = TextOperations.BuildRegex(options);
+                var matcher = new TextMatcher(options, regex);
+                var snapshot = new SearchSnapshot(document.CreateSnapshot());
+                foreach (var backward in new[] { false, true })
+                {
+                    foreach (var offset in new[] { 0, block - 1, block, text.Length - literal.Length, text.Length - 1, text.Length })
+                        Assert.Equal(TextOperations.FindNext(text, matcher, offset, backward),
+                            snapshot.FindNext(options, regex, offset, backward, default));
+                }
+                Assert.False(snapshot.Text.IsValueCreated);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("K", false, false, false)]
+    [InlineData("abc", false, true, true)]
+    [InlineData(@"(?<=a)bc", true, false, true)]
+    [InlineData("aba", false, false, true)]
+    public void NavigationPreservesInvariantFoldingWordBoundariesLookbehindAndOverlaps(
+        string pattern, bool regex, bool wholeWord, bool backwards)
+    {
+        var text = new string('x', SearchSnapshot.BlockSize - 1) + "abc K abc ababa";
+        var snapshot = new SearchSnapshot(new TextDocument(text).CreateSnapshot());
+        var options = new SearchOptions(pattern, regex, false, wholeWord);
+        var query = TextOperations.BuildRegex(options);
+        foreach (var offset in new[] { 0, SearchSnapshot.BlockSize, text.Length })
+            Assert.Equal(TextOperations.FindNext(text, new TextMatcher(options), offset, backwards),
+                snapshot.FindNext(options, query, offset, backwards, default));
+        Assert.Throws<OperationCanceledException>(() => snapshot.FindNext(options, query, 0, backwards, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void BlockNavigationSeesTheCapturedRevisionAndWrapsAcrossTheCaret()
+    {
+        var text = new string('.', SearchSnapshot.BlockSize * 2) + "🍏ёж";
+        var document = new TextDocument(text);
+        var snapshot = new SearchSnapshot(document.CreateSnapshot());
+        document.Text = "unrelated";
+        foreach (var pattern in new[] { "🍏ёж", "missing" })
+        {
+            var options = new SearchOptions(pattern, false, true, false);
+            var query = TextOperations.BuildRegex(options);
+            foreach (var offset in new[] { 0, text.Length - 2, text.Length })
+            foreach (var backward in new[] { false, true })
+                Assert.Equal(TextOperations.FindNext(text, new TextMatcher(options), offset, backward),
+                    snapshot.FindNext(options, query, offset, backward, default));
+        }
+        Assert.False(snapshot.Text.IsValueCreated);
+    }
+
+    [Fact]
+    public void FirstSearchHitIsDeliveredBeforeReadingTheNextBlock()
+    {
+        var delivered = new List<SearchHit>();
+        var matcher = new TextMatcher(new("hit", false, false, false));
+        var result = TextOperations.Find(Blocks(), 12, matcher, 100, default, 0, 3, null, delivered.Add);
+        Assert.Equal(3, result.Count);
+        Assert.Equal(result.Hits[0], Assert.Single(delivered));
+        Assert.Equal([0, 4, 8], result.MinimapOffsets);
+
+        IEnumerable<SearchBlock> Blocks()
+        {
+            yield return new("hit\n".AsMemory(), 0, 0, 4);
+            Assert.Equal(new SearchHit(0, 3, 1, "hit"), Assert.Single(delivered));
+            yield return new("hit\nhit\n".AsMemory(), 4, 4, 12);
+        }
+    }
+
+    [Fact]
+    public void LiteralSnapshotSearchKeepsPreviewsCountsMarkersCaretsAndNonOverlappingBackwardsJumps()
+    {
+        const int block = SearchSnapshot.BlockSize;
+        var longPattern = "Q" + new string('a', block * 2 - 2) + "Q";
+        var text = new string('.', block - 2) + "ababa\nЯ🍏\n" + new string('x', block - 9) +
+            "KKk\n" + longPattern + longPattern + "\n" +
+            string.Concat(Enumerable.Repeat("abaBA ababa Kk\n", 2400)) + "Я🍏";
+        var document = new TextDocument(text);
+        foreach (var pattern in new[] { "aba", "k", "Я🍏", "🍏\n", "x", "\n", longPattern, "absent" })
+        foreach (var exact in new[] { true, false })
+        {
+            var options = new SearchOptions(pattern, false, exact, false);
+            var regex = TextOperations.BuildRegex(options);
+            var snapshot = new SearchSnapshot(document.CreateSnapshot());
+            var matcher = new TextMatcher(options, regex);
+            var expectedAnchors = new List<int>();
+            var anchors = new List<int>();
+            var expected = TextOperations.Find(text, matcher, 100, default, 30000, document.LineCount, expectedAnchors);
+            var actual = snapshot.Find(options, regex, 100, default, 30000, document.LineCount, anchors);
+            Assert.False(actual.TimedOut);
+            Assert.Equal(expected.Count, actual.Count);
+            Assert.Equal(expected.Hits, actual.Hits);
+            Assert.Equal(expected.Carets, actual.Carets);
+            Assert.Equal(expected.MinimapOffsets, actual.MinimapOffsets);
+            Assert.Equal(expectedAnchors, anchors);
+            foreach (var hit in actual.Hits)
+            {
+                var line = document.GetLineByOffset(hit.Offset);
+                var begin = Math.Max(hit.Offset - 40, line.Offset);
+                Assert.Equal(line.LineNumber, hit.Line);
+                Assert.Equal(text[begin..Math.Min(line.EndOffset, begin + 180)], hit.Preview);
+            }
+            snapshot = snapshot with { Query = options, Anchors = anchors };
+            foreach (var offset in new[] { 0, block, 2 * block, anchors.LastOrDefault(), text.Length })
+                Assert.Equal(TextOperations.FindNext(text, matcher, offset, true),
+                    snapshot.FindNext(options, regex, offset, true, default));
+            Assert.False(snapshot.Text.IsValueCreated);
+        }
+    }
+
+    [Fact]
+    public void SnapshotMissWithNoPreviewsUsesBoundedStorageAndHonorsCancellation()
+    {
+        var snapshot = new SearchSnapshot(new TextDocument(new string('a', 2 * 1024 * 1024)).CreateSnapshot());
+        var options = new SearchOptions("aaab", false, true, false);
+        var regex = TextOperations.BuildRegex(options);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = snapshot.Find(options, regex, 0, default, 0, 0, null);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.False(result.TimedOut);
+        Assert.Equal(0, result.Count);
+        Assert.True(allocated < 512 * 1024, $"Allocated {allocated:N0} bytes on a miss.");
+        Assert.Throws<OperationCanceledException>(() => snapshot.Find(options, regex, 0, new(true), 0, 0, null));
+        Assert.False(snapshot.Text.IsValueCreated);
+    }
+
+    [Fact]
+    public void FullLiteralSearchMatchesInvariantRegexThroughAsciiAndUnicodeBoundaries()
+    {
+        foreach (var text in new[] { "abABA\\.+\nKk KI\tk\nAAA", "abABA\\.+\nKK KI\tk\nAAA", "İıiI Жж 𐐀𐐨" })
+        foreach (var pattern in new[] { "aba", "a", "\\.+", "k", "i", "k\nA", "ж", "𐐨" })
+        {
+            var options = new SearchOptions(pattern, false, false, false);
+            var expected = TextOperations.BuildRegex(options).Matches(text).Select(m => (m.Index, m.Length));
+            var actual = TextOperations.Find(text, new TextMatcher(options), 100, default);
+            Assert.Equal(expected, actual.Hits.Select(m => (m.Offset, m.Length)));
+        }
+    }
+
+    [Fact]
+    public void BackwardIndexKeepsOverlapsWrapAndInvariantCaseSemantics()
+    {
+        var text = string.Concat(Enumerable.Repeat("aBaBa:ABA:KkK:kk\n", 600));
+        foreach (var query in new[] { "aba", "kK", "missing" })
+        {
+            var matcher = new TextMatcher(new(query, false, false, false));
+            var anchors = new List<int>();
+            var summary = TextOperations.Find(text, matcher, 1, default, anchors: anchors);
+            Assert.False(summary.TimedOut);
+            Assert.Equal((summary.Count + 255) / 256, anchors.Count);
+            foreach (var offset in anchors.Prepend(0).Append(text.Length).SelectMany(i => new[] { i - 1, i, i + 1 }))
+            {
+                Assert.Equal(TextOperations.FindNext(text, matcher, offset, true),
+                    TextOperations.FindNext(text, matcher, offset, true, anchors));
+            }
+            Assert.Throws<OperationCanceledException>(() =>
+                TextOperations.FindNext(text, matcher, 0, true, anchors, new CancellationToken(true)));
+        }
     }
 
     [Fact]

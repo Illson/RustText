@@ -26,7 +26,7 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 - **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
 - **Keep workspaces and unsaved tabs:** restore layout and drafts, reopen closed untitled notes, and compare or restore local file versions.
-- **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known.
+- **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known. For logs of 128 MiB or more, start indexing on demand. RustText can reuse a saved index when Windows confirms the file version.
 - **Work with JSON and JSON Lines:** highlighting, folding, validation, and formatting for JSON, JSONC, and JSONL/NDJSON.
 - **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists, deduplicate lines, or generate text in the same app.
 

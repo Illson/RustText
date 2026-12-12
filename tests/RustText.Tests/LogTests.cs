@@ -9,6 +9,25 @@ namespace RustText.Tests;
 public sealed class LogTests
 {
     [Theory]
+    [InlineData(8191)]
+    [InlineData(4000)]
+    public void RepetitiveLogStillFindsTheLateCaseInsensitiveMatch(int marker)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "long-probe.log");
+        var query = new string('a', 8192).Remove(marker, 1).Insert(marker, "z");
+        var prefix = string.Concat(Enumerable.Repeat(new string('a', 16383) + "\n", 8));
+        File.WriteAllText(path, prefix + query.ToUpperInvariant() + "\n");
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+        var page = reader.Search(new(query, false, false, false), new(0, 0), file.Length, 1, 32, long.MaxValue, default);
+        var hit = Assert.Single(page.Hits);
+        Assert.Equal(prefix.Length, hit.Offset);
+        Assert.Equal(9, hit.LineNumber);
+        Assert.Equal(query.Length, hit.MatchLength);
+    }
+
+    [Theory]
     [InlineData(TextEncodingKind.Utf16LittleEndian)]
     [InlineData(TextEncodingKind.Utf16BigEndian)]
     public void ReadPageAlignsPastACompleteSurrogatePairButKeepsAnOrphan(TextEncodingKind encoding)
@@ -382,6 +401,9 @@ public sealed class LogTests
     [InlineData(@"(?x)M A R K E R", true, "MARKER", 0, 6)]
     [InlineData(@"\x61nd", true, "and", 0, 3)]
     [InlineData("K", false, "K", 0, 1)]
+    [InlineData("ignorE_Z", false, "ignore_z", 0, 8)]
+    [InlineData("iZnore", false, "iiiiznoRe", 3, 6)]
+    [InlineData("ignOreZ", false, "ignoreZ", 0, 7)]
     public void SearchPrefilterDoesNotChangeRegexOrInvariantCaseMatching(string query, bool matchCase, string text, int index, int length)
     {
         using var directory = new TempDirectory();

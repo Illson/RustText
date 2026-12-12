@@ -161,10 +161,16 @@ public partial class MainWindow
         }
         _pendingSession = null;
 
-        if (SelectedIn(_active) is { } selected)
-            await GuardAsync(() => OpenDeferredTabAsync(selected));
-
         RefreshHistoryMenus();
+    }
+
+    private bool WillCoverRestoredTab(WorkTab selected)
+    {
+        if (_startupPaths is not [var path] || selected.Deferred is not
+            { Path: { } previous, DraftRef: null, Log: null, LogOffset: null } || EncryptedTabFile.HasExtension(previous)
+            || EncryptedTabFile.HasExtension(path) || !File.Exists(path)) return false;
+        var fullPath = Path.GetFullPath(path);
+        return !_tabs.Values.Any(tab => SamePath(tab.Path, fullPath));
     }
 
     private void AddEmptyStartupHistory(SessionState state)
@@ -316,7 +322,7 @@ public partial class MainWindow
                     ? tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, selected) && !tab.IsTransient)?.Id : null);
     }
 
-    private SessionTab CaptureTab(WorkTab tab)
+    private SessionTab CaptureTab(WorkTab tab, bool includeEndings = true)
     {
         var color = TabColorHex(tab);
         if (tab.Deferred is { } pending)
@@ -344,7 +350,7 @@ public partial class MainWindow
         var selection = editor is null ? default : MultiCaretEditing.Primary(editor.TextArea);
         var selectionStart = selection.Start;
         var selectionLength = selection.Length;
-        var lineEndings = tab.Format.MixedEndings?.Select(value => (byte)value).ToArray();
+        var lineEndings = includeEndings ? tab.Format.CaptureLineEndings() : null;
         return new SessionTab(tab.Id, tab.Path, tab.Encoding, selectionStart, selectionLength,
             caret < selectionStart + selectionLength, editor?.HorizontalOffset ?? 0, editor?.VerticalOffset ?? 0,
             LogOffset: log?.Offset, LineCount: editor?.Document.LineCount,
@@ -573,7 +579,7 @@ public partial class MainWindow
         var tabs = entries.Select(entry => entry.Tab).ToArray();
         var deferredTabs = tabs.Select(tab => tab.Deferred).ToArray();
         var recoveries = tabs.Select(tab => tab.Recovery).ToArray();
-        var state = entries.Select(entry => entry.Owner.CaptureTab(entry.Tab)).ToList();
+        var state = entries.Select(entry => entry.Owner.CaptureTab(entry.Tab, includeEndings: false)).ToList();
         var selected = home.Tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, home.Active.Tabs.SelectedItem));
         var history = _workspace.GetClosedTabs(storage);
         var preserveHistory = owner.PreserveEmptyHistory(storage);
@@ -595,6 +601,10 @@ public partial class MainWindow
         for (var i = 0; i < tabs.Length; i++)
         {
             var tab = tabs[i];
+            // The fingerprint excludes the map. Materialize it only for an actual checkpoint,
+            // preserving the original maps carried by deferred or recovery tabs.
+            if (tab.Deferred is null && tab.Recovery is null && tab.Format.CaptureLineEndings() is { } endings)
+                state[i] = state[i] with { LineEndingMap = endings };
             if (tab.Editor is not { } editor || !(tab.Dirty || tab.Path is null)) continue;
             var document = editor.Document;
             live.Add(tab.Id, (document, tab.Revision));
@@ -652,17 +662,19 @@ public partial class MainWindow
         AddLayout(state.Layout);
         for (var i = 0; i < tabs.Length; i++)
         {
-            hash.Add(state.Tabs[i] with { LineEndingMap = null });
+            hash.Add(WithoutEndings(state.Tabs[i]));
             hash.Add(tabs[i].Revision);
             hash.Add(tabs[i].Dirty);
         }
 
         foreach (var tab in state.ClosedTabs ?? [])
         {
-            hash.Add(tab with { LineEndingMap = null });
+            hash.Add(WithoutEndings(tab));
         }
 
         return hash.ToHashCode();
+
+        static SessionTab WithoutEndings(SessionTab tab) => tab.LineEndingMap is null ? tab : tab with { LineEndingMap = null };
 
         void AddLayout(WorkspaceLayout? node)
         {
@@ -806,16 +818,16 @@ public partial class MainWindow
             else if (saved.Path is { } path)
             {
                 var encoding = SavedReadEncoding(saved);
-                if (encoding is null || !TryShareFileEditor(tab, encoding.Value))
+                if (encoding is null || !TrySharePendingEditor(tab, encoding.Value))
                 {
                     if (new FileInfo(path).Length > DocumentFiles.MaximumDocumentBytes)
                         AttachLog(tab, path, encoding,
                             new LogTabState(encoding, WordWrap: _wordWrap, AutoRefresh: tab.AutoRefresh, EditPages: true));
                     else
                     {
-                        var loaded = await OpenedFileText.ReadAsync(path, encoding, token);
+                        var (loaded, prepared) = await ReadEditorFileAsync(path, encoding, token);
                         if (!IsCurrentTab()) return;
-                        await AttachOpenedEditorAsync(tab, loaded, encoding, token);
+                        await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared);
                     }
                 }
             }

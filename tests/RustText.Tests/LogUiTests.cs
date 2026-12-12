@@ -975,8 +975,11 @@ public sealed class LogUiTests
 
             var scroll = editor.GetVisualDescendants().OfType<ScrollViewer>().First();
             scroll.Offset = default;
-            window.UpdateLayout();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
             var pointer = editor.TranslatePoint(new Point(120, 60), window)!.Value;
+            window.MouseMove(pointer);
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy") && scroll.Viewport.Height > 0
+                && window.InputHitTest(pointer) is Visual hit && editor.IsVisualAncestorOf(hit));
             window.MouseWheel(pointer, new Vector(0, 1));
             var pageBytes = LogDataReader.DefaultPageSize * rowLength;
             await HeadlessTests.WaitForAsync(() => log.CurrentOffset == jumped - pageBytes && scroll.Offset.Y > 0);

@@ -19,6 +19,11 @@
     <Compile Include="$(SourceDir)/Editor/JsonLexing.cs" Condition="Exists('$(SourceDir)/Editor/JsonLexing.cs')" />
     <Compile Include="$(SourceDir)/Editor/ReplacementLineEndings.cs" />
   </ItemGroup>
+  <!-- Newer replacement code shares unchanged ranges through AvaloniaEdit's Rope. -->
+  <ItemGroup Condition="Exists('$(SourceDir)/Editor/MixedLineEndings.cs')">
+    <Compile Include="$(SourceDir)/Editor/MixedLineEndings.cs" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
+  </ItemGroup>
   <Target Name="CheckRustTextSources" BeforeTargets="CoreCompile">
     <Error Condition="'$(RustTextSource)' == '' Or !Exists('$(SourceDir)/Logs/LogDataReader.cs')"
            Text="Pass both BaselineSource and CandidateSource pointing to compatible RustText source trees." />

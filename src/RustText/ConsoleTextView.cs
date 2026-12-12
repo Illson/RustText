@@ -147,6 +147,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        Highlights.Pattern = null;
         _timer.Stop();
         if (!_reading) _reader.Dispose();
     }

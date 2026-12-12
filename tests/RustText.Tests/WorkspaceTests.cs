@@ -1154,6 +1154,45 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task ClosingAllTabsSearchResultReleasesItsNavigationSnapshot() => HeadlessTests.RunAsync(async profile =>
+    {
+        var resultPath = Path.Combine(profile, "result.txt");
+        var sourcePath = Path.Combine(profile, "source.txt");
+        await File.WriteAllTextAsync(resultPath, "other needle\n");
+        await File.WriteAllTextAsync(sourcePath, "source needle\n");
+        var window = await OpenWorkspaceAsync(resultPath, sourcePath);
+        try
+        {
+            var source = ActiveTab(window);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            results.SelectedItem = Assert.Single(results.Items.OfType<ListBoxItem>(), item =>
+                item.Content!.ToString()!.Contains("other needle", StringComparison.Ordinal));
+            var result = ActiveTab(window);
+            Assert.Equal(resultPath, Read<string>(result, "Path"));
+            await CallAsync(window, "NavigateSearchAsync", false);
+            Assert.Same(source, Field(window, "_searchTab"));
+            var snapshot = (SearchSnapshot)Field(window, "_searchSnapshot");
+            Assert.Same(Read<TextEditor>(result, "Editor").Document.Version, snapshot.Version);
+            Assert.True(snapshot.Text.IsValueCreated);
+
+            await CallAsync(window, "CloseTabAsync", result);
+            Assert.Same(source, Assert.Single(Tabs(window)));
+            Assert.Null(Field(window, "_searchSnapshot"));
+            var editor = Read<TextEditor>(source, "Editor");
+            editor.Select(0, 0);
+            await CallAsync(window, "NavigateSearchAsync", false);
+            Assert.Equal("needle", editor.SelectedText);
+            Assert.Same(editor.Document.Version, ((SearchSnapshot)Field(window, "_searchSnapshot")).Version);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task LogMinimapShowsLocalSearchHitAfterAnAllTabHit() => HeadlessTests.RunAsync(async profile =>
     {
         var logPath = Path.Combine(profile, "search-handoff.log");
@@ -1404,6 +1443,72 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task SingleLiteralReplaceUsesSelectionAndFindsNextOnNewSnapshot() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replace-large.txt");
+        var middle = string.Concat(Enumerable.Repeat("padding\n", 4096));
+        await File.WriteAllTextAsync(path, "K" + middle + "k");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = "K";
+            ((TextBox)Field(window, "_replacement")).Text = "$&";
+            editor.Select(0, 1);
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal("$&", editor.Document.GetText(0, 2));
+            Assert.Equal("k", editor.SelectedText);
+            Assert.Equal(middle.Length + 2, editor.SelectionStart);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+            editor.Undo();
+            Assert.Equal("K" + middle + "k", editor.Text);
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(2, ((ListBox)Field(window, "_searchResults")).ItemCount);
+            editor.Select(0, 0);
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal(middle.Length + 1, editor.SelectionStart);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SingleWholeWordReplaceChecksBothNeighboursAndFindsNext() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replace-word.txt");
+        const string prefix = "xK K_ ЖK K\u0301 K ";
+        var text = prefix + string.Concat(Enumerable.Repeat("padding\n", 4096)) + "k";
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = "k";
+            ((TextBox)Field(window, "_replacement")).Text = "$&";
+            ((ToggleButton)Field(window, "_wordOption")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(2, ((ListBox)Field(window, "_searchResults")).ItemCount);
+            foreach (var index in Enumerable.Range(0, prefix.Length).Where(i => prefix[i] == 'K'))
+            {
+                editor.Select(index, 1);
+                await CallAsync(window, "ReplaceAsync", false);
+                Assert.Equal(text.Length, editor.Document.TextLength);
+                Assert.Equal("K", editor.SelectedText);
+            }
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal("$&", editor.Document.GetText(prefix.IndexOf('K'), 2));
+            Assert.Equal("k", editor.SelectedText);
+            Assert.Equal(text.Length, editor.SelectionStart);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+            editor.Undo();
+            Assert.Equal(text, editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task ZeroLengthReplaceAtEndWrapsToFirstOccurrence() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "anchors.txt");
@@ -1421,6 +1526,257 @@ public sealed class WorkspaceTests
             await CallAsync(window, "ReplaceAsync", false);
             Assert.Equal("a\nb!", editor.Text);
             Assert.Equal(1, editor.CaretOffset);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SelectAllPreservesMultilineHighlightsInOtherTabsAfterScrolling() => HeadlessTests.RunAsync(async profile =>
+    {
+        var otherPath = Path.Combine(profile, "other.txt");
+        var sourcePath = Path.Combine(profile, "source.txt");
+        const string pair = "term\nterm\n";
+        await File.WriteAllTextAsync(otherPath, string.Concat(Enumerable.Repeat(pair, TextOperations.MaximumHighlights + 1)));
+        await File.WriteAllTextAsync(sourcePath, pair);
+        var window = await OpenWorkspaceAsync(otherPath, sourcePath);
+        try
+        {
+            var source = ActiveTab(window);
+            var other = Tabs(window).Single(tab => Read<string>(tab, "Path") == otherPath);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = @"term\nterm";
+            await CallAsync(window, "FindAsync");
+            Invoke(window, "Select", other);
+            await WaitForHighlightAsync(window, other, new(0, 9));
+
+            Invoke(window, "Select", source);
+            await CallAsync(window, "FindMatchesAsync", true, false);
+            Assert.Equal("term\nterm", Read<TextEditor>(source, "Editor").SelectedText);
+            Invoke(window, "Select", other);
+            await WaitForHighlightAsync(window, other, new(0, 9));
+            var editor = Read<TextEditor>(other, "Editor");
+            editor.ScrollToEnd();
+            await WaitForHighlightAsync(window, other, new(editor.Document.TextLength - pair.Length, 9));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private static async Task WaitForHighlightAsync(MainWindow window, object tab, TextMatch match)
+    {
+        var view = Read<TextEditor>(tab, "Editor").TextArea.TextView;
+        var highlights = Read<SearchHighlights>(tab, "Highlights");
+        using var bitmap = new RenderTargetBitmap(new PixelSize(800, 600));
+        await HeadlessTests.WaitForAsync(() =>
+        {
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            using var context = bitmap.CreateDrawingContext();
+            highlights.Draw(view, context);
+            return highlights.Ranges.Contains(match);
+        });
+    }
+
+    [Fact]
+    public Task HighlightRangesFollowScrollRevisionAndMultilineQuery() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "matches.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("term\n", 1200)) + "last\nterm");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            var highlights = Read<SearchHighlights>(tab, "Highlights");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "term";
+            await CallAsync(window, "FindAsync");
+            await WaitForHighlightAsync(window, tab, new(0, 4));
+            editor.ScrollToEnd();
+            await WaitForHighlightAsync(window, tab, new(editor.Document.TextLength - 4, 4));
+
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            input.Text = @"term\nterm";
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(600, highlights.Ranges.Count);
+            Assert.Equal(new TextMatch(5990, 9), highlights.Ranges[^1]);
+            input.Text = @"last\nterm";
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(new TextMatch(6000, 9), Assert.Single(highlights.Ranges));
+            editor.Document.Insert(0, "!");
+            Assert.Empty(highlights.Ranges);
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(new TextMatch(6001, 9), Assert.Single(highlights.Ranges));
+            Invoke(window, "CloseSearchPanel");
+            Assert.Empty(highlights.Ranges);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task TimedOutExpressionIsNotRetriedOnPaint() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "timeouts.txt");
+        await File.WriteAllTextAsync(path, new string('a', 64) + "!");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "^(a+)+$";
+            await CallAsync(window, "FindAsync");
+            Assert.Contains("неполные", ((TextBlock)Field(window, "_searchStatus")).Text);
+            var highlights = Read<SearchHighlights>(tab, "Highlights");
+            window.UpdateLayout();
+            var view = editor.TextArea.TextView;
+            view.EnsureVisualLines();
+            Assert.NotEmpty(view.VisualLines);
+            using var bitmap = new RenderTargetBitmap(new PixelSize(800, 600));
+            using var context = bitmap.CreateDrawingContext();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 3; i++) highlights.Draw(view, context);
+            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(400));
+            Assert.Empty(highlights.Ranges);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task FirstHitPrecedesTheResultsListAndDoesNotStealFocus() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "first-hit.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("a needle here\n", 4096)));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            var results = (ListBox)Field(window, "_searchResults");
+            var status = (TextBlock)Field(window, "_searchStatus");
+            input.Text = "needle";
+            var selections = 0;
+            editor.TextArea.SelectionChanged += OnSelection;
+            await CallAsync(window, "FindAsync");
+            editor.TextArea.SelectionChanged -= OnSelection;
+            Assert.Equal(1, selections);
+            Assert.True(input.IsFocused);
+            Assert.Equal(100, results.ItemCount);
+            Assert.Equal($"Найдено {4096:N0}", status.Text);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+
+            void OnSelection(object? sender, EventArgs args)
+            {
+                if (editor.SelectedText != "needle") return;
+                selections++;
+                Assert.Equal(2, editor.SelectionStart);
+                Assert.Equal(0, results.ItemCount);
+                Assert.Equal("Поиск…", status.Text);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData("selection")]
+    [InlineData("query")]
+    [InlineData("revision")]
+    [InlineData("focus")]
+    [InlineData("escape")]
+    public Task FirstHitDropsStaleJumps(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "stale-hit.txt");
+        await File.WriteAllTextAsync(path, "old marker\nnew marker");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "marker";
+            var pending = CallAsync(window, "FindAsync");
+            switch (action)
+            {
+                case "selection": editor.Select(0, 3); break;
+                case "query": input.Text = "new"; break;
+                case "revision": editor.Document.Insert(0, "!"); break;
+                case "focus":
+                    Assert.True(editor.TextArea.Focus());
+                    Assert.False(input.IsFocused);
+                    Assert.True(input.Focus());
+                    break;
+                case "escape": Invoke(window, "CloseSearchPanel"); break;
+            }
+            await pending;
+            Assert.Equal(action == "selection" ? "old" : "", editor.SelectedText);
+            if (action is "query" or "revision" or "escape")
+                Assert.Empty(((ListBox)Field(window, "_searchResults")).Items);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task PendingBackwardSearchDoesNotOverrideManualSelection() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "late-result.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("hit here\n", 20000)));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "h.t";
+            var pending = CallAsync(window, "NavigateSearchAsync", true);
+            editor.Select(4, 4);
+            await pending;
+            Assert.Equal("here", editor.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BackwardSearchDropsIndexOnEditAndQueryChange(bool closePanel) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "anchors.txt");
+        await File.WriteAllTextAsync(path, "old " + string.Concat(Enumerable.Repeat("abaBA ", 800)));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "aba";
+            await CallAsync(window, "FindAsync");
+            if (closePanel)
+            {
+                var results = (ListBox)Field(window, "_searchResults");
+                Assert.NotEmpty(results.Items);
+                results.SelectedIndex = 0;
+                Invoke(window, "CloseSearchPanel");
+                Assert.Empty(results.Items);
+                Assert.Null(results.SelectedItem);
+            }
+            editor.Select(0, 0);
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal(4 + 799 * 6, editor.SelectionStart);
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal(4 + 798 * 6, editor.SelectionStart);
+            await CallAsync(window, "NavigateSearchAsync", false);
+            Assert.Equal(4 + 799 * 6, editor.SelectionStart);
+            editor.Document.Insert(0, "ab");
+            editor.Select(0, 0);
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal(6 + 799 * 6, editor.SelectionStart);
+            input.Text = "old";
+            await CallAsync(window, "NavigateSearchAsync", true);
+            Assert.Equal("old", editor.SelectedText);
         }
         finally { await CloseAsync(window); }
     });
@@ -1634,6 +1990,44 @@ public sealed class WorkspaceTests
         }
         finally { await CloseAsync(window); }
     });
+
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(4, 0, false)]
+    [InlineData(4, 3, true)]
+    public Task PendingFindAllPreservesManualCaretAndSelection(int start, int length, bool returnToPanel) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            const string original = "hit old hit";
+            var path = Path.Combine(profile, "late-find-all.txt");
+            await File.WriteAllTextAsync(path, original);
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+                editor.Select(0, 0);
+                Invoke(window, "OpenSearchPanel", true);
+                ((TextBox)Field(window, "_searchInput")).Text = "hit";
+                Assert.True(((Button)Field(window, "_findAll")).Focus());
+
+                var pending = CallAsync(window, "FindMatchesAsync", true, false);
+                Assert.False(pending.IsCompleted);
+                Assert.True(editor.TextArea.Focus());
+                editor.Select(start, length);
+                if (returnToPanel) Assert.True(((TextBox)Field(window, "_replacement")).Focus());
+                await pending;
+
+                Assert.Equal(2, ((ListBox)Field(window, "_searchResults")).ItemCount);
+                Assert.Equal(1, MultiCaretEditing.Count(editor.TextArea));
+                Assert.Equal(start, editor.SelectionStart);
+                Assert.Equal(length, editor.SelectionLength);
+                if (returnToPanel) Assert.True(editor.TextArea.Focus());
+                window.KeyTextInput("X");
+                Assert.Equal(original.Remove(start, length).Insert(start, "X"), editor.Text);
+                editor.Undo();
+            }
+            finally { await CloseAsync(window); }
+        });
 
     [Theory]
     [InlineData(false)]
@@ -2133,6 +2527,218 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task EditsDuringStreamingSaveStayDirtyAndExternalReplacementIsStillDetected() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "editing.txt");
+        var content = string.Concat(Enumerable.Repeat("data\r\n", 20000));
+        await File.WriteAllTextAsync(path, content);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "SetTabAutoRefresh", tab, false);
+            editor.Document.Insert(0, "A");
+            var saving = CallAsync(window, "SaveAsync", false);
+            editor.Document.Insert(0, "B");
+            await saving;
+            Assert.Equal("A" + content, await File.ReadAllTextAsync(path));
+            Assert.True(Read<bool>(tab, "Dirty"));
+            Assert.StartsWith("BA", editor.Text);
+            editor.Undo();
+            Assert.False(Read<bool>(tab, "Dirty"));
+            var stamp = Read<FileStamp>(tab, "Stamp");
+            Assert.Equal((stamp, (TextEncodingKind?)null), Property(tab, "DecodedSnapshot"));
+
+            await File.WriteAllTextAsync(path, "X" + content);
+            File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
+            Invoke(window, "SetTabAutoRefresh", tab, true);
+            await HeadlessTests.WaitForAsync(() => Property(tab, "Editor") is TextEditor refreshed
+                && refreshed.Document.GetCharAt(0) == 'X');
+            Assert.False(Read<bool>(tab, "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ExplicitStartupPathDefersOnlyTheCoveredFileAndRestoresSelection() => HeadlessTests.RunAsync(async profile =>
+    {
+        var old = Path.Combine(profile, "previous.txt");
+        var path = Path.Combine(profile, "requested.txt");
+        await File.WriteAllTextAsync(old, "left right");
+        await File.WriteAllTextAsync(path, "new");
+        var window = await OpenWorkspaceAsync(old);
+        Read<TextEditor>(ActiveTab(window), "Editor").Select(5, 5);
+        await CloseAsync(window);
+        window = await OpenWorkspaceAsync(path);
+        try
+        {
+            Assert.Equal("new", Read<TextEditor>(ActiveTab(window), "Editor").Text);
+            var covered = Tabs(window).Single(tab => Equals(Property(tab, "Path"), old));
+            Assert.Null(Property(covered, "Editor"));
+            Assert.NotNull(Property(covered, "Deferred"));
+            Invoke(window, "Select", covered);
+            await HeadlessTests.WaitForAsync(() => Property(covered, "Deferred") is null);
+            Assert.Equal("right", Read<TextEditor>(covered, "Editor").SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData("previous.txt")]
+    [InlineData("empty-missing.txt")]
+    [InlineData("invalid.txt")]
+    public Task FailedOrDuplicateStartupPathLeavesThePreviousTabUsable(string requested) => HeadlessTests.RunAsync(async profile =>
+    {
+        var old = Path.Combine(profile, "previous.txt");
+        await File.WriteAllTextAsync(old, "previous");
+        await File.WriteAllTextAsync(Path.Combine(profile, "invalid.txt"), "invalid\0data");
+        await CloseAsync(await OpenWorkspaceAsync(old));
+        var window = await OpenWorkspaceAsync(Path.Combine(profile, requested));
+        try
+        {
+            var tab = Assert.Single(Tabs(window));
+            Assert.Same(tab, ActiveTab(window));
+            await HeadlessTests.WaitForAsync(() => Property(tab, "Editor") is not null);
+            Assert.Equal("previous", Read<TextEditor>(tab, "Editor").Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ExplicitStartupFileDoesNotDisplaceUnsavedDraft() => HeadlessTests.RunAsync(async profile =>
+    {
+        var old = Path.Combine(profile, "previous.txt");
+        var requested = Path.Combine(profile, "requested.txt");
+        await File.WriteAllTextAsync(old, "disk");
+        await File.WriteAllTextAsync(requested, "other");
+        var window = await OpenWorkspaceAsync(old);
+        Read<TextEditor>(ActiveTab(window), "Editor").Text = "draft";
+        await CloseAsync(window);
+        window = await OpenWorkspaceAsync(requested);
+        try
+        {
+            Assert.Equal("other", Read<TextEditor>(ActiveTab(window), "Editor").Text);
+            var draft = Tabs(window).Single(tab => Equals(Property(tab, "Path"), old));
+            Assert.True(Read<bool>(draft, "Dirty"));
+            Assert.Equal("draft", Read<TextEditor>(draft, "Editor").Text);
+            Assert.Equal("disk", await File.ReadAllTextAsync(old));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public async Task StartupSkipsRecognizedLogsAndHonorsCancellation()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "events.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("INFO: " + new string('x', 121) + "\n", 32768)));
+        using var log = StartupDocument.Start([path])!;
+        Assert.Null(await log.TakeAsync(path, default));
+        using var canceled = StartupDocument.Start([path])!;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled.TakeAsync(path, new CancellationToken(true)));
+        Assert.Null(await canceled.TakeAsync(path, default));
+    }
+
+    private static Task StartupPreparation(StartupDocument startup) =>
+        (Task)typeof(StartupDocument).GetField("_pending", Private)!.GetValue(startup)!;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RestoredStartupTabFinishesAfterWindowOpensUnlessCanceled(bool cancel) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "inactive.txt");
+        var active = Path.Combine(profile, "active.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(new string('x', 127) + "\n", 32768)));
+        await File.WriteAllTextAsync(active, "previous selection");
+        await CloseAsync(await OpenWorkspaceAsync(path, active));
+
+        var gate = (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
+            BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        MainWindow? window = null;
+        try
+        {
+            object tab;
+            await gate.WaitAsync();
+            try
+            {
+                window = new MainWindow([path]) { Startup = StartupDocument.Start([path]) };
+                window.Show();
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                tab = ActiveTab(window);
+                Assert.Equal(path, Property(tab, "Path"));
+                Assert.True(Read<bool>(tab, "Loading"));
+                if (cancel) Read<CancellationTokenSource>(tab, "LoadCancellation").Cancel();
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(tab, "Loading"));
+            if (cancel)
+            {
+                Assert.Null(Property(tab, "Editor"));
+                Assert.NotNull(Property(tab, "Deferred"));
+                await CallAsync(window, "OpenDeferredTabAsync", tab);
+            }
+            Assert.Null(Property(tab, "Deferred"));
+            Assert.Equal(32769, Read<TextEditor>(tab, "Editor").Document.LineCount);
+        }
+        finally { if (window is { IsVisible: true }) await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task StartupSkipsEditorModelForExplicitTextLog(bool historyOnly) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "plain.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(new string('x', 127) + "\n", 32768)));
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, true, null);
+            await Read<LogView>(ActiveTab(window), "Log").InitialPageLoad;
+            if (historyOnly) await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+        }
+        finally { await CloseAsync(window); }
+
+        using var startup = StartupDocument.Start([path])!;
+        var preparation = StartupPreparation(startup);
+        await preparation;
+        // Even when decoding wins the race with session restoration, no TextDocument is built.
+        Assert.IsType<OpenedFileText>(Property(preparation, "Result"));
+        window = new MainWindow([path]) { Startup = startup };
+        try
+        {
+            window.Show();
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tab = Assert.Single(Tabs(window));
+            Assert.Equal(path, Property(tab, "Path"));
+            Assert.Null(Property(tab, "Editor"));
+            Assert.IsType<LogView>(Property(tab, "Log"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task StartupRejectsReplacedFileEvenWithSameMetadata() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replaced.txt");
+        Assert.Null(StartupDocument.Start([path, path]));
+        Assert.Null(StartupDocument.Start([Path.ChangeExtension(path, "log")]));
+        var text = string.Concat(Enumerable.Repeat(new string('a', 127) + "\n", 32768));
+        await File.WriteAllTextAsync(path, text);
+        var modified = File.GetLastWriteTimeUtc(path);
+        using var startup = StartupDocument.Start([path])!;
+        var preparation = StartupPreparation(startup);
+        await preparation;
+        Assert.NotNull(Property(preparation, "Result"));
+        await File.WriteAllTextAsync(path, "!" + text[1..]);
+        File.SetLastWriteTimeUtc(path, modified);
+        Assert.Null(await startup.TakeAsync(path, default));
+    });
+
+    [Fact]
     public Task LargeStartupTextCanBeEditedAndRestored() => HeadlessTests.RunAsync(async profile =>
     {
         const int lines = 32769;
@@ -2140,7 +2746,9 @@ public sealed class WorkspaceTests
         var path = Path.Combine(profile, "large.txt");
         await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(line + "\n", lines)));
 
-        var window = await OpenWorkspaceAsync(path);
+        var window = new MainWindow([path]) { Startup = StartupDocument.Start([path]) };
+        window.Show();
+        await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
         try
         {
             var tab = ActiveTab(window);
@@ -2150,6 +2758,7 @@ public sealed class WorkspaceTests
             editor.Document.Replace(0, 1, "!");
             await CallAsync(window, "SaveAsync", false);
             Assert.StartsWith("!", await File.ReadAllTextAsync(path));
+            Assert.Equal((await DocumentFiles.GetStampAsync(path), (TextEncodingKind?)null), Property(tab, "DecodedSnapshot"));
         }
         finally { await CloseAsync(window); }
 
@@ -3183,8 +3792,8 @@ public sealed class WorkspaceTests
         {
             var tab = ActiveTab(window);
             var editor = Read<TextEditor>(tab, "Editor");
-            var loaded = await DocumentFiles.ReadAsync(path);
-            var pending = new TaskCompletionSource<LoadedDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var loaded = await OpenedFileText.ReadAsync(path, null, default);
+            var pending = new TaskCompletionSource<OpenedFileText>(TaskCreationOptions.RunContinuationsAsynchronously);
             var reload = CallAsync(window, "ApplyEditorReloadAsync", tab, editor, pending.Task, true);
 
             editor.TextArea.Focus();
@@ -3481,8 +4090,8 @@ public sealed class WorkspaceTests
         {
             var tab = ActiveTab(window);
             var editor = Read<TextEditor>(tab, "Editor");
-            var loaded = await DocumentFiles.ReadAsync(second);
-            var pending = new TaskCompletionSource<LoadedDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var loaded = await OpenedFileText.ReadAsync(second, null, default);
+            var pending = new TaskCompletionSource<OpenedFileText>(TaskCreationOptions.RunContinuationsAsynchronously);
             var reload = CallAsync(window, "ApplyEditorReloadAsync", tab, editor, pending.Task, true);
             await CallAsync(window, "CloseTabAsync", tab);
             pending.SetResult(loaded);

@@ -11,7 +11,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Editing;
+using AvaloniaEdit.Rendering;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using Xunit;
 
 namespace RustText.Tests;
@@ -591,6 +594,111 @@ public sealed class VersionTests
             }
             finally { await CloseAsync(window); }
         });
+
+    [Theory]
+    [InlineData("lead\rone\r\ntwo\nlast\r\n", @"(one\n)(two\n)", "$2$1", "lead\rtwo\none\r\nlast\r\n")]
+    [InlineData("one\r\none\nlast", @"(one\n)(one\n)", "$2$1", "one\none\r\nlast")]
+    [InlineData("A\r\nB\rC\nD", @"A\n(B\n)", "$1", "B\rC\nD")]
+    [InlineData("A\r\nB\rC\nD", @"B\n", "$'", "A\r\nC\nDC\nD")]
+    [InlineData(" x", @"(\Gx)|(x)", "$2!", " x!")]
+    public Task SingleReplaceUsesTheFoundCapturesAndUndoesTextAndFormatTogether(string original,
+        string pattern, string replacement, string expected) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "single.txt");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = pattern;
+            ((TextBox)Field(window, "_replacement")).Text = replacement;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            Assert.NotEmpty(editor.SelectedText);
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal(expected.ReplaceLineEndings("\n"), editor.Text);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
+
+            editor.TextArea.Focus();
+            PressUndo(window);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(Encoding.UTF8.GetBytes(original), await File.ReadAllBytesAsync(path));
+            PressRedo(window);
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public void SingleReplaceRejectsAnExpansionLargerThanAClrStringBeforeMatchResult()
+    {
+        var source = new AvaloniaEdit.Document.StringTextSource(new string('x', 1024 * 1024 + 1));
+        var options = new SearchOptions("x", true, true, false);
+        var replacement = string.Concat(Enumerable.Repeat("$'", 1024));
+        Assert.Throws<InvalidDataException>(() => SnapshotReplacement.ReplaceSelection(new SearchSnapshot(source),
+            options, TextOperations.BuildRegex(options), replacement, 0, 1, null, default));
+    }
+
+    [Theory]
+    [InlineData(" x", @"\Gx", 1, false, 1, "")]
+    [InlineData("x x", @"\Gx", 2, false, 0, "x")]
+    [InlineData(" xx", @"\Gxx|x", 1, false, 1, "x")]
+    [InlineData(" xx", @"\Gxx|x", 0, true, 2, "x")]
+    [InlineData("xx", @"\G(?=x)", 1, false, 0, "")]
+    [InlineData("aaa", @"\\G|aa", 1, false, 1, "aa")]
+    public Task F3UsesTheSameContiguousMatchChainAsReplaceAll(string text, string pattern, int caret,
+        bool backward, int expectedOffset, string expectedMatch) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "contiguous.txt");
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = pattern;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            editor.CaretOffset = caret;
+            await CallAsync(window, "NavigateSearchAsync", backward);
+            Assert.Equal(expectedOffset, editor.SelectionStart);
+            Assert.Equal(expectedMatch, editor.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SingleReplaceSelectsALinearMatchBeforeEditingARectangle() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string original = "abcdef\nghijkl";
+        var path = Path.Combine(profile, "columns.txt");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            var area = editor.TextArea;
+            area.TextView.EnsureVisualLines();
+            area.Selection = new RectangleSelection(area, new TextViewPosition(1, 1), new TextViewPosition(2, 2));
+            Assert.Equal(2, area.Selection.Segments.Count());
+            var length = editor.SelectedText.Length;
+            ((TextBox)Field(window, "_searchInput")).Text = "(?s).{" + length + "}";
+            ((TextBox)Field(window, "_replacement")).Text = "X";
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal(original, editor.Text);
+            Assert.IsNotType<RectangleSelection>(area.Selection);
+            Assert.Equal(length, editor.SelectionLength);
+            Assert.False(Read<bool>(ActiveTab(window), "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+    });
 
     [Fact]
     public Task InsertedBlankLineAfterBareCrSurvivesSavingAndUndo() => HeadlessTests.RunAsync(async profile =>

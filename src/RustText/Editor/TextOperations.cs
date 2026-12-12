@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -10,16 +9,28 @@ namespace RustText.Demo.Editor;
 
 internal sealed record SearchOptions(string Pattern, bool IsRegex, bool MatchCase, bool WholeWord);
 internal readonly record struct SearchHit(int Offset, int Length, int Line, string Preview);
+// Text starts at Offset and may include preview context outside the owned match starts [Start, End).
+internal readonly record struct SearchBlock(ReadOnlyMemory<char> Text, int Offset, int Start, int End)
+{
+    public const int PreviewBefore = 40;
+    public const int PreviewLength = 180;
+}
 internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, bool TimedOut,
-    IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets);
+    IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges)
+{
+    public List<int>? HighlightCheckpoints { get; init; }
+    public SearchOptions? LiteralOptions { get; init; }
+    public bool RegexTimedOut { get; init; }
+}
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
 internal sealed record ListComparison(string Common, string LeftOnly, string RightOnly);
-internal sealed record ReplaceAllResult(string Text, int Count, ImmutableList<LineEndingKind>? MixedEndings = null);
+internal sealed record ReplaceAllResult(string Text, int Count, IReadOnlyList<LineEndingKind>? MixedEndings = null);
 
-internal static class TextOperations
+internal static partial class TextOperations
 {
     internal const int JsonByteLimit = 64 * 1024 * 1024;
     internal const int MaximumEditorCharacters = 8 * 1024 * 1024;
+    internal const int MaximumHighlights = 5000;
     internal const long AutomaticSearchMaxBytes = 1024L * 1024 * 1024;
     private static readonly TimeSpan SearchBudget = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan BulkOperationBudget = TimeSpan.FromSeconds(10);
@@ -48,10 +59,19 @@ internal static class TextOperations
     }
 
     public static SearchSummary Find(string text, TextMatcher matcher, int resultLimit, CancellationToken cancellationToken,
-        int caretLimit = 0, int minimapLineCount = 0)
+        int caretLimit = 0, int minimapLineCount = 0, List<int>? anchors = null, Action<SearchHit>? onFirst = null) =>
+        Find([new(text.AsMemory(), 0, 0, text.Length)], text.Length, matcher, resultLimit, cancellationToken,
+            caretLimit, minimapLineCount, anchors, onFirst);
+
+    internal static SearchSummary Find(IEnumerable<SearchBlock> blocks, int textLength, TextMatcher matcher, int resultLimit,
+        CancellationToken cancellationToken, int caretLimit, int minimapLineCount, List<int>? anchors, Action<SearchHit>? onFirst)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
+        // A multiline expression cannot in general be replayed one visible line at a time.
+        var regexRanges = matcher.IsRegex ? new List<TextMatch>() : null;
+        var checkpoints = matcher.IsRegex || matcher.Options.Pattern.AsSpan().ContainsAny('\r', '\n')
+            ? new List<int> { 0 } : null;
         var carets = caretLimit > 0 ? new List<CaretRange>() : null;
         var budget = carets is null ? SearchBudget : BulkOperationBudget;
         const int bucketsPerDimension = 1024;
@@ -61,25 +81,54 @@ internal static class TextOperations
         var sampleMinimap = false;
         // When markers exceed the limit, keep coverage across physical rows and long wrapped rows.
         var linesPerMarker = Math.Max(1, (minimapLineCount - 1) / bucketsPerDimension + 1);
-        var charsPerMarker = Math.Max(1, (text.Length - 1) / bucketsPerDimension + 1);
+        var charsPerMarker = Math.Max(1, (textLength - 1) / bucketsPerDimension + 1);
         var lastLineBucket = -1;
         var lastOffsetBucket = -1;
         var count = 0;
         var line = 1;
         var lineStart = 0;
-        var lineEnd = -1;
+        var scanned = 0;
+        var next = 0;
         var started = Stopwatch.GetTimestamp();
         try
         {
-            foreach (var match in matcher.Enumerate(text))
+            foreach (var block in blocks)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Stopwatch.GetElapsedTime(started) >= budget || !Scan(block)) return Summary(timedOut: true);
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Summary(timedOut: true) with { RegexTimedOut = true };
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return Summary(Stopwatch.GetElapsedTime(started) >= budget);
+
+        bool Scan(SearchBlock block)
+        {
+            var text = block.Text.Span;
+            foreach (var local in matcher.EnumerateDocument(text, Math.Max(next, block.Start) - block.Offset))
+            {
+                var match = new TextMatch(block.Offset + local.Index, local.Length);
+                if (match.Index >= block.End && match.Length > 0) break;
+                next = match.Index + match.Length;
                 if ((count & 63) == 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (Stopwatch.GetElapsedTime(started) >= budget)
-                        return Summary(timedOut: true);
+                    if (Stopwatch.GetElapsedTime(started) >= budget) return false;
                 }
 
+                if ((count & 255) == 0 && anchors is { Count: < 65536 }) anchors.Add(match.Index);
+                if (checkpoints is not null && match.Length > 0)
+                {
+                    if (regexRanges?.Count == MaximumHighlights) regexRanges = null;
+                    regexRanges?.Add(match);
+                    // Restart after a real nonempty match. This preserves non-overlap and \G
+                    // while bounding the index to one offset per 8 Ki UTF-16 code units.
+                    if (next - checkpoints[^1] >= 8192) checkpoints.Add(next);
+                }
                 count++;
                 if (carets is not null && carets.Count < caretLimit)
                     carets.Add(new CaretRange(match.Index, match.Index + match.Length));
@@ -87,13 +136,7 @@ internal static class TextOperations
                 var showOnMinimap = minimapLineCount > 0 && match.Length > 0;
                 if (!showInResults && !showOnMinimap) continue;
 
-                if (lineEnd < 0) lineEnd = EndOfLine(0);
-                while (lineEnd < match.Index)
-                {
-                    line++;
-                    lineStart = lineEnd + 1;
-                    lineEnd = EndOfLine(lineStart);
-                }
+                AdvanceLines(block, match.Index);
 
                 if (showOnMinimap)
                 {
@@ -111,27 +154,72 @@ internal static class TextOperations
                 }
 
                 if (!showInResults) continue;
-                var begin = Math.Max(lineStart, match.Index - 40);
-                var end = Math.Min(lineEnd, begin + 180);
-                hits.Add(new SearchHit(match.Index, match.Length, line, text[begin..end]));
+                var begin = Math.Max(lineStart, match.Index - SearchBlock.PreviewBefore) - block.Offset;
+                var preview = text[begin..Math.Min(text.Length, begin + SearchBlock.PreviewLength)];
+                var newline = preview.IndexOf('\n');
+                if (newline >= 0) preview = preview[..newline];
+                hits.Add(new SearchHit(match.Index, match.Length, line, preview.ToString()));
+                if (hits.Count == 1) onFirst?.Invoke(hits[0]);
             }
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return Summary(timedOut: true);
+            if (block.End < textLength && (hits.Count < resultLimit || minimapLineCount > 0))
+                AdvanceLines(block, block.End);
+            return true;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        return Summary(Stopwatch.GetElapsedTime(started) >= budget);
+        void AdvanceLines(SearchBlock block, int until)
+        {
+            var skipped = block.Text.Span[(scanned - block.Offset)..(until - block.Offset)];
+            scanned = until;
+            var breaks = skipped.Count('\n');
+            if (breaks == 0) return;
+            line += breaks;
+            if (hits.Count < resultLimit) lineStart = until - skipped.Length + skipped.LastIndexOf('\n') + 1;
+        }
 
         SearchSummary Summary(bool timedOut) =>
-            new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets);
-
-        int EndOfLine(int start) => text.IndexOf('\n', start) is var end && end >= 0 ? end : text.Length;
+            new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets, regexRanges)
+            {
+                HighlightCheckpoints = regexRanges is null || timedOut ? checkpoints : null,
+                LiteralOptions = matcher.IsRegex ? null : matcher.Options
+            };
     }
 
-    public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward)
+    internal static bool HasContiguousAnchor(SearchOptions options)
     {
+        if (!options.IsRegex) return false;
+        var pattern = options.Pattern.AsSpan();
+        while (pattern.IndexOf('\\') is var slash && slash >= 0 && slash + 1 < pattern.Length)
+        {
+            if (pattern[slash + 1] == 'G') return true;
+            pattern = pattern[(slash + 2)..]; // Skip escaped backslashes, including the literal \\G.
+        }
+        return false;
+    }
+
+    public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward,
+        List<int>? anchors = null, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (HasContiguousAnchor(matcher.Options))
+        {
+            // Neither the caret nor a saved hit is necessarily the end of the previous match.
+            // Replay the same chain as Find and Replace All, including the step after empty matches.
+            if (backward) return FindPrevious([new(text.AsMemory(), 0, 0, text.Length)], matcher, offset, token);
+            var started = Stopwatch.GetTimestamp();
+            TextMatch? first = null;
+            var count = 0;
+            foreach (var match in matcher.Enumerate(text))
+            {
+                if ((count++ & 63) == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    CheckBudget(started, SearchBudget);
+                }
+                if (match.Index >= offset) return match;
+                first ??= match;
+            }
+            return first;
+        }
         if (!backward)
         {
             var next = matcher.Enumerate(text, Math.Clamp(offset, 0, text.Length));
@@ -140,8 +228,7 @@ internal static class TextOperations
             return next.MoveNext() ? next.Current : null;
         }
 
-        // A unique first character rules out overlapping matches.
-        if (matcher.Literal is { } literal && !literal.AsSpan(1).Contains(literal[0]))
+        if (matcher.Literal is { } literal && matcher.CanReverseLiteral)
         {
             var start = Math.Clamp(offset, 0, text.Length);
             var end = (int)Math.Min(text.Length, (long)start + literal.Length - 1);
@@ -151,30 +238,52 @@ internal static class TextOperations
             return wrapIndex >= 0 ? new(start + wrapIndex, literal.Length) : null;
         }
 
+        return FindPrevious([new(text.AsMemory(), 0, PreviousStart(anchors, offset), text.Length)], matcher, offset, token);
+    }
+
+    internal static int PreviousStart(List<int>? anchors, int offset)
+    {
+        if (anchors is not { Count: > 0 }) return 0;
+        // Restart at a known non-overlapping hit, never at an arbitrary block boundary.
+        var index = anchors.BinarySearch(offset);
+        var before = (index < 0 ? ~index : index) - 1;
+        return before < 0 ? anchors[^1] : anchors[before];
+    }
+
+    internal static TextMatch? FindPrevious(IEnumerable<SearchBlock> blocks, TextMatcher matcher, int offset,
+        CancellationToken token)
+    {
         var started = Stopwatch.GetTimestamp();
         TextMatch? previous = null;
         TextMatch? last = null;
+        var next = 0;
         var count = 0;
-        foreach (var match in matcher.Enumerate(text))
+        foreach (var block in blocks)
         {
-            if ((count++ & 63) == 0) CheckBudget(started, SearchBudget);
-            if (match.Index < offset)
+            token.ThrowIfCancellationRequested();
+            CheckBudget(started, SearchBudget);
+            foreach (var local in matcher.EnumerateDocument(block.Text.Span, Math.Max(next, block.Start) - block.Offset))
             {
-                previous = match;
+                var match = new TextMatch(block.Offset + local.Index, local.Length);
+                if (match.Index >= block.End && match.Length > 0) break;
+                next = match.Index + match.Length;
+                if ((count++ & 63) == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    CheckBudget(started, SearchBudget);
+                }
+                if (match.Index < offset) previous = match;
+                else if (previous is not null) return previous;
+                last = match;
             }
-            else if (previous is not null)
-            {
-                return previous;
-            }
-
-            last = match;
+            if (block.End >= offset && previous is not null) return previous;
         }
 
         return previous ?? last;
     }
 
     public static ReplaceAllResult ReplaceAll(string text, TextMatcher matcher, string replacement, bool expandGroups,
-        CancellationToken cancellationToken = default, ImmutableList<LineEndingKind>? originalEndings = null)
+        CancellationToken cancellationToken = default, IReadOnlyList<LineEndingKind>? originalEndings = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var started = Stopwatch.GetTimestamp();
@@ -222,28 +331,30 @@ internal static class TextOperations
         CheckLength((long)builder.Length + text.Length - previousEnd);
         builder.Append(text.AsSpan(previousEnd));
         endings?.AppendSource(previousEnd, text.Length);
-        return new ReplaceAllResult(builder.ToString(), count, endings?.Result.ToImmutable());
+        return new ReplaceAllResult(builder.ToString(), count, endings?.Result.Build() ?? originalEndings);
 
         void Append(int index, int length, string inserted)
         {
             CheckLength((long)(builder?.Length ?? 0) + index - previousEnd + inserted.Length);
             builder ??= new StringBuilder(text.Length);
-            if (originalEndings is not null)
-                endings ??= new ReplacementLineEndings(text, originalEndings, replacement, references, CheckOperation);
             builder.Append(text.AsSpan(previousEnd, index - previousEnd));
             builder.Append(inserted);
-            endings?.AppendSource(previousEnd, index);
+            if (endings is not null)
+                endings.AppendSource(previousEnd, index);
+            else if (originalEndings is not null && (text.AsSpan(index, length).ContainsAny('\r', '\n')
+                || inserted.AsSpan().ContainsAny('\r', '\n') || index > 0 && text[index - 1] == '\r'))
+            {
+                // Earlier matches left the delimiters intact. An edit after CR can join or split CRLF.
+                endings = new ReplacementLineEndings(text, originalEndings, replacement, references, CheckOperation);
+                endings.AppendSource(0, index);
+            }
             previousEnd = index + length;
             count++;
         }
 
         void CheckLength(long length) => CheckReplacementLength(length, maxLength);
 
-        void CheckOperation()
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            CheckBudget(started, BulkOperationBudget);
-        }
+        void CheckOperation() => CheckReplacementBudget(started, cancellationToken);
     }
 
     private static ReplaceAllResult ReplaceOrdinal(string text, TextMatcher matcher, string replacement, long started,
@@ -253,8 +364,7 @@ internal static class TextOperations
         foreach (var _ in matcher.Enumerate(text))
         {
             if ((count++ & 63) != 0) continue;
-            token.ThrowIfCancellationRequested();
-            CheckBudget(started, BulkOperationBudget);
+            CheckReplacementBudget(started, token);
         }
         token.ThrowIfCancellationRequested();
         if (count == 0) return new(text, 0);
@@ -269,8 +379,7 @@ internal static class TextOperations
             {
                 if ((written++ & 63) == 0)
                 {
-                    state.token.ThrowIfCancellationRequested();
-                    CheckBudget(state.started, BulkOperationBudget);
+                    CheckReplacementBudget(state.started, state.token);
                 }
                 var unchanged = state.text.AsSpan(previousEnd, match.Index - previousEnd);
                 unchanged.CopyTo(destination);
@@ -280,12 +389,17 @@ internal static class TextOperations
             }
             state.text.AsSpan(previousEnd).CopyTo(destination);
         });
-        token.ThrowIfCancellationRequested();
-        CheckBudget(started, BulkOperationBudget);
+        CheckReplacementBudget(started, token);
         return new(result, count);
     }
 
-    private static void CheckReplacementLength(long length, int maximum)
+    internal static void CheckReplacementBudget(long started, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        CheckBudget(started, BulkOperationBudget);
+    }
+
+    internal static void CheckReplacementLength(long length, int maximum)
     {
         if (length > maximum)
             throw new InvalidDataException("Результат замены превышает лимит редактора. Замените текст частями.");
@@ -564,52 +678,6 @@ internal static class TextOperations
                 }
             } while (destination.SequenceEqual(state.text));
         });
-    }
-
-    public static (string? Text, ImmutableList<LineEndingKind>? MixedEndings) TryRemoveDuplicateLines(
-        string text, ImmutableList<LineEndingKind>? originalEndings, int firstLineIndex, bool followedByLf, CancellationToken token)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
-        StringBuilder? result = null;
-        ImmutableList<LineEndingKind>.Builder? endings = null;
-        var lineIndex = firstLineIndex;
-        var lastEndingLength = 0;
-        for (var offset = 0; offset < text.Length;)
-        {
-            token.ThrowIfCancellationRequested();
-            var input = text.AsMemory(offset);
-            var consumed = ReadLine(input, out var line);
-            var endingLength = consumed - line.Length;
-            if (seen.Add(line.Span))
-            {
-                if (result is not null)
-                {
-                    // A removed row can bring a bare CR and LF together; keep the two breaks.
-                    if (result[^1] == '\r' && input.Span[0] == '\n') result.Append('\n');
-                    result.Append(input.Span[..consumed]);
-                    if (endingLength != 0) endings?.Add(originalEndings![lineIndex]);
-                }
-                lastEndingLength = endingLength;
-            }
-            else if (result is null)
-            {
-                result = new StringBuilder().Append(text.AsSpan(0, offset));
-                endings = originalEndings?.GetRange(0, lineIndex).ToBuilder();
-            }
-            if (endingLength != 0) lineIndex++;
-            offset += consumed;
-        }
-
-        if (result is null) return (null, null);
-        if (lastEndingLength != 0 && text[^1] is not ('\r' or '\n'))
-        {
-            result.Length -= lastEndingLength;
-            endings?.RemoveAt(endings.Count - 1);
-        }
-        if (followedByLf && result[^1] == '\r') result.Append('\n');
-        if (originalEndings is not null)
-            endings!.AddRange(originalEndings.GetRange(lineIndex, originalEndings.Count - lineIndex));
-        return (result.ToString(), endings?.ToImmutable());
     }
 
     public static ListComparison CompareLists(string left, string right, CancellationToken token)
