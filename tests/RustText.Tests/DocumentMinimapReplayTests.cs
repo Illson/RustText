@@ -293,10 +293,35 @@ public sealed class DocumentMinimapReplayTests
             Assert.Equal(activeChanged, AssertReplayMatchesFreshFrame());
 
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
-            scroll.Offset = new Vector(0, view.DocumentHeight * .3);
+            var firstLine = view.GetVisualLine(1);
+            Assert.NotNull(firstLine);
+            var beforeScroll = replayField.GetValue(minimap);
+            var linesChanged = false;
+            view.VisualLinesChanged += (_, _) => linesChanged = true;
+            scroll.Offset = new Vector(0, view.DefaultLineHeight * 3);
             await Ready();
+            Assert.True(linesChanged);
             Assert.True(view.ScrollOffset.Y > 0);
-            AssertReplayMatchesFreshFrame();
+            Assert.Same(firstLine, view.GetVisualLine(1));
+            var scrolled = Capture();
+            Assert.Same(beforeScroll, replayField.GetValue(minimap));
+            Assert.Equal(scrolled, AssertReplayMatchesFreshFrame());
+
+            // A wrapped line outside the viewport uses an estimate until formatted again.
+            var visible = replayField.GetValue(minimap);
+            scroll.Offset = new Vector(0, view.GetVisualTopByDocumentLine(2) + view.DefaultLineHeight * 2);
+            await Ready();
+            Assert.Null(view.GetVisualLine(1));
+            var hidden = Capture();
+            Assert.NotSame(visible, replayField.GetValue(minimap));
+            Assert.Equal(hidden, AssertReplayMatchesFreshFrame());
+
+            var estimated = replayField.GetValue(minimap);
+            scroll.Offset = default;
+            await Ready();
+            Assert.NotNull(view.GetVisualLine(1));
+            Assert.Equal(activeChanged, Capture());
+            Assert.NotSame(estimated, replayField.GetValue(minimap));
 
             var oldWidth = view.Bounds.Width;
             window.Width = 650;

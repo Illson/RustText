@@ -26,6 +26,8 @@ internal sealed partial class LogDataReader
     private readonly Encoding _decoder;
     private readonly int _codeUnitBytes;
     private readonly long _bomLength;
+    private readonly ushort _utf16Cr;
+    private readonly ushort _utf16Lf;
 
     public LogDataReader(FileStream file, TextEncodingKind encoding)
     {
@@ -34,6 +36,10 @@ internal sealed partial class LogDataReader
         _decoder = DocumentFiles.GetEncoding(encoding, strict: false);
         _codeUnitBytes = encoding is TextEncodingKind.Utf16LittleEndian or TextEncodingKind.Utf16BigEndian ? 2 : 1;
         _bomLength = DetectBomLength(file, encoding);
+        // Cast whole code units without swapping the input or matching a single byte of a character.
+        var nativeOrder = BitConverter.IsLittleEndian == (encoding == TextEncodingKind.Utf16LittleEndian);
+        _utf16Cr = (ushort)(nativeOrder ? '\r' : '\r' << 8);
+        _utf16Lf = (ushort)(nativeOrder ? '\n' : '\n' << 8);
     }
 
     public TextEncodingKind Encoding { get; }
@@ -132,9 +138,8 @@ internal sealed partial class LogDataReader
 
         // The odd byte of a growing UTF-16 file will be read again on resume.
         var units = MemoryMarshal.Cast<byte, ushort>(bytes);
-        var nativeOrder = BitConverter.IsLittleEndian == (Encoding == TextEncodingKind.Utf16LittleEndian);
-        var cr = (ushort)(nativeOrder ? '\r' : '\r' << 8);
-        var lf = (ushort)(nativeOrder ? '\n' : '\n' << 8);
+        var cr = _utf16Cr;
+        var lf = _utf16Lf;
         var lines = 0;
         var i = 0;
         if (Avx2.IsSupported && Popcnt.IsSupported)
@@ -204,6 +209,28 @@ internal sealed partial class LogDataReader
             if (bytes[0] == '\r' || (!previousCr && bytes[0] == '\n')) lines++;
             i = 1;
             ref var start = ref MemoryMarshal.GetReference(bytes);
+            // Wide batches pay off on index and search windows. Keep short spans and
+            // the remaining 16-byte vector on the original SSE2 path.
+            if (Avx2.IsSupported && bytes.Length >= 4096)
+            {
+                var wide = Vector256<byte>.Count;
+                var wideCr = Vector256.Create((byte)'\r');
+                var wideLf = Vector256.Create((byte)'\n');
+                while (i <= bytes.Length - wide)
+                {
+                    var stop = i + Math.Min((bytes.Length - i) / wide, 128) * wide;
+                    var counts = Vector256<byte>.Zero;
+                    for (; i < stop; i += wide)
+                    {
+                        var current = Vector256.LoadUnsafe(ref start, (nuint)i);
+                        var prior = Vector256.LoadUnsafe(ref start, (nuint)(i - 1));
+                        var followsCr = Vector256.Equals(prior, wideCr);
+                        counts -= Vector256.Equals(current, wideCr) | Vector256.AndNot(Vector256.Equals(current, wideLf), followsCr);
+                    }
+                    var sums = Avx2.SumAbsoluteDifferences(counts, Vector256<byte>.Zero).AsUInt64();
+                    lines += (int)Vector256.Sum(sums);
+                }
+            }
             var width = Vector128<byte>.Count;
             var crs = Vector128.Create((byte)'\r');
             var lfs = Vector128.Create((byte)'\n');
@@ -618,15 +645,10 @@ internal sealed partial class LogDataReader
         for (var index = searchIndex; index >= 0; index -= _codeUnitBytes)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_codeUnitBytes == 1)
-            {
-                index = bytes[..(index + 1)].LastIndexOfAny((byte)'\r', (byte)'\n');
-                if (index < 0) break;
-            }
-            else if (!IsLineEndingCodeUnit(bytes.Slice(index, _codeUnitBytes)))
-            {
-                continue;
-            }
+            index = _codeUnitBytes == 1
+                ? bytes[..(index + 1)].LastIndexOfAny((byte)'\r', (byte)'\n')
+                : 2 * MemoryMarshal.Cast<byte, ushort>(bytes[..(index + 2)]).LastIndexOfAny(_utf16Cr, _utf16Lf);
+            if (index < 0) break;
 
             if (IsLineFeed(bytes.Slice(index, _codeUnitBytes)) && index >= _codeUnitBytes
                 && IsCarriageReturn(bytes.Slice(index - _codeUnitBytes, _codeUnitBytes)))
@@ -681,11 +703,11 @@ internal sealed partial class LogDataReader
             return (index, bytes[index..].StartsWith("\r\n"u8) ? 2 : 1);
         }
 
-        for (var index = 0; index + _codeUnitBytes <= bytes.Length; index += _codeUnitBytes)
-        {
-            if (TryGetLineEndingAt(bytes, index, out var length)) return (index, length);
-        }
-        return (-1, 0);
+        var units = MemoryMarshal.Cast<byte, ushort>(bytes);
+        var at = units.IndexOfAny(_utf16Cr, _utf16Lf);
+        if (at < 0) return (-1, 0);
+        var crlf = units[at] == _utf16Cr && at + 1 < units.Length && units[at + 1] == _utf16Lf;
+        return (2 * at, crlf ? 4 : 2);
     }
 
     private bool TryGetLineEndingAt(ReadOnlySpan<byte> bytes, int offset, out int endingLength)

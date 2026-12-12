@@ -46,7 +46,7 @@ public sealed class WholeWordSnapshotTests
                     snapshot.FindNext(options, query, offset, false, default));
                 var previous = new TextMatch(expected.LastOrDefault(i => i < offset, expected[^1]), word.Length);
                 Assert.Equal(previous, snapshot.FindNext(options, query, offset, true, default));
-                var indexed = snapshot with { Query = options, Anchors = anchors };
+                var indexed = snapshot.WithNavigationIndex(summary, anchors);
                 Assert.Equal(previous, indexed.FindNext(options, query, offset, true, default));
             }
             Assert.False(snapshot.Text.IsValueCreated);
@@ -67,7 +67,7 @@ public sealed class WholeWordSnapshotTests
         Assert.Equal(expected.Length, summary.Count);
         Assert.Equal(expected.Where((_, i) => i % 256 == 0), anchors);
 
-        snapshot = snapshot with { Query = options, Anchors = anchors };
+        snapshot = snapshot.WithNavigationIndex(summary, anchors);
         foreach (var offset in anchors.Prepend(0).Append(text.Length))
         {
             var previous = expected.LastOrDefault(i => i < offset, expected[^1]);

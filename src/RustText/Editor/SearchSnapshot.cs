@@ -10,8 +10,23 @@ internal sealed record SearchSnapshot(ITextSource Source)
     internal const int BlockSize = 16 * 1024;
     public ITextSourceVersion Version => Source.Version;
     public Lazy<string> Text { get; } = new(() => Source.Text);
-    public SearchOptions? Query { get; init; }
-    public List<int>? Anchors { get; init; }
+    private SearchOptions? Query { get; init; }
+    private List<int>? Anchors { get; init; }
+    private List<int>? ExactOffsets { get; init; }
+
+    public SearchSnapshot WithNavigationIndex(SearchSummary result, List<int>? anchors)
+    {
+        if (result.TimedOut) return this;
+        // The minimap already owns every non-overlapping hit for small result sets.
+        // A sample (or a disabled minimap) cannot answer arbitrary navigation requests.
+        return this with
+        {
+            Query = result.LiteralOptions,
+            Anchors = anchors,
+            ExactOffsets = result.LiteralOptions is not null && result.MinimapOffsets.Count == result.Count
+                ? result.MinimapOffsets as List<int> : null
+        };
+    }
 
     private bool UseBlocks(SearchOptions options) => !Text.IsValueCreated && Source is RopeTextSource
         && Source.TextLength > BlockSize && !options.IsRegex
@@ -92,7 +107,18 @@ internal sealed record SearchSnapshot(ITextSource Source)
         token.ThrowIfCancellationRequested();
         var matcher = new TextMatcher(options, query);
         var length = options.Pattern.Length;
-        var anchors = Query == options ? Anchors : null;
+        var indexed = Query == options;
+        var anchors = indexed ? Anchors : null;
+        if (indexed && ExactOffsets is { } offsets)
+        {
+            if (offsets.Count == 0) return null;
+            var index = offsets.BinarySearch(offset);
+            if (index < 0) index = ~index;
+            if (backward) return new(index == 0 ? offsets[^1] : offsets[index - 1], length);
+            // F3 from inside a match can find an overlapping hit absent from the full scan.
+            if (index == 0 || offset >= offsets[index - 1] + length)
+                return new(index == offsets.Count ? offsets[0] : offsets[index], length);
+        }
         if (!UseBlocks(options))
             return TextOperations.FindNext(Text.Value, matcher, offset, backward, anchors, token);
         if (backward && !matcher.CanReverseLiteral)

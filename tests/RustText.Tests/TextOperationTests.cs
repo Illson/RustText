@@ -91,6 +91,56 @@ public sealed class TextOperationTests
     }
 
     [Fact]
+    public void CompleteLiteralIndexNavigatesWithoutReadingTheSnapshotAgain()
+    {
+        const string text = "K K K key";
+        var snapshot = new SearchSnapshot(new StringTextSource(text));
+        foreach (var pattern in new[] { "k", "absent" })
+        {
+            var options = new SearchOptions(pattern, false, false, true);
+            var query = TextOperations.BuildRegex(options);
+            var matcher = new TextMatcher(options, query);
+            var result = TextOperations.Find(text, matcher, 1, default, minimapLineCount: 1);
+            snapshot = snapshot.WithNavigationIndex(result, []);
+            foreach (var offset in Enumerable.Range(0, text.Length + 1))
+            foreach (var backward in new[] { false, true })
+                Assert.Equal(TextOperations.FindNext(text, matcher, offset, backward),
+                    snapshot.FindNext(options, query, offset, backward, default));
+            Assert.False(snapshot.Text.IsValueCreated);
+            Assert.Throws<OperationCanceledException>(() =>
+                snapshot.FindNext(options, query, 0, true, new CancellationToken(true)));
+        }
+
+        var changed = new SearchOptions("K", false, true, false);
+        Assert.Equal(new TextMatch(4, 1), snapshot.FindNext(changed, TextOperations.BuildRegex(changed), 1, false, default));
+    }
+
+    [Theory]
+    [InlineData(2048, 1)]
+    [InlineData(2049, 1)]
+    [InlineData(2, 0)]
+    public void NavigationPreservesOverlapsAndIgnoresIncompleteMarkerLists(int count, int lineCount)
+    {
+        var text = new string('a', count * 2 + 1);
+        var options = new SearchOptions("aa", false, true, false);
+        var query = TextOperations.BuildRegex(options);
+        var matcher = new TextMatcher(options, query);
+        var source = new SearchSnapshot(new TextDocument(text).CreateSnapshot());
+        var anchors = new List<int>();
+        var summary = source.Find(options, query, 1, default, 0, lineCount, anchors);
+        Assert.False(summary.TimedOut);
+        Assert.Equal(count, summary.Count);
+        var indexed = source.WithNavigationIndex(summary, anchors);
+        foreach (var offset in new[] { 0, 1, 2, text.Length - 3, text.Length - 2, text.Length })
+        foreach (var backward in new[] { false, true })
+            Assert.Equal(TextOperations.FindNext(text, matcher, offset, backward),
+                indexed.FindNext(options, query, offset, backward, default));
+
+        var partial = summary with { Count = 1, TimedOut = true, MinimapOffsets = new List<int> { 0 } };
+        Assert.Equal(new TextMatch(2, 2), source.WithNavigationIndex(partial, [0]).FindNext(options, query, 2, false, default));
+    }
+
+    [Fact]
     public void FreshSnapshotNavigatesLiteralWindowsWithoutCreatingTheFullString()
     {
         const int block = SearchSnapshot.BlockSize;
@@ -203,7 +253,7 @@ public sealed class TextOperationTests
                 Assert.Equal(line.LineNumber, hit.Line);
                 Assert.Equal(text[begin..Math.Min(line.EndOffset, begin + 180)], hit.Preview);
             }
-            snapshot = snapshot with { Query = options, Anchors = anchors };
+            snapshot = snapshot.WithNavigationIndex(actual, anchors);
             foreach (var offset in new[] { 0, block, 2 * block, anchors.LastOrDefault(), text.Length })
                 Assert.Equal(TextOperations.FindNext(text, matcher, offset, true),
                     snapshot.FindNext(options, regex, offset, true, default));

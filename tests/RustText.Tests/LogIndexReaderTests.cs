@@ -10,6 +10,47 @@ public sealed class LogIndexReaderTests
     private const int Block = 256 * 1024;
 
     [Theory]
+    [InlineData(TextEncodingKind.Utf8)]
+    [InlineData(TextEncodingKind.Windows1251)]
+    public void DenseByteIndexCountsCrLfAcrossVectorAndBlockBoundaries(TextEncodingKind kind)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "dense-bytes.log");
+        var data = new byte[Block + 4097];
+        Array.Fill(data, (byte)'\n');
+        int[] returns = [0, 31, 64, 4095, 4097, 8192, Block - 1, Block + 32];
+        foreach (var index in returns) data[index] = (byte)'\r';
+        File.WriteAllBytes(path, data);
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, kind);
+        foreach (var size in new[] { 4095, 4096, 4097, 8193, Block, data.Length })
+        {
+            var expected = new LogLineCheckpoint(size, size - returns.Count(index => index + 1 < size));
+            Assert.Equal(expected, reader.ScanLineBreaks(default, size, null, default));
+            Assert.Equal(expected, reader.ScanLineBreaks(new(1, 1), size, null, default));
+        }
+    }
+
+    [Theory]
+    [InlineData(TextEncodingKind.Utf16LittleEndian)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    public void Utf16PagesOnlySplitAtCompleteNewlineCodeUnitsInEitherDirection(TextEncodingKind kind)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "utf16-pages.log");
+        var encoding = DocumentFiles.GetEncoding(kind);
+        var lines = Enumerable.Range(0, 84).Select(i => $"{i:D2}\u0d00\u0a00\u010a\u010d".PadRight(31, 'x')).ToArray();
+        var text = string.Concat(lines.Select((line, i) => line + (i % 3 == 0 ? "\r\n" : i % 3 == 1 ? "\n" : "\r")));
+        File.WriteAllBytes(path, [.. encoding.GetBytes(text), 0x0a]);
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, kind);
+        var start = reader.GetPreviousPageOffset(file.Length);
+        var page = reader.ReadPage(start, maxFrameBytes: 64);
+        Assert.Equal(lines.TakeLast(LogDataReader.DefaultPageSize - 1).Append("\ufffd"), page.Rows.Select(row => row.Text));
+        Assert.Equal(file.Length, page.NextOffset);
+    }
+
+    [Theory]
     [InlineData(TextEncodingKind.Utf8Bom)]
     [InlineData(TextEncodingKind.Utf16LittleEndian)]
     [InlineData(TextEncodingKind.Utf16BigEndian)]

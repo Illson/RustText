@@ -560,25 +560,26 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             }
             previousRange = current;
         }
-        var normalized = new List<CaretRange>(rangeCount);
-        foreach (var range in orderedRanges)
+
+        // Compact our own copy so selection and undo never share a mutable input buffer.
+        var ordered = orderedRanges.ToArray();
+        var count = 1;
+        for (var i = 1; i < ordered.Length; i++)
         {
-            if (normalized.Count == 0)
-            {
-                normalized.Add(range);
-                continue;
-            }
-            var previous = normalized[^1];
+            var range = ordered[i];
+            var previous = ordered[count - 1];
             if (range.Start > previous.End || range.Start == previous.End && previous.Length > 0 && range.Length > 0)
             {
-                normalized.Add(range);
+                if (count != i) ordered[count] = range;
+                count++;
                 continue;
             }
             var end = Math.Max(previous.End, range.End);
             var direction = range == primary ? range : previous;
-            normalized[^1] = direction.Caret < direction.Anchor ? new(end, previous.Start) : new(previous.Start, end);
+            ordered[count - 1] = direction.Caret < direction.Anchor ? new(end, previous.Start) : new(previous.Start, end);
         }
-        var ordered = normalized.ToArray();
+        if (count == ordered.Length && ReferenceEquals(orderedRanges, ranges)) return (ordered, primaryIndex);
+        Array.Resize(ref ordered, count);
         var position = Array.FindIndex(ordered, range => range.Start <= primary.Start && range.End >= primary.End);
         return (ordered, position);
     }

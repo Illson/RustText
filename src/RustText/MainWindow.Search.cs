@@ -478,8 +478,8 @@ public partial class MainWindow
                     continue;
                 }
                 minimap?.SetSearchOffsets(result.MinimapOffsets);
-                if (isActive && !result.TimedOut && ReferenceEquals(tab, ActiveTab))
-                    _searchSnapshot = editorSnapshot with { Query = options, Anchors = anchors };
+                if (isActive && ReferenceEquals(tab, ActiveTab))
+                    _searchSnapshot = editorSnapshot.WithNavigationIndex(result, anchors);
                 var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
                 highlights?.SetResults(query, result, editorSnapshot.Text);
                 total += result.Count;

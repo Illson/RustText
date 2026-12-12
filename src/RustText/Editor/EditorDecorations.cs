@@ -518,7 +518,9 @@ internal sealed class DocumentMinimap : Control, IDisposable
     }
     private void OnVisualLinesChanged(object? sender, EventArgs e)
     {
-        _searchMarkerReplay = null;
+        // Scrolling can keep the same wrapped line. Matches rechecks every captured
+        // line before drawing, but rejected candidates have no line keys to check.
+        if (_searchMarkerReplay is { Positions: null }) _searchMarkerReplay = null;
         // Fold changes and scrolling can both rebuild visual lines at the same document height.
         if (_editor.TextArea.TextView.GetService(typeof(FoldingManager)) is FoldingManager)
             _verifyPreviewSamples = true;
