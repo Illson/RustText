@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
 using Xunit;
@@ -89,6 +90,47 @@ public sealed class LogModeSwitchTests
             Assert.Contains("неполные", ((TextBlock)Field(window, "_searchStatus")).Text);
             await InvokeTask(window, "CloseTabAsync", tab);
             Assert.True(capture.IsDisposed);
+        }
+        finally { await CloseMainWindowAsync(window); }
+    });
+
+    [Fact]
+    public Task ConsoleOutputReleasesTheSearchSnapshotWhileThePanelStaysOpen() => HeadlessTests.RunAsync(async _ =>
+    {
+        using var capture = new ConsoleCapture("Synthetic console");
+        await using var writer = new StreamWriter(new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false)) { AutoFlush = true };
+        await writer.WriteLineAsync("first hit");
+        var window = new MainWindow { Width = 900, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tab = typeof(MainWindow).GetMethod("AddConsoleTab", Private)!.Invoke(window, [capture])!;
+            await Assert.IsType<LogView>(Property(tab, "Log")).InitialPageLoad;
+            await InvokeTask(window, "ToggleLogModeAsync", tab);
+            var view = Assert.IsType<ConsoleTextView>(Property(tab, "ConsoleText"));
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text.Contains("first hit"));
+            typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+            ((TextBox)Field(window, "_searchInput")).Text = "hit";
+            await InvokeTask(window, "FindAsync");
+            ((ListBox)Field(window, "_searchResults")).SelectedIndex = 0;
+            Assert.Equal("hit", view.Editor.SelectedText);
+            Assert.Same(view.Editor.Document.Version, Assert.IsType<SearchSnapshot>(Field(window, "_searchSnapshot")).Version);
+
+            await writer.WriteLineAsync("second hit");
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text.Contains("second hit"));
+            Assert.Null(Field(window, "_searchSnapshot"));
+            await InvokeTask(window, "NavigateSearchAsync", false);
+            Assert.Equal(view.Editor.Text.LastIndexOf("hit", StringComparison.Ordinal), view.Editor.SelectionStart);
+            Assert.Same(view.Editor.Document.Version, Assert.IsType<SearchSnapshot>(Field(window, "_searchSnapshot")).Version);
+
+            var line = new string('x', 99) + "\n";
+            await writer.WriteAsync(string.Concat(Enumerable.Repeat(line, ConsoleTextView.TextLimit / line.Length)) + "end\n");
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text.EndsWith("end\n", StringComparison.Ordinal));
+            Assert.True(view.HasEarlierOutput);
+            Assert.DoesNotContain("hit", view.Editor.Text);
+            Assert.Null(Field(window, "_searchSnapshot"));
         }
         finally { await CloseMainWindowAsync(window); }
     });

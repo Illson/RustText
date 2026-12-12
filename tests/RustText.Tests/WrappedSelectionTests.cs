@@ -39,6 +39,65 @@ public sealed class WrappedSelectionTests
     });
 
     [Fact]
+    public Task LongWrappedSearchHighlightsOnlyBuildVisibleGeometry() => HeadlessTests.RunAsync(_ =>
+    {
+        var text = new string('a', 24000);
+        var editor = new TextEditor { Text = text, WordWrap = true, FontSize = 14 };
+        var window = new Window { Content = editor, Width = 260, Height = 180 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var line = view.VisualLines[0];
+            var rows = line.TextLines;
+            Assert.True(rows.Count > 128);
+            var scroll = editor.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var options = new SearchOptions("a+", true, true, false);
+            var pattern = TextOperations.BuildRegex(options);
+            var highlights = new SearchHighlights(editor);
+            highlights.SetResults(pattern, TextOperations.Find(text, new TextMatcher(options, pattern), 100, default));
+            Assert.Equal(new TextMatch(0, text.Length), Assert.Single(highlights.Ranges));
+
+            Check();
+            ScrollAndCheck(rows.Count / 2);
+            ScrollAndCheck(rows.Count - 2);
+
+            void ScrollAndCheck(int index)
+            {
+                var previous = view.ScrollOffset.Y;
+                scroll.Offset = new Vector(0, line.GetTextLineVisualYPosition(rows[index], VisualYPosition.LineTop));
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                Assert.True(view.ScrollOffset.Y > previous);
+                Check();
+            }
+
+            void Check()
+            {
+                var expected = EditorSelection.GetViewportSelectionRectangles(view, new SelectionSegment(0, text.Length), false)
+                    .Where(rect => rect.Height > 0).ToArray();
+                Assert.NotEmpty(expected);
+                foreach (var active in new[] { false, true })
+                {
+                    highlights.OnlyCurrent = active;
+                    highlights.Current = active ? (0, text.Length) : null;
+                    // Inspect the geometry before clipping. A bitmap would hide off-screen work.
+                    var drawing = new DrawingGroup();
+                    using (var context = drawing.Open()) highlights.Draw(view, context);
+                    var bounds = drawing.GetBounds();
+                    Assert.True(bounds.Width > 0);
+                    Assert.InRange(bounds.Top, expected[0].Top - 2, expected[0].Top + 2);
+                    Assert.InRange(bounds.Bottom, expected[^1].Bottom - 2, expected[^1].Bottom + 2);
+                }
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task LongWrappedSelectionMatchesVisibleStockRectangles() => HeadlessTests.RunAsync(_ =>
     {
         var editor = new TextEditor

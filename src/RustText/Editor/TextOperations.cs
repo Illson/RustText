@@ -16,7 +16,11 @@ internal readonly record struct SearchBlock(ReadOnlyMemory<char> Text, int Offse
     public const int PreviewLength = 180;
 }
 internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, bool TimedOut,
-    IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges);
+    IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges)
+{
+    public List<int>? RegexCheckpoints { get; init; }
+    public bool RegexTimedOut { get; init; }
+}
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
 internal sealed record ListComparison(string Common, string LeftOnly, string RightOnly);
 internal sealed record ReplaceAllResult(string Text, int Count, IReadOnlyList<LineEndingKind>? MixedEndings = null);
@@ -65,6 +69,7 @@ internal static partial class TextOperations
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
         // A multiline expression cannot in general be replayed one visible line at a time.
         var regexRanges = matcher.IsRegex ? new List<TextMatch>() : null;
+        var regexCheckpoints = matcher.IsRegex ? new List<int> { 0 } : null;
         var carets = caretLimit > 0 ? new List<CaretRange>() : null;
         var budget = carets is null ? SearchBudget : BulkOperationBudget;
         const int bucketsPerDimension = 1024;
@@ -93,7 +98,7 @@ internal static partial class TextOperations
         }
         catch (RegexMatchTimeoutException)
         {
-            return Summary(timedOut: true);
+            return Summary(timedOut: true) with { RegexTimedOut = true };
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -114,10 +119,13 @@ internal static partial class TextOperations
                 }
 
                 if ((count & 255) == 0 && anchors is { Count: < 65536 }) anchors.Add(match.Index);
-                if (regexRanges is not null && match.Length > 0)
+                if (regexCheckpoints is not null && match.Length > 0)
                 {
-                    if (regexRanges.Count < MaximumHighlights) regexRanges.Add(match);
-                    else regexRanges = null;
+                    if (regexRanges?.Count == MaximumHighlights) regexRanges = null;
+                    regexRanges?.Add(match);
+                    // Restart after a real nonempty match. This preserves non-overlap and \G
+                    // while bounding the index to one offset per 8 Ki UTF-16 code units.
+                    if (next - regexCheckpoints[^1] >= 8192) regexCheckpoints.Add(next);
                 }
                 count++;
                 if (carets is not null && carets.Count < caretLimit)
@@ -167,7 +175,10 @@ internal static partial class TextOperations
         }
 
         SearchSummary Summary(bool timedOut) =>
-            new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets, regexRanges);
+            new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets, regexRanges)
+            {
+                RegexCheckpoints = regexRanges is null || timedOut ? regexCheckpoints : null
+            };
     }
 
     public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward,

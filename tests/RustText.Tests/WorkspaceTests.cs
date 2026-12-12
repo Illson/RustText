@@ -2517,6 +2517,86 @@ public sealed class WorkspaceTests
         Assert.Null(await canceled.TakeAsync(path, default));
     }
 
+    private static Task StartupPreparation(StartupDocument startup) =>
+        (Task)typeof(StartupDocument).GetField("_pending", Private)!.GetValue(startup)!;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RestoredStartupTabFinishesAfterWindowOpensUnlessCanceled(bool cancel) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "inactive.txt");
+        var active = Path.Combine(profile, "active.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(new string('x', 127) + "\n", 32768)));
+        await File.WriteAllTextAsync(active, "previous selection");
+        await CloseAsync(await OpenWorkspaceAsync(path, active));
+
+        var gate = (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
+            BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        MainWindow? window = null;
+        try
+        {
+            object tab;
+            await gate.WaitAsync();
+            try
+            {
+                window = new MainWindow([path]) { Startup = StartupDocument.Start([path]) };
+                window.Show();
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                tab = ActiveTab(window);
+                Assert.Equal(path, Property(tab, "Path"));
+                Assert.True(Read<bool>(tab, "Loading"));
+                if (cancel) Read<CancellationTokenSource>(tab, "LoadCancellation").Cancel();
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(tab, "Loading"));
+            if (cancel)
+            {
+                Assert.Null(Property(tab, "Editor"));
+                Assert.NotNull(Property(tab, "Deferred"));
+                await CallAsync(window, "OpenDeferredTabAsync", tab);
+            }
+            Assert.Null(Property(tab, "Deferred"));
+            Assert.Equal(32769, Read<TextEditor>(tab, "Editor").Document.LineCount);
+        }
+        finally { if (window is { IsVisible: true }) await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task StartupSkipsEditorModelForExplicitTextLog(bool historyOnly) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "plain.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(new string('x', 127) + "\n", 32768)));
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, true, null);
+            await Read<LogView>(ActiveTab(window), "Log").InitialPageLoad;
+            if (historyOnly) await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+        }
+        finally { await CloseAsync(window); }
+
+        using var startup = StartupDocument.Start([path])!;
+        var preparation = StartupPreparation(startup);
+        await preparation;
+        // Even when decoding wins the race with session restoration, no TextDocument is built.
+        Assert.IsType<OpenedFileText>(Property(preparation, "Result"));
+        window = new MainWindow([path]) { Startup = startup };
+        try
+        {
+            window.Show();
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tab = Assert.Single(Tabs(window));
+            Assert.Equal(path, Property(tab, "Path"));
+            Assert.Null(Property(tab, "Editor"));
+            Assert.IsType<LogView>(Property(tab, "Log"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task StartupRejectsReplacedFileEvenWithSameMetadata() => HeadlessTests.RunAsync(async profile =>
     {
@@ -2527,7 +2607,7 @@ public sealed class WorkspaceTests
         await File.WriteAllTextAsync(path, text);
         var modified = File.GetLastWriteTimeUtc(path);
         using var startup = StartupDocument.Start([path])!;
-        var preparation = (Task)typeof(StartupDocument).GetField("_pending", Private)!.GetValue(startup)!;
+        var preparation = StartupPreparation(startup);
         await preparation;
         Assert.NotNull(Property(preparation, "Result"));
         await File.WriteAllTextAsync(path, "!" + text[1..]);

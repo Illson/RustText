@@ -177,7 +177,35 @@ internal sealed class EditorSelection : Control
         double Snap(double position, double offset) => PixelSnapHelpers.Round(position - offset, pixel) + offset;
     }
 
-    internal static IEnumerable<Rect> GetViewportSelectionRectangles(TextView view, SelectionSegment segment, bool extendToFullWidth)
+    internal readonly record struct WrappedRow(VisualLine Line, int Index, int Column, double Top);
+
+    // Only the first visual line can have wrapped rows above the viewport. Locate the
+    // first row needed for the outline once per paint, even with thousands of matches.
+    internal static WrappedRow? FirstWrappedRow(TextView view)
+    {
+        if (view.VisualLines.Count == 0) return null;
+        var line = view.VisualLines[0];
+        var rows = line.TextLines;
+        if (rows.Count <= LongWrappedLineThreshold) return null;
+        var scrollTop = view.ScrollOffset.Y;
+        var defaultHeight = view.DefaultLineHeight;
+        var top = line.VisualTop;
+        var column = 0;
+        var index = 0;
+        while (index < rows.Count)
+        {
+            var row = rows[index];
+            var height = Math.Max(row.Height, defaultHeight);
+            if (top - scrollTop + height >= -defaultHeight) break;
+            top += height;
+            column += row.Length;
+            index++;
+        }
+        return new WrappedRow(line, index, column, top);
+    }
+
+    internal static IEnumerable<Rect> GetViewportSelectionRectangles(TextView view, SelectionSegment segment,
+        bool extendToFullWidth, WrappedRow? firstRow = null)
     {
         foreach (var line in view.VisualLines)
         {
@@ -191,7 +219,7 @@ internal sealed class EditorSelection : Control
             var end = segment.EndOffset > endOffset ? (extendToFullWidth ? int.MaxValue : line.VisualLengthWithEndOfLineMarker)
                 : line.ValidateVisualColumn(segment.EndOffset, segment.EndVisualColumn, extendToFullWidth);
             var rectangles = line.TextLines.Count > LongWrappedLineThreshold
-                ? GetWrappedLineRectangles(view, line, start, end)
+                ? GetWrappedLineRectangles(view, line, start, end, firstRow)
                 : BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, line, start, end);
             foreach (var rect in rectangles) yield return rect;
         }
@@ -215,7 +243,8 @@ internal sealed class EditorSelection : Control
     // FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
     // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     // DEALINGS IN THE SOFTWARE.
-    private static IEnumerable<Rect> GetWrappedLineRectangles(TextView view, VisualLine line, int selectionStart, int selectionEnd)
+    private static IEnumerable<Rect> GetWrappedLineRectangles(TextView view, VisualLine line, int selectionStart,
+        int selectionEnd, WrappedRow? firstRow)
     {
         // AvaloniaEdit recomputes both row coordinates from the start of the line for each rectangle.
         // Advance the coordinates together and retain adjacent offscreen rows for the selection outline.
@@ -225,9 +254,10 @@ internal sealed class EditorSelection : Control
         var viewportEnd = view.Bounds.Height + defaultHeight;
         var scrollable = (ILogicalScrollable)view;
         var rightEdge = Math.Max(scrollable.Extent.Width, scrollable.Viewport.Width);
-        var rowTop = line.VisualTop;
-        var rowStart = 0;
-        for (var index = 0; index < rows.Count; index++)
+        var first = firstRow is { } cached && cached.Line == line ? cached : new WrappedRow(line, 0, 0, line.VisualTop);
+        var rowTop = first.Top;
+        var rowStart = first.Column;
+        for (var index = first.Index; index < rows.Count; index++)
         {
             var row = rows[index];
             var height = Math.Max(row.Height, defaultHeight);

@@ -3,19 +3,19 @@ using RustText.Demo.Logs;
 
 namespace RustText.Demo.Editor;
 
-// Only the primary instance speculates. The normal open request still decides the mode and identity.
+// Decode while the window starts. Only an editor request may build the line tree:
+// the saved session or recent files can select log mode even for plain text.
 internal sealed class StartupDocument : IDisposable
 {
     private readonly CancellationTokenSource _stop = new();
-    private Task<(OpenedFileText File, TextDocument Document)?>? _pending;
+    private Task<OpenedFileText?>? _pending;
     private readonly string _path;
 
     private StartupDocument(string path)
     {
         _path = path;
-        var owner = Thread.CurrentThread;
         var token = _stop.Token;
-        _pending = Task.Run(() => PrepareAsync(owner, token), token);
+        _pending = Task.Run(() => PrepareAsync(token), token);
     }
 
     internal static StartupDocument? Start(string[] paths)
@@ -30,7 +30,7 @@ internal sealed class StartupDocument : IDisposable
         catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException) { return null; }
     }
 
-    private async Task<(OpenedFileText, TextDocument)?> PrepareAsync(Thread owner, CancellationToken token)
+    private async Task<OpenedFileText?> PrepareAsync(CancellationToken token)
     {
         try
         {
@@ -40,8 +40,7 @@ internal sealed class StartupDocument : IDisposable
                 || info.Length is < OpenedFileText.StreamingThresholdBytes or > DocumentFiles.MaximumDocumentBytes
                 || LogLevels.HasLogRecords(_path, null, token)) return null;
 
-            var file = await OpenedFileText.ReadForPreparationAsync(_path, null, token);
-            return (file, await file.BuildDocumentAsync(owner, token));
+            return await OpenedFileText.ReadForPreparationAsync(_path, null, token);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
             or InvalidDataException or NotSupportedException) { return null; }
@@ -49,18 +48,22 @@ internal sealed class StartupDocument : IDisposable
 
     internal async Task<(OpenedFileText File, TextDocument Document)?> TakeAsync(string path, CancellationToken token)
     {
-        if (_pending is not { } pending || path != _path) return null;
-        _pending = null;
-        using var registration = token.Register(_stop.Cancel);
+        // A restored tab can keep loading past OnOpened. The taker now owns cancellation.
+        if (path != _path || Interlocked.Exchange(ref _pending, null) is not { } pending) return null;
+        using var stop = _stop;
+        using var registration = token.Register(stop.Cancel);
         token.ThrowIfCancellationRequested();
-        if (await pending.WaitAsync(token) is not { } ready) return null;
-        return await Task.Run(() => ready.File.MatchesFileAsync(path, token), token) ? ready : null;
+        var owner = Thread.CurrentThread;
+        if (await pending.WaitAsync(token).ConfigureAwait(false) is not { } file) return null;
+        var document = await file.BuildDocumentAsync(owner, token).ConfigureAwait(false);
+        return await Task.Run(() => file.MatchesFileAsync(path, token), token).ConfigureAwait(false)
+            ? (file, document) : null;
     }
 
     public void Dispose()
     {
-        _pending = null;
-        if (!_stop.IsCancellationRequested) _stop.Cancel();
+        if (Interlocked.Exchange(ref _pending, null) is null) return;
+        _stop.Cancel();
         _stop.Dispose();
     }
 }

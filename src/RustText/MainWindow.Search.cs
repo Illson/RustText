@@ -473,7 +473,7 @@ public partial class MainWindow
                 if (isActive && !result.TimedOut && ReferenceEquals(tab, ActiveTab))
                     _searchSnapshot = editorSnapshot with { Query = options, Anchors = anchors };
                 var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
-                highlights?.SetResults(query, result);
+                highlights?.SetResults(query, result, editorSnapshot.Text);
                 total += result.Count;
                 incomplete |= result.TimedOut;
                 if (previewLimit > 0)
