@@ -161,16 +161,24 @@ public sealed class LogIndexReaderTests
         Assert.Equal(24, seen.Count);
     }
 
-    [Fact]
-    public async Task IndexDoesNotSkipAShortReadAfterTruncation()
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(1, 123)]
+    [InlineData(3, 123)]
+    [InlineData(8, 123)]
+    [InlineData(16, 123)]
+    public async Task IndexDoesNotSkipAShortReadAfterTruncation(int blocks, int tail)
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "truncate.log");
         using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-        const int shorter = 16 * Block + 123;
+        var shorter = blocks * Block + tail;
         output.SetLength(32 * Block);
         output.Position = shorter - 1;
         output.WriteByte((byte)'\r');
+        // This LF can already be in a pending read when the writer removes it.
+        output.Position = shorter + 10;
+        output.WriteByte((byte)'\n');
         output.Flush();
         using var file = LogDataReader.Open(path);
         var reader = new LogDataReader(file, TextEncodingKind.Utf8);
@@ -181,7 +189,32 @@ public sealed class LogIndexReaderTests
             if (seen.Count == 1) output.SetLength(shorter);
         }, default);
         Assert.Equal(new(shorter, 1), end);
-        Assert.Equal(17, seen.Count);
+        Assert.Equal(blocks + (tail == 0 ? 0 : 1), seen.Count);
+        Assert.All(seen, point => Assert.True(point.Offset <= shorter));
         Assert.Equal(end, seen[^1]);
+    }
+
+    [Theory]
+    [InlineData(32, 1)]
+    [InlineData(32, 32)]
+    [InlineData(2, 2)]
+    public async Task IndexRejectsTruncationBehindAPublishedCheckpoint(int blocks, int truncateAt)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "reset.log");
+        using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        output.SetLength(blocks * Block);
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+        var seen = new List<LogLineCheckpoint>();
+        await Assert.ThrowsAsync<EndOfStreamException>(() => reader.ScanIndexAsync(default, file.Length, point =>
+        {
+            seen.Add(point);
+            if (seen.Count == truncateAt) output.SetLength(0);
+        }, default));
+        Assert.Equal(truncateAt, seen.Count);
+        Assert.Equal(new LogLineCheckpoint(truncateAt * Block, 0), seen[^1]);
+        Assert.Equal(default, await reader.ScanIndexAsync(default, file.Length, seen.Add, default));
+        await Assert.ThrowsAsync<EndOfStreamException>(() => reader.ScanIndexAsync(seen[^1], file.Length, seen.Add, default));
     }
 }

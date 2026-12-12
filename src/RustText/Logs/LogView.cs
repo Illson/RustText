@@ -2317,6 +2317,14 @@ internal sealed partial class LogView : UserControl, IDisposable
         timer.Start();
         var follow = false;
         var version = _indexVersion;
+        void RestartAfterTruncation()
+        {
+            if (points == _lineIndex) ResetLineIndex(keepPage: true);
+            // Even the BOM may have changed. Recheck before using this reader again.
+            _checkIndexOnResume = true;
+            follow = true;
+        }
+
         try
         {
             if (_checkIndexOnResume)
@@ -2438,10 +2446,25 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 lock (gate) points.Add(result.End);
             }
-            var publishedTotal = length == file.Length ? result.Total : null;
+            var currentLength = file.Length;
+            if (currentLength < length || result.End.Offset < length)
+            {
+                RestartAfterTruncation();
+                return;
+            }
+            var publishedTotal = length == currentLength ? result.Total : null;
             _indexVersion = publishedTotal.HasValue ? version : null;
             PublishIndexProgress(reader, points, publishedTotal);
-            follow = result.End.Offset > start.Offset && result.End.Offset == length && file.Length > length;
+            follow = result.End.Offset > start.Offset && result.End.Offset == length && currentLength > length;
+        }
+        catch (EndOfStreamException) when (!_closed && reader == _reader)
+        {
+            RestartAfterTruncation();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested && !_closed
+            && reader == _reader && points == _lineIndex && file.Length < length)
+        {
+            RestartAfterTruncation();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

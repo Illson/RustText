@@ -143,7 +143,7 @@ internal sealed partial class LogView
         return Task.CompletedTask;
     }
 
-    private bool CanReadEarlierMatches => _filteredPage is { Rows.Count: > 0 }
+    private bool CanReadEarlierMatches => _filteredPage is not null
         && _filterCurrent.Offset > Math.Max(_hiddenOffset, _noFilteredMatchesBefore);
 
     private void RecheckFilteredPage()
@@ -159,6 +159,50 @@ internal sealed partial class LogView
         // Reclassify from the original cursor, including skipped lines before the first hit.
         // Keep the text, selection and Back stack until a replacement is ready.
         _ = LoadFilteredPageAsync(_filterCurrent with { SourceLine = null }, previous: page, recheck: true);
+    }
+
+    private bool FilteredRowsRewritten(FilterPage previous, FilterPage page)
+    {
+        // A recheck can fill in line numbers or extend a partial window after Back.
+        // Only compare matches in the bytes covered by the old read.
+        var end = previous.Next?.Offset ?? _filterSnapshotLength;
+        var i = 0;
+        var j = 0;
+        while (i < previous.Rows.Count)
+        {
+            if (j == page.Rows.Count) return true;
+            var old = previous.Rows[i++];
+            var row = page.Rows[j++];
+            if (old.StartOffset != row.StartOffset || old.Level != row.Level || old.Continuation != row.Continuation)
+                return true;
+            // Reading from the tail on append can split a long line at different
+            // frame boundaries. Compare the overlapping text without joining it.
+            var before = old.Text.AsSpan();
+            var after = row.Text.AsSpan();
+            while (old.EndOffset != row.EndOffset)
+            {
+                if (old.EndOffset < row.EndOffset)
+                {
+                    if (!after.StartsWith(before)) return true;
+                    if (old.EndOffset == end) return false; // Extended last line or window.
+                    if (i == previous.Rows.Count || !previous.Rows[i].Continuation) return true;
+                    after = after[before.Length..];
+                    old = previous.Rows[i++];
+                    before = old.Text.AsSpan();
+                }
+                else
+                {
+                    if (!before.StartsWith(after)) return true;
+                    if (row.EndOffset == page.Next?.Offset && j == page.Rows.Count) return false;
+                    if (j == page.Rows.Count || !page.Rows[j].Continuation) return true;
+                    before = before[after.Length..];
+                    row = page.Rows[j++];
+                    after = row.Text.AsSpan();
+                }
+            }
+            if (!before.SequenceEqual(after)) return true;
+        }
+        return j < page.Rows.Count && page.Rows[j].StartOffset < end && page.Rows[j].EndOffset <= _filterSnapshotLength;
     }
 
     private static LogLevel ReadContinuedLevel(LogDataReader reader, long lower, long offset, long length, CancellationToken token)
@@ -312,6 +356,8 @@ internal sealed partial class LogView
             if (readBefore) _filterCurrent = CursorAt(page.Rows[0]);
             if (recheck)
             {
+                if (previous is not null && FilteredRowsRewritten(previous, page))
+                    InvalidateRewrittenSearch();
                 _filterCurrent = cursor;
                 _noFilteredMatchesBefore = 0;
             }

@@ -19,12 +19,12 @@ internal sealed partial class LogDataReader
     {
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows() || Math.Min(end, _file.Length) - start.Offset < IndexReadDepth * IndexReadBytes)
-            return ScanLineBreaks(start, end, checkpoint, token);
+            return ValidateEnd(start, ScanLineBreaks(start, end, checkpoint, token));
 
         const uint genericRead = 0x80000000;
         using var handle = ReOpenFile(_file.SafeFileHandle, genericRead, FileShare.ReadWrite | FileShare.Delete,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (handle.IsInvalid) return ScanLineBreaks(start, end, checkpoint, token);
+        if (handle.IsInvalid) return ValidateEnd(start, ScanLineBreaks(start, end, checkpoint, token));
 
         var (offset, lines) = PrepareScan(start, ref end, out var previousCr, token);
         var next = offset;
@@ -59,6 +59,15 @@ internal sealed partial class LogDataReader
                 {
                     token.ThrowIfCancellationRequested();
                     var count = Math.Min(IndexBufferBytes, filled - i);
+                    // A previous callback may have outlived a truncation. Pending reads
+                    // can still contain the old tail, even within this 1 MiB buffer.
+                    var length = RandomAccess.GetLength(handle);
+                    if (length - offset < count)
+                    {
+                        if (length < offset) throw new EndOfStreamException("Лог укоротился во время индексации.");
+                        var prefix = new LogLineCheckpoint(offset, lines);
+                        return ValidateEnd(prefix, ScanLineBreaks(prefix, length, checkpoint, token));
+                    }
                     lines += CountLineBreaks(buffer.AsSpan(i, count), ref previousCr);
                     offset += count;
                     checkpoint(new(offset, lines));
@@ -67,7 +76,7 @@ internal sealed partial class LogDataReader
                 if (filled < request) break;
                 if (next < end) Schedule(slot);
             }
-            return new(offset, lines);
+            return ValidateEnd(start, new(offset, lines));
         }
         finally
         {
@@ -80,6 +89,14 @@ internal sealed partial class LogDataReader
                 catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
                 if (buffers[i] is { } buffer) ArrayPool<byte>.Shared.Return(buffer);
             }
+        }
+
+        LogLineCheckpoint ValidateEnd(LogLineCheckpoint from, LogLineCheckpoint result)
+        {
+            // A shorter file invalidates the line count of any checkpoint past EOF.
+            if (result.Offset < from.Offset || result.Offset > _file.Length)
+                throw new EndOfStreamException("Лог укоротился во время индексации.");
+            return result;
         }
 
         void Schedule(int slot)

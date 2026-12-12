@@ -526,6 +526,12 @@ public sealed class LogIndexOptInTests
                 Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
                 await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage") is not null);
                 Assert.Equal(before.StartsWith("[ERR]", StringComparison.Ordinal) ? before : "", log.VisibleLogText.Text);
+                Field<TextBox>(log, "_searchBox").Text = "before";
+                await (Task)Invoke(log, "SearchAsync", false, false)!;
+                var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
+                if (before.StartsWith("[ERR]", StringComparison.Ordinal)) Assert.Single(hits);
+                var snapshot = log.CaptureSearchSnapshot();
+                Assert.True(log.IsSearchSnapshotCurrent(snapshot));
 
                 Invoke(log, "ToggleIndexing");
                 var modified = File.GetLastWriteTimeUtc(path);
@@ -539,11 +545,102 @@ public sealed class LogIndexOptInTests
 
                 Assert.Equal(append.Length > 0 ? 142 : 141, log.KnownLineCount);
                 Assert.Equal(expected, log.VisibleLogText.Text);
+                Assert.Empty(hits);
+                Assert.False(log.IsSearchSnapshotCurrent(snapshot));
                 var page = Field<FilterPage>(log, "_filteredPage");
                 if (expected.Length == 0) Assert.Empty(page.Rows);
                 else Assert.Equal(101, Assert.Single(page.Rows).SourceLine);
                 Assert.Equal(expected.Length == 0 ? "Совпадений нет" : "От строки 101",
                     Field<TextBlock>(log, "_filterStatus").Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ResumingAfterAnAppendPreservesCompletedFilteredSearchHits(bool refreshLongLine) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "filtered-append.log");
+            var prefix = string.Concat(Enumerable.Repeat("[INF] keep\n", 100));
+            await File.WriteAllTextAsync(path, prefix + "[ERR] needle\n[ERR] partial");
+            var (window, log) = ShowLog(path);
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 102);
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage") is { Rows.Count: 2 });
+                Field<TextBox>(log, "_searchBox").Text = "needle";
+                await (Task)Invoke(log, "SearchAsync", false, false)!;
+                var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
+                var hit = Assert.Single(hits);
+                var snapshot = log.CaptureSearchSnapshot();
+
+                Invoke(log, "ToggleIndexing");
+                var appended = refreshLongLine ? new string('x', 40_000) : "another";
+                File.AppendAllText(path, " completed\n[ERR] " + appended + "\n");
+                if (refreshLongLine)
+                {
+                    Invoke(log, "OnRefreshTimerTick", null, EventArgs.Empty);
+                    await HeadlessTests.WaitForAsync(() => log.VisibleLogText.Text?.Length > 40_000
+                        && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                    Assert.Same(hit, Assert.Single(hits));
+                }
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 103
+                    && Field<FilterPage?>(log, "_filteredPage") is { Rows.Count: >= 3 }
+                    && !Field<bool>(log, "_indexBuilding") && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                Assert.Same(hit, Assert.Single(hits));
+                Assert.True(log.IsSearchSnapshotCurrent(snapshot));
+            }
+            finally { Close(window, log); }
+        });
+
+    [Fact]
+    public Task BackFindsEarlierMatchesAfterTheScrolledFilterWindowBecomesEmpty() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "filtered-wheel-rewrite.log");
+            var prefix = string.Concat(Enumerable.Repeat("[ERR] keep\n[INF] keep\n", 40));
+            var middle = string.Concat(Enumerable.Repeat("[ERR] gone\n", 185));
+            var suffix = string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
+            await File.WriteAllTextAsync(path, prefix + middle + suffix);
+            var (window, log) = ShowLog(path);
+            try
+            {
+                window.Height = 420;
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 305);
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<ScrollViewer?>(log, "_filteredLogScrollViewer")
+                    is { ScrollBarMaximum.Y: > 100 } && Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                var viewer = Field<ScrollViewer>(log, "_filteredLogScrollViewer");
+                viewer.Offset = new Avalonia.Vector(0, viewer.ScrollBarMaximum.Y);
+                window.UpdateLayout();
+                Assert.True((bool)Invoke(log, "TryContinueFilteredScroll", -1d, null)!);
+                await HeadlessTests.WaitForAsync(() => Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                Assert.True(Field<FilterCursor>(log, "_filterCurrent").Offset > prefix.Length);
+                var back = Field<Button>(log, "_previousButton");
+                Assert.True(back.IsEnabled);
+
+                Invoke(log, "ToggleIndexing");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, prefix + middle.Replace("[ERR]", "[INF]", StringComparison.Ordinal) + suffix);
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
+                    && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                Assert.Empty(Field<FilterPage>(log, "_filteredPage").Rows);
+                Assert.True(back.IsEnabled);
+                await (Task)Invoke(log, "NavigateFilteredAsync", false)!;
+                var rows = Field<FilterPage>(log, "_filteredPage").Rows;
+                Assert.Equal(40, rows.Count);
+                Assert.All(rows, row => Assert.Equal("[ERR] keep", row.Text));
+                Assert.False(back.IsEnabled);
             }
             finally { Close(window, log); }
         });
@@ -865,8 +962,10 @@ public sealed class LogIndexOptInTests
             finally { Close(window, log); }
         });
 
-    [Fact]
-    public Task ResumingAfterBomRemovalIncludesTheFirstBytes() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ResumingAfterBomRemovalIncludesTheFirstBytes(bool paused) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "bom.log");
@@ -877,9 +976,13 @@ public sealed class LogIndexOptInTests
                 await log.InitialPageLoad;
                 await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 1);
                 Assert.Equal(3, Field<LogDataReader>(log, "_reader").PreambleLength);
-                Invoke(log, "ToggleIndexing");
+                var originalLength = new FileInfo(path).Length;
+                if (paused) Invoke(log, "ToggleIndexing");
+                else Invoke(log, "ResetLineIndex", true);
                 await File.WriteAllTextAsync(path, "a\nb\n");
-                Invoke(log, "ToggleIndexing");
+                if (paused) Invoke(log, "ToggleIndexing");
+                // Simulate truncation after the indexer captured the original length.
+                else await (Task)Invoke(log, "BuildLineIndexAsync", originalLength)!;
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
                 Assert.Equal(2, log.KnownLineCount);
                 Assert.Equal(0, Field<LogDataReader>(log, "_reader").PreambleLength);

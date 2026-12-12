@@ -273,7 +273,7 @@ public partial class MainWindow
 
         if (isSearchSource) _searchTab = null;
         // F3 can cache a different tab from the one that started an all-tabs search.
-        if (isSearchSource || tab.SearchEditor is { } editor
+        if (tab.SearchEditor is { } editor
             && _searchSnapshot?.Version.BelongsToSameDocumentAs(editor.Document.Version) == true)
         {
             _searchSnapshot = null;
@@ -496,6 +496,9 @@ public partial class MainWindow
                     var hit = await first.Task;
                     _searchFocus = (tab, hit);
                     SelectText(tab, hit.Offset, hit.Length, focusEditor: false, searchEditor: editor);
+                    // Stopping the count skips the final refresh. Publish this hit now without
+                    // starting a second viewport scan before the search index is available.
+                    RefreshSearchHighlights(deferPattern: true);
                 }
                 var result = await scan;
                 source.Token.ThrowIfCancellationRequested();
@@ -730,7 +733,7 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshSearchHighlights()
+    private void RefreshSearchHighlights(bool deferPattern = false)
     {
         foreach (var tab in _tabs.Values)
         {
@@ -742,8 +745,9 @@ public partial class MainWindow
                 continue;
             }
 
-            highlights.Pattern = PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true)
-                ? _highlightPattern : null;
+            if (!deferPattern)
+                highlights.Pattern = PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true)
+                    ? _highlightPattern : null;
             highlights.OnlyCurrent = _onlyCurrent.IsChecked == true;
             highlights.Current = PanelHost.IsVisible && _searchFocus is { } active && ReferenceEquals(active.Tab, tab)
                 ? (active.Hit.Offset, active.Hit.Length) : null;

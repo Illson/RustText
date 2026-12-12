@@ -1310,6 +1310,45 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Fact]
+    public Task UnloadingAllTabsSearchSourcePreservesPendingBackwardNavigationInResultTab() => HeadlessTests.RunAsync(async profile =>
+    {
+        var resultPath = Path.Combine(profile, "result.txt");
+        var sourcePath = Path.Combine(profile, "source.txt");
+        const string row = "hit here\n";
+        const int rows = 20_000;
+        await File.WriteAllTextAsync(resultPath, string.Concat(Enumerable.Repeat(row, rows)));
+        await File.WriteAllTextAsync(sourcePath, "source\n");
+        var window = await OpenWorkspaceAsync(resultPath, sourcePath);
+        try
+        {
+            var source = ActiveTab(window);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "h.t";
+            await CallAsync(window, "FindAsync");
+            ((ListBox)Field(window, "_searchResults")).SelectedIndex = 0;
+            var result = ActiveTab(window);
+            var editor = Read<TextEditor>(result, "Editor");
+            Assert.Equal(resultPath, Read<string>(result, "Path"));
+            Assert.Equal("hit", editor.SelectedText);
+            Assert.Same(source, Field(window, "_searchTab"));
+            source.GetType().GetProperty("LastWorked")!.SetValue(source, DateTimeOffset.Now.AddMinutes(-10));
+
+            var pending = CallAsync(window, "NavigateSearchAsync", true);
+            Assert.False(pending.IsCompleted);
+            await CallAsync(window, "UnloadIdleEditorsAsync");
+            await pending;
+
+            Assert.IsType<SessionTab>(Property(source, "Deferred"));
+            Assert.Equal((rows - 1) * row.Length, editor.SelectionStart);
+            Assert.Equal("hit", editor.SelectedText);
+            Assert.Same(editor.Document.Version, ((SearchSnapshot)Field(window, "_searchSnapshot")).Version);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1829,6 +1868,47 @@ public sealed class WorkspaceTests
                 Assert.Equal(2, editor.SelectionStart);
                 Assert.Equal(0, results.ItemCount);
                 Assert.Equal("Поиск…", status.Text);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task StoppingRepeatedSearchKeepsFirstHitHighlightAndMinimapMarkerAligned() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "repeated.txt");
+        await File.WriteAllTextAsync(path, "a hit\nb hit\n");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            var highlights = Read<SearchHighlights>(tab, "Highlights");
+            var minimap = Read<DocumentMinimap>(tab, "Minimap");
+            var marker = typeof(DocumentMinimap).GetField("_currentMatchOffset", Private)!;
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_onlyCurrent")).IsChecked = true;
+            var input = (TextBox)Field(window, "_searchInput");
+            input.Text = "hit";
+            await CallAsync(window, "FindAsync");
+            await CallAsync(window, "NavigateSearchAsync", false);
+            Assert.Equal(8, editor.SelectionStart);
+            Assert.Equal(8, marker.GetValue(minimap));
+
+            Assert.True(input.Focus());
+            editor.TextArea.SelectionChanged += StopOnFirstHit;
+            await CallAsync(window, "FindAsync");
+            editor.TextArea.SelectionChanged -= StopOnFirstHit;
+
+            Assert.Equal("Поиск остановлен", ((TextBlock)Field(window, "_searchStatus")).Text);
+            Assert.Equal(2, editor.SelectionStart);
+            Assert.Equal((2, 3), highlights.Current);
+            Assert.Equal(2, marker.GetValue(minimap));
+
+            void StopOnFirstHit(object? sender, EventArgs args)
+            {
+                if (editor.SelectionStart == 2 && editor.SelectedText == "hit")
+                    Click((Button)Field(window, "_cancelSearch"));
             }
         }
         finally { await CloseAsync(window); }
