@@ -1314,7 +1314,8 @@ public partial class MainWindow
         var name = await PromptAsync(Ui.Text("Переименовать вкладку"), Ui.Text("Название вкладки. Оставьте поле пустым для автоматического названия."),
             tab.CustomTitle ?? tab.Label.Text ?? "");
         if (name is null || _closing || !_tabs.ContainsKey(tab.Id)) return;
-        tab.CustomTitle = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        // Confirming the suggested title makes it user text, even when it still references a UI label.
+        tab.CustomTitle = string.IsNullOrWhiteSpace(name) ? null : new string(name.AsSpan().Trim());
         if (tab.Deferred is { } pending) tab.Deferred = pending with { CustomTitle = tab.CustomTitle };
         if (tab.Recovery is { } recovery) tab.Recovery = recovery with { CustomTitle = tab.CustomTitle };
         UpdateTab(tab);

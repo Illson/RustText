@@ -53,14 +53,29 @@ public sealed class SettingsSidebarTests
         }
     });
 
-    [Fact]
-    public Task LanguagePreviewUpdatesSearchTitlesWithoutReplacingResults() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false, "Untitled")]
+    [InlineData(true, "Без имени")]
+    public Task LanguagePreviewUpdatesSearchTitlesWithoutReplacingResults(
+        bool confirmTitle, string expectedTitle) => HeadlessTests.RunAsync(async profile =>
     {
         await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
         var window = await OpenWorkspaceAsync();
         try
         {
             typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["\nneedle Без имени"]);
+            var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+            var label = (TextBlock)tab.GetType().GetProperty("Label")!.GetValue(tab)!;
+            if (confirmTitle)
+            {
+                var rename = CallAsync(window, "RenameTabAsync", tab);
+                var prompt = Assert.Single(window.OwnedWindows);
+                await HeadlessTests.WaitForAsync(() => prompt.GetVisualDescendants().OfType<TextBox>().Any());
+                Assert.Equal("Без имени", Assert.Single(prompt.GetVisualDescendants().OfType<TextBox>()).Text);
+                prompt.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await rename;
+            }
             typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
             ((TextBox)Field(window, "_searchInput")).Text = "needle";
             await CallAsync(window, "FindAsync");
@@ -74,7 +89,8 @@ public sealed class SettingsSidebarTests
             var dialog = window.OwnedWindows.OfType<Window>().Single();
             FindControl<ComboBox>(dialog, "SettingsLanguage").SelectedItem = "English";
             Assert.Same(item, results.SelectedItem);
-            Assert.Equal("Untitled · 2: needle Без имени", item.Content);
+            Assert.Equal(expectedTitle, label.Text);
+            Assert.Equal($"{expectedTitle} · 2: needle Без имени", item.Content);
             dialog.Close();
             await show;
             Assert.Same(item, results.SelectedItem);
