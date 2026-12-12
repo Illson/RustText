@@ -426,6 +426,7 @@ public partial class MainWindow
                 if (tab.DiskStatus is { } status) tab.DiskStatus = Ui.TranslateLabel(status);
                 window.UpdateTabHeader(tab);
             }
+            window.RefreshSearchResultTitles();
             if (window.ActiveTab is { } active) window.SetCaption(active.Label.Text);
             window.RefreshWorkspaceButton();
             window.RefreshHistoryMenusLocal();

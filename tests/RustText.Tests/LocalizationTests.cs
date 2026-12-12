@@ -75,6 +75,16 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void BengaliWorkspaceLimitExplainsWhichDeletedWorkspacesWillBeKept()
+    {
+        var template = Ui.Load("bn")["В истории останется не более {0} последних удалённых пространств. Более старые копии будут удалены без возможности восстановления."];
+        var warning = string.Format(CultureInfo.InvariantCulture, template, 12);
+        Assert.Contains("সর্বশেষ মুছে ফেলা কর্মক্ষেত্রগুলির মধ্যে", warning);
+        Assert.Contains("সর্বাধিক 12টি ইতিহাসে রাখা হবে", warning);
+        Assert.Contains("পুরোনো কপিগুলি স্থায়ীভাবে মুছে ফেলা হবে", warning);
+    }
+
+    [Fact]
     public void VietnameseHistoryRemovalDistinguishesTheEntryFromTheDraftFile()
     {
         var messages = Ui.Load("vi");
@@ -154,6 +164,23 @@ public sealed class LocalizationTests
     [InlineData("pl", "Wymuszenie zamknięcia aplikacji")]
     public void ForceCloseTitleNamesTheAction(string code, string action) =>
         Assert.Equal(action, Ui.Load(code)["Принудительное завершение"]);
+
+    [Fact]
+    public void CzechPasswordHintIsMarkedAsUnverifiedBeforeDecryption()
+    {
+        var template = Ui.Load("cs")["Подсказка из файла (ещё не проверена):\n{0}"];
+        var warning = string.Format(CultureInfo.InvariantCulture, template, "hint");
+        Assert.Equal("Nápověda ze souboru (zatím neověřená):\nhint", warning);
+    }
+
+    [Fact]
+    public void TraditionalChineseEncryptionNoticeSaysTheChangedTabRemainsOpen()
+    {
+        var notice = Ui.Load("zh-Hant")["Зашифрованная копия сохранена. Вкладка изменена во время операции и оставлена открытой."];
+        Assert.Contains("已儲存加密副本", notice);
+        Assert.Contains("原始分頁在操作期間已變更", notice);
+        Assert.Contains("仍保持開啟", notice);
+    }
 
     [Fact]
     public void GermanEncryptionWarningIdentifiesTabHistoryAsTheCleanupTarget()

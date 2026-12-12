@@ -456,7 +456,7 @@ public partial class MainWindow
                 {
                     _searchResults.Items.Add(new ListBoxItem
                     {
-                        Content = Ui.Format($"{result.Tab.Label.Text} · {result.Description}"),
+                        Content = result.Caption,
                         Tag = result,
                     });
                 }
@@ -642,7 +642,19 @@ public partial class MainWindow
         }
     }
 
-    private abstract record SearchResult(WorkTab Tab, string Description);
+    private void RefreshSearchResultTitles()
+    {
+        // A placeholder may have become a user title since the search. Keep the hit and selection intact.
+        foreach (var item in _searchResults.Items.OfType<ListBoxItem>())
+            if (item.Tag is SearchResult result)
+                item.Content = result.Caption;
+    }
+
+    private abstract record SearchResult(WorkTab Tab, string Description)
+    {
+        public string Caption => $"{Tab.Label.Text} · {Description}";
+    }
+
     private sealed record EditorSearchResult(WorkTab Tab, SearchHit Hit, long Revision, TextDocument Document)
         : SearchResult(Tab, $"{Hit.Line}: {Hit.Preview}");
     private sealed record LogSearchResult(WorkTab Tab, LogView.LogSearchSnapshot Snapshot, LogSearchHit Hit)

@@ -54,10 +54,11 @@ public sealed class SettingsSidebarTests
     });
 
     [Theory]
-    [InlineData(false, "Untitled")]
-    [InlineData(true, "Без имени")]
+    [InlineData(false, false, "Untitled")]
+    [InlineData(true, false, "Без имени")]
+    [InlineData(false, true, "Без имени")]
     public Task LanguagePreviewUpdatesSearchTitlesWithoutReplacingResults(
-        bool confirmTitle, string expectedTitle) => HeadlessTests.RunAsync(async profile =>
+        bool confirmBeforeSearch, bool confirmAfterSearch, string expectedTitle) => HeadlessTests.RunAsync(async profile =>
     {
         await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
         var window = await OpenWorkspaceAsync();
@@ -66,7 +67,7 @@ public sealed class SettingsSidebarTests
             typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["\nneedle Без имени"]);
             var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
             var label = (TextBlock)tab.GetType().GetProperty("Label")!.GetValue(tab)!;
-            if (confirmTitle)
+            async Task ConfirmTitleAsync()
             {
                 var rename = CallAsync(window, "RenameTabAsync", tab);
                 var prompt = Assert.Single(window.OwnedWindows);
@@ -76,6 +77,8 @@ public sealed class SettingsSidebarTests
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await rename;
             }
+
+            if (confirmBeforeSearch) await ConfirmTitleAsync();
             typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
             ((TextBox)Field(window, "_searchInput")).Text = "needle";
             await CallAsync(window, "FindAsync");
@@ -83,6 +86,7 @@ public sealed class SettingsSidebarTests
             var item = Assert.Single(results.Items.OfType<ListBoxItem>());
             results.SelectedItem = item;
             Assert.Equal("Без имени · 2: needle Без имени", item.Content);
+            if (confirmAfterSearch) await ConfirmTitleAsync();
 
             var show = CallAsync(window, "ShowSettingsAsync");
             await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));

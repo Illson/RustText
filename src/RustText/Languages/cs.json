@@ -310,7 +310,7 @@
   "Рекомендуется длинный уникальный пароль. ": "Použijte dlouhé a jedinečné heslo. ",
   "Подсказку видно без пароля: не помещайте в неё секреты.": "Nápověda je viditelná bez hesla. Nezahrnujte tajemství.",
   "Подсказка не сохранена.": "Není uloženo žádné náznaky.",
-  "Подсказка из файла (ещё не проверена):\n{0}": "Návod z souboru (zatím ověřený):\n{0}",
+  "Подсказка из файла (ещё не проверена):\n{0}": "Nápověda ze souboru (zatím neověřená):\n{0}",
   "Зашифровать копию вкладки": "Šifrování kopie karty",
   "Расшифровать файл": "Dešifrovací soubor",
   "Зашифровать": "Encrypt",

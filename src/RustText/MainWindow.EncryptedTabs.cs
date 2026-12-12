@@ -200,9 +200,7 @@ public partial class MainWindow
         foreach (var owner in emptyWindows)
             if (!owner._closed && owner._tabs.Count == 0) await TryCleanupAsync(owner.ShowHomeAsync);
         RefreshHistoryMenus();
-        SetStatus(cleanupError is null
-            ? Ui.Text("Зашифрованная копия сохранена. Исходная вкладка закрыта без истории.")
-            : Ui.Format($"Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {cleanupError}"));
+        SetStatus(EncryptedCopyStatus(cleanupError));
 
         void AddAffected(StorageService storage, long id)
         {
@@ -216,6 +214,10 @@ public partial class MainWindow
             catch (Exception error) when (IsUserError(error)) { cleanupError ??= error.Message; }
         }
     }
+
+    internal static string EncryptedCopyStatus(string? cleanupError) => cleanupError is null
+        ? Ui.Text("Зашифрованная копия сохранена. Исходная вкладка закрыта без истории.")
+        : Ui.Format($"Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {Ui.TranslateLabel(cleanupError)}");
 
     private async Task<string?> PickEncryptedTargetAsync()
     {
