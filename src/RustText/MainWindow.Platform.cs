@@ -95,9 +95,10 @@ public partial class MainWindow
         foreach (var (_, control) in choices) list.Children.Add(control);
         var body = DialogPanel(new TextBlock
         {
-            Text = Ui.Text("Отметьте форматы, для которых хотите назначить RustText. Подтвердите выбор в параметрах Windows. ")
-                + Ui.Text("Эта команда регистрирует запущенную копию RustText. Если RustText уже назначен, Windows будет открывать файлы в этой копии. ")
-                + Ui.Text("Снятие галочки не меняет уже назначенное приложение; RustText остаётся в меню «Открыть с помощью»."),
+            Text = Ui.Combine(
+                Ui.Text("Отметьте форматы, для которых хотите назначить RustText. Подтвердите выбор в параметрах Windows. "),
+                Ui.Text("Эта команда регистрирует запущенную копию RustText. Если RustText уже назначен, Windows будет открывать файлы в этой копии. "),
+                Ui.Text("Снятие галочки не меняет уже назначенное приложение; RustText остаётся в меню «Открыть с помощью».")),
             TextWrapping = TextWrapping.Wrap
         }, list);
         var dialog = Dialog(Ui.Text("Открытие файлов в Windows"), body, 490);

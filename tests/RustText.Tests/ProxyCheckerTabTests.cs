@@ -155,11 +155,22 @@ public sealed class ProxyCheckerTabTests
             ClickButton("Задержка ↕");
             Assert.Equal(2, results.Items.Count);
 
+            typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, ["en"]);
+            ClickButton("Working 0");
+            Assert.Empty(results.Items);
+            ClickButton("All 2");
+            window.UpdateLayout();
+            var labels = results.GetVisualDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
+            Assert.Contains("Line 2", labels);
+            Assert.Contains("HTTP, HTTPS and SOCKS5 are supported", labels);
+            Assert.Equal("192.0.2.18\nftp://198.51.100.42:8080", input.Text);
+
             void ClickButton(string text) => Assert.Single(view.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, text)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         finally
         {
+            Ui.Initialize("ru");
             window.Close();
             await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
         }

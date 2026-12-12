@@ -127,7 +127,7 @@ public sealed class WorkspaceMenuTests
             window = await OpenWindowAsync();
             AssertBadge(window, expectedColor);
             menu = await OpenMenuAsync(window);
-            var defaultWorkspace = menu.Items.OfType<MenuItem>().Single(item => Header(item) == "По умолчанию");
+            var defaultWorkspace = menu.Items.OfType<MenuItem>().Single(item => Header(item) == "По умолчанию · RustText");
             menu.IsSubMenuOpen = false;
             defaultWorkspace.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await HeadlessTests.WaitForAsync(() => ActiveEditor(window)?.Text == originalDraft);

@@ -133,7 +133,7 @@ public partial class MainWindow
                 historyPanel.Children.Clear();
                 historyPanel.Children.Add(new TextBlock
                 {
-                    Text = Ui.Text("Не удалось загрузить историю выпусков. ") + exception.Message,
+                    Text = Ui.Combine(Ui.Text("Не удалось загрузить историю выпусков. "), exception.Message),
                     Foreground = FocusTheme.Warning,
                     TextWrapping = TextWrapping.Wrap
                 });
@@ -246,7 +246,7 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 9, Margin = new Thickness(18, 6) };
         panel.Children.Add(new TextBlock
         {
-            Text = Ui.Text("Что нового в ") + version,
+            Text = Ui.Combine(Ui.Text("Что нового в "), version),
             FontSize = 15,
             FontWeight = FontWeight.SemiBold,
             Foreground = FocusTheme.Text

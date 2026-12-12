@@ -924,7 +924,8 @@ public partial class MainWindow
         var state = new LogTabState(TextEncodingKind.Utf8, saved.DraftOffset ?? 0, WordWrap: _wordWrap,
             EditPages: saved.DraftLogMode != true);
         var lineCount = saved.DraftOffset.HasValue ? saved.LineCount : null;
-        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? Ui.Text("Черновик"), lineCount, savedPage: savedPage);
+        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state,
+            name is null ? Ui.Text("Черновик") : DisplayUntitledName(name), lineCount, savedPage: savedPage);
         tab.Recovery = saved;
         UpdateTab(tab);
         var editor = tab.Log!;
@@ -1278,38 +1279,26 @@ public partial class MainWindow
             return Path.GetFileName(path);
         }
 
-        var line = tab.UntitledName;
-        if (string.IsNullOrWhiteSpace(line) && tab.DraftRef is not null && (storage ?? SessionStorage).GetDraftPath(tab) is { } draftPath)
+        return DisplayUntitledName(ClosedDraftTitle(tab, storage));
+    }
+
+    private string ClosedDraftTitle(SessionTab tab, StorageService? storage)
+    {
+        // Empty means a known blank first line. Only older drafts with no saved title need a disk read.
+        if (tab.UntitledName is { } name) return LimitUntitledName(name);
+        if (tab.DraftRef is not null && (storage ?? SessionStorage).GetDraftPath(tab) is { } draftPath)
         {
             try
             {
                 using var reader = new StreamReader(draftPath, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
-                var buffer = new char[1600];
-                var count = reader.Read(buffer, 0, buffer.Length);
-                line = new string(buffer, 0, count).Split(['\r', '\n'], 2)[0].Trim();
+                return ReadUntitledTitle(reader);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
             {
             }
         }
 
-        return LimitUntitledHistoryName(line);
-    }
-
-    private string LimitUntitledHistoryName(string? line)
-    {
-        if (string.IsNullOrWhiteSpace(line))
-        {
-            return Ui.Text("Без имени");
-        }
-
-        var builder = new StringBuilder();
-        foreach (var rune in line.EnumerateRunes().Take(Settings.UntitledTabLimit))
-        {
-            builder.Append(rune);
-        }
-
-        return builder.Length == 0 ? Ui.Text("Без имени") : builder.ToString();
+        return string.Empty;
     }
 
     private static string DescribeWork(long? lines, long? stamp)

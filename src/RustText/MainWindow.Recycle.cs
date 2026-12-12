@@ -48,8 +48,8 @@ public partial class MainWindow
                 return;
             }
             if (!await ConfirmRecycleAsync(Ui.Text("Объект занят"), target.Path,
-                Ui.Format($"{Describe()}\n\nRustText попросит доступные приложения закрыться штатно. ")
-                + Ui.Text("Если приложение предлагает сохранить изменения, сначала сохраните их."), Ui.Text("Освободить и удалить"))) return;
+                Ui.Combine(Ui.Format($"{Describe()}\n\nRustText попросит доступные приложения закрыться штатно. "),
+                    Ui.Text("Если приложение предлагает сохранить изменения, сначала сохраните их.")), Ui.Text("Освободить и удалить"))) return;
 
             EnsureCanRecycle(target);
             var graceful = owners.ToHashSet();
@@ -135,14 +135,16 @@ public partial class MainWindow
         {
             var offered = owners.Where(owner => owner.CanClose).Select(owner => owner.Label).ToArray();
             var others = owners.Where(owner => !owner.CanClose).Select(owner => owner.Label).ToArray();
-            var text = offered.Length == 0 ? "" : Ui.Text("Можно закрыть: ") + string.Join(", ", offered);
-            if (others.Length != 0) text += Ui.Text("\nНельзя закрыть автоматически: ") + string.Join(", ", others);
-            if (blocked.Any(item => item.ProcessIds.Count == 0)) text += Ui.Text("\nНе все владельцы блокировки определены.");
-            return text.Trim();
+            var text = offered.Length == 0 ? "" : Ui.Combine(Ui.Text("Можно закрыть: "), string.Join(", ", offered));
+            if (others.Length != 0)
+                text = Ui.Combine(text, Ui.Text("\nНельзя закрыть автоматически: "), string.Join(", ", others));
+            if (blocked.Any(item => item.ProcessIds.Count == 0))
+                text = Ui.Combine(text, Ui.Text("\nНе все владельцы блокировки определены."));
+            return text;
         }
 
         Task<bool> ShowStillBlockedAsync() => ConfirmRecycleAsync(Ui.Text("Объект остаётся занят"), target.Path,
-            Ui.Text("Не удалось освободить объект.\n") + Describe(), null);
+            Ui.Combine(Ui.Text("Не удалось освободить объект.\n"), Describe()), null);
     }
 
     private void EnsureCanRecycle(LockedFileInspection.Target target)

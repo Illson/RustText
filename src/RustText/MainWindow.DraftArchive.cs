@@ -41,8 +41,8 @@ public partial class MainWindow
         var saved = entry.Tab.UntitledName?.Trim();
         var preview = entry.DisplayName?.Trim();
         // Older archives contain a 40-character preview. Either field may hold the longer title.
-        return LimitUntitledHistoryName(string.IsNullOrEmpty(saved) || preview?.StartsWith(saved, StringComparison.Ordinal) == true
-            ? preview : saved);
+        var name = string.IsNullOrEmpty(saved) || preview?.StartsWith(saved, StringComparison.Ordinal) == true ? preview : saved;
+        return DisplayUntitledName(LimitUntitledName(name));
     }
 
     private static SessionTab ArchiveHistoryTab(SessionTab tab)
@@ -106,8 +106,8 @@ public partial class MainWindow
                 var verified = await storage.ResolveCurrentDraftAsync(saved, token);
                 if (verified.DraftSha256 is null || storage.GetDraftPath(verified) is not { } draftPath || !File.Exists(draftPath))
                     continue;
-                var archiveTab = string.IsNullOrWhiteSpace(verified.UntitledName) && string.IsNullOrEmpty(verified.CustomTitle)
-                    ? verified with { UntitledName = ClosedTabDisplayName(verified, storage) } : verified;
+                var archiveTab = verified.UntitledName is null && string.IsNullOrEmpty(verified.CustomTitle)
+                    ? verified with { UntitledName = ClosedDraftTitle(verified, storage) } : verified;
                 await storage.DraftArchive.ArchiveAsync(archiveTab, draftPath, token);
                 await SaveHistoryAsync(verified);
                 if (active)

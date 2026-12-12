@@ -15,6 +15,8 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 23 language options are built into the EXE.
 
+The built-in workspace appears as **Default · RustText** in English. Names you give your own workspaces stay the same when you switch languages.
+
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
 ## See it in action

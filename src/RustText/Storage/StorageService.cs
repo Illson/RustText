@@ -45,15 +45,8 @@ internal sealed class StorageService
 
     public static StorageService OpenDefault()
     {
-        var overridePath = Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR");
-        if (!string.IsNullOrWhiteSpace(overridePath))
-        {
-            if (!Path.IsPathFullyQualified(overridePath)) throw new IOException(Ui.Text("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь."));
-            return new StorageService(Path.GetFullPath(overridePath), hasProfileOverride: true);
-        }
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(local)) throw new IOException(Ui.Text("Папка LOCALAPPDATA недоступна."));
-        return new StorageService(Path.Combine(local, "RustText"), hasProfileOverride: false);
+        var (directory, hasOverride) = DefaultProfile();
+        return new StorageService(directory, hasOverride);
     }
 
     internal static StorageService OpenForTesting(string profileBaseDirectory) =>
@@ -87,17 +80,19 @@ internal sealed class StorageService
         || File.Exists(Path.Combine(_checkpoints, "previous.json"));
     internal bool CheckpointReadBlocked { get; private set; }
     internal bool LoadedLatestCheckpoint => _cachedSessionWasLatest;
-    public static string GetProfileBaseDirectory()
+    public static string GetProfileBaseDirectory() => DefaultProfile().Directory;
+
+    private static (string Directory, bool HasOverride) DefaultProfile()
     {
         var overridePath = Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR");
         if (!string.IsNullOrWhiteSpace(overridePath))
         {
             if (!Path.IsPathFullyQualified(overridePath)) throw new IOException(Ui.Text("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь."));
-            return Path.GetFullPath(overridePath);
+            return (Path.GetFullPath(overridePath), true);
         }
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(local)) throw new IOException(Ui.Text("Папка LOCALAPPDATA недоступна."));
-        return Path.Combine(local, "RustText");
+        return (Path.Combine(local, "RustText"), false);
     }
 
     private void CacheSession(SessionState? state, bool isLatest, bool readBlocked = false)
@@ -429,13 +424,23 @@ internal sealed class StorageService
         return new System.Text.UTF8Encoding(false, true).GetString(bytes);
     }
 
-    public async Task<UserSettings> LoadSettingsAsync(CancellationToken cancellationToken = default)
+    // Command-line registration only reads the profile. Avoid creating session and draft directories.
+    internal static Task<UserSettings> LoadDefaultSettingsAsync()
     {
-        var path = Path.Combine(_root, "settings.json");
+        var (directory, hasOverride) = DefaultProfile();
+        return LoadSettingsAsync(Path.Combine(directory, "dotnet-demo"), hasOverride ? null : directory, default);
+    }
+
+    public Task<UserSettings> LoadSettingsAsync(CancellationToken cancellationToken = default) =>
+        LoadSettingsAsync(_root, _hasProfileOverride ? null : _profileBaseDirectory, cancellationToken);
+
+    private static async Task<UserSettings> LoadSettingsAsync(string root, string? legacyDirectory, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(root, "settings.json");
         if (!File.Exists(path))
         {
-            if (_hasProfileOverride) return new();
-            var legacyPath = Path.Combine(_profileBaseDirectory, "settings.json");
+            if (legacyDirectory is null) return new();
+            var legacyPath = Path.Combine(legacyDirectory, "settings.json");
             if (!File.Exists(legacyPath)) return new();
             await using var legacy = File.OpenRead(legacyPath);
             try { return (await JsonSerializer.DeserializeAsync(legacy, StorageJsonContext.Default.UserSettings, cancellationToken).ConfigureAwait(false) ?? new()).Normalize(); }

@@ -1,8 +1,53 @@
+using System.Globalization;
 using Microsoft.Win32;
+using RustText.Demo;
 using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
+
+[Collection(HeadlessCollection.Name)]
+public sealed class FileAssociationLanguageTests
+{
+    [Theory]
+    [InlineData("{\"language\":\"en\"}", "ru-RU")]
+    [InlineData(null, "en-US")]
+    [InlineData("{", "en-US")]
+    public void RegistrationUsesProfileOrSystemLanguageWithoutCreatingSessionData(string? settings, string system)
+    {
+        using var temp = new TempDirectory();
+        const string variable = "RUSTTEXT_PROFILE_DIR";
+        var oldProfile = Environment.GetEnvironmentVariable(variable);
+        var oldCulture = CultureInfo.CurrentUICulture;
+        var oldLanguage = Ui.Language;
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, temp.Path);
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(system);
+            Ui.Initialize("ru");
+            var root = Path.Combine(temp.Path, "dotnet-demo");
+            if (settings is not null)
+            {
+                Directory.CreateDirectory(root);
+                File.WriteAllText(Path.Combine(root, "settings.json"), settings);
+            }
+
+            string? label = null;
+            var result = Program.RegisterFileAssociations(_ => label = Ui.Text("Открыть в RustText"));
+
+            Assert.Equal(0, result);
+            Assert.Equal("Open in RustText", label);
+            if (settings is null) Assert.False(Directory.Exists(root));
+            else Assert.Empty(Directory.GetDirectories(root));
+        }
+        finally
+        {
+            Ui.Initialize(oldLanguage);
+            CultureInfo.CurrentUICulture = oldCulture;
+            Environment.SetEnvironmentVariable(variable, oldProfile);
+        }
+    }
+}
 
 public sealed class FileAssociationsTests
 {

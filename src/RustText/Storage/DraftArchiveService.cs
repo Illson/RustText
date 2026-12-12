@@ -487,7 +487,7 @@ internal sealed class DraftArchiveService
             if (character < 0 || character is '\r' or '\n') break;
             prefix.Append((char)character);
         }
-        return prefix.Length == 0 ? tab.UntitledName ?? Ui.Text("Без имени") : prefix.ToString();
+        return prefix.Length == 0 ? tab.UntitledName ?? string.Empty : prefix.ToString();
     }
 
     private static void TryDelete(string path)

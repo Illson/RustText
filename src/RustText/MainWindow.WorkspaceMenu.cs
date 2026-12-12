@@ -29,6 +29,14 @@ public partial class MainWindow
         if (_restoreFinished) PopulateWorkspaceMenu();
     }
 
+    // User-created workspaces may already have the translated name of the built-in one.
+    private static string WorkspaceChoiceLabel(WorkspaceEntry workspace, bool current = false)
+    {
+        var title = workspace.Id == WorkspaceCatalogStore.DefaultWorkspaceId
+            ? Ui.Combine(workspace.DisplayName, " · RustText") : workspace.Name;
+        return current ? Ui.Combine(title, Ui.Text(" · открыто")) : title;
+    }
+
     private void PopulateWorkspaceMenu()
     {
         var items = WorkspaceMenuButton.Items;
@@ -36,10 +44,11 @@ public partial class MainWindow
         foreach (var workspace in _workspace.Catalog?.Workspaces ?? [])
         {
             var current = !_startEmpty && workspace.Id == _workspaceId;
-            var item = Command(workspace.DisplayName, () => Run(() => SwitchWorkspaceAsync(workspace.Id)));
+            var label = WorkspaceChoiceLabel(workspace, current);
+            var item = Command(label, () => Run(() => SwitchWorkspaceAsync(workspace.Id)));
             item.Header = new TextBlock
             {
-                Text = current ? workspace.DisplayName + Ui.Text(" · открыто") : workspace.DisplayName,
+                Text = label,
                 MaxWidth = 290, TextTrimming = TextTrimming.CharacterEllipsis
             };
             item.Icon = CreateWorkspaceBadge(workspace.Symbol ?? DefaultWorkspaceSymbol, workspace.Color);

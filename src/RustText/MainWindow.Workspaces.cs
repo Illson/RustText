@@ -103,7 +103,7 @@ public partial class MainWindow
             var selected = !_startEmpty && workspace.Id == _workspaceId;
             var name = new TextBlock
             {
-                Text = workspace.DisplayName + (selected ? Ui.Text(" · открыто") : ""),
+                Text = WorkspaceChoiceLabel(workspace, selected),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis

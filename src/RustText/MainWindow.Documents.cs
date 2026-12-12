@@ -654,7 +654,7 @@ public partial class MainWindow
         return false;
     }
 
-    private static string ReadUntitledTitle(TextReader reader)
+    private string ReadUntitledTitle(TextReader reader)
     {
         var buffer = new char[1600];
         var count = 0;
@@ -666,11 +666,7 @@ public partial class MainWindow
             count += newline >= 0 ? newline : read;
             if (newline >= 0) break;
         }
-        var firstLine = new string(buffer, 0, count).Trim();
-        if (firstLine.Length == 0) return Ui.Text("Без имени");
-        var builder = new StringBuilder();
-        foreach (var rune in firstLine.EnumerateRunes().Take(10)) builder.Append(rune);
-        return builder.ToString();
+        return LimitUntitledName(new string(buffer, 0, count).Trim());
     }
 
     private AvaloniaEdit.Document.TextDocument? DetachEditor(WorkTab tab)
@@ -1296,7 +1292,7 @@ public partial class MainWindow
 
     private void UpdateTabHeader(WorkTab tab)
     {
-        var title = tab.CustomTitle ?? (tab.Path is { } path ? Path.GetFileName(path) : UntitledName(tab));
+        var title = tab.CustomTitle ?? (tab.Path is { } path ? Path.GetFileName(path) : DisplayUntitledName(UntitledName(tab)));
         UpdateDraftLineCount(tab);
         tab.Label.Text = title;
         tab.RefreshHeaderMark();
@@ -1329,16 +1325,19 @@ public partial class MainWindow
     {
         if (tab.Editor?.Document is not { } document || document.TextLength == 0)
         {
-            return (tab.Deferred ?? tab.Recovery)?.UntitledName ?? Ui.Text("Без имени");
+            return (tab.Deferred ?? tab.Recovery)?.UntitledName ?? string.Empty;
         }
 
         var line = document.GetLineByNumber(1);
-        var raw = document.GetText(line.Offset, Math.Min(line.Length, 1600)).Trim();
-        if (raw.Length == 0)
-        {
-            return Ui.Text("Без имени");
-        }
+        return LimitUntitledName(document.GetText(line.Offset, Math.Min(line.Length, 1600)).Trim());
+    }
 
+    // Keep an empty first line distinct from user text that equals the translated placeholder.
+    private static string DisplayUntitledName(string name) => name.Length == 0 ? Ui.Text("Без имени") : name;
+
+    private string LimitUntitledName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
         var builder = new StringBuilder();
         foreach (var rune in raw.EnumerateRunes().Take(Settings.UntitledTabLimit))
         {

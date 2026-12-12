@@ -86,7 +86,11 @@ public partial class MainWindow
         var startupWorkspace = SettingsControl(new ComboBox
         {
             ItemsSource = workspaces,
-            ItemTemplate = new FuncDataTemplate<WorkspaceEntry>((entry, _) => new TextBlock { Text = entry?.DisplayName }),
+            ItemTemplate = new FuncDataTemplate<WorkspaceEntry>((entry, _) => new TextBlock
+            {
+                Text = entry is null ? null : WorkspaceChoiceLabel(entry),
+                FontWeight = entry?.Id == WorkspaceCatalogStore.DefaultWorkspaceId ? FontWeight.SemiBold : FontWeight.Normal
+            }),
             SelectedItem = workspaces.FirstOrDefault(item => item.Id == initial.StartupWorkspaceId)
                 ?? workspaces.FirstOrDefault(item => item.Id == _workspaceId)
                 ?? workspaces.FirstOrDefault(),

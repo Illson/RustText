@@ -77,6 +77,9 @@ internal static class Ui
 
     internal static string Combine(string first, string second) => Format($"{first}{second}");
 
+    internal static string Combine(string first, string second, string third, string fourth = "") =>
+        Format($"{first}{second}{third}{fourth}");
+
     internal static string TranslateLabel(string value)
     {
         if (!Sources.TryGetValue(value, out var source)) return value;

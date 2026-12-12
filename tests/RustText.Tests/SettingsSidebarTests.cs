@@ -23,6 +23,50 @@ public sealed class SettingsSidebarTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task DefaultWorkspaceRemainsDistinctFromUserNameDuringLanguagePreview() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var user = await new WorkspaceCatalogStore(profile).CreateAsync("Default");
+        await storage.SaveSettingsAsync(new UserSettings
+        {
+            Language = "ru", WorkspaceStartupMode = WorkspaceStartupMode.Specific, StartupWorkspaceId = user.Id
+        });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            SelectSection(dialog, "SettingsSectionWorkspaces");
+            var spaces = FindControl<ComboBox>(dialog, "SettingsStartupWorkspace");
+            var selected = Assert.IsType<WorkspaceEntry>(spaces.SelectedItem);
+            Assert.Equal(user.Id, selected.Id);
+            SelectSection(dialog, "SettingsSectionEditor");
+            FindControl<ComboBox>(dialog, "SettingsLanguage").SelectedItem = "English";
+            SelectSection(dialog, "SettingsSectionWorkspaces");
+            Assert.Same(selected, spaces.SelectedItem);
+            await WaitForCaptionAsync("Default");
+            spaces.SelectedItem = spaces.Items.OfType<WorkspaceEntry>()
+                .Single(item => item.Id == WorkspaceCatalogStore.DefaultWorkspaceId);
+            await WaitForCaptionAsync("Default · RustText");
+            dialog.Close();
+            await show;
+            Assert.Equal("ru", Ui.Language);
+            Assert.Equal(user.Id, (await storage.LoadSettingsAsync()).StartupWorkspaceId);
+            Assert.Equal("Default", selected.Name);
+
+            Task WaitForCaptionAsync(string caption) => HeadlessTests.WaitForAsync(() =>
+                spaces.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == caption));
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
     public Task LanguageChangesImmediatelyAndCanBeSavedCancelledOrReset() => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
@@ -101,6 +145,12 @@ public sealed class SettingsSidebarTests
             var search = (TextBox)Field(window, "_searchInput");
             Assert.Equal("Сохранить", search.Text);
 
+            var ask = CallAsync(other, "AskEncryptionPasswordAsync", true, "", null);
+            await HeadlessTests.WaitForAsync(() => other.OwnedWindows.Any(d => d.IsVisible));
+            var confirm = other.OwnedWindows.OfType<Window>().Single();
+            var warning = Assert.Single(confirm.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.Text?.Contains("черновики будут удалены", StringComparison.Ordinal) == true);
+            var originalWarning = warning.Text;
             var show = CallAsync(window, "ShowSettingsAsync");
             await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
             var dialog = window.OwnedWindows.OfType<Window>().Single();
@@ -109,6 +159,8 @@ public sealed class SettingsSidebarTests
             var language = FindControl<ComboBox>(dialog, "SettingsLanguage");
             language.SelectedItem = "Deutsch";
             language.SelectedItem = "English";
+            Assert.Contains("drafts will be removed from history", warning.Text);
+            Assert.EndsWith("Do not include secrets.", warning.Text);
             Assert.Equal("23", size.Text);
             Assert.Equal("Save (Ctrl+S)", ToolTip.GetTip(FindControl<Button>(window, "ToolbarSave")));
             Assert.Contains(other.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
@@ -118,6 +170,9 @@ public sealed class SettingsSidebarTests
             dialog.Close();
             await show;
 
+            Assert.Equal(originalWarning, warning.Text);
+            confirm.Close();
+            await ask;
             AssertToolsMenuEntries(other);
             Assert.Equal("Сохранить (Ctrl+S)", ToolTip.GetTip(FindControl<Button>(window, "ToolbarSave")));
             Assert.Equal("Сохранить", search.Text);
@@ -129,7 +184,11 @@ public sealed class SettingsSidebarTests
         finally
         {
             foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
-            if (other is { IsVisible: true }) await CloseAsync(other);
+            if (other is { IsVisible: true })
+            {
+                foreach (var dialog in other.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(other);
+            }
             if (window.IsVisible) await CloseAsync(window);
             Ui.Initialize("ru");
         }

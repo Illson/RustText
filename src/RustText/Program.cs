@@ -38,19 +38,7 @@ internal static class Program
         }
 
         if (args is ["--register-file-associations"])
-        {
-            try
-            {
-                FileAssociations.RegisterCurrentUser(Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен.")));
-                return 0;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException
-                or System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
-            {
-                Console.Error.WriteLine(error.Message);
-                return 1;
-            }
-        }
+            return RegisterFileAssociations(FileAssociations.RegisterCurrentUser);
 
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         SingleInstanceCoordinator? coordinator;
@@ -76,16 +64,7 @@ internal static class Program
 
         try
         {
-            UserSettings? settings = null;
-            try
-            {
-                settings = storage.LoadSettingsAsync().GetAwaiter().GetResult();
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                // Session restore retries and reports the error in the window.
-            }
-            Ui.Initialize(settings?.Language);
+            var settings = InitializeLanguage(storage);
             try
             {
                 NativePayloadBootstrap.EnsureLoaded();
@@ -106,6 +85,37 @@ internal static class Program
         finally
         {
             coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static UserSettings? InitializeLanguage(StorageService? storage = null)
+    {
+        UserSettings? settings = null;
+        try
+        {
+            settings = (storage?.LoadSettingsAsync() ?? StorageService.LoadDefaultSettingsAsync()).GetAwaiter().GetResult();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // Fall back to the system language. Session restore reports the error in the window.
+        }
+        Ui.Initialize(settings?.Language);
+        return settings;
+    }
+
+    internal static int RegisterFileAssociations(Action<string> register)
+    {
+        try
+        {
+            InitializeLanguage();
+            register(Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен.")));
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException
+            or System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
         }
     }
 

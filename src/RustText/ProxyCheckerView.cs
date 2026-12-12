@@ -394,17 +394,12 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             _ => (Ui.Text("Ошибка"), FocusTheme.Danger)
         };
 
-        var address = Cell(result.Address, FocusTheme.Text);
+        // A filtered or virtualized row may have been produced before the language changed.
+        var address = Cell(Ui.TranslateLabel(result.Address), FocusTheme.Text);
         address.FontFamily = AddressFont;
         var detail = result.Protocol is { } protocol ? ProtocolName(protocol) : "";
-        if (result.Detail.Length != 0)
-        {
-            detail = detail.Length == 0 ? result.Detail : $"{detail} · {result.Detail}";
-        }
-        if (result.Region is { } region)
-        {
-            detail = detail.Length == 0 ? region : $"{detail} · {region}";
-        }
+        if (result.Detail.Length != 0) detail = AppendDetail(detail, Ui.TranslateLabel(result.Detail));
+        if (result.Region is { } region) detail = AppendDetail(detail, Ui.TranslateLabel(region));
         var elapsed = result.ElapsedMilliseconds is { } delay ? Ui.Format($"{delay} мс") : "—";
         var details = Cell(detail, FocusTheme.Muted);
         if (detail.Length != 0) ToolTip.SetTip(details, detail);
@@ -414,6 +409,9 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = Columns(address, Cell(status, brush), Cell(elapsed, FocusTheme.Text), details)
         };
+
+        static string AppendDetail(string current, string value) =>
+            current.Length == 0 ? value : Ui.Format($"{current} · {value}");
     }
 
     private static Grid Columns(params Control[] cells)
