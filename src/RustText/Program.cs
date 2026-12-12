@@ -53,7 +53,8 @@ internal static class Program
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException
             or ArgumentException or InvalidOperationException)
         {
-            Console.Error.WriteLine(error.Message);
+            Ui.Initialize(null);
+            Console.Error.WriteLine(Ui.TranslateLabel(error.Message));
             return 1;
         }
 

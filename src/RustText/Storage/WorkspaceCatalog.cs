@@ -346,8 +346,10 @@ internal sealed class WorkspaceCatalogStore
         }
     }
 
-    public async Task<WorkspaceCatalog> RestoreDeletedAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<WorkspaceCatalog> RestoreDeletedAsync(string id, CancellationToken cancellationToken = default,
+        string? savedLanguage = null)
     {
+        var messages = Ui.MessagesFor(savedLanguage);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -358,7 +360,7 @@ internal sealed class WorkspaceCatalogStore
             if (catalog.Workspaces.Any(item => item.Id == id)) throw new InvalidOperationException(Ui.Text("Рабочее пространство уже восстановлено."));
             var restoredWorkspace = deleted.Workspace;
             if (catalog.Workspaces.Any(item => string.Equals(item.Name, restoredWorkspace.Name, StringComparison.OrdinalIgnoreCase)))
-                restoredWorkspace = restoredWorkspace with { Name = CreateUniqueRestoredName(catalog, restoredWorkspace.Name) };
+                restoredWorkspace = restoredWorkspace with { Name = CreateUniqueRestoredName(catalog, restoredWorkspace.Name, messages) };
 
             var archiveRoot = Path.Combine(_directory, "deleted");
             var archivedPath = string.IsNullOrEmpty(deleted.DirectoryName)
@@ -563,11 +565,14 @@ internal sealed class WorkspaceCatalogStore
             throw new InvalidOperationException(Ui.Text("Рабочее пространство с таким именем уже существует."));
     }
 
-    private static string CreateUniqueRestoredName(WorkspaceCatalog catalog, string originalName)
+    private static string CreateUniqueRestoredName(WorkspaceCatalog catalog, string originalName,
+        IReadOnlyDictionary<string, string>? messages)
     {
+        string Translate(string source) => messages?.GetValueOrDefault(source) ?? source;
         for (var suffixIndex = 1; ; suffixIndex++)
         {
-            var suffix = suffixIndex == 1 ? Ui.Text(" (восстановлено)") : Ui.Format($" (восстановлено {suffixIndex})");
+            var suffix = suffixIndex == 1 ? Translate(" (восстановлено)")
+                : string.Format(CultureInfo.CurrentCulture, Translate(" (восстановлено {0})"), suffixIndex);
             var prefixLength = Math.Min(originalName.Length, MaximumNameLength - suffix.Length);
             if (prefixLength > 0 && char.IsHighSurrogate(originalName[prefixLength - 1])) prefixLength--;
             var candidate = originalName[..prefixLength].TrimEnd() + suffix;

@@ -175,7 +175,8 @@ public partial class MainWindow
             {
                 var restore = FocusButton(Button(Ui.Format($"Восстановить «{item.Workspace.Name}»"), () => Run(async () =>
                 {
-                    PublishWorkspaceCatalog(await _workspace.CatalogStore.RestoreDeletedAsync(item.Workspace.Id, _lifetime.Token));
+                    PublishWorkspaceCatalog(await _workspace.CatalogStore.RestoreDeletedAsync(
+                        item.Workspace.Id, _lifetime.Token, Settings.Language));
                     dialog.Close();
                     await ShowWorkspacesAsync();
                 })));

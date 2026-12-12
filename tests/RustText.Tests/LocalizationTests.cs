@@ -22,6 +22,50 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Ui.Resolve(preference, CultureInfo.GetCultureInfo(system)));
 
     [Fact]
+    public void TurkishTrimCommandAndConfirmationIdentifyThePartBeingDeleted()
+    {
+        var messages = Ui.Load("tr");
+        var action = messages["Удалить начало"];
+        Assert.Equal("Dosyanın başını sil", action);
+        Assert.Equal(action + "…", messages["Удалить начало…"]);
+        Assert.Contains(action, messages["Подтверждение обрезки"]);
+    }
+
+    [Theory]
+    [InlineData("fa", "نتوانست نشست خود را بازیابی کند", "ابتدا پنجرهٔ اصلی را ببندید")]
+    [InlineData("zh-Hant", "無法還原工作階段", "請先關閉主視窗")]
+    public void FailedSessionRecoverySaysToCloseTheMainWindowFirst(string code, string failure, string action)
+    {
+        var warning = Ui.Load(code)["Основное окно не восстановило сеанс. Закройте его перед повторным закрытием этого окна."];
+        Assert.Contains(failure, warning);
+        Assert.Contains(action, warning);
+    }
+
+    [Fact]
+    public void PersianPendingSessionRecoveryDoesNotReportSuccess() =>
+        Assert.Contains("هنوز نشست خود را بازیابی نکرده است", Ui.Load("fa")["Основное окно ещё не восстановило сеанс."]);
+
+    [Fact]
+    public void PersianRecycleWarningAndFailureIdentifyTheRecycleBin()
+    {
+        var messages = Ui.Load("fa");
+        var warning = messages["Проводник переместит объект в корзину. Если корзина недоступна, Windows может предложить удаление без восстановления."];
+        Assert.Contains("اگر سطل بازیافت در دسترس نباشد", warning);
+        Assert.Contains("حذف دائمی و بدون امکان بازیابی", warning);
+        Assert.Contains("سطل بازیافت", messages["Проводник не смог переместить объект в корзину."]);
+    }
+
+    [Theory]
+    [InlineData("th", "กู้คืนแท็บและฉบับร่าง", "ประวัติพื้นที่ทำงานที่ถูกลบ")]
+    [InlineData("uk", "вкладки й чернетки", "з історії видалених робочих просторів")]
+    public void UnlimitedWorkspaceHistoryExplainsWhereDraftsCanBeRecovered(string code, string drafts, string history)
+    {
+        var notice = Ui.Load(code)["Сохранённые вкладки и черновики можно будет восстановить из истории удалённых пространств."];
+        Assert.Contains(drafts, notice);
+        Assert.Contains(history, notice);
+    }
+
+    [Fact]
     public void ThaiZeroHistoryWarningCoversEarlierWorkspaceCopies()
     {
         var warning = Ui.Load("th")["Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления."];
@@ -95,6 +139,7 @@ public sealed class LocalizationTests
     [Theory]
     [InlineData("nl", "deze toepassingen geforceerd afsluit", "niet-opgeslagen gegevens verloren gaan")]
     [InlineData("fr", "Forcer la fermeture de ces applications", "perte de données non enregistrées")]
+    [InlineData("pl", "Wymuszenie zamknięcia tych aplikacji", "utratę niezapisanych danych")]
     public void ForceCloseWarningNamesApplicationsAndRiskToUnsavedData(string code, string action, string risk)
     {
         var template = Ui.Load(code)["{0}\n\nПринудительное завершение может уничтожить несохранённые данные в этих приложениях."];
@@ -104,9 +149,11 @@ public sealed class LocalizationTests
         Assert.Contains(risk, warning);
     }
 
-    [Fact]
-    public void DutchForceCloseTitleNamesTheAction() =>
-        Assert.Equal("Toepassingen geforceerd afsluiten", Ui.Load("nl")["Принудительное завершение"]);
+    [Theory]
+    [InlineData("nl", "Toepassingen geforceerd afsluiten")]
+    [InlineData("pl", "Wymuszenie zamknięcia aplikacji")]
+    public void ForceCloseTitleNamesTheAction(string code, string action) =>
+        Assert.Equal(action, Ui.Load(code)["Принудительное завершение"]);
 
     [Fact]
     public void GermanEncryptionWarningIdentifiesTabHistoryAsTheCleanupTarget()

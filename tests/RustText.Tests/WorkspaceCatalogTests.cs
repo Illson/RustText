@@ -1,3 +1,4 @@
+using System.Globalization;
 using RustText.Demo;
 using Xunit;
 
@@ -134,7 +135,7 @@ public sealed class WorkspaceCatalogTests
         Directory.CreateDirectory(activeDirectory);
         await File.WriteAllTextAsync(Path.Combine(activeDirectory, "saved.txt"), "active workspace data");
 
-        var restored = await store.RestoreDeletedAsync(deletedWorkspace.Id);
+        var restored = await store.RestoreDeletedAsync(deletedWorkspace.Id, savedLanguage: "ru");
         var restoredWorkspace = Assert.Single(restored.Workspaces, workspace => workspace.Id == deletedWorkspace.Id);
         var expectedName = new string('Ж', 80 - " (восстановлено)".Length) + " (восстановлено)";
         Assert.Equal(expectedName, restoredWorkspace.Name);
@@ -275,5 +276,42 @@ public sealed class WorkspaceCatalogTests
         var fullPath = Path.GetFullPath(path);
         Assert.StartsWith(Path.GetFullPath(Path.GetTempPath()), fullPath, StringComparison.OrdinalIgnoreCase);
         if (Directory.Exists(fullPath)) Directory.Delete(fullPath, recursive: true);
+    }
+}
+
+[Collection(HeadlessCollection.Name)]
+public sealed class WorkspaceCatalogLanguageTests
+{
+    [Theory]
+    [InlineData("ru", "en-US", null, "Logs (восстановлено)")]
+    [InlineData("en", "ru-RU", "Logs (restored)", "Logs (restored 2)")]
+    [InlineData(null, "en-US", null, "Logs (restored)")]
+    public async Task RestoredNameUsesSavedLanguageDuringPreview(
+        string? savedLanguage, string system, string? otherName, string expected)
+    {
+        using var folder = new TempDirectory();
+        var store = new WorkspaceCatalogStore(folder.Path);
+        var deleted = await store.CreateAsync("Logs");
+        await store.DeleteAsync(deleted.Id);
+        await store.CreateAsync("Logs");
+        if (otherName is not null) await store.CreateAsync(otherName);
+
+        var oldCulture = CultureInfo.CurrentUICulture;
+        var oldLanguage = Ui.Language;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(system);
+            Ui.Initialize("de");
+            await store.RestoreDeletedAsync(deleted.Id, savedLanguage: savedLanguage);
+            Assert.Equal("de", Ui.Language);
+        }
+        finally
+        {
+            Ui.Initialize(oldLanguage);
+            CultureInfo.CurrentUICulture = oldCulture;
+        }
+
+        var reloaded = await new WorkspaceCatalogStore(folder.Path).LoadAsync();
+        Assert.Equal(expected, Assert.Single(reloaded.Workspaces, item => item.Id == deleted.Id).Name);
     }
 }
