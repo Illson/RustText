@@ -124,6 +124,11 @@ public partial class MainWindow
             else if (e.Key == Key.Left && _saturnButton.IsFocused) e.Handled = item.Focus(NavigationMethod.Directional);
         };
         AutomationProperties.SetName(item, label);
+        // The radio mark belongs to the whole row. Announce which theme it represents.
+        _saturnButton.IsCheckedChanged += (_, _) =>
+            AutomationProperties.SetName(item, _saturnButton.IsChecked == true
+                ? $"Выбрана тема «{saturn.Label}». Нажмите Enter, чтобы включить {label}"
+                : label);
         item.Padding = new Thickness(4, 1);
         item.Header = new StackPanel
         {

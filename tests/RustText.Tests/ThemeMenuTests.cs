@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -206,6 +208,28 @@ public sealed class ThemeMenuTests
             await HeadlessTests.WaitForAsync(() => FocusTheme.Current == AppTheme.Saturn);
             Assert.False(menu.IsSubMenuOpen);
             Assert.Equal("saturn", (await storage.LoadSettingsAsync()).Theme);
+
+            menu = await OpenThemeMenuAsync(window);
+            var rowPeer = ControlAutomationPeer.CreatePeerForElement(row)!;
+            var buttonPeer = ControlAutomationPeer.CreatePeerForElement(button)!;
+            var rowToggle = Assert.IsAssignableFrom<IToggleProvider>(rowPeer);
+            var buttonToggle = Assert.IsAssignableFrom<IToggleProvider>(buttonPeer);
+            Assert.True(row.Focus());
+            Assert.Equal("Выбрана тема «Сатурн». Нажмите Enter, чтобы включить Astra", rowPeer.GetName());
+            Assert.Equal(ToggleState.On, rowToggle.ToggleState);
+            Assert.Equal("Сатурн", buttonPeer.GetName());
+            Assert.Equal(ToggleState.On, buttonToggle.ToggleState);
+
+            TopLevel.GetTopLevel(row)!.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            await HeadlessTests.WaitForAsync(() => FocusTheme.Current == AppTheme.Astra);
+            Assert.False(menu.IsSubMenuOpen);
+            Assert.Equal("astra", (await storage.LoadSettingsAsync()).Theme);
+
+            menu = await OpenThemeMenuAsync(window);
+            Assert.Equal("Astra", rowPeer.GetName());
+            Assert.Equal(ToggleState.On, rowToggle.ToggleState);
+            Assert.Equal(ToggleState.Off, buttonToggle.ToggleState);
+            menu.IsSubMenuOpen = false;
         }
         finally { await CloseAsync(window); }
     });
