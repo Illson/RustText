@@ -392,7 +392,7 @@
   "Если приложение предлагает сохранить изменения, сначала сохраните их.": "Si une application vous demande d'enregistrer les modifications, sauvegardez-les d'abord.",
   "Освободить и удалить": "Libérer et supprimer",
   "Принудительное завершение": "Forcer la fermeture de l'application",
-  "{0}\n\nПринудительное завершение может уничтожить несохранённые данные в этих приложениях.": "{0}\n\nForcer ces applications à se déconnecter peut détruire les données non enregistrées.",
+  "{0}\n\nПринудительное завершение может уничтожить несохранённые данные в этих приложениях.": "{0}\n\nForcer la fermeture de ces applications peut entraîner la perte de données non enregistrées.",
   "Завершить и удалить": "Terminer et supprimer",
   "Объект удалён с исходного пути.": "Article retiré du lieu d'origine.",
   "Удаление отменено или Проводник не смог его выполнить.": "Suppression annulée ou l'Explorateur de fichiers n'a pas pu la compléter.",

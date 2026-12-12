@@ -80,7 +80,6 @@ public static class DocumentFiles
     internal static async Task<(byte[] Bytes, FileStamp Stamp)?> ReadVerifiedBytesAsync(
         string path, CancellationToken cancellationToken, FileStamp? decodedStamp = null)
     {
-        var changedDuringRead = Ui.Text("Файл изменился во время чтения.");
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -94,7 +93,7 @@ public static class DocumentFiles
                 var verified = await FileStamp.CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
                 if (verified != decodedStamp || stream.Length != length
                     || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != modified)
-                    throw new IOException(changedDuringRead);
+                    throw ChangedDuringRead();
                 cancellationToken.ThrowIfCancellationRequested();
                 return null;
             }
@@ -107,9 +106,11 @@ public static class DocumentFiles
         cancellationToken.ThrowIfCancellationRequested();
         var stamp = new FileStamp(length, modified, Convert.ToHexString(SHA256.HashData(bytes)));
         if (!await MatchesSnapshotAsync(stream, bytes, modified, cancellationToken).ConfigureAwait(false))
-            throw new IOException(changedDuringRead);
+            throw ChangedDuringRead();
 
         return (bytes, stamp);
+
+        static IOException ChangedDuringRead() => new(Ui.Text("Файл изменился во время чтения."));
     }
 
     internal static LoadedDocument DecodeLoadedDocument(byte[] bytes, FileStamp stamp, TextEncodingKind? encoding,

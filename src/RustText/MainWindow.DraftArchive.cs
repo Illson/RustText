@@ -266,6 +266,6 @@ public partial class MainWindow
         var units = new[] { Ui.Text("Б"), Ui.Text("КиБ"), Ui.Text("МиБ"), Ui.Text("ГиБ"), Ui.Text("ТиБ") };
         var index = 0;
         while (size >= 1024 && index < units.Length - 1) { size /= 1024; index++; }
-        return $"{size.ToString("0.#", CultureInfo.GetCultureInfo("ru-RU"))} {units[index]}";
+        return Ui.Combine(size.ToString("0.#", CultureInfo.GetCultureInfo("ru-RU")), " ", units[index]);
     }
 }

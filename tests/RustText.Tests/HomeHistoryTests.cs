@@ -555,6 +555,41 @@ public sealed class HomeHistoryTests
     });
 
     [Fact]
+    public Task OpenArchiveSizeFollowsLanguagePreviewAndCancel() => HeadlessTests.RunAsync(async _ =>
+    {
+        var storage = StorageService.OpenDefault();
+        var tab = new SessionTab(25, null, TextEncodingKind.Utf8) { CustomTitle = "КиБ" };
+        var draft = await storage.SaveClosedDraftAsync(tab, new string('x', 2048));
+        var entry = await storage.DraftArchive.ArchiveAsync(draft, storage.GetDraftPath(draft)!);
+        var closed = DateTimeOffset.FromUnixTimeMilliseconds(entry.ClosedAtMs).ToLocalTime();
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showing = CallAsync(window, "ShowDraftArchiveAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var archive = Assert.Single(window.OwnedWindows);
+            archive.UpdateLayout();
+            var labels = archive.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            var title = Assert.Single(labels, label => label.Text == "КиБ");
+            var description = Assert.Single(labels, label => label.Text == $"2 КиБ · закрыт {closed:g}");
+
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.Equal($"2 KiB · closed {closed:g}", description.Text);
+            Assert.Equal("КиБ", title.Text);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal($"2 КиБ · закрыт {closed:g}", description.Text);
+            archive.Close();
+            await showing;
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
     public Task ArchiveDialogRequiresConfirmationBeforeDeletingDraft() => HeadlessTests.RunAsync(async _ =>
     {
         var storage = StorageService.OpenDefault();

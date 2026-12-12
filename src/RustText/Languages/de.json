@@ -297,7 +297,7 @@
   "Зашифрованная копия сохранена. Вкладка изменена во время операции и оставлена открытой.": "Verschlüsselte Kopie gespeichert. Die Registerkarte wurde während der Operation geändert und offen gelassen.",
   "Зашифрованная копия сохранена. Сеанс недоступен, вкладка и история оставлены без изменений.": "Verschlüsselte Kopie gespeichert. Session nicht verfügbar. Tab und Historie unverändert.",
   "Зашифрованная копия сохранена. Исходная вкладка закрыта без истории.": "Verschlüsselte Kopie gespeichert. Die ursprüngliche Registerkarte wurde ohne Speicherung des Verlaufes geschlossen.",
-  "Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {0}": "Verschlüsselte Kopie gespeichert, aber die Registerkarte konnte nicht vollständig gelöscht werden. {0}",
+  "Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {0}": "Verschlüsselte Kopie gespeichert, aber der Verlauf der Registerkarte konnte nicht vollständig gelöscht werden. {0}",
   "Сохранить зашифрованную копию": "Verschlüsselte Kopie speichern",
   "Вкладка": "Tab",
   "Расшифровать файл RustText": "RustText-Datei entschlüsseln",

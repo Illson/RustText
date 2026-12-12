@@ -72,6 +72,71 @@ public sealed class LocalizationTests
         Assert.Contains(limit, hint);
     }
 
+    [Theory]
+    [InlineData("nl", "deze toepassingen geforceerd afsluit", "niet-opgeslagen gegevens verloren gaan")]
+    [InlineData("fr", "Forcer la fermeture de ces applications", "perte de données non enregistrées")]
+    public void ForceCloseWarningNamesApplicationsAndRiskToUnsavedData(string code, string action, string risk)
+    {
+        var template = Ui.Load(code)["{0}\n\nПринудительное завершение может уничтожить несохранённые данные в этих приложениях."];
+        var warning = string.Format(CultureInfo.InvariantCulture, template, "editor.exe");
+        Assert.StartsWith("editor.exe\n\n", warning);
+        Assert.Contains(action, warning);
+        Assert.Contains(risk, warning);
+    }
+
+    [Fact]
+    public void DutchForceCloseTitleNamesTheAction() =>
+        Assert.Equal("Toepassingen geforceerd afsluiten", Ui.Load("nl")["Принудительное завершение"]);
+
+    [Fact]
+    public void GermanEncryptionWarningIdentifiesTabHistoryAsTheCleanupTarget()
+    {
+        var warning = Ui.Load("de")["Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {0}"];
+        Assert.Contains("Verschlüsselte Kopie gespeichert", warning);
+        Assert.Contains("Verlauf der Registerkarte konnte nicht vollständig gelöscht werden", warning);
+    }
+
+    [Fact]
+    public void UkrainianWorkspaceMessagesDistinguishKeepingDraftsFromSavingFiles()
+    {
+        var messages = Ui.Load("uk");
+        Assert.Equal("Залишити чернетки", messages["Оставить черновики"]);
+        var warning = messages["Сеанс недоступен для записи. Перезапустите приложение после восстановления доступа."];
+        Assert.Contains("Сеанс недоступний для запису", warning);
+        Assert.Contains("Перезапустіть програму після відновлення доступу", warning);
+    }
+
+    [Fact]
+    public void TurkishExternalChangeWarningReportsThatSavingWasCancelled()
+    {
+        var warning = Ui.Load("tr")["Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения."];
+        Assert.Contains("Dosya diskte değişti", warning);
+        Assert.Contains("kaydetme işlemi iptal edildi", warning);
+    }
+
+    [Theory]
+    [InlineData("tr", "doğrulanamadı", "Önceki içerik previous.bak konumuna kaydedildi")]
+    [InlineData("ja", "置き換えを確認できませんでした", "以前の内容は previous.bak に保存されました")]
+    public void UnverifiedReplacementReportsWherePreviousContentsWereSaved(string code, string failure, string backup)
+    {
+        var template = Ui.Load(code)["Не удалось подтвердить замену файла. Предыдущее содержимое сохранено: {0}"];
+        var warning = string.Format(CultureInfo.InvariantCulture, template, "previous.bak");
+        Assert.Contains(failure, warning);
+        Assert.Contains(backup, warning);
+    }
+
+    [Fact]
+    public void TraditionalChineseWarningsReportTheOutcomeOfTrimmingAndDeletion()
+    {
+        var messages = Ui.Load("zh-Hant");
+        var trim = messages["Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена."];
+        Assert.Contains("原始檔案未經修改", trim);
+        Assert.Contains("備份已保留", trim);
+        var deletion = messages["Удаление отменено или Проводник не смог его выполнить."];
+        Assert.Contains("刪除已取消", deletion);
+        Assert.Contains("檔案總管無法完成刪除", deletion);
+    }
+
     [Fact]
     public void EmbeddedLanguagesCoverTheSameMessagesAndPreserveFormatArguments()
     {
