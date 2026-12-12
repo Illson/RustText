@@ -28,7 +28,8 @@ internal sealed partial class LogView
     private LogLevelFilterPanel? _levelFilter;
     private LogLevelBands? _filteredLevelBands;
     private CancellationTokenSource? _filterReading;
-    private readonly Stack<FilterCursor> _filterHistory = new();
+    private readonly Stack<(FilterCursor Cursor, long Generation)> _filterHistory = new();
+    private long _recheckHistoryThrough;
     private FilterCursor _filterCurrent;
     private FilterCursor? _filterNext;
     private bool _levelFilterOpen;
@@ -186,7 +187,7 @@ internal sealed partial class LogView
 
     private async Task LoadFilteredPageAsync(FilterCursor cursor, FilterPage? previous = null, FilterScroll? scroll = null,
         bool readBefore = false, LogSearchSnapshot? search = null, int minimumCharacters = 0,
-        CancellationToken searchToken = default, bool recheck = false)
+        CancellationToken searchToken = default, bool recheck = false, bool reuseCursor = false)
     {
         if (_closed || _levelFilter is null) return;
         _filterReading?.Cancel();
@@ -196,6 +197,9 @@ internal sealed partial class LogView
         _filterReading = reading;
         var token = reading.Token;
         var generation = ++_filterGeneration;
+        // A page reached via Next or Back inherits the previous header and line number.
+        // A fresh version stamp would certify stale data if the header changed on pause.
+        var inheritedVersion = _filterVersion;
         const string scrollingStatus = "Поиск соседних совпадений…";
         var oldStatus = _filterStatus.Text;
         if (scroll is not null) _filterStatus.Text = scrollingStatus;
@@ -252,9 +256,19 @@ internal sealed partial class LogView
                 if (now != stamp && !(now.Identity == stamp.Identity && now.Length > stamp.Length && originalDigest is not null
                     && originalDigest.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length))))
                     throw new IOException("Файл изменился. Закройте фильтр и повторите попытку.");
-                if (captureVersion) version = LogIndexCache.Open(file, reader, stamp.Length);
+                if (captureVersion) version = reuseCursor ? inheritedVersion : LogIndexCache.Open(file, reader, stamp.Length);
                 if (recheck)
-                    cursor = cursor with { ContinuedLevel = ReadContinuedLevel(reader, firstOffset, cursor.Offset, stamp.Length, token) };
+                {
+                    var offset = cursor.Offset;
+                    if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
+                    {
+                        // The saved byte may now be a line ending. ReadPage skips that empty continuation.
+                        var first = reader.ReadPage(offset, 1, 16, 16, token, stamp.Length);
+                        if (first.Rows.Count != 0) offset = first.Rows[0].StartOffset;
+                    }
+                    cursor = cursor with { Offset = offset, SourceLine = null,
+                        ContinuedLevel = ReadContinuedLevel(reader, firstOffset, offset, stamp.Length, token) };
+                }
                 var sourceLine = cursor.SourceLine ?? (cursor.Offset < reader.PreambleLength
                     ? 1 : FindLineNumber(reader, cursor.Offset, token));
                 var start = cursor with { SourceLine = sourceLine };
@@ -286,7 +300,7 @@ internal sealed partial class LogView
             {
                 if (!IsSearchSnapshotCurrent(search)) return;
                 if (_filteredPage is { Rows.Count: > 0 } && _filterCurrent.Offset != cursor.Offset)
-                    _filterHistory.Push(_filterCurrent);
+                    _filterHistory.Push((_filterCurrent, _filterGeneration));
                 _filterCurrent = cursor;
             }
             ScrollSelection? selection = null;
@@ -424,10 +438,14 @@ internal sealed partial class LogView
         if (forward)
         {
             if (_filterNext is not { } next) return;
-            _filterHistory.Push(_filterCurrent);
-            await LoadFilteredPageAsync(next);
+            _filterHistory.Push((_filterCurrent, _filterGeneration));
+            await LoadFilteredPageAsync(next, reuseCursor: true);
         }
-        else if (_filterHistory.TryPop(out var previous)) await LoadFilteredPageAsync(previous);
+        else if (_filterHistory.TryPop(out var previous))
+        {
+            var recheck = previous.Generation <= _recheckHistoryThrough;
+            await LoadFilteredPageAsync(previous.Cursor, recheck: recheck, reuseCursor: !recheck);
+        }
         else if (CanReadEarlierMatches) await LoadFilteredPageAsync(_filterCurrent, readBefore: true);
     }
 
@@ -447,7 +465,7 @@ internal sealed partial class LogView
         var history = _filterHistory.ToArray();
         _filterHistory.Clear();
         for (var i = history.Length - 1; i >= 0; i--)
-            _filterHistory.Push(history[i] with { SourceLine = null });
+            _filterHistory.Push((history[i].Cursor with { SourceLine = null }, history[i].Generation));
         if (_filteredPage is not { } page) return;
         _recheckFilteredOffsets = true;
         _filteredPage = WithoutSourceLines(page);
@@ -596,7 +614,7 @@ internal sealed partial class LogView
             }, token);
             if (_closed || request != _minimapRequest || generation != _filterGeneration
                 || _levelFilterViewport?.IsVisible != true || !ReferenceEquals(reader, _reader)) return;
-            if (_filterCurrent.Offset != aligned) _filterHistory.Push(_filterCurrent);
+            if (_filterCurrent.Offset != aligned) _filterHistory.Push((_filterCurrent, _filterGeneration));
             await LoadFilteredPageAsync(new FilterCursor(Math.Clamp(aligned, _hiddenOffset, length)));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

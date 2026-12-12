@@ -2314,9 +2314,10 @@ internal sealed partial class LogView : UserControl, IDisposable
                 var stamp = _fileStamp;
                 var witness = _autoRefresh && stamp.Length == length ? _observedDigest : null;
                 var visible = _autoRefresh && stamp.Length == length ? _page : null;
-                var filterGeneration = _filterGeneration;
+                // Older cursors can carry a continuation level from a different version.
+                _recheckHistoryThrough = _filterGeneration;
                 var filterVersion = _filterVersion;
-                var recheckFilter = _autoRefresh && stamp.Length == length && _levelFilterViewport?.IsVisible == true;
+                var recheckFilter = _autoRefresh && _levelFilterViewport?.IsVisible == true;
                 var check = await Task.Run(() =>
                 {
                     if (stamp.Length > length || FileStamp.Read(_path, file).Identity != stamp.Identity)
@@ -2364,8 +2365,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                     ResetLineIndex(keepPage: true);
                     follow = true;
                 }
-                if (recheckFilter && filterGeneration == _filterGeneration)
-                    RecheckFilteredPage();
+                if (recheckFilter) RecheckFilteredPage();
                 if (follow) return;
                 if (start.Offset == length && _totalLineCount.HasValue) return;
             }

@@ -473,10 +473,11 @@ public sealed class LogIndexOptInTests
 
     [Theory]
     [InlineData("[ERR] before", "[INF] after!", "")]
+    [InlineData("[ERR] before", "[INF] after!", "", "[INF] append\n")]
     [InlineData("[INF] before", "[ERR] after!", "[ERR] after!")]
     [InlineData("[ERR] before", "[ERR] after!", "[ERR] after!")]
     public Task ResumingAfterMiddleRewriteReappliesTheFilterOutsideTheSourcePage(
-        string before, string after, string expected) =>
+        string before, string after, string expected, string append = "") =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "filtered-rewrite.log");
@@ -496,13 +497,15 @@ public sealed class LogIndexOptInTests
 
                 Invoke(log, "ToggleIndexing");
                 var modified = File.GetLastWriteTimeUtc(path);
-                File.WriteAllText(path, prefix + after + "\n" + suffix);
+                File.WriteAllText(path, prefix + after + "\n" + suffix + append);
                 File.SetLastWriteTimeUtc(path, modified);
                 Invoke(log, "ToggleIndexing");
+                if (append.Length > 0)
+                    await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 142);
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
                     && Field<CancellationTokenSource?>(log, "_filterReading") is null);
 
-                Assert.Equal(141, log.KnownLineCount);
+                Assert.Equal(append.Length > 0 ? 142 : 141, log.KnownLineCount);
                 Assert.Equal(expected, log.VisibleLogText.Text);
                 var page = Field<FilterPage>(log, "_filteredPage");
                 if (expected.Length == 0) Assert.Empty(page.Rows);
@@ -561,13 +564,15 @@ public sealed class LogIndexOptInTests
             finally { Close(window, log); }
         });
 
-    [Fact]
-    public Task ResumingReclassifiesAContinuationAndRespectsANewLevelSelection() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ResumingReclassifiesAContinuationAndRespectsANewLevelSelection(bool advanceWhilePaused) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "continued-filter.log");
             var prefix = string.Concat(Enumerable.Repeat("[INF] keep\n", 100));
-            var suffix = new string('x', 2 * LogDataReader.DefaultPageBytes) + "\n[WRN] warning\n";
+            var suffix = new string('x', 3 * LogDataReader.DefaultPageBytes) + "\n[WRN] warning\n";
             await File.WriteAllTextAsync(path, prefix + "[ERR] " + suffix);
             var (window, log) = ShowLog(path);
             try
@@ -580,13 +585,21 @@ public sealed class LogIndexOptInTests
                 await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
                 await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
                 Assert.True(Field<FilterPage>(log, "_filteredPage").Rows[0].Continuation);
+                var middle = Field<FilterCursor>(log, "_filterCurrent").Offset;
+                if (!advanceWhilePaused) await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
                 Invoke(log, "ToggleIndexing");
                 var modified = File.GetLastWriteTimeUtc(path);
                 File.WriteAllText(path, prefix + "[INF] " + suffix);
                 File.SetLastWriteTimeUtc(path, modified);
+                if (advanceWhilePaused) await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                Assert.True(Field<FilterCursor>(log, "_filterCurrent").Offset > middle);
                 Invoke(log, "ToggleIndexing");
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
                     && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                Assert.Empty(Field<FilterPage>(log, "_filteredPage").Rows);
+
+                await (Task)Invoke(log, "NavigateFilteredAsync", false)!;
+                Assert.Equal(middle, Field<FilterCursor>(log, "_filterCurrent").Offset);
                 Assert.Empty(Field<FilterPage>(log, "_filteredPage").Rows);
 
                 Invoke(log, "RecheckFilteredPage");
@@ -594,6 +607,38 @@ public sealed class LogIndexOptInTests
                 await HeadlessTests.WaitForAsync(() => Field<CancellationTokenSource?>(log, "_filterReading") is null);
                 Assert.Equal("[WRN] warning", log.VisibleLogText.Text);
                 Assert.Equal(102, Assert.Single(Field<FilterPage>(log, "_filteredPage").Rows).SourceLine);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Fact]
+    public Task ResumingWithAFilterCursorOnTheMovedNewlineCountsTheNextRow() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "moved-separator.log");
+            var prefix = string.Concat(Enumerable.Repeat("[INF] keep\n", 100))
+                + string.Concat(Enumerable.Repeat("[ERR] prefix\n", 99));
+            var suffix = string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
+            await File.WriteAllTextAsync(path, prefix + "[ERR] prefix\n[ERR] before\n" + suffix);
+            var (window, log) = ShowLog(path);
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 241);
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                Assert.Equal("[ERR] before", log.VisibleLogText.Text);
+                Invoke(log, "ToggleIndexing");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, prefix + "[ERR] prefixx\n[ERR] after\n" + suffix);
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
+                    && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                Assert.Equal("[ERR] after", log.VisibleLogText.Text);
+                Assert.Equal(201, Assert.Single(Field<FilterPage>(log, "_filteredPage").Rows).SourceLine);
             }
             finally { Close(window, log); }
         });

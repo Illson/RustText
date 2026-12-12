@@ -71,12 +71,19 @@ public sealed class SearchHighlightReplayTests
     [InlineData(false, true, "", " אבג")]
     [InlineData(false, false, "אבג ", " אבג")]
     [InlineData(false, true, "אבג ", " אבג")]
-    public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex, string prefix = "", string suffix = "")
+    [InlineData(false, false, "z ", " z", "א")]
+    [InlineData(false, true, "z ", " z", "א")]
+    [InlineData(false, false, "z ", " z", "אא")]
+    [InlineData(false, true, "z ", " z", "אא")]
+    public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex, string prefix = "", string suffix = "",
+        string pattern = "aa")
         => HeadlessTests.RunAsync(async _ =>
     {
-        var line = prefix + new string('a', 12001) + suffix;
+        var rtl = pattern[0] == 'א';
+        var line = prefix + new string(pattern[0], 12001) + suffix;
+        var last = 12001 / pattern.Length * pattern.Length - pattern.Length;
         var editor = new TextEditor { Text = wrap ? line : line + "\n" + line, WordWrap = wrap };
-        var options = new SearchOptions("aa", isRegex, true, false);
+        var options = new SearchOptions(pattern, isRegex, true, false);
         var regex = TextOperations.BuildRegex(options);
         var snapshot = new SearchSnapshot(editor.Document.CreateSnapshot());
         var result = snapshot.Find(options, regex, 100, default, 0, 0, null);
@@ -90,23 +97,23 @@ public sealed class SearchHighlightReplayTests
             var view = editor.TextArea.TextView;
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 240));
-            await CheckAsync(prefix.Length);
+            await CheckAsync(prefix.Length + (rtl ? last : 0));
             if (!wrap)
             {
                 scroll.Offset = new Vector((scroll.Extent.Width - scroll.Viewport.Width) / 2, 0);
                 await CheckAsync(prefix.Length + 6000);
             }
             scroll.Offset = wrap ? new Vector(0, scroll.Extent.Height) : new Vector(scroll.Extent.Width, 0);
-            await CheckAsync(prefix.Length + 11998);
-            Assert.All(highlights.Ranges, range => Assert.Equal(0, range.Index % 2));
+            await CheckAsync(prefix.Length + (rtl ? 0 : last));
+            Assert.All(highlights.Ranges, range => Assert.Equal(0, range.Index % pattern.Length));
             Task CheckAsync(int offset) => HeadlessTests.WaitForAsync(() =>
             {
                 window.UpdateLayout();
                 view.EnsureVisualLines();
                 using var context = bitmap.CreateDrawingContext();
                 highlights.Draw(view, context);
-                return highlights.Ranges.Contains(new TextMatch(offset, 2))
-                    && (wrap || highlights.Ranges.Contains(new TextMatch(offset + line.Length + 1, 2)));
+                return highlights.Ranges.Contains(new TextMatch(offset, pattern.Length))
+                    && (wrap || highlights.Ranges.Contains(new TextMatch(offset + line.Length + 1, pattern.Length)));
             });
         }
         finally { window.Close(); }

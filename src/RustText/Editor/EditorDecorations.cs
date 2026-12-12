@@ -781,11 +781,13 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                 else
                 {
                     // Restart at physical line boundaries to preserve non-overlap, skipping folds.
-                    for (var i = 0; i < spans.Length; i++)
+                    for (int i = 0, line = 0; i < spans.Length; i++)
                     {
                         token.ThrowIfCancellationRequested();
-                        var (offset, length) = lines[i];
                         var (left, width) = spans[i];
+                        while (line + 1 < lines.Length && lines[line + 1].Offset <= left) line++;
+                        var (offset, length) = lines[line];
+                        var last = i;
                         if (literal is { Pattern.Length: 1, WholeWord: false })
                         {
                             length = Math.Min(width + 1, offset + length - left);
@@ -793,18 +795,21 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                         }
                         else if (literal is not null)
                         {
-                            // Preserve the non-overlapping prefix, the final match and its word boundary.
-                            length = Math.Min(length, left - offset + width + literal.Pattern.Length + 1);
+                            // Scan the non-overlapping prefix just once, even for disjoint bidi spans.
+                            while (last + 1 < spans.Length && spans[last + 1].Offset <= offset + length) last++;
+                            length = Math.Min(length, spans[last].Offset - offset + spans[last].Length + literal.Pattern.Length + 1);
                         }
                         var text = snapshot.GetTextAsMemory(offset, length);
                         foreach (var match in regex.EnumerateMatches(text.Span))
                         {
                             token.ThrowIfCancellationRequested();
+                            while (i < last && offset + match.Index > left + width) (left, width) = spans[++i];
                             if (offset + match.Index > left + width) break;
                             if (match.Length == 0 || offset + match.Index + match.Length <= left) continue;
                             matches.Add(new(offset + match.Index, match.Length));
                             if (matches.Count == TextOperations.MaximumHighlights) break;
                         }
+                        i = last;
                         if (matches.Count == TextOperations.MaximumHighlights
                             || literal is null && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
                     }
@@ -923,6 +928,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     {
         if (lines.Sum(line => line.Length + 1) <= TextOperations.MaximumHighlights) return lines;
         var spans = lines;
+        List<(int Offset, int Length)>? extra = null;
         if (firstVisible > lines[0].Offset && firstVisible <= lines[0].Offset + lines[0].Length)
         {
             spans = lines.ToArray();
@@ -949,19 +955,37 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             var end = Math.Min(line.Length, Math.Max(left.Column, right.Column));
             if (row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 }))
             {
-                // The logical extremes can occur at a change in direction inside the
-                // viewport. Include visible run boundaries, not the whole reordered line.
+                // A visible LTR prefix can touch the logical end of a long RTL run.
+                // Keep the gap off-screen so its matches cannot consume the budget.
+                var visible = new List<(int Start, int End)>();
                 foreach (var bounds in row.GetTextBounds(0, visual.VisualLength))
                 {
                     if (bounds.TextRunBounds is not { } runs) continue;
                     var rtl = bounds.FlowDirection == FlowDirection.RightToLeft;
                     foreach (var run in runs)
                     {
-                        if (run.Rectangle.Right < x || run.Rectangle.Left > rightX) continue;
-                        if (rtl ? run.Rectangle.Right <= rightX : run.Rectangle.Left >= x)
-                            start = Math.Min(start, visual.GetRelativeOffset(run.TextSourceCharacterIndex));
-                        if (rtl ? run.Rectangle.Left >= x : run.Rectangle.Right <= rightX)
-                            end = Math.Max(end, visual.GetRelativeOffset(run.TextSourceCharacterIndex + run.Length));
+                        if (run.Rectangle.Right <= x || run.Rectangle.Left >= rightX) continue;
+                        var from = visual.GetRelativeOffset(run.TextSourceCharacterIndex);
+                        var to = visual.GetRelativeOffset(run.TextSourceCharacterIndex + run.Length);
+                        if (rtl ? run.Rectangle.Right > rightX : run.Rectangle.Left < x)
+                            from = Math.Max(from, (rtl ? right.Column : left.Column) - 2);
+                        if (rtl ? run.Rectangle.Left < x : run.Rectangle.Right > rightX)
+                            to = Math.Min(to, rtl ? left.Column : right.Column);
+                        if (from < to) visible.Add((from, to));
+                    }
+                }
+                if (visible.Count > 0)
+                {
+                    visible.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+                    (start, end) = visible[0];
+                    for (var i = 1; i < visible.Count; i++)
+                    {
+                        if (visible[i].Start > end)
+                        {
+                            (extra ??= []).Add((line.Offset + start, end - start));
+                            start = visible[i].Start;
+                        }
+                        end = Math.Max(end, visible[i].End);
                     }
                 }
             }
@@ -969,7 +993,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
             spans[index] = (line.Offset + start, end - start);
         }
-        return spans;
+        return extra is null ? spans : [.. spans.Concat(extra).OrderBy(span => span.Offset)];
     }
 
     private static IEnumerable<DocumentLine> VisibleDocumentLines(TextView view, TextDocument document)

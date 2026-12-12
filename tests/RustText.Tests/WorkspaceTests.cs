@@ -1310,6 +1310,41 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ClosingATabBeyondTheSearchPreviewClearsTheTotalOnlyForHits(bool hasHit) => HeadlessTests.RunAsync(async profile =>
+    {
+        var firstPath = Path.Combine(profile, "first.txt");
+        var lastPath = Path.Combine(profile, "last.txt");
+        await File.WriteAllTextAsync(firstPath, string.Concat(Enumerable.Repeat("first needle\n", hasHit ? 100 : 101)));
+        await File.WriteAllTextAsync(lastPath, hasHit ? "last needle\n" : "no match\n");
+        var window = await OpenWorkspaceAsync(firstPath, lastPath);
+        try
+        {
+            var last = ActiveTab(window);
+            Assert.Equal(lastPath, Read<string>(last, "Path"));
+            Invoke(window, "Select", Tabs(window).Single(tab => Equals(Property(tab, "Path"), firstPath)));
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            await CallAsync(window, "FindAsync");
+            var status = (TextBlock)Field(window, "_searchStatus");
+            var results = (ListBox)Field(window, "_searchResults");
+            Assert.Equal("Найдено 101", status.Text);
+            Assert.NotNull(ToolTip.GetTip(status));
+            Assert.Equal(100, results.Items.Count);
+            Assert.All(results.Items.OfType<ListBoxItem>(), item => Assert.Contains("first needle", item.Content!.ToString()));
+
+            await CallAsync(window, "CloseTabAsync", last);
+
+            Assert.Equal(hasHit ? "" : "Найдено 101", status.Text);
+            Assert.Equal(!hasHit, ToolTip.GetTip(status) is not null);
+            Assert.Equal(100, results.Items.Count);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task LogMinimapShowsLocalSearchHitAfterAnAllTabHit() => HeadlessTests.RunAsync(async profile =>
     {

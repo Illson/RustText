@@ -30,6 +30,7 @@ public partial class MainWindow
     private WorkTab? _searchTab;
     private TextBlock _searchStatus = null!;
     private ListBox _searchResults = null!;
+    private HashSet<long>? _unlistedResultTabs;
     private CancellationTokenSource? _searchCancellation;
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
     private LogView? _workspaceSearchLog;
@@ -213,7 +214,7 @@ public partial class MainWindow
         PanelHost.IsVisible = false;
         ClearWorkspaceSearchMatch();
         CancelSearch();
-        _searchResults.Items.Clear();
+        ClearSearchResults();
         _highlightPattern = null;
         _searchFocus = null;
         RefreshSearchHighlights();
@@ -258,6 +259,12 @@ public partial class MainWindow
 
     private bool IsSearchingAllTabs => _searchCancellation is not null && _allTabs.IsChecked == true;
 
+    private void ClearSearchResults()
+    {
+        _searchResults.Items.Clear();
+        _unlistedResultTabs = null;
+    }
+
     private void ForgetSearchTab(WorkTab tab)
     {
         var isSearchSource = ReferenceEquals(_searchTab, tab);
@@ -282,8 +289,10 @@ public partial class MainWindow
         {
             _searchResults.Items.Remove(item);
         }
-        if (!searching && matchingItems.Length > 0)
+        // A tab can contribute to the total after the preview is full.
+        if (!searching && (matchingItems.Length > 0 || _unlistedResultTabs?.Contains(tab.Id) == true))
         {
+            _unlistedResultTabs = null;
             _searchStatus.Text = "";
             ToolTip.SetTip(_searchStatus, null);
         }
@@ -308,7 +317,7 @@ public partial class MainWindow
         _searchTab = ActiveTab;
         _highlightPattern = null;
         _searchFocus = null;
-        _searchResults.Items.Clear();
+        ClearSearchResults();
         _searchStatus.Text = "";
         ToolTip.SetTip(_searchStatus, null);
         _findAll.IsEnabled = _searchTab?.Editor is { IsReadOnly: false };
@@ -380,11 +389,12 @@ public partial class MainWindow
         _searchCancellation = source;
         _cancelSearch.IsVisible = true;
         var preserveResults = allTabs && selectAll;
-        if (!preserveResults) _searchResults.Items.Clear();
+        if (!preserveResults) ClearSearchResults();
         _highlightPattern = query;
         _searchStatus.Text = "Поиск…";
         var incomplete = false;
         var results = new List<SearchResult>(100);
+        HashSet<long>? unlistedTabs = null;
         var total = 0L;
         var target = jumpToFirst || selectAll ? active?.SearchEditor : null;
         var initialSelection = target?.TextArea.Selection;
@@ -509,6 +519,7 @@ public partial class MainWindow
                         results.Add(new EditorSearchResult(tab, hit with { Line = line }, revision, document));
                     }
                 }
+                else if (result.Count > 0) (unlistedTabs ??= []).Add(tab.Id);
                 if (selectAll)
                 {
                     selection = result;
@@ -520,6 +531,7 @@ public partial class MainWindow
             source.Token.ThrowIfCancellationRequested();
             if (!preserveResults)
             {
+                _unlistedResultTabs = unlistedTabs;
                 foreach (var result in results)
                 {
                     _searchResults.Items.Add(new ListBoxItem
