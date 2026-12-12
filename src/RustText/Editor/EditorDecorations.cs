@@ -942,24 +942,32 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             if (row.WidthIncludingTrailingWhitespace <= view.Bounds.Width && view.ScrollOffset.X == 0) continue;
             var y = visual.VisualTop + 1;
             var x = view.ScrollOffset.X;
-            // Endpoints are safe inside a monotonic LTR suffix. When the left edge
-            // intersects the bidi prefix, retain that entire prefix in logical order.
+            var rightX = x + view.Bounds.Width;
+            // Only clip an edge inside a left-to-right run anchored to the same
+            // logical and visual end. Keep the reordered region on either side.
             var keepPrefix = false;
+            var keepSuffix = false;
             if (row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 }))
             {
-                var suffix = row.GetTextBounds(0, visual.VisualLength).LastOrDefault();
-                if (suffix is null || suffix.FlowDirection != FlowDirection.LeftToRight
-                    || suffix.Rectangle.Right < row.WidthIncludingTrailingWhitespace
-                    || suffix.Rectangle.Left >= x + view.Bounds.Width
-                    || suffix.TextRunBounds?.LastOrDefault() is not { } last
-                    || last.TextSourceCharacterIndex + last.Length != visual.VisualLength) continue;
-                keepPrefix = suffix.Rectangle.Left > x;
+                var bounds = row.GetTextBounds(0, visual.VisualLength);
+                if (bounds.Count == 0) continue;
+                var prefix = bounds[0];
+                var suffix = bounds[^1];
+                var prefixEnd = prefix.FlowDirection == FlowDirection.LeftToRight && prefix.Rectangle.Left <= 0
+                    && prefix.TextRunBounds is [{ TextSourceCharacterIndex: 0 }, ..] ? prefix.Rectangle.Right : 0;
+                var suffixStart = suffix.FlowDirection == FlowDirection.LeftToRight
+                    && suffix.Rectangle.Right >= row.WidthIncludingTrailingWhitespace
+                    && suffix.TextRunBounds is [.., var last] && last.TextSourceCharacterIndex + last.Length == visual.VisualLength
+                    ? suffix.Rectangle.Left : double.PositiveInfinity;
+                keepPrefix = x >= prefixEnd && x <= suffixStart;
+                keepSuffix = rightX >= prefixEnd && rightX <= suffixStart;
+                if (keepPrefix && keepSuffix) continue;
             }
             if (view.GetPositionFloor(new Point(x, y)) is not { } left || left.Line != line.LineNumber
-                || view.GetPositionFloor(new Point(x + view.Bounds.Width, y)) is not { } right || right.Line != left.Line) continue;
+                || view.GetPositionFloor(new Point(rightX, y)) is not { } right || right.Line != left.Line) continue;
             while (lines[index].Offset < line.Offset) index++;
             var start = keepPrefix ? 0 : Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
-            var end = Math.Min(line.Length, Math.Max(left.Column, right.Column));
+            var end = keepSuffix ? line.Length : Math.Min(line.Length, Math.Max(left.Column, right.Column));
             if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
             spans[index] = (line.Offset + start, end - start);
         }

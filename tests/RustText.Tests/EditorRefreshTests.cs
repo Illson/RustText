@@ -166,16 +166,7 @@ public sealed class EditorRefreshTests
         {
             const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
             var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!;
-            refresh.Invoke(first, [one, false]);
-            await File.WriteAllTextAsync(path, "original", Encoding.Unicode);
-            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
-            var two = AddDeferredEditor(second, path, forced);
-            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
-            Assert.Same(Editor(one).Document, Editor(two).Document);
-            Assert.Null(Property(one, "ReadEncoding"));
-            Assert.Equal(forced, Property(two, "ReadEncoding"));
-
-            await File.WriteAllBytesAsync(path, "ABCD"u8.ToArray());
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
             var stamp = await DocumentFiles.GetStampAsync(path);
             await RefreshAsync(automaticFirst);
             await RefreshAsync(!automaticFirst);
@@ -193,6 +184,71 @@ public sealed class EditorRefreshTests
                 refresh.Invoke(window, [tab, true]);
                 await HeadlessTests.WaitForAsync(() => Equals((stamp, mode), Property(tab, "DecodedSnapshot")));
             }
+        });
+
+    private static async Task<object> OpenSharedUtf16ViewsAndRemoveBomAsync(
+        MainWindow first, MainWindow second, string path, object one)
+    {
+        const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
+        typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+        await File.WriteAllTextAsync(path, "original", Encoding.Unicode);
+        await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+        var two = AddDeferredEditor(second, path, forced);
+        await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+        Assert.Same(Editor(one).Document, Editor(two).Document);
+        Assert.Null(Property(one, "ReadEncoding"));
+        Assert.Equal(forced, Property(two, "ReadEncoding"));
+        await File.WriteAllBytesAsync(path, "ABCD"u8.ToArray());
+        return two;
+    }
+
+    [Fact]
+    public Task ChoosingTheSameDecoderRejoinsTheEditedDocumentAfterBomRemoval() =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            var reload = typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!;
+            await (Task)reload.Invoke(second, [two, forced])!;
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+            Assert.Equal("original", Editor(one).Text);
+            var document = Editor(two).Document;
+            document.Insert(0, "!");
+            Editor(one).Select(1, 1);
+
+            await (Task)reload.Invoke(first, [one, forced])!;
+
+            Assert.Same(document, Editor(one).Document);
+            Assert.Same(document, Editor(two).Document);
+            Assert.Equal("!" + Encoding.Unicode.GetString("ABCD"u8), Editor(one).Text);
+            Assert.Equal(forced, Property(one, "ReadEncoding"));
+            Assert.Equal(Property(two, "Stamp"), Property(one, "Stamp"));
+            Assert.Equal(1, Editor(one).SelectionStart);
+            Assert.Equal(1, Editor(one).SelectionLength);
+            Assert.True((bool)Property(one, "Dirty"));
+            Editor(one).Undo();
+            Assert.Equal(Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+            Assert.False((bool)Property(one, "Dirty"));
+            Assert.False((bool)Property(two, "Dirty"));
+        });
+
+    [Fact]
+    public Task ExplicitReloadDoesNotJoinAnIncompatibleDirtyAutoDetectedView() =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            var reload = typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!;
+            await (Task)reload.Invoke(second, [two, TextEncodingKind.Utf16LittleEndian])!;
+            Editor(one).Document.Insert(0, "!");
+            await File.WriteAllBytesAsync(path, "XYZW"u8.ToArray());
+
+            await (Task)reload.Invoke(second, [two, TextEncodingKind.Utf16LittleEndian])!;
+
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+            Assert.Equal("!original", Editor(one).Text);
+            Assert.True((bool)Property(one, "Dirty"));
+            Assert.Equal(Encoding.Unicode.GetString("XYZW"u8), Editor(two).Text);
+            Assert.False((bool)Property(two, "Dirty"));
         });
 
     [Theory]

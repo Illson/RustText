@@ -1190,6 +1190,43 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task AllTabsSearchReleasesTheEditorSnapshotWhenRefreshSwitchesToPages() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var otherPath = Path.Combine(profile, "other.txt");
+            var sourcePath = Path.Combine(profile, "source.txt");
+            await File.WriteAllTextAsync(otherPath, "other needle");
+            await File.WriteAllTextAsync(sourcePath, "source needle");
+            var window = await OpenWorkspaceAsync(otherPath, sourcePath);
+            try
+            {
+                var source = ActiveTab(window);
+                Invoke(window, "OpenSearchPanel", false);
+                ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+                ((TextBox)Field(window, "_searchInput")).Text = "needle";
+                await CallAsync(window, "FindAsync");
+                await CallAsync(window, "NavigateSearchAsync", false);
+                var results = (ListBox)Field(window, "_searchResults");
+                Assert.Equal(2, results.ItemCount);
+                Assert.Same(Read<TextEditor>(source, "Editor").Document.Version,
+                    ((SearchSnapshot)Field(window, "_searchSnapshot")).Version);
+
+                File.WriteAllText(sourcePath, new string('x', OpenedFileText.MaxEditorLineLength + 1));
+                await CallAsync(window, "RefreshEditorFileAsync", source, Property(source, "FileWatch"), 0);
+
+                Assert.True(Read<LogView>(source, "Log").EditsPagesByDefault);
+                Assert.Null(Field(window, "_searchSnapshot"));
+                var status = (TextBlock)Field(window, "_searchStatus");
+                await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 1");
+                var item = Assert.Single(results.Items.OfType<ListBoxItem>());
+                Assert.Contains("other needle", item.Content!.ToString());
+                Assert.Same(source, ActiveTab(window));
+                Assert.Null(Field(window, "_searchSnapshot"));
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    [Fact]
     public Task PendingSearchRestartsWhenTheActiveEditorIsReplaced() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "search-refresh.txt");

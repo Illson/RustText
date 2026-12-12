@@ -793,6 +793,7 @@ public partial class MainWindow
             WordWrap = state?.WordWrap ?? _wordWrap,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
         };
+        var replacedEditor = tab.Editor is not null;
         tab.Log?.Close();
         if (preserveEditorChanges)
         {
@@ -842,6 +843,7 @@ public partial class MainWindow
         };
         tab.Item.Content = log;
         UpdateTab(tab);
+        if (replacedEditor) RefreshSearchAfterAttach(tab, replacedEditor: true);
     }
 
     private async Task ReloadAsync(WorkTab tab, TextEncodingKind? encoding = null)
@@ -935,7 +937,8 @@ public partial class MainWindow
             RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
             diskStatus = ExternalDraftStatus;
         }
-        if (format.Encoding != tab.Encoding && FindSharedFileEditor(tab, format.Encoding) is { } other)
+        // Views can split after a BOM change even when their effective encoding stays the same.
+        if (FindSharedFileEditor(tab, format.Encoding, matchesAutoDetection) is { } other)
         {
             if (CanReuseEditor(other, format, stamp, readEncoding))
             {

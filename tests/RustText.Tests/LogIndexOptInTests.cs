@@ -412,25 +412,151 @@ public sealed class LogIndexOptInTests
         });
 
     [Theory]
-    [InlineData("one\n", 1)]
-    [InlineData("one-two-three\n", 1)]
-    [InlineData("one-two-three\nfour\n", 2)]
-    public Task ResumingAfterRewriteWithoutRefreshDiscardsLiveCheckpoints(string rewritten, int expectedLines) =>
+    [InlineData("one\n", 1, false)]
+    [InlineData("one-two-three\n", 1, false)]
+    [InlineData("one-two-three\n", 1, true)]
+    [InlineData("one-two-three\nfour\n", 2, false)]
+    public Task ResumingAfterRewriteDiscardsLiveCheckpoints(string rewritten, int expectedLines, bool autoRefresh) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "truncate.log");
             await File.WriteAllTextAsync(path, "one\ntwo\nthree\n");
-            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false));
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: autoRefresh));
             try
             {
                 await log.InitialPageLoad;
                 await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 3);
                 Invoke(log, "ToggleIndexing");
-                await File.WriteAllTextAsync(path, rewritten);
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, rewritten);
+                File.SetLastWriteTimeUtc(path, modified);
                 Invoke(log, "ToggleIndexing");
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
                 Assert.Equal(expectedLines, log.KnownLineCount);
                 Assert.Equal(rewritten.Length, Field<long>(log, "_indexedTo"));
+                if (autoRefresh) Assert.Equal(rewritten.TrimEnd('\n'), Field<TextBox>(log, "_logText").Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
+    [InlineData("", 1)]
+    [InlineData("first\n", 2)]
+    public Task ResumingAfterMiddleRewriteRefreshesTheVisiblePageAtItsOffset(string prefix, int line) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "window.log");
+            var left = new string('x', 300);
+            var right = new string('y', 300);
+            await File.WriteAllTextAsync(path, prefix + left + "\n" + right + "\n");
+            var (window, log) = ShowLog(path);
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == line + 1);
+                await (Task)Invoke(log, "NavigateAsync", (long)prefix.Length, true)!;
+                Assert.Equal(2, Field<LogPage>(log, "_page").Rows.Count);
+                Invoke(log, "ToggleIndexing");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, prefix + left + "-" + right + "\n");
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.Equal(line, log.KnownLineCount);
+                Assert.Equal((long)prefix.Length, log.CurrentOffset);
+                Assert.Single(Field<LogPage>(log, "_page").Rows);
+                Assert.Equal(left + "-" + right, Field<TextBox>(log, "_logText").Text);
+                Assert.Equal($"Строки {line}–{line}", Field<TextBlock>(log, "_lineNumberLabel").Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Fact]
+    public Task ResumingAfterRewriteKeepsAnUnsavedPageUntilDiscarded() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "editing.log");
+            await File.WriteAllTextAsync(path, "old\n");
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: true, EditPages: true));
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 1);
+                var editor = Field<AvaloniaEdit.TextEditor>(log, "_pageEditor");
+                editor.Document.Insert(0, "!");
+                Invoke(log, "ToggleIndexing");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, "new\n");
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.True(log.CaptureState().IndexPaused);
+                Assert.True(log.HasPendingEdit);
+                Assert.Equal("!old\n", editor.Text);
+
+                log.DiscardPageEdits();
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.False(log.CaptureState().IndexPaused);
+                Assert.Equal("new\n", editor.Text);
+                Assert.Equal(1, log.KnownLineCount);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Fact]
+    public Task ResumingAfterRotationUsesTheNewFileAtTheSamePath() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "rotate.log");
+            await File.WriteAllTextAsync(path, "a\nb\n");
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 2);
+                Invoke(log, "ToggleIndexing");
+                File.Move(path, path + ".old");
+                await File.WriteAllTextAsync(path, "new\n");
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.Equal(1, log.KnownLineCount);
+                Assert.Equal("new", Field<TextBox>(log, "_logText").Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
+    [InlineData("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n", 10)]
+    [InlineData("a\nb\n", 2)]
+    [InlineData("a", 1)]
+    [InlineData("", 0)]
+    public Task ResumingAfterUtf16RewriteResetsPageAndNavigation(string rewritten, int expectedLines) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "utf16.log");
+            await File.WriteAllTextAsync(path, "old\nlast\n", System.Text.Encoding.Unicode);
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 2);
+                await (Task)Invoke(log, "NavigateAsync", 10L, true)!;
+                Assert.Equal(2, log.CaptureState().HiddenOffset);
+                Assert.NotEmpty(Field<List<long>>(log, "_previousOffsets"));
+                Invoke(log, "ToggleIndexing");
+                await File.WriteAllTextAsync(path, rewritten);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.Equal(expectedLines, log.KnownLineCount);
+                Assert.Equal(0, log.CaptureState().HiddenOffset);
+                Assert.Empty(Field<List<long>>(log, "_previousOffsets"));
+                Assert.Equal(rewritten.TrimEnd('\n').ReplaceLineEndings(), Field<TextBox>(log, "_logText").Text);
+                Field<TextBox>(log, "_percentBox").Text = "50";
+                await (Task)Invoke(log, "JumpByPercentageAsync")!;
+                await (Task)Invoke(log, "NavigateAsync", log.CaptureState().HiddenOffset, true)!;
+                Assert.Equal(0, log.CurrentOffset);
+                Assert.Equal(rewritten.TrimEnd('\n').ReplaceLineEndings(), Field<TextBox>(log, "_logText").Text);
             }
             finally { Close(window, log); }
         });
@@ -457,14 +583,17 @@ public sealed class LogIndexOptInTests
             finally { Close(window, log); }
         });
 
-    [Fact]
-    public Task ResumingAfterRewriteRechecksAnIncompletePrefix() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ResumingAfterRewriteRechecksAnIncompletePrefix(bool autoRefresh) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "prefix.log");
             var block = new string('x', LogIndexCache.Step - 1);
-            await File.WriteAllTextAsync(path, block + "\nsecond\n");
-            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false, IndexPaused: true));
+            var tail = new string('y', 300) + "\n"; // Keep both 256-byte samples identical.
+            await File.WriteAllTextAsync(path, block + "\n" + tail);
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: autoRefresh, IndexPaused: true));
             try
             {
                 await log.InitialPageLoad;
@@ -475,7 +604,9 @@ public sealed class LogIndexOptInTests
                 Invoke(log, "PublishIndexProgress", reader, points, null);
                 Assert.Equal(LogIndexCache.Step, Field<long>(log, "_indexedTo"));
                 Assert.Null(log.KnownLineCount);
-                await File.WriteAllTextAsync(path, block + "-second\n");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, block + "-" + tail);
+                File.SetLastWriteTimeUtc(path, modified);
                 Invoke(log, "ToggleIndexing");
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
                 Assert.Equal(1, log.KnownLineCount);

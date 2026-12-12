@@ -1393,15 +1393,20 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        var target = (long)Math.Clamp(_file.Length * percent / 100d, _hiddenOffset, _file.Length);
+        // The file can shrink between refresh ticks, including while refresh is paused.
+        var length = _file.Length;
+        var target = Math.Min(length, Math.Max(_hiddenOffset, (long)(length * percent / 100d)));
+        var reader = _reader;
         try
         {
-            var aligned = await Task.Run(() => _reader.AlignToNextLine(target, _closing.Token), _closing.Token);
+            var aligned = await Task.Run(() => reader.AlignToNextLine(target, _closing.Token), _closing.Token);
+            if (_closed || reader != _reader) return;
             await NavigateAsync(Math.Max(_hiddenOffset, aligned), true);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested)
         {
         }
+        catch (ObjectDisposedException) when (_closed || reader != _reader) { }
         catch (IOException error)
         {
             SetStatus($"Переход по проценту остановлен. {error.Message}");
@@ -2108,11 +2113,10 @@ internal sealed partial class LogView : UserControl, IDisposable
                 ? TryReadObservedDigest(_fileStamp.Length) : null;
             var appended = _observedDigest is { } expected && previousContent is not null
                 && expected.AsSpan().SequenceEqual(previousContent);
-            if (!appended) ResetFileHandle();
-            var wasEditing = EditLoadedPages;
-            var preservedDraft = ExitPageEditForExternalRefresh();
             if (appended)
             {
+                var wasEditing = EditLoadedPages;
+                var preservedDraft = ExitPageEditForExternalRefresh();
                 _fileStamp = now;
                 UpdateMinimapViewport();
                 // The two samples cannot validate a paused index, including a resume check still in flight.
@@ -2134,30 +2138,39 @@ internal sealed partial class LogView : UserControl, IDisposable
                     await LoadPageAsync(_page?.StartOffset ?? _hiddenOffset, saveHistory: false,
                         position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Preserve);
                 }
+                if (preservedDraft) ReportPreservedExternalEdit();
             }
-            else
-            {
-                SetStatus("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены.");
-                await LoadPageAsync(0, saveHistory: false, position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start);
-            }
+            else await ReloadRewrittenLogAsync();
+            if (_closed) return;
             ApplyLargeLogIndexOptInPolicy();
             StartIndexIfNeeded();
-            LoadMinimapSamples();
-            if (_levelFilterOpen && _levelFilter?.SelectedLevels != LogLevel.All)
+            if (appended)
             {
-                if (appended) await RefreshAppendedFilterAsync();
-                else
-                {
-                    _filterHistory.Clear();
-                    await LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
-                }
+                LoadMinimapSamples();
+                await RefreshAppendedFilterAsync();
             }
-            if (preservedDraft) ReportPreservedExternalEdit();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             SetStatus($"Не удалось проверить лог. {error.Message}");
         }
+    }
+
+    private async Task ReloadRewrittenLogAsync(long? keepOffset = null)
+    {
+        ResetFileHandle();
+        var preservedDraft = ExitPageEditForExternalRefresh();
+        if (keepOffset is null) SetStatus("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены.");
+        await LoadPageAsync(keepOffset ?? 0, saveHistory: false,
+            position: FollowEnd ? PagePosition.FollowEnd : keepOffset.HasValue ? PagePosition.Preserve : PagePosition.Start);
+        if (_closed) return;
+        LoadMinimapSamples();
+        if (_levelFilterOpen && _levelFilter?.SelectedLevels != LogLevel.All)
+        {
+            _filterHistory.Clear();
+            _ = LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
+        }
+        if (preservedDraft) ReportPreservedExternalEdit();
     }
 
     internal void ReportPreservedExternalEdit() => SetStatus(MainWindow.ExternalDraftStatus);
@@ -2249,7 +2262,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         if (_indexedTo > length) ResetLineIndex(keepPage: true);
         if (_indexedTo == length && _totalLineCount.HasValue && !_checkIndexOnResume) return;
-        if (length == 0)
+        if (length == 0 && !_checkIndexOnResume)
         {
             _totalLineCount = 0;
             RefreshLineCount();
@@ -2266,6 +2279,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             && (end.Offset - reader.PreambleLength) % 2 != 0;
         return end.Lines + (partialUnit || !reader.IsNewlineBefore(end.Offset) ? 1 : 0);
     }
+
+    private enum ResumeCheck { Verified, Reindex, ReloadPage, ReloadFile }
 
     private async Task BuildLineIndexAsync(long length)
     {
@@ -2295,29 +2310,55 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (_checkIndexOnResume)
             {
                 _checkIndexOnResume = false;
-                // Keep verified checkpoints even after cache eviction. A rewrite while
-                // paused can also change the preamble on the same open file handle.
-                var fresh = await Task.Run(() => version?.IsCurrent(file, reader) == true
-                    ? null : new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride)), token);
+                // A verified handle can still refer to the old file after rotation.
+                var stamp = _fileStamp;
+                var witness = _autoRefresh && stamp.Length == length ? _observedDigest : null;
+                var visible = _autoRefresh && stamp.Length == length ? _page : null;
+                var check = await Task.Run(() =>
+                {
+                    if (stamp.Length > length || FileStamp.Read(_path, file).Identity != stamp.Identity)
+                        return ResumeCheck.ReloadFile;
+                    if (version?.IsCurrent(file, reader) == true) return ResumeCheck.Verified;
+                    var fresh = new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride));
+                    if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
+                        return ResumeCheck.ReloadFile;
+                    // A mismatch invalidates the displayed page. Matching samples do not prove the index is current.
+                    if (witness is not null && !witness.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(length)))
+                        return ResumeCheck.ReloadFile;
+                    if (visible is { Rows.Count: > 0 })
+                    {
+                        // Compare only the loaded window. Leave its selection and editor untouched if it still matches.
+                        var bytes = (int)Math.Clamp(visible.NextOffset - visible.StartOffset, 4, LogDataReader.MaximumPageBytes);
+                        var page = reader.ReadPage(visible.StartOffset, visible.Rows.Count,
+                            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token);
+                        if (!page.Rows.SequenceEqual(visible.Rows)) return ResumeCheck.ReloadPage;
+                    }
+                    return ResumeCheck.Reindex;
+                }, token);
                 if (_closed || reader != _reader) return;
                 token.ThrowIfCancellationRequested();
-                if (points != _lineIndex) { follow = true; return; }
-                if (fresh is not null)
+                if (check is ResumeCheck.ReloadFile or ResumeCheck.ReloadPage || _hiddenOffset > length)
                 {
-                    if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
-                    {
-                        _dataGeneration++;
-                        _searchCancellation?.Cancel();
-                        _reader = fresh;
-                        ResetLineIndex(keepPage: true);
-                        return;
-                    }
-                    if (start.Offset > 0 && (version is not null || !_autoRefresh))
+                    while (_pageLoadFinished is { } loading) await loading.Task.WaitAsync(token);
+                    if (_closed || reader != _reader) return;
+                    token.ThrowIfCancellationRequested();
+                    if (_busy || PageNavigationBlocked)
                     {
                         ResetLineIndex(keepPage: true);
-                        follow = true;
+                        _indexPaused = true;
+                        SetStatus("Файл изменился. Завершите работу со страницей и продолжите индексирование.");
                         return;
                     }
+                    await ReloadRewrittenLogAsync(check == ResumeCheck.ReloadPage ? _page?.StartOffset : null);
+                    return;
+                }
+                if (points != _lineIndex) { follow = true; return; }
+                // The refresh timer only compares metadata. It cannot certify the scanned prefix.
+                if (start.Offset > 0 && check != ResumeCheck.Verified)
+                {
+                    ResetLineIndex(keepPage: true);
+                    follow = true;
+                    return;
                 }
                 if (start.Offset == length && _totalLineCount.HasValue) return;
             }

@@ -22,11 +22,13 @@ public partial class MainWindow
         return FileViews(path).Where(view => ReferenceEquals(view.Tab.Editor?.Document, document)).ToArray();
     }
 
-    private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding)
+    private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding, bool allowAutoDetected = true)
     {
         if (tab.Path is not { } path) return null;
+        var current = tab.Editor?.Document;
         return FileViews(path).Select(view => view.Tab).FirstOrDefault(candidate =>
-            !ReferenceEquals(candidate, tab) && candidate.Encoding == encoding && candidate.Editor is not null);
+            candidate.Encoding == encoding && candidate.Editor is { } editor && !ReferenceEquals(editor.Document, current)
+            && (allowAutoDetected || candidate.ReadEncoding == encoding));
     }
 
     private bool TryShareFileEditor(WorkTab tab, TextEncodingKind encoding, string? recoveredText = null)

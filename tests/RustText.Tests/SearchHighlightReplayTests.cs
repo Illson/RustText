@@ -65,9 +65,14 @@ public sealed class SearchHighlightReplayTests
     [InlineData(false, true)]
     [InlineData(false, false, "אבג ")]
     [InlineData(false, true, "אבג ")]
-    public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex, string prefix = "") => HeadlessTests.RunAsync(async _ =>
+    [InlineData(false, false, "", " אבג z")]
+    [InlineData(false, true, "", " אבג z")]
+    [InlineData(false, false, "", " אבג")]
+    [InlineData(false, true, "", " אבג")]
+    public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex, string prefix = "", string suffix = "")
+        => HeadlessTests.RunAsync(async _ =>
     {
-        var line = prefix + new string('a', 12001);
+        var line = prefix + new string('a', 12001) + suffix;
         var editor = new TextEditor { Text = wrap ? line : line + "\n" + line, WordWrap = wrap };
         var options = new SearchOptions("aa", isRegex, true, false);
         var regex = TextOperations.BuildRegex(options);
