@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -13,6 +14,7 @@ using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -21,6 +23,133 @@ namespace RustText.Tests;
 public sealed class ThemeMenuTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public Task MeteorsWaitAtLeastAMinuteEvenOnStartup() => HeadlessTests.RunAsync(_ =>
+    {
+        var sky = new TitleSky();
+        var seconds = 0;
+        for (var flight = 0; flight < 3; flight++)
+        {
+            var previousEnd = seconds;
+            while (seconds - previousEnd <= 180 && sky.AdvanceMeteor(seconds) is null) seconds++;
+            Assert.InRange(seconds - previousEnd, 60, 180);
+            Assert.Equal(.5, sky.AdvanceMeteor(seconds + 1));
+            seconds += 2;
+            Assert.Null(sky.AdvanceMeteor(seconds));
+        }
+        // A missed flight must not be replayed after a long gap between frames.
+        Assert.Null(sky.AdvanceMeteor(seconds + 3600));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task AnimatedGlassUsesWallpaperAndJoinsTheTabStripWithoutASeam() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { Theme = "astra", GlassIntensity = 80 });
+        var window = await ShowWindowAsync();
+        try
+        {
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["Стекло"]);
+            var title = window.FindControl<Border>("TitleBar")!;
+            foreach (var theme in new[] { AppTheme.Astra, AppTheme.Saturn })
+            {
+                FocusTheme.Apply(theme);
+                if (OperatingSystem.IsWindows())
+                    Assert.Equal(WindowTransparencyLevel.Mica, Assert.Single(window.TransparencyLevelHint));
+                window.UpdateLayout();
+                var edge = FramePixels(window, new Rect(0, title.Bounds.Height - 1, title.Bounds.Width, 2));
+                Assert.Equal(edge[..(edge.Length / 2)], edge[(edge.Length / 2)..]);
+            }
+            FocusTheme.Apply(AppTheme.Focus);
+            if (OperatingSystem.IsWindows())
+                Assert.Contains(WindowTransparencyLevel.AcrylicBlur, window.TransparencyLevelHint);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SpaceThemesKeepTheSkyInsideTheDraggableTitleArea() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var window = await ShowWindowAsync();
+        try
+        {
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["Звёздное небо"]);
+            var sky = Assert.Single(window.GetVisualDescendants().OfType<TitleSky>());
+            var drag = window.FindControl<Border>("TitleDragArea")!;
+            var astra = Assert.Single(Options(window), item => AutomationProperties.GetName(item) == "Astra");
+            Assert.DoesNotContain(Options(window), item => Equals(item.Header, "Сатурн"));
+            Assert.False(sky.IsVisible);
+            foreach (var (theme, key, width, color) in new[]
+            {
+                (AppTheme.Astra, "astra", 1080, "#071321"), (AppTheme.Saturn, "saturn", 650, "#0A171A")
+            })
+            {
+                window.Width = width;
+                var menu = await OpenThemeMenuAsync(window);
+                var popup = TopLevel.GetTopLevel(astra)!;
+                var saturn = Assert.Single(astra.GetVisualDescendants().OfType<ToggleButton>());
+                Assert.Equal("Сатурн", AutomationProperties.GetName(saturn));
+                var label = astra.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Astra");
+                var left = label.TranslatePoint(new Point(label.Bounds.Width / 2, label.Bounds.Height / 2), popup)!.Value;
+                var right = saturn.TranslatePoint(new Point(saturn.Bounds.Width / 2, saturn.Bounds.Height / 2), popup)!.Value;
+                Assert.True(right.X > left.X && Math.Abs(right.Y - left.Y) <= 1);
+                var click = theme == AppTheme.Astra ? left : right;
+                popup.MouseMove(click);
+                popup.MouseDown(click, MouseButton.Left);
+                popup.MouseUp(click, MouseButton.Left);
+                await HeadlessTests.WaitForAsync(() => FocusTheme.Current == theme);
+                Assert.False(menu.IsSubMenuOpen);
+                Assert.True(astra.IsChecked);
+                Assert.Equal(theme == AppTheme.Saturn, saturn.IsChecked);
+                Assert.Equal(key, (await storage.LoadSettingsAsync()).Theme);
+                var editor = WindowPixels(window).Editor;
+                Assert.True(sky.IsVisible);
+                Assert.True(sky.ClipToBounds);
+                Assert.Equal(drag.Bounds, sky.Bounds);
+                var point = sky.TranslatePoint(new Point(sky.Bounds.Width / 2, 18), window)!.Value;
+                Assert.Same(drag, window.InputHitTest(point));
+                Assert.Equal(Color.Parse(color), Background(window));
+                if (WindowsMotionSettings.AnimationsEnabled)
+                {
+                    var area = new Rect(sky.TranslatePoint(default, window)!.Value, sky.Bounds.Size);
+                    var first = FramePixels(window, area);
+                    await HeadlessTests.WaitForAsync(() => !FramePixels(window, area).SequenceEqual(first));
+                }
+                Assert.Equal(editor, WindowPixels(window).Editor);
+            }
+            await SelectAsync(window, storage, "Фокус", "focus");
+            Assert.False(sky.IsVisible);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SaturnCanBeChosenFromAstraWithTheKeyboard() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var window = await ShowWindowAsync();
+        try
+        {
+            var menu = await OpenThemeMenuAsync(window);
+            var row = Options(window).Single(item => AutomationProperties.GetName(item) == "Astra");
+            var button = Assert.Single(row.GetVisualDescendants().OfType<ToggleButton>());
+            var popup = TopLevel.GetTopLevel(row)!;
+            Assert.True(row.Focus());
+            popup.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, "");
+            Assert.True(button.IsFocused);
+            popup.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, "");
+            Assert.True(row.IsFocused);
+            popup.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, "");
+            popup.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            await HeadlessTests.WaitForAsync(() => FocusTheme.Current == AppTheme.Saturn);
+            Assert.False(menu.IsSubMenuOpen);
+            Assert.Equal("saturn", (await storage.LoadSettingsAsync()).Theme);
+        }
+        finally { await CloseAsync(window); }
+    });
 
     [Theory]
     [InlineData("")]
@@ -301,17 +430,24 @@ public sealed class ThemeMenuTests
 
     private static async Task<(MenuItem Menu, Slider Slider)> OpenGlassSliderAsync(MainWindow window)
     {
-        var menu = ThemeMenu(window);
+        var menu = await OpenThemeMenuAsync(window);
         var item = Assert.Single(Options(window), item => AutomationProperties.GetName(item) == "Liquid Glass");
         var slider = Assert.Single(Assert.IsType<StackPanel>(item.Header).Children.OfType<Slider>());
+        return (menu, slider);
+    }
+
+    private static async Task<MenuItem> OpenThemeMenuAsync(MainWindow window)
+    {
+        var menu = ThemeMenu(window);
         window.UpdateLayout();
         var point = menu.TranslatePoint(new Point(menu.Bounds.Width / 2, menu.Bounds.Height / 2), window)!.Value;
         window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         Assert.True(menu.IsSubMenuOpen);
-        await HeadlessTests.WaitForAsync(() => slider.Bounds.Width > 0 && TopLevel.GetTopLevel(slider) is not null);
-        return (menu, slider);
+        var first = Options(window).First();
+        await HeadlessTests.WaitForAsync(() => first.Bounds.Width > 0 && TopLevel.GetTopLevel(first) is not null);
+        return menu;
     }
 
     private static int GlassSetting(MainWindow window) =>
@@ -357,6 +493,17 @@ public sealed class ThemeMenuTests
             Assert.Equal(0, TrunksAt(bottom + 1));
         }
         finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    private static int[] FramePixels(Window window, Rect area)
+    {
+        using var frame = window.CaptureRenderedFrame()!;
+        var region = PixelRect.FromRect(area, window.RenderScaling);
+        var pixels = new int[region.Width * region.Height];
+        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try { frame.CopyPixels(region, handle.AddrOfPinnedObject(), pixels.Length * 4, region.Width * 4); }
+        finally { handle.Free(); }
+        return pixels;
     }
 
     private static (int Title, int Tabs, int Status, int Editor) WindowPixels(MainWindow window)

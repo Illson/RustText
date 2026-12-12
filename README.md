@@ -15,6 +15,8 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
+Choose **Тема → Astra** for blue accents or click the planet button next to **Astra** for the gold Saturn theme. A few stars twinkle slowly above the tabs, with an occasional shooting star. The editor keeps a solid background.
+
 ## See it in action
 
 | Edit with multiple cursors | Read a 10 GiB log |
