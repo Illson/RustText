@@ -16,7 +16,9 @@ public partial class MainWindow
     [
         (AppTheme.Focus, "focus", "Фокус"),
         (AppTheme.Neon, "neon", "Неон"),
-        (AppTheme.ViceCity, "vice_city", "Vice City")
+        (AppTheme.ViceCity, "vice_city", "Vice City"),
+        (AppTheme.Astra, "astra", "Astra"),
+        (AppTheme.Saturn, "saturn", "Сатурн")
     ];
 
     private const string FontAssets = "avares://rusttext/Assets/Fonts";

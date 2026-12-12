@@ -15,6 +15,8 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
+Choose **Тема → Astra** or **Тема → Сатурн** for a blue or gold starry title bar. The stars twinkle above the tabs while the editor keeps a solid background.
+
 ## See it in action
 
 | Edit with multiple cursors | Read a 10 GiB log |

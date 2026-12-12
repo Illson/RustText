@@ -13,6 +13,7 @@ using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -21,6 +22,55 @@ namespace RustText.Tests;
 public sealed class ThemeMenuTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public Task SpaceThemesKeepTheSkyInsideTheDraggableTitleArea() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var window = await ShowWindowAsync();
+        try
+        {
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["Звёздное небо"]);
+            var sky = Assert.Single(window.GetVisualDescendants().OfType<TitleSky>());
+            var drag = window.FindControl<Border>("TitleDragArea")!;
+            Assert.False(sky.IsVisible);
+            foreach (var (label, key, width, color) in new[]
+            {
+                ("Astra", "astra", 1080, "#071321"), ("Сатурн", "saturn", 650, "#0A171A")
+            })
+            {
+                window.Width = width;
+                await SelectAsync(window, storage, label, key);
+                var editor = WindowPixels(window).Editor;
+                Assert.True(sky.IsVisible);
+                Assert.True(sky.ClipToBounds);
+                Assert.Equal(drag.Bounds, sky.Bounds);
+                var point = sky.TranslatePoint(new Point(sky.Bounds.Width / 2, 18), window)!.Value;
+                Assert.Same(drag, window.InputHitTest(point));
+                Assert.Equal(Color.Parse(color), Background(window));
+                if (WindowsMotionSettings.AnimationsEnabled)
+                {
+                    var first = SkyPixels(window, sky);
+                    await HeadlessTests.WaitForAsync(() => !SkyPixels(window, sky).SequenceEqual(first));
+                }
+                Assert.Equal(editor, WindowPixels(window).Editor);
+            }
+            await SelectAsync(window, storage, "Фокус", "focus");
+            Assert.False(sky.IsVisible);
+        }
+        finally { await CloseAsync(window); }
+
+        static int[] SkyPixels(Window window, TitleSky sky)
+        {
+            using var frame = window.CaptureRenderedFrame()!;
+            var region = PixelRect.FromRect(new Rect(sky.TranslatePoint(default, window)!.Value, sky.Bounds.Size), window.RenderScaling);
+            var pixels = new int[region.Width * region.Height];
+            var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+            try { frame.CopyPixels(region, handle.AddrOfPinnedObject(), pixels.Length * 4, region.Width * 4); }
+            finally { handle.Free(); }
+            return pixels;
+        }
+    });
 
     [Theory]
     [InlineData("")]
