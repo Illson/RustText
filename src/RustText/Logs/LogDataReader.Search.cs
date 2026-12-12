@@ -209,7 +209,10 @@ internal sealed partial class LogDataReader
         }
         var bytes = new byte[System.Text.Encoding.UTF8.GetByteCount(literal)];
         System.Text.Encoding.UTF8.GetBytes(literal, bytes);
-        return new(bytes, !options.MatchCase);
+        // For ASCII IDs without letters, case folding cannot add matches even in a Unicode log.
+        var foldCase = !options.MatchCase
+            && (literal.ContainsAnyInRange('A', 'Z') || literal.ContainsAnyInRange('a', 'z'));
+        return new(bytes, foldCase);
     }
 
     private record struct SearchPrefilter(byte[]? Bytes, bool IgnoreCase)

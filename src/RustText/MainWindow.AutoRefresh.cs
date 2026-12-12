@@ -96,7 +96,8 @@ public partial class MainWindow
             }
             else
             {
-                ReplaceEditorFromDisk(tab, editor, document, loaded.Stamp, loaded.Format!, readEncoding, autoRefresh: true);
+                ReplaceEditorFromDisk(tab, editor, document, loaded.Stamp, loaded.Format!, readEncoding,
+                    loaded.MatchesAutoDetection, autoRefresh: true);
             }
 
             if (dirty) Run(SaveSessionAsync);

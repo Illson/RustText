@@ -21,6 +21,9 @@ internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, b
     public List<int>? HighlightCheckpoints { get; init; }
     public SearchOptions? LiteralOptions { get; init; }
     public bool RegexTimedOut { get; init; }
+    // Sampled or timed-out offsets cannot stand in for all non-overlapping hits.
+    public IReadOnlyList<int>? ExactLiteralOffsets =>
+        !TimedOut && LiteralOptions is not null && MinimapOffsets.Count == Count ? MinimapOffsets : null;
 }
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
 internal sealed record ListComparison(string Common, string LeftOnly, string RightOnly);
@@ -190,7 +193,19 @@ internal static partial class TextOperations
         var pattern = options.Pattern.AsSpan();
         while (pattern.IndexOf('\\') is var slash && slash >= 0 && slash + 1 < pattern.Length)
         {
-            if (pattern[slash + 1] == 'G') return true;
+            if (pattern[slash + 1] == 'G')
+            {
+                if (!options.Pattern.Contains('#')) return true;
+                // Let the same parser handle (?#...), scoped (?x) and escaped '#'.
+                // In an already valid pattern an invalid escape is ignored only in a
+                // comment or after an escaped backslash. Never execute this expression.
+                try
+                {
+                    _ = BuildRegex(options with { Pattern = options.Pattern.Replace(@"\G", @"\q") });
+                    return false;
+                }
+                catch (RegexParseException) { return true; }
+            }
             pattern = pattern[(slash + 2)..]; // Skip escaped backslashes, including the literal \\G.
         }
         return false;

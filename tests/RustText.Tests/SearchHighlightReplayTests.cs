@@ -12,6 +12,34 @@ namespace RustText.Tests;
 public sealed class SearchHighlightReplayTests
 {
     [Theory]
+    [InlineData(100, false, false)]
+    [InlineData(101, true, false)]
+    [InlineData(2048, true, false)]
+    [InlineData(2049, true, false)]
+    [InlineData(101, false, false)]
+    [InlineData(101, true, true)]
+    public Task OnlyCompleteLiteralOffsetsCanSupplyHighlightsBeforePaint(int count, bool minimap, bool timeout)
+        => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("aBaBa ", count)) };
+        var options = new SearchOptions("aba", false, false, false);
+        var regex = TextOperations.BuildRegex(options);
+        var snapshot = new SearchSnapshot(editor.Document.CreateSnapshot());
+        var result = snapshot.Find(options, regex, 100, default, 0, minimap ? 1 : 0, null);
+        Assert.False(result.TimedOut);
+        Assert.Equal(count, result.Count);
+        var highlights = new SearchHighlights(editor);
+        highlights.SetResults(regex, result with { TimedOut = timeout }, snapshot.Text);
+        if (!timeout && (count <= 100 || minimap && count <= 2048))
+            Assert.Equal(Enumerable.Range(0, count).Select(i => new TextMatch(i * 6, 3)), highlights.Ranges);
+        else
+            Assert.Empty(highlights.Ranges);
+        editor.Document.Insert(0, "!");
+        Assert.Empty(highlights.Ranges);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData("term\nterm\n", "term\nterm", 5001)]
     [InlineData("hit ", "hit", 5000)]
     public Task LiteralHighlightsSurviveLongLinesAndMultilineSelections(string unit, string pattern, int count)
@@ -35,9 +63,11 @@ public sealed class SearchHighlightReplayTests
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(false, false, "אבג ")]
+    [InlineData(false, true, "אבג ")]
+    public Task DenseLineHighlightsFollowTheViewport(bool wrap, bool isRegex, string prefix = "") => HeadlessTests.RunAsync(async _ =>
     {
-        var line = new string('a', 12001);
+        var line = prefix + new string('a', 12001);
         var editor = new TextEditor { Text = wrap ? line : line + "\n" + line, WordWrap = wrap };
         var options = new SearchOptions("aa", isRegex, true, false);
         var regex = TextOperations.BuildRegex(options);
@@ -53,9 +83,9 @@ public sealed class SearchHighlightReplayTests
             var view = editor.TextArea.TextView;
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 240));
-            await CheckAsync(0);
+            await CheckAsync(prefix.Length);
             scroll.Offset = wrap ? new Vector(0, scroll.Extent.Height) : new Vector(scroll.Extent.Width, 0);
-            await CheckAsync(11998);
+            await CheckAsync(prefix.Length + 11998);
             Assert.All(highlights.Ranges, range => Assert.Equal(0, range.Index % 2));
             Task CheckAsync(int offset) => HeadlessTests.WaitForAsync(() =>
             {

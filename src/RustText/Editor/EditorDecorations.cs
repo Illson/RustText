@@ -705,6 +705,16 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             Ranges = result.RegexRanges ?? result.Hits.Where(h => h.Length > 0).Select(h => new TextMatch(h.Offset, h.Length)).ToArray();
             _complete = true;
         }
+        else if (result.ExactLiteralOffsets is { } offsets)
+        {
+            // The preview stops at 100 hits. Reuse the complete minimap index instead
+            // of copying and searching a long line again on every viewport change.
+            var length = result.LiteralOptions!.Pattern.Length;
+            var ranges = new TextMatch[offsets.Count];
+            for (var i = 0; i < offsets.Count; i++) ranges[i] = new(offsets[i], length);
+            Ranges = ranges;
+            _complete = true;
+        }
         else if (result.LiteralOptions is { } literal)
         {
             _literal = literal;
@@ -718,7 +728,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         }
     }
 
-    private void RequestVisibleMatches(TextView view, TextDocument document, Regex regex, int firstVisible)
+    private void RequestVisibleMatches(TextView view, TextDocument document, Regex regex, int firstVisible, int lastVisible)
     {
         if (_complete) return;
         var replay = _replay;
@@ -728,7 +738,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         var lines = VisibleDocumentLines(view, document)
             .Where(line => replay is not null || literal is not null || line.Length <= SearchSnapshot.BlockSize)
             .Select(line => (line.Offset, line.Length)).ToArray();
-        var spans = replay is null && literal is null ? lines : ClipLines(view, lines, firstVisible);
+        var spans = replay is null && literal is null ? lines : ClipLines(view, lines, firstVisible, lastVisible);
         if (_spans is not null && spans.AsSpan().SequenceEqual(_spans)) return;
         if (_pending is not null)
         {
@@ -780,6 +790,11 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                         {
                             length = Math.Min(width + 1, offset + length - left);
                             offset = left;
+                        }
+                        else if (literal is not null)
+                        {
+                            // Preserve the non-overlapping prefix, the final match and its word boundary.
+                            length = Math.Min(length, left - offset + width + literal.Pattern.Length + 1);
                         }
                         var text = snapshot.GetTextAsMemory(offset, length);
                         foreach (var match in regex.EnumerateMatches(text.Span))
@@ -846,8 +861,8 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         {
             var first = view.VisualLines[0].FirstDocumentLine.Offset;
             if (firstRow is { Column: > 0 } row) first += row.Line.GetRelativeOffset(row.Column);
-            RequestVisibleMatches(view, document, regex, first);
-            var end = view.VisualLines[^1].LastDocumentLine.EndOffset;
+            var end = LastVisibleOffset(view, firstRow);
+            RequestVisibleMatches(view, document, regex, first, end);
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var match in Ranges)
             {
@@ -881,8 +896,30 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         }
     }
 
+    private static int LastVisibleOffset(TextView view, EditorSelection.WrappedRow? firstRow)
+    {
+        var line = view.VisualLines[^1];
+        if (line.TextLines.Count > 1 && line.FirstDocumentLine == line.LastDocumentLine)
+        {
+            // Use the same one-row margin and heights as the selection geometry.
+            var start = firstRow is { } row && row.Line == line ? row : new EditorSelection.WrappedRow(line, 0, 0, line.VisualTop);
+            var top = start.Top;
+            var column = start.Column;
+            var bottom = view.ScrollOffset.Y + view.Bounds.Height + view.DefaultLineHeight;
+            for (var i = start.Index; i < line.TextLines.Count; i++)
+            {
+                if (top > bottom) return line.FirstDocumentLine.Offset + line.GetRelativeOffset(column);
+                var textLine = line.TextLines[i];
+                top += Math.Max(textLine.Height, view.DefaultLineHeight);
+                column += textLine.Length;
+            }
+        }
+        return line.LastDocumentLine.EndOffset;
+    }
+
     // Keep an off-screen prefix of one dense line from consuming the entire page of highlights.
-    private static (int Offset, int Length)[] ClipLines(TextView view, (int Offset, int Length)[] lines, int firstVisible)
+    private static (int Offset, int Length)[] ClipLines(TextView view, (int Offset, int Length)[] lines,
+        int firstVisible, int lastVisible)
     {
         if (lines.Sum(line => line.Length + 1) <= TextOperations.MaximumHighlights) return lines;
         var spans = lines;
@@ -891,21 +928,37 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             spans = lines.ToArray();
             spans[0] = (firstVisible, lines[0].Offset + lines[0].Length - firstVisible);
         }
+        if (lastVisible >= spans[^1].Offset && lastVisible < spans[^1].Offset + spans[^1].Length)
+        {
+            if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
+            spans[^1] = (spans[^1].Offset, lastVisible - spans[^1].Offset);
+        }
         var index = 0;
         foreach (var visual in view.VisualLines)
         {
             var line = visual.FirstDocumentLine;
             if (line != visual.LastDocumentLine || visual.TextLines.Count != 1) continue;
             var row = visual.TextLines[0];
-            // Endpoints delimit a single logical interval only for a monotonic row.
-            if (row.WidthIncludingTrailingWhitespace <= view.Bounds.Width && view.ScrollOffset.X == 0
-                || row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 })) continue;
+            if (row.WidthIncludingTrailingWhitespace <= view.Bounds.Width && view.ScrollOffset.X == 0) continue;
             var y = visual.VisualTop + 1;
             var x = view.ScrollOffset.X;
+            // Endpoints are safe inside a monotonic LTR suffix. When the left edge
+            // intersects the bidi prefix, retain that entire prefix in logical order.
+            var keepPrefix = false;
+            if (row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 }))
+            {
+                var suffix = row.GetTextBounds(0, visual.VisualLength).LastOrDefault();
+                if (suffix is null || suffix.FlowDirection != FlowDirection.LeftToRight
+                    || suffix.Rectangle.Right < row.WidthIncludingTrailingWhitespace
+                    || suffix.Rectangle.Left >= x + view.Bounds.Width
+                    || suffix.TextRunBounds?.LastOrDefault() is not { } last
+                    || last.TextSourceCharacterIndex + last.Length != visual.VisualLength) continue;
+                keepPrefix = suffix.Rectangle.Left > x;
+            }
             if (view.GetPositionFloor(new Point(x, y)) is not { } left || left.Line != line.LineNumber
                 || view.GetPositionFloor(new Point(x + view.Bounds.Width, y)) is not { } right || right.Line != left.Line) continue;
             while (lines[index].Offset < line.Offset) index++;
-            var start = Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
+            var start = keepPrefix ? 0 : Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
             var end = Math.Min(line.Length, Math.Max(left.Column, right.Column));
             if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
             spans[index] = (line.Offset + start, end - start);

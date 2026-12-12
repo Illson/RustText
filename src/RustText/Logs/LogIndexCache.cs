@@ -41,6 +41,12 @@ internal sealed class LogIndexCache
     private static bool Unavailable(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException;
 
+    internal bool IsCurrent(FileStream file, LogDataReader reader)
+    {
+        try { return _version.AsSpan().SequenceEqual(LogIndexVersion.Read(file, reader, _length)); }
+        catch (Exception ex) when (Unavailable(ex)) { return false; }
+    }
+
     // Avoid a second full pass when another view is already building this exact version.
     private static readonly Dictionary<string, TaskCompletionSource> Pending = [];
 
@@ -101,7 +107,7 @@ internal sealed class LogIndexCache
                 var count = BinaryPrimitives.ReadUInt32LittleEndian(deltas[(i * 4)..]);
                 if (count > Math.Min(Step, _length - _preamble - (long)i * Step)) return false;
             }
-            if (!_version.AsSpan().SequenceEqual(LogIndexVersion.Read(file, reader, _length))) return false;
+            if (!IsCurrent(file, reader)) return false;
             token.ThrowIfCancellationRequested();
             lock (gate)
             {
@@ -122,7 +128,7 @@ internal sealed class LogIndexCache
     {
         try
         {
-            if (!_version.AsSpan().SequenceEqual(LogIndexVersion.Read(file, reader, _length))) return;
+            if (!IsCurrent(file, reader)) return;
             var data = GC.AllocateUninitializedArray<byte>(DataSize).AsSpan();
             _version.CopyTo(data);
             long previous = 0;

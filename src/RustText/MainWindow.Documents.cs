@@ -318,7 +318,8 @@ public partial class MainWindow
         if (FindSharedFileEditor(tab, loaded.Format.Encoding) is { } peer)
         {
             foreach (var (owner, view) in DocumentViews(peer))
-                owner.ReplaceDiskView(view, snapshot, loaded.Stamp, loaded.Format, readEncoding, null);
+                if (CanShareDecodedText(view, loaded.Format, loaded.MatchesAutoDetection))
+                    owner.ReplaceDiskView(view, snapshot, loaded.Stamp, loaded.Format, view.ReadEncoding, null);
         }
         AttachDiskSnapshot(tab, snapshot, loaded.Stamp, loaded.Format, readEncoding);
 
@@ -408,7 +409,7 @@ public partial class MainWindow
     {
         EnsureIdleUnloadTimer();
         // Keep listening across a replacement. WatchEditorFile below reconciles path and settings.
-        _ = DetachEditor(tab, keepFileWatch: true);
+        var replacedEditor = DetachEditor(tab, keepFileWatch: true) is not null;
         tab.Log?.Close();
         tab.Log = null;
         tab.Recovery = null;
@@ -611,7 +612,7 @@ public partial class MainWindow
         WatchEditorFile(tab);
         UpdateTab(tab);
         ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
-        if (PanelHost.IsVisible && ReferenceEquals(tab, ActiveTab) && _searchCancellation is null) ScheduleSearch();
+        RefreshSearchAfterAttach(tab, replacedEditor);
     }
 
     private void ShowEditorLevelFilter(WorkTab tab)
@@ -895,7 +896,7 @@ public partial class MainWindow
 
         if (!matches) throw new IOException("Файл изменился во время чтения.");
         ReplaceEditorFromDisk(tab, editor, prepared ?? new TextDocument(loaded.Text), loaded.Stamp, loaded.Format,
-            autoDetectEncoding ? null : loaded.Format.Encoding);
+            autoDetectEncoding ? null : loaded.Format.Encoding, loaded.MatchesAutoDetection);
         tab.AutoDetectEncoding = autoDetectEncoding;
         if (tab.Stamp == loaded.Stamp) tab.DecodedSnapshot = (loaded.Stamp, tab.ReadEncoding);
         foreach (var (_, view) in DocumentViews(tab))
@@ -909,18 +910,21 @@ public partial class MainWindow
             && !DocumentViews(tab).Any(view => view.Tab.Saving);
     }
 
+    // A forced decoder can still accept the file after its BOM changes or disappears.
+    private static bool CanShareDecodedText(WorkTab tab, EditorFileFormat format, bool matchesAutoDetection) =>
+        tab.ReadEncoding is { } requested ? requested == format.Encoding : matchesAutoDetection;
+
     private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, TextDocument snapshot, FileStamp stamp,
-        EditorFileFormat format, TextEncodingKind? readEncoding, bool autoRefresh = false)
+        EditorFileFormat format, TextEncodingKind? readEncoding, bool matchesAutoDetection, bool autoRefresh = false)
     {
         var original = DocumentViews(tab);
         var views = original;
-        if (format.Encoding != tab.Encoding)
+        if (original.Length > 1)
         {
-            // An explicit reload changes this view only. A watcher can move all compatible
-            // views together, including those without a watcher of their own.
-            views = autoRefresh
-                ? original.Where(view => view.Tab.ReadEncoding == readEncoding || view.Tab.ReadEncoding == format.Encoding).ToArray()
-                : [(this, tab)];
+            views = !autoRefresh && format.Encoding != tab.Encoding
+                ? [(this, tab)]
+                : original.Where(view => ReferenceEquals(view.Tab, tab)
+                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
         }
         string? diskStatus = null;
         if (autoRefresh && tab.Dirty)
@@ -928,7 +932,7 @@ public partial class MainWindow
             // An explicitly encoded view left behind must never share edits with the draft.
             var document = views.Length == original.Length ? editor.Document : new TextDocument(editor.Document.CreateSnapshot());
             var draft = AddExternalDraft(tab, document);
-            RestoreEditorView(draft, CaptureTab(tab));
+            RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
             diskStatus = ExternalDraftStatus;
         }
         if (format.Encoding != tab.Encoding && FindSharedFileEditor(tab, format.Encoding) is { } other)
@@ -937,34 +941,37 @@ public partial class MainWindow
             {
                 foreach (var (owner, peer) in views)
                 {
-                    owner.ShareFileEditor(peer, other);
+                    owner.ReplaceEditorView(peer, () => owner.ShareFileEditor(peer, other), diskStatus);
                     if (peer.Stamp != stamp) peer.FileWatch?.Schedule(force: true);
-                    if (diskStatus is null) continue;
-                    peer.DiskStatus = diskStatus;
-                    if (ReferenceEquals(peer, owner.ActiveTab)) owner.UpdateStatus(peer);
+                    else peer.DecodedSnapshot = (stamp, peer.ReadEncoding);
                 }
                 return;
             }
 
             // A clean shared document may be stale even with all file watchers disabled.
-            views = [.. views, .. DocumentViews(other)];
+            views = [.. views, .. DocumentViews(other).Where(view =>
+                CanShareDecodedText(view.Tab, format, matchesAutoDetection))];
         }
         foreach (var (owner, viewTab) in views)
-            owner.ReplaceDiskView(viewTab, snapshot, stamp, format, readEncoding, diskStatus);
+            owner.ReplaceDiskView(viewTab, snapshot, stamp, format,
+                ReferenceEquals(viewTab, tab) ? readEncoding : viewTab.ReadEncoding, diskStatus);
     }
 
     private void ReplaceDiskView(WorkTab tab, TextDocument snapshot, FileStamp stamp, EditorFileFormat format,
-        TextEncodingKind? readEncoding, string? diskStatus)
+        TextEncodingKind? readEncoding, string? diskStatus) =>
+        ReplaceEditorView(tab, () => AttachDiskSnapshot(tab, snapshot, stamp, format, readEncoding), diskStatus);
+
+    private void ReplaceEditorView(WorkTab tab, Action replace, string? diskStatus)
     {
-        var view = CaptureTab(tab);
+        var view = CaptureTab(tab, includeEndings: false);
         var hadFocus = tab.Editor?.IsKeyboardFocusWithin == true;
         tab.Revision++;
-        AttachDiskSnapshot(tab, snapshot, stamp, format, readEncoding);
-        tab.DiskStatus = diskStatus;
+        replace();
+        if (diskStatus is not null) tab.DiskStatus = diskStatus;
         RestoreEditorView(tab, view);
         if (!ReferenceEquals(tab, ActiveTab)) return;
         if (hadFocus) tab.Editor?.Focus();
-        if (diskStatus is null) SetStatus("Файл перечитан.");
+        if (tab.DiskStatus is null) SetStatus("Файл перечитан.");
         else UpdateStatus(tab);
     }
 

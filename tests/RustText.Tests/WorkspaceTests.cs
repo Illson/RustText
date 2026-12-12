@@ -1154,6 +1154,73 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task AllTabsSearchRecountsAfterInactiveEditorRefresh() => HeadlessTests.RunAsync(async profile =>
+    {
+        var otherPath = Path.Combine(profile, "other.txt");
+        var sourcePath = Path.Combine(profile, "source.txt");
+        await File.WriteAllTextAsync(otherPath, "other needle");
+        await File.WriteAllTextAsync(sourcePath, "source needle");
+        var window = await OpenWorkspaceAsync(otherPath, sourcePath);
+        try
+        {
+            var source = ActiveTab(window);
+            var other = Tabs(window).Single(tab => Read<string>(tab, "Path") == otherPath);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            var status = (TextBlock)Field(window, "_searchStatus");
+            Assert.Equal(2, results.ItemCount);
+            Invoke(window, "Select", other);
+
+            File.WriteAllText(sourcePath, "changed");
+            await CallAsync(window, "RefreshEditorFileAsync", source, Property(source, "FileWatch"), 0);
+            Assert.Equal("changed", Read<TextEditor>(source, "Editor").Text);
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 1");
+            var item = Assert.Single(results.Items.OfType<ListBoxItem>());
+            Assert.Contains("other needle", item.Content!.ToString());
+            Assert.Same(other, ActiveTab(window));
+            Invoke(window, "Select", source);
+            var highlights = Read<SearchHighlights>(source, "Highlights");
+            Assert.Empty(highlights.Ranges);
+            Assert.Null(highlights.Current);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task PendingSearchRestartsWhenTheActiveEditorIsReplaced() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "search-refresh.txt");
+        await File.WriteAllTextAsync(path, "old needle");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            Invoke(window, "SetTabAutoRefresh", tab, false);
+            await File.WriteAllTextAsync(path, "new needle needle");
+            var loaded = await OpenedFileText.ReadRefreshAsync(path, null, Read<FileStamp>(tab, "Stamp"),
+                true, Thread.CurrentThread, default);
+            Invoke(window, "OpenSearchPanel", false);
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            var pending = CallAsync(window, "FindAsync");
+            Assert.False(pending.IsCompleted);
+            // Apply the watcher result in this dispatcher turn, before the old scan can publish.
+            Invoke(window, "ReplaceDiskView", tab, loaded.Document, loaded.Stamp, loaded.Format, null, null);
+            await pending;
+
+            var status = (TextBlock)Field(window, "_searchStatus");
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 2");
+            var items = ((ListBox)Field(window, "_searchResults")).Items.OfType<ListBoxItem>().ToArray();
+            Assert.Equal(2, items.Length);
+            Assert.All(items, item => Assert.Contains("new needle", item.Content!.ToString()));
+            Assert.Same(loaded.Document!.Version, ((SearchSnapshot)Field(window, "_searchSnapshot")).Version);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task ClosingAllTabsSearchResultReleasesItsNavigationSnapshot() => HeadlessTests.RunAsync(async profile =>
     {
         var resultPath = Path.Combine(profile, "result.txt");
@@ -1715,6 +1782,62 @@ public sealed class WorkspaceTests
             Assert.Equal(action == "selection" ? "old" : "", editor.SelectedText);
             if (action is "query" or "revision" or "escape")
                 Assert.Empty(((ListBox)Field(window, "_searchResults")).Items);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task PendingBackwardSearchPreservesReplacementFocus() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "late-focus.txt");
+        var original = string.Concat(Enumerable.Repeat("hit here\n", 20000));
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "h.t";
+            var replacement = (TextBox)Field(window, "_replacement");
+            var pending = CallAsync(window, "NavigateSearchAsync", true);
+            Assert.False(pending.IsCompleted);
+            Assert.True(replacement.Focus());
+            await pending;
+
+            Assert.True(replacement.IsFocused);
+            Assert.Equal(0, editor.SelectionLength);
+            window.KeyTextInput("Q");
+            Assert.Equal("Q", replacement.Text);
+            Assert.Equal(original, editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task PendingBackwardSearchPreservesAdditionalCarets() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "late-carets.txt");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("hit here\n", 20000)));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "h.t";
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            var primary = MultiCaretEditing.Primary(editor.TextArea);
+            var pending = CallAsync(window, "NavigateSearchAsync", true);
+            Assert.False(pending.IsCompleted);
+            Read<MultiCaretEditing>(tab, "MultiCaret").SelectMatches([primary, new(4, 4)], focusEditor: false);
+            Assert.Equal(primary, MultiCaretEditing.Primary(editor.TextArea));
+            await pending;
+
+            Assert.Equal(2, MultiCaretEditing.Count(editor.TextArea));
+            Assert.Equal(primary, MultiCaretEditing.Primary(editor.TextArea));
         }
         finally { await CloseAsync(window); }
     });

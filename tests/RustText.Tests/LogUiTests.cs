@@ -2260,11 +2260,16 @@ public sealed class LogUiTests
             window.KeyPress(Key.Home, RawInputModifiers.Control, PhysicalKey.Home, "");
             window.KeyRelease(Key.Home, RawInputModifiers.Control, PhysicalKey.Home, "");
             await HeadlessTests.WaitForAsync(() => Page(log)?.StartOffset == 0 && lineLabel.Text == "Строки 1–80");
-            await HeadlessTests.WaitForAsync(() => text.GetVisualDescendants().OfType<ScrollViewer>().Any());
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy")
+                && text.GetVisualDescendants().OfType<ScrollViewer>().Any(viewer => viewer.ScrollBarMaximum.Y > 0));
             var scroll = text.GetVisualDescendants().OfType<ScrollViewer>().First();
-            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
             window.UpdateLayout();
             var pointer = text.TranslatePoint(new Point(145, 60), window)!.Value;
+            window.MouseMove(pointer);
+            await HeadlessTests.WaitForAsync(() => scroll.ScrollBarMaximum.Y - scroll.Offset.Y < 1
+                && window.InputHitTest(pointer) is Visual hit && text.IsVisualAncestorOf(hit));
             window.MouseWheel(pointer, new Vector(0, -1));
             await HeadlessTests.WaitForAsync(() => Page(log)?.NextOffset == 160L * row.Length);
             Assert.InRange(Page(log)!.StartOffset, row.Length, 79L * row.Length);

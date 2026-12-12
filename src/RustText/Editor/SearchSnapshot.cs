@@ -17,14 +17,11 @@ internal sealed record SearchSnapshot(ITextSource Source)
     public SearchSnapshot WithNavigationIndex(SearchSummary result, List<int>? anchors)
     {
         if (result.TimedOut) return this;
-        // The minimap already owns every non-overlapping hit for small result sets.
-        // A sample (or a disabled minimap) cannot answer arbitrary navigation requests.
         return this with
         {
             Query = result.LiteralOptions,
             Anchors = anchors,
-            ExactOffsets = result.LiteralOptions is not null && result.MinimapOffsets.Count == result.Count
-                ? result.MinimapOffsets as List<int> : null
+            ExactOffsets = result.ExactLiteralOffsets as List<int>
         };
     }
 

@@ -6,9 +6,11 @@ using AvaloniaEdit.Utils;
 
 namespace RustText.Demo.Editor;
 
-internal readonly record struct EditorRefresh(FileStamp Stamp, TextDocument? Document, EditorFileFormat? Format);
+internal readonly record struct EditorRefresh(FileStamp Stamp, TextDocument? Document, EditorFileFormat? Format,
+    bool MatchesAutoDetection);
 
-internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, EditorFileFormat Format, FileStamp Stamp)
+internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, EditorFileFormat Format, FileStamp Stamp,
+    bool MatchesAutoDetection)
 {
     internal const int StreamingThresholdBytes = 4 * 1024 * 1024;
     internal const int MaxEditorLineLength = 64 * 1024;
@@ -54,7 +56,8 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         var (bytes, stamp) = (await DocumentFiles.ReadVerifiedBytesAsync(stream, length, token).ConfigureAwait(false))!.Value;
         var loaded = DocumentFiles.DecodeLoadedDocument(bytes, stamp, encoding, token);
         return new(loaded.Text, loaded.Text.Length,
-            EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), stamp);
+            EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), stamp,
+            loaded.Encoding == DocumentFiles.EncodingFromPreamble(bytes));
     }
 
     // A verified, previously decoded file needs no new text. A different file may
@@ -91,7 +94,7 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
             ? await buildDocument(file).ConfigureAwait(false) : null;
         if (!await MatchesFileAsync(path, stamp, token).ConfigureAwait(false))
             throw new IOException("Файл изменился во время чтения.");
-        return new EditorRefresh(stamp, document, document is null ? null : file!.Format);
+        return new EditorRefresh(stamp, document, document is null ? null : file!.Format, file?.MatchesAutoDetection == true);
     }, token);
 
     internal Task<bool> MatchesFileAsync(string path, CancellationToken token) => MatchesFileAsync(path, Stamp, token);
@@ -154,7 +157,8 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         var ending = LineEndingKind.Lf;
         var lines = 0;
         List<LineEndingKind>? mixed = null;
-        var encoding = requested ?? TextEncodingKind.Utf8;
+        var detected = TextEncodingKind.Utf8;
+        var encoding = requested ?? detected;
         Decoder? decoder = null;
         var trailingCr = false;
         char[]? buffer = null;
@@ -173,13 +177,15 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         token.ThrowIfCancellationRequested();
         var stamp = new FileStamp(length, modified, hash);
         if (paged) return (null, stamp);
-        return (new OpenedFileText(rope, rope.Length, EditorFileFormat.From(encoding, ending, mixed), stamp), stamp);
+        return (new OpenedFileText(rope, rope.Length, EditorFileFormat.From(encoding, ending, mixed), stamp,
+            encoding == detected), stamp);
 
         void Decode(ReadOnlySpan<byte> raw, bool last)
         {
             if (decoder is null)
             {
-                encoding = requested ?? DocumentFiles.EncodingFromPreamble(raw);
+                detected = DocumentFiles.EncodingFromPreamble(raw);
+                encoding = requested ?? detected;
                 raw = raw[DocumentFiles.PreambleLength(raw, encoding)..];
                 var selected = DocumentFiles.GetEncoding(encoding);
                 decoder = selected.GetDecoder();

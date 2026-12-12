@@ -55,7 +55,9 @@ internal sealed class EditorSelection : Control
         var selection = _area.Selection;
         var multipleCarets = MultiCaretEditing.Count(_area) > 1;
         var segments = MultiCaretEditing.VisibleSelectionSegments(selection, _view);
-        var path = BuildPath(segments, selection, multipleCarets, out var branched);
+        var firstRow = multipleCarets && _view.VisualLines.Count > 0
+            && _view.VisualLines[0].TextLines.Count > LongWrappedLineThreshold ? FirstWrappedRow(_view) : null;
+        var path = BuildPath(segments, selection, multipleCarets, firstRow, out var branched);
         if (!branched || path is null) return path;
         if (!multipleCarets) return UniteFigures(path);
 
@@ -63,7 +65,7 @@ internal sealed class EditorSelection : Control
         var group = new GeometryGroup();
         foreach (var segment in segments)
         {
-            var part = BuildPath([segment], selection, multipleCarets, out var join);
+            var part = BuildPath([segment], selection, multipleCarets, firstRow, out var join);
             if (part is not null) group.Children.Add(join ? UniteFigures(part) : part);
         }
         return group;
@@ -78,7 +80,8 @@ internal sealed class EditorSelection : Control
         return result;
     }
 
-    private PathGeometry? BuildPath(IEnumerable<SelectionSegment> segments, Selection selection, bool multipleCarets, out bool branched)
+    private PathGeometry? BuildPath(IEnumerable<SelectionSegment> segments, Selection selection, bool multipleCarets,
+        WrappedRow? firstRow, out bool branched)
     {
         var pixel = PixelSnapHelpers.GetPixelSize(_view).Height;
         var halfBorder = (_area.SelectionBorder?.Thickness ?? 0) / 2;
@@ -98,7 +101,7 @@ internal sealed class EditorSelection : Control
             if (multipleCarets && segment.Length == 0) continue;
             limitToViewport ??= _view.VisualLines.Any(line => line.TextLines.Count > LongWrappedLineThreshold);
             var rectangles = limitToViewport.Value
-                ? GetViewportSelectionRectangles(_view, segment, selection.EnableVirtualSpace)
+                ? GetViewportSelectionRectangles(_view, segment, selection.EnableVirtualSpace, firstRow)
                 : BackgroundGeometryBuilder.GetRectsForSegment(_view, segment, selection.EnableVirtualSpace);
             Rect pending = default;
             foreach (var rect in rectangles)

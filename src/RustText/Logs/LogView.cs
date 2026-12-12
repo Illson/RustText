@@ -182,6 +182,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private bool _indexPaused;
     private bool _indexOptIn;
     private bool _indexRestored;
+    private LogIndexCache? _indexVersion;
+    private bool _checkIndexOnResume;
     private bool _busy;
     private bool _closed;
     private bool _firstFrameReported;
@@ -2062,6 +2064,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         _totalLineCount = null;
         _indexRestored = false;
+        _indexVersion = null;
         if (keepPage) InvalidateFilteredLineNumbers();
         if (keepPage && _page is { Rows.Count: > 0 } page && page.Rows[0].StartOffset > _reader.PreambleLength)
             UpdatePageLineNumbers(page, null);
@@ -2112,14 +2115,16 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 _fileStamp = now;
                 UpdateMinimapViewport();
-                // The two bookmark samples cannot prove the whole cached prefix is unchanged.
-                if (_indexRestored)
+                // The two samples cannot validate a paused index, including a resume check still in flight.
+                if (_indexVersion is not null && (_indexPaused || _indexBuilding))
                 {
                     ResetLineIndex(keepPage: true);
                     RefreshButtons();
                 }
                 else
                 {
+                    // A live tail grows incrementally and no longer matches the original version.
+                    _indexVersion = null;
                     _totalLineCount = null;
                     RefreshLineCount();
                 }
@@ -2195,8 +2200,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         else
         {
             _indexOptIn = true;
-            // Re-enter the version-checked cache path even with file refresh paused.
-            if (_indexRestored) ResetLineIndex(keepPage: true);
+            _indexRestored = false;
+            // This request can outlive the cancellation of the previous worker.
+            _checkIndexOnResume = true;
             StartIndexIfNeeded();
         }
         RefreshButtons();
@@ -2212,15 +2218,19 @@ internal sealed partial class LogView : UserControl, IDisposable
         var points = new List<LogLineCheckpoint>();
         try
         {
-            var loaded = await Task.Run(() =>
-                LogIndexCache.Open(file, reader, length)?.TryLoad(file, reader, points, points, token) == true
-                    ? CountIndexedLines(reader, points[^1])
-                    : (long?)null, token);
-            if (loaded is null || _closed || reader != _reader || !_indexPaused
+            var (cache, total) = await Task.Run(() =>
+            {
+                var version = LogIndexCache.Open(file, reader, length);
+                var count = version?.TryLoad(file, reader, points, points, token) == true
+                    ? CountIndexedLines(reader, points[^1]) : (long?)null;
+                return (version, count);
+            }, token);
+            if (total is null || _closed || reader != _reader || !_indexPaused
                 || _indexBuilding || _indexedTo != 0 || file.Length != length) return;
             lock (_lineIndexGate) _lineIndex = points;
+            _indexVersion = cache;
             _indexRestored = true;
-            PublishIndexProgress(reader, points, loaded);
+            PublishIndexProgress(reader, points, total);
             RefreshButtons();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
@@ -2237,7 +2247,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             RefreshButtons();
             return;
         }
-        if (_indexedTo > length || (_indexedTo == length && _totalLineCount.HasValue)) return;
+        if (_indexedTo > length) ResetLineIndex(keepPage: true);
+        if (_indexedTo == length && _totalLineCount.HasValue && !_checkIndexOnResume) return;
         if (length == 0)
         {
             _totalLineCount = 0;
@@ -2278,8 +2289,38 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         timer.Start();
         var follow = false;
+        var version = _indexVersion;
         try
         {
+            if (_checkIndexOnResume)
+            {
+                _checkIndexOnResume = false;
+                // Keep verified checkpoints even after cache eviction. A rewrite while
+                // paused can also change the preamble on the same open file handle.
+                var fresh = await Task.Run(() => version?.IsCurrent(file, reader) == true
+                    ? null : new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride)), token);
+                if (_closed || reader != _reader) return;
+                token.ThrowIfCancellationRequested();
+                if (points != _lineIndex) { follow = true; return; }
+                if (fresh is not null)
+                {
+                    if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
+                    {
+                        _dataGeneration++;
+                        _searchCancellation?.Cancel();
+                        _reader = fresh;
+                        ResetLineIndex(keepPage: true);
+                        return;
+                    }
+                    if (start.Offset > 0 && (version is not null || !_autoRefresh))
+                    {
+                        ResetLineIndex(keepPage: true);
+                        follow = true;
+                        return;
+                    }
+                }
+                if (start.Offset == length && _totalLineCount.HasValue) return;
+            }
             var result = await Task.Run(async () =>
             {
                 if (start.Offset == 0)
@@ -2294,6 +2335,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
                 var cache = start.Offset == 0 && length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole
                     ? LogIndexCache.Open(file, reader, length) : null;
+                if (start.Offset == 0) version = cache;
                 var end = cache is null ? await Scan().ConfigureAwait(false)
                     : await cache.BuildAsync(file, reader, points, gate, Scan, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
@@ -2301,18 +2343,25 @@ internal sealed partial class LogView : UserControl, IDisposable
                 return (End: end, Total: total);
             }, token);
             if (_closed || reader != _reader) return;
+            if (points != _lineIndex) { follow = true; return; }
             // The scanner emits no data checkpoint for a file containing just a BOM.
             if (result.End.Offset == length && length == reader.PreambleLength)
             {
                 lock (gate) points.Add(result.End);
             }
-            PublishIndexProgress(reader, points, length == file.Length ? result.Total : null);
+            var publishedTotal = length == file.Length ? result.Total : null;
+            _indexVersion = publishedTotal.HasValue ? version : null;
+            PublishIndexProgress(reader, points, publishedTotal);
             follow = result.End.Offset > start.Offset && result.End.Offset == length && file.Length > length;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (!_closed && reader == _reader)
+            if (!_closed && reader == _reader && points == _lineIndex)
+            {
+                // A partially scanned prefix must pass the same check as a complete index.
+                _indexVersion = version;
                 PublishIndexProgress(reader, points, null);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
@@ -2341,7 +2390,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         lock (_lineIndexGate)
         {
-            if (points.Count == 0 || (points[^1].Offset == _indexedTo && total is null)) return;
+            if (points != _lineIndex || points.Count == 0 || (points[^1].Offset == _indexedTo && total is null)) return;
             _indexedTo = points[^1].Offset;
             _indexedLineCount = points[^1].Lines;
         }

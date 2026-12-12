@@ -159,6 +159,43 @@ public sealed class EditorRefreshTests
         });
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ChangedBytesRespectExplicitAndDetectedEncodingsInEitherRefreshOrder(bool automaticFirst) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
+            var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!;
+            refresh.Invoke(first, [one, false]);
+            await File.WriteAllTextAsync(path, "original", Encoding.Unicode);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+            var two = AddDeferredEditor(second, path, forced);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+            Assert.Same(Editor(one).Document, Editor(two).Document);
+            Assert.Null(Property(one, "ReadEncoding"));
+            Assert.Equal(forced, Property(two, "ReadEncoding"));
+
+            await File.WriteAllBytesAsync(path, "ABCD"u8.ToArray());
+            var stamp = await DocumentFiles.GetStampAsync(path);
+            await RefreshAsync(automaticFirst);
+            await RefreshAsync(!automaticFirst);
+
+            Assert.Equal("ABCD", Editor(one).Text);
+            Assert.Equal(TextEncodingKind.Utf8, Property(one, "Encoding"));
+            Assert.Equal(Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+            Assert.Equal(forced, Property(two, "Encoding"));
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+
+            async Task RefreshAsync(bool automatic)
+            {
+                var (window, tab) = automatic ? (first, one) : (second, two);
+                TextEncodingKind? mode = automatic ? null : forced;
+                refresh.Invoke(window, [tab, true]);
+                await HeadlessTests.WaitForAsync(() => Equals((stamp, mode), Property(tab, "DecodedSnapshot")));
+            }
+        });
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -311,11 +348,14 @@ public sealed class EditorRefreshTests
             Assert.Equal("original", Editor(one).Text);
         });
 
-    private static object AddDeferredEditor(MainWindow window, string path, bool forceUtf8)
+    private static object AddDeferredEditor(MainWindow window, string path, bool forceUtf8) =>
+        AddDeferredEditor(window, path, forceUtf8 ? TextEncodingKind.Utf8 : null);
+
+    private static object AddDeferredEditor(MainWindow window, string path, TextEncodingKind? forced)
     {
         var tab = typeof(MainWindow).GetMethod("AddTab", Hidden)!.Invoke(window, [null, null, true])!;
-        var saved = new SessionTab((long)Property(tab, "Id"), path, TextEncodingKind.Utf8)
-            { AutoDetectEncoding = !forceUtf8, AutoRefresh = false };
+        var saved = new SessionTab((long)Property(tab, "Id"), path, forced ?? TextEncodingKind.Utf8)
+            { AutoDetectEncoding = forced is null, AutoRefresh = false };
         typeof(MainWindow).GetMethod("SetDeferred", Hidden)!.Invoke(window, [tab, saved]);
         return tab;
     }
@@ -351,12 +391,15 @@ public sealed class EditorRefreshTests
             var document = Editor(two).Document;
             document.Insert(0, "!");
             var stamp = Property(two, "Stamp");
+            Editor(one).Select(2, 2);
 
             await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
 
             Assert.Same(document, Editor(one).Document);
             Assert.Same(document, Editor(two).Document);
             Assert.Equal("!older", document.Text);
+            Assert.Equal(2, Editor(one).SelectionStart);
+            Assert.Equal(2, Editor(one).SelectionLength);
             Assert.True((bool)Property(one, "Dirty"));
             Assert.True((bool)Property(two, "Dirty"));
             Assert.Equal(stamp, Property(one, "Stamp"));

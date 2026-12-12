@@ -10,6 +10,31 @@ public sealed class SnapshotReplacementTests
 {
     private const int Block = SearchSnapshot.BlockSize;
 
+    [Theory]
+    [InlineData(@"aa(?#\G)")]
+    [InlineData(@"(?x)aa # \G")]
+    [InlineData("(?x:aa # \\G\n)")]
+    public void CommentedAnchorDoesNotChangeTheSearchStart(string pattern)
+    {
+        var snapshot = new SearchSnapshot(new StringTextSource("aaa"));
+        var options = new SearchOptions(pattern, true, true, false);
+        var regex = TextOperations.BuildRegex(options);
+        Assert.Equal(new TextMatch(1, 2), snapshot.FindNext(options, regex, 1, false, default));
+        var (inserted, _) = SnapshotReplacement.ReplaceSelection(snapshot, options, regex, "ok", 1, 2, null, default);
+        Assert.Equal("ok", inserted);
+    }
+
+    [Theory]
+    [InlineData(@"(?#\G)\Gaa")]
+    [InlineData("(?x)# comment\n(?-x:\\Gaa)")]
+    [InlineData(@"[#]|\Gaa")]
+    public void RealAnchorStillReplaysTheChainWhenThePatternContainsHash(string pattern)
+    {
+        var options = new SearchOptions(pattern, true, true, false);
+        var snapshot = new SearchSnapshot(new StringTextSource("aaa"));
+        Assert.Equal(new TextMatch(0, 2), snapshot.FindNext(options, TextOperations.BuildRegex(options), 1, false, default));
+    }
+
     [Fact]
     public void SingleLiteralReplacementKeepsTheSameOrdinalEndingsAsReplaceAll()
     {

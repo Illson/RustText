@@ -154,6 +154,10 @@ public sealed class WrappedSelectionTests
                     .ToArray();
                 var actual = EditorSelection.GetViewportSelectionRectangles(view, segment, virtualSpace)
                     .Where(rect => rect.Height > 0).ToArray();
+                var firstRow = EditorSelection.FirstWrappedRow(view);
+                var reused = EditorSelection.GetViewportSelectionRectangles(view, segment, virtualSpace, firstRow)
+                    .Where(rect => rect.Height > 0).ToArray();
+                Assert.Equal(actual, reused);
 
                 Assert.NotEmpty(expected);
                 Assert.Equal(expected.Length, actual.Length);

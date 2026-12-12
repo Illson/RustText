@@ -311,6 +311,16 @@ public partial class MainWindow
             _searchDebounce.Start();
     }
 
+    private void RefreshSearchAfterAttach(WorkTab tab, bool replacedEditor)
+    {
+        if (_closing || tab.Closing || !PanelHost.IsVisible) return;
+        // A search may itself load a deferred tab. Only a replacement invalidates its scan.
+        if (!replacedEditor && _searchCancellation is not null) return;
+        if (ReferenceEquals(tab, ActiveTab) || replacedEditor && _allTabs.IsChecked == true
+            && _tabs.TryGetValue(tab.Id, out var current) && ReferenceEquals(tab, current))
+            ScheduleSearch();
+    }
+
     private void RefreshSearchForLevelFilter(WorkTab tab)
     {
         if (_closing || tab.Closing) return;
@@ -571,6 +581,7 @@ public partial class MainWindow
         }
         var query = _highlightPattern ?? TextOperations.BuildRegex(options);
         _highlightPattern = query;
+        var initialSelection = editor.TextArea.Selection;
         var selection = MultiCaretEditing.Primary(editor.TextArea);
         var same = _searchFocus is { } focused && ReferenceEquals(focused.Tab, tab)
             && focused.Hit.Offset == selection.Start && focused.Hit.Length == selection.Length;
@@ -584,17 +595,25 @@ public partial class MainWindow
         _editorNavigation?.Cancel();
         using var navigation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _editorNavigation = navigation;
+        var initialFocus = FocusManager?.GetFocusedElement() as InputElement;
+        void OnLostFocus(object? sender, RoutedEventArgs args) => navigation.Cancel();
+        if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
         TextMatch? result;
         try
         {
             result = await Task.Run(() => snapshot.FindNext(options, query, offset, backward, navigation.Token), navigation.Token);
         }
         catch (OperationCanceledException) when (navigation.IsCancellationRequested) { return; }
-        catch (RegexMatchTimeoutException) when (navigation.IsCancellationRequested) { return; }
-        finally { if (ReferenceEquals(_editorNavigation, navigation)) _editorNavigation = null; }
+        catch (TimeoutException) when (navigation.IsCancellationRequested) { return; }
+        finally
+        {
+            if (initialFocus is not null) initialFocus.LostFocus -= OnLostFocus;
+            if (ReferenceEquals(_editorNavigation, navigation)) _editorNavigation = null;
+        }
         if (navigation.IsCancellationRequested || tab.Revision != revision
             || !ReferenceEquals(tab.SearchEditor?.Document.Version, snapshot.Version) || !ReferenceEquals(ActiveTab, tab)
-            || CurrentQuery() != options || selection != MultiCaretEditing.Primary(editor.TextArea))
+            || CurrentQuery() != options || !Equals(initialSelection, editor.TextArea.Selection)
+            || selection != MultiCaretEditing.Primary(editor.TextArea))
         {
             return;
         }
