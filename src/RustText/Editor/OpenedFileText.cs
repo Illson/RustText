@@ -193,6 +193,25 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
                 if (block.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
                 return;
             }
+            if (!trailingCr && ending == LineEndingKind.Lf && count <= MaxEditorLineLength
+                && !block.ContainsAny('\r', '\0'))
+            {
+                // Only the first line can extend past the limit across two blocks.
+                if (forRefresh)
+                {
+                    var first = block.IndexOf('\n');
+                    if (lineLength + (first < 0 ? count : first) > MaxEditorLineLength
+                        || rope.Length + count > TextOperations.MaximumEditorCharacters)
+                    {
+                        paged = true;
+                        return;
+                    }
+                    lineLength = first < 0 ? lineLength + count : count - block.LastIndexOf('\n') - 1;
+                }
+                lines += block.Count('\n');
+                rope.AddRange(buffer!, 0, count);
+                return;
+            }
             var input = block;
             if (trailingCr)
             {

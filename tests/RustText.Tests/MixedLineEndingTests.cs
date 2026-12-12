@@ -12,6 +12,22 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class MixedLineEndingTests
 {
+    [Theory]
+    [InlineData(126)]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(129)]
+    public void ReorderedCapturesPreserveBreaksAtBlockEdges(int padding)
+    {
+        var source = "p\n" + new string('.', padding) + "a\nb\n" + new string('\n', 250 - padding);
+        var map = Enumerable.Range(0, source.Count(c => c == '\n')).Select(i => (LineEndingKind)(i % 3)).ToArray();
+        var matcher = new TextMatcher(new(@"(a\n)(b\n)", true, true, false));
+        var result = TextOperations.ReplaceAll(source, matcher, "$2$1", true, default, new MixedLineEndings(map));
+        Assert.Equal(1, result.Count);
+        (map[1], map[2]) = (map[2], map[1]);
+        Assert.Equal(map, result.MixedEndings);
+    }
+
     [Fact]
     public void LargeMapIsCompactAndReusesCapturedBytes()
     {

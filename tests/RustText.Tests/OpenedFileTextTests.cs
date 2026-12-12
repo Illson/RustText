@@ -9,6 +9,18 @@ namespace RustText.Tests;
 
 public sealed class OpenedFileTextTests
 {
+    [Fact]
+    public async Task UniformLfBlocksKeepTheirMapWhenALaterBlockContainsCr()
+    {
+        var prefix = string.Concat(Enumerable.Repeat("x\n", OpenedFileText.ByteBlockSize));
+        var bytes = Encoding.UTF8.GetBytes(prefix + "last\r\nend\r");
+        using var stream = new ShortReads(bytes);
+        var file = await OpenedFileText.DecodeInBlocksAsync(stream, bytes.Length, default, null, default);
+        Assert.Equal(LineEndingKind.Mixed, file.Format.Ending);
+        Assert.Equal(bytes, DocumentFiles.Encode(new string(file.Text.ToArray()), file.Format.Encoding,
+            file.Format.Ending, file.Format.MixedEndings!.ToImmutableArray()));
+    }
+
     [Theory]
     [InlineData(TextEncodingKind.Utf8, true)]
     [InlineData(TextEncodingKind.Utf8Bom, true)]

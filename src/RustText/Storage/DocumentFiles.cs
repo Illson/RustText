@@ -188,6 +188,11 @@ public static class DocumentFiles
                 var read = reader.Read(input, 0, input.Length);
                 var span = input.AsSpan(0, read);
                 if (span.Contains('\0')) validUtf8 = false;
+                if (read > 0 && map is null && ending == LineEndingKind.Lf && !afterCr && !span.Contains('\r'))
+                {
+                    Write(bytes.AsSpan(0, encoder.GetBytes(span, bytes, flush: false)));
+                    continue;
+                }
                 var count = 0;
                 while (!span.IsEmpty)
                 {

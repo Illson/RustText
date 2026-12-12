@@ -15,7 +15,19 @@ internal sealed class RegexHighlightReplay(Regex regex, List<int> checkpoints)
 
     private readonly List<Checkpoint> _starts = checkpoints.ConvertAll(offset => new Checkpoint(offset));
     private readonly bool _hasStartAnchor = regex.ToString().Contains(@"\G", StringComparison.Ordinal);
+    private readonly int _literalWidth = NonOverlappingWidth(regex);
     private Regex? _resumeEmpty;
+
+    private static int NonOverlappingWidth(Regex expression)
+    {
+        // A plain literal with a unique leading character cannot overlap an earlier match.
+        // With case folding only a single code unit is unconditionally safe.
+        var pattern = expression.ToString();
+        if (pattern.Length is 0 or > 256 || Regex.Escape(pattern) != pattern) return 0;
+        if (pattern.Length == 1) return 1;
+        return (expression.Options & RegexOptions.IgnoreCase) == 0 && !pattern.AsSpan(1).Contains(pattern[0])
+            ? pattern.Length : 0;
+    }
 
     internal Checkpoint StartAt(int offset)
     {
@@ -26,6 +38,25 @@ internal sealed class RegexHighlightReplay(Regex regex, List<int> checkpoints)
     public async Task CollectAsync(string text, (int Offset, int Length)[] spans, List<TextMatch> matches,
         CancellationToken token)
     {
+        if (_literalWidth > 0)
+        {
+            var next = 0;
+            foreach (var (offset, length) in spans)
+            {
+                token.ThrowIfCancellationRequested();
+                var from = Math.Max(next, offset - _literalWidth + 1);
+                var to = Math.Min(text.Length, offset + length + _literalWidth);
+                if (from >= to) continue;
+                foreach (var match in regex.EnumerateMatches(text.AsSpan(from, to - from)))
+                {
+                    token.ThrowIfCancellationRequested();
+                    matches.Add(new(from + match.Index, match.Length));
+                    if (matches.Count == TextOperations.MaximumHighlights) return;
+                    next = from + match.Index + match.Length;
+                }
+            }
+            return;
+        }
         var start = StartAt(spans[0].Offset);
         var line = 0;
         while (!CollectSlice(text, spans, matches, ref start, ref line, token))

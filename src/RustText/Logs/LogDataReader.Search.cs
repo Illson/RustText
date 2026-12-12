@@ -229,10 +229,15 @@ internal sealed partial class LogDataReader
             var first = Bytes[probe];
             var other = first is >= (byte)'a' and <= (byte)'z' ? (byte)(first - 32)
                 : first is >= (byte)'A' and <= (byte)'Z' ? (byte)(first + 32) : first;
+            // A repetitive line can defeat the sample. Bound the total candidate bytes
+            // compared before deferring to the normal decoder and matcher.
+            var remaining = input.Length * 2;
             while (input.Length >= Bytes.Length)
             {
                 var index = input.Slice(probe, input.Length - Bytes.Length + 1).IndexOfAny(first, other);
                 if (index < 0) break;
+                remaining -= Bytes.Length;
+                if (remaining < 0) return true;
                 if (Ascii.EqualsIgnoreCase(input.Slice(index, Bytes.Length), Bytes)) return true;
                 input = input[(index + 1)..];
             }
@@ -246,8 +251,8 @@ internal sealed partial class LogDataReader
             Span<int> counts = stackalloc int[128];
             counts.Clear();
             foreach (var b in input[..Math.Min(input.Length, 4096)]) counts[b | 32]++;
-            var best = 0;
-            for (var i = 1; i < Math.Min(pattern.Length, 64); i++)
+            var best = pattern.Length - 1;
+            for (var i = 0; i < Math.Min(pattern.Length - 1, 64); i++)
                 if (counts[pattern[i] | 32] < counts[pattern[best] | 32]) best = i;
             return best;
         }

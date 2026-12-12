@@ -30,6 +30,8 @@ internal sealed partial class ReplacementLineEndings
     private readonly string _template;
     private readonly IReadOnlyList<LineEndingKind> _original;
     private readonly Action _checkOperation;
+    private const int BlockSize = 128;
+    private readonly int[]? _breaksBeforeBlock;
     private readonly List<int> _breakEnds = [];
     private readonly IReadOnlyList<Reference> _references;
     private bool _previousWasCr;
@@ -43,6 +45,20 @@ internal sealed partial class ReplacementLineEndings
         _template = template;
         _references = references;
         _checkOperation = checkOperation;
+
+        // The editor normally stores only LF. Index fixed-size blocks, so a file
+        // with millions of short lines doesn't need one int per line or a binary search per capture.
+        if (!source.AsSpan().Contains('\r'))
+        {
+            _breaksBeforeBlock = new int[source.Length / BlockSize + 1];
+            for (var i = 1; i < _breaksBeforeBlock.Length; i++)
+            {
+                if ((i & 511) == 0) checkOperation();
+                _breaksBeforeBlock[i] = _breaksBeforeBlock[i - 1]
+                    + source.AsSpan((i - 1) * BlockSize, BlockSize).Count('\n');
+            }
+            return;
+        }
 
         for (var offset = 0; offset < source.Length;)
         {
@@ -143,6 +159,11 @@ internal sealed partial class ReplacementLineEndings
 
     private int FirstBreakAt(int offset)
     {
+        if (_breaksBeforeBlock is { } counts)
+        {
+            var block = offset / BlockSize;
+            return counts[block] + _source.AsSpan(block * BlockSize, offset % BlockSize).Count('\n');
+        }
         var index = _breakEnds.BinarySearch(offset);
         return index >= 0 ? index : ~index;
     }

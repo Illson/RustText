@@ -9,6 +9,25 @@ namespace RustText.Tests;
 public sealed class LogTests
 {
     [Theory]
+    [InlineData(8191)]
+    [InlineData(4000)]
+    public void RepetitiveLogStillFindsTheLateCaseInsensitiveMatch(int marker)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "long-probe.log");
+        var query = new string('a', 8192).Remove(marker, 1).Insert(marker, "z");
+        var prefix = string.Concat(Enumerable.Repeat(new string('a', 16383) + "\n", 8));
+        File.WriteAllText(path, prefix + query.ToUpperInvariant() + "\n");
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+        var page = reader.Search(new(query, false, false, false), new(0, 0), file.Length, 1, 32, long.MaxValue, default);
+        var hit = Assert.Single(page.Hits);
+        Assert.Equal(prefix.Length, hit.Offset);
+        Assert.Equal(9, hit.LineNumber);
+        Assert.Equal(query.Length, hit.MatchLength);
+    }
+
+    [Theory]
     [InlineData(TextEncodingKind.Utf16LittleEndian)]
     [InlineData(TextEncodingKind.Utf16BigEndian)]
     public void ReadPageAlignsPastACompleteSurrogatePairButKeepsAnOrphan(TextEncodingKind encoding)

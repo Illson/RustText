@@ -8,6 +8,22 @@ namespace RustText.Tests;
 
 public sealed class ConcurrentSaveTests
 {
+    [Fact]
+    public async Task LfSnapshotKeepsEncoderStateAcrossCrAndSurrogateBoundaries()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "lf.txt");
+        const int block = 32 * 1024;
+        var text = new string('\n', block - 1) + "😀" + new string('x', block - 2)
+            + "\r\n" + new string('\n', block * 2) + "end";
+        using var reader = new StringReader(text);
+        var result = await DocumentFiles.SaveSnapshotAsync(path, reader, TextEncodingKind.Utf8, LineEndingKind.Lf,
+            null, null, default);
+        Assert.Equal(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")), await File.ReadAllBytesAsync(path));
+        Assert.Equal(await DocumentFiles.GetStampAsync(path), result.Stamp);
+        Assert.True(result.ValidUtf8);
+    }
+
     [Theory]
     [InlineData(TextEncodingKind.Utf8)]
     [InlineData(TextEncodingKind.Utf8Bom)]
