@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -9,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
@@ -53,6 +55,51 @@ public sealed class ThemeMenuTests
         // A missed flight must not be replayed after a long gap between frames.
         Assert.Null(sky.AdvanceMeteor(seconds + 3600));
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ActiveSkyTracksAnimationSettingsWithoutLosingFocus() => HeadlessTests.RunAsync(async _ =>
+    {
+        var previousTheme = FocusTheme.Current;
+        var enabled = true;
+        var sky = new TitleSky(() => enabled);
+        var window = new Window { Content = sky, Width = 400, Height = 60 };
+        var timer = (DispatcherTimer)typeof(TitleSky).GetField("_timer", Private)!.GetValue(sky)!;
+        var clock = (Stopwatch)typeof(TitleSky).GetField("_clock", Private)!.GetValue(sky)!;
+        var notify = typeof(TitleSky).GetMethod("WindowMessage", Private)!
+            .CreateDelegate<Win32Properties.CustomWndProcHookCallback>(sky);
+        try
+        {
+            FocusTheme.Apply(AppTheme.Astra);
+            window.Show();
+            window.UpdateLayout();
+            await HeadlessTests.WaitForAsync(() => window.IsActive && timer.IsEnabled);
+            Assert.True(clock.IsRunning);
+
+            var handled = false;
+            enabled = false;
+            notify(0, 0x001A, 0x1043, 0, ref handled); // WM_SETTINGCHANGE, SPI_SETCLIENTAREAANIMATION
+            Assert.False(handled);
+            Assert.True(window.IsActive);
+            Assert.False(timer.IsEnabled);
+            Assert.False(clock.IsRunning);
+
+            enabled = true;
+            notify(0, 0x001A, 0, 0, ref handled); // Generic settings broadcast
+            Assert.True(window.IsActive);
+            Assert.True(timer.IsEnabled);
+            Assert.True(clock.IsRunning);
+
+            window.Content = null;
+            window.UpdateLayout();
+            Assert.False(timer.IsEnabled);
+            Assert.False(clock.IsRunning);
+        }
+        finally
+        {
+            window.Close();
+            FocusTheme.Apply(previousTheme);
+        }
     });
 
     [Fact]

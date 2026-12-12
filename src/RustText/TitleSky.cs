@@ -13,6 +13,8 @@ internal sealed class TitleSky : Control
     private const double StarSpacing = 40;
     private const double MinimumSkyWidth = 36;
     private const int TwinkleIntervalMs = 200;
+    private const uint WmSettingChange = 0x001A;
+    private readonly Func<bool> _animationsEnabled;
     private readonly Stopwatch _clock = new();
     private (double Start, double Position) _meteor = NextMeteor(0);
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
@@ -26,8 +28,11 @@ internal sealed class TitleSky : Control
     };
     private Window? _window;
 
-    public TitleSky()
+    public TitleSky() : this(static () => WindowsMotionSettings.AnimationsEnabled) { }
+
+    internal TitleSky(Func<bool> animationsEnabled)
     {
+        _animationsEnabled = animationsEnabled;
         var trail = new LinearGradientBrush
         {
             StartPoint = RelativePoint.TopLeft,
@@ -48,7 +53,11 @@ internal sealed class TitleSky : Control
     {
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this) as Window;
-        if (_window is not null) _window.PropertyChanged += WindowChanged;
+        if (_window is not null)
+        {
+            _window.PropertyChanged += WindowChanged;
+            Win32Properties.AddWndProcHookCallback(_window, WindowMessage);
+        }
         FocusTheme.ThemeChanged += ApplyTheme;
         ApplyTheme();
     }
@@ -56,7 +65,11 @@ internal sealed class TitleSky : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         FocusTheme.ThemeChanged -= ApplyTheme;
-        if (_window is not null) _window.PropertyChanged -= WindowChanged;
+        if (_window is not null)
+        {
+            Win32Properties.RemoveWndProcHookCallback(_window, WindowMessage);
+            _window.PropertyChanged -= WindowChanged;
+        }
         _window = null;
         UpdateMotion();
         base.OnDetachedFromVisualTree(e);
@@ -78,11 +91,18 @@ internal sealed class TitleSky : Control
             UpdateMotion();
     }
 
+    private nint WindowMessage(nint hwnd, uint message, nint wParam, nint lParam, ref bool handled)
+    {
+        // A settings broadcast can omit the SPI action and arrive while this window stays active.
+        if (message == WmSettingChange) UpdateMotion();
+        return 0;
+    }
+
     private void UpdateMotion()
     {
         _timer.IsEnabled = IsVisible && Bounds.Width >= MinimumSkyWidth
             && _window is { IsActive: true, IsVisible: true, WindowState: not WindowState.Minimized }
-            && WindowsMotionSettings.AnimationsEnabled;
+            && _animationsEnabled();
         if (_timer.IsEnabled) _clock.Start();
         else _clock.Stop();
         InvalidateVisual();
