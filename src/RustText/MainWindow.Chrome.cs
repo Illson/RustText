@@ -38,7 +38,7 @@ public partial class MainWindow
         var maximized = WindowState == WindowState.Maximized;
         MaximizeGlyph.IsVisible = !maximized;
         RestoreGlyph.IsVisible = maximized;
-        var label = maximized ? "Восстановить размер окна" : "Развернуть";
+        var label = maximized ? Ui.Text("Восстановить размер окна") : Ui.Text("Развернуть");
         AutomationProperties.SetName(CaptionMaximize, label);
         ToolTip.SetTip(CaptionMaximize, label);
     }

@@ -23,15 +23,15 @@ public partial class MainWindow
         try { _recent = await _storage.GetRecentFilesAsync(_lifetime.Token); }
         catch (Exception error) when (IsUserError(error))
         {
-            recentWarning = $"Не удалось прочитать список недавних файлов. {error.Message}";
+            recentWarning = Ui.Format($"Не удалось прочитать список недавних файлов. {error.Message}");
         }
         if (!_home || _closed) return;
 
-        var search = new TextBox { PlaceholderText = "Поиск по имени или пути" };
+        var search = new TextBox { PlaceholderText = Ui.Text("Поиск по имени или пути") };
         var sections = new StackPanel { Spacing = 10 };
-        var recent = HistorySection(HistoryKind.Recent, "Недавние файлы");
-        var closed = HistorySection(HistoryKind.Closed, "Закрытые файлы");
-        var ghosts = HistorySection(HistoryKind.Drafts, "Призрачные вкладки");
+        var recent = HistorySection(HistoryKind.Recent, Ui.Text("Недавние файлы"));
+        var closed = HistorySection(HistoryKind.Closed, Ui.Text("Закрытые файлы"));
+        var ghosts = HistorySection(HistoryKind.Drafts, Ui.Text("Призрачные вкладки"));
         var fileSizes = new Dictionary<string, Task<long?>>(StringComparer.OrdinalIgnoreCase);
         var draftSizes = new Dictionary<string, Task<long?>>(StringComparer.OrdinalIgnoreCase);
         var revision = 0;
@@ -48,10 +48,10 @@ public partial class MainWindow
         };
 
         var head = new WrapPanel { ItemSpacing = 10, LineSpacing = 6 };
-        head.Children.Add(new TextBlock { Text = "История файлов", FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
-        head.Children.Add(FocusButton(Button("Открыть…", () => Run(() => OpenDialogAsync())), primary: true));
-        head.Children.Add(FocusButton(Button("Новый документ", () => { ShowGroups(); NewTab(); })));
-        if (_tabs.Count > 0) head.Children.Add(FocusButton(Button("К вкладкам", ShowGroups)));
+        head.Children.Add(new TextBlock { Text = Ui.Text("История файлов"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(FocusButton(Button(Ui.Text("Открыть…"), () => Run(() => OpenDialogAsync())), primary: true));
+        head.Children.Add(FocusButton(Button(Ui.Text("Новый документ"), () => { ShowGroups(); NewTab(); })));
+        if (_tabs.Count > 0) head.Children.Add(FocusButton(Button(Ui.Text("К вкладкам"), ShowGroups)));
 
         var surface = new Grid
         {
@@ -72,7 +72,7 @@ public partial class MainWindow
                 label.Text = DescribeWork(lines, worked).TrimStart(' ', '·');
         };
         Rebuild();
-        SetStatus(_workspaceLoadWarning ?? recentWarning ?? "История файлов");
+        SetStatus(_workspaceLoadWarning ?? recentWarning ?? Ui.Text("История файлов"));
         FormatText.Text = "";
 
         void Rebuild()
@@ -88,14 +88,14 @@ public partial class MainWindow
             {
                 var name = Path.GetFileName(item.Path);
                 return HistoryRow(name, item.Path, WorkDetails(item.LineCount, item.LastWorkedMs), FileSize(item.Path),
-                    () => Run(() => OpenRecentAsync(item)), "Удалить из недавних", () => Run(() => ForgetRecentFileAsync(item.Path)),
+                    () => Run(() => OpenRecentAsync(item)), Ui.Text("Удалить из недавних"), () => Run(() => ForgetRecentFileAsync(item.Path)),
                     token => ReadRecentPreviewAsync(item, token));
             });
             FillHistory(closed, closedFiles, item => ClosedRow(storage, item, ClosedTabDisplayName(item), FileSize(item.Path!)));
             FillHistory(ghosts, closedDrafts, item => item.Archive is { } entry
                 ? HistoryRow(item.Label, null, WorkDetails(Settings.ShowDraftLineCount ? item.Tab.LineCount : null, item.Tab.LastWorkedMs),
                     Task.FromResult<long?>(entry.Bytes), () => Run(() => RestoreArchivedDraftAsync(storage, entry)),
-                    "Удалить из архива", () => Run(async () =>
+                    Ui.Text("Удалить из архива"), () => Run(async () =>
                     {
                         if (await ConfirmForgetDraftAsync(item.Name)) await RemoveArchivedDraftAsync(storage, entry);
                     }), token => ReadArchivedPreviewAsync(storage, entry, token))
@@ -109,7 +109,7 @@ public partial class MainWindow
 
         Control ClosedRow(StorageService storage, SessionTab item, string name, Task<long?> size) => HistoryRow(name, item.Path,
             WorkDetails(item.Path is not null || Settings.ShowDraftLineCount ? item.LineCount : null, item.LastWorkedMs), size, () => Run(() => RestoreClosedAsync(item)),
-            item.DraftRef is null ? "Удалить из истории" : "Удалить сохранённый черновик",
+            item.DraftRef is null ? Ui.Text("Удалить из истории") : Ui.Text("Удалить сохранённый черновик"),
             () => Run(() => ForgetClosedTabAsync(item)), token => ReadClosedPreviewAsync(storage, item.Id, token));
 
         TextBlock WorkDetails(long? lines, long? worked)
@@ -135,8 +135,8 @@ public partial class MainWindow
             {
                 var amount = values.Sum(value => value ?? 0);
                 if (values.All(value => value is not null) || amount > 0)
-                    ghosts.Summary.Text = archived == 0 ? $"{LineNumbers.Format(count)}  ·  Всего {FormatHistorySize(amount)} на диске"
-                        : $"{LineNumbers.Format(count)}  ·  В архиве: {LineNumbers.Format(archived)}  ·  Вне архива: {FormatHistorySize(amount)}";
+                    ghosts.Summary.Text = archived == 0 ? Ui.Format($"{LineNumbers.Format(count)}  ·  Всего {FormatHistorySize(amount)} на диске")
+                        : Ui.Format($"{LineNumbers.Format(count)}  ·  В архиве: {LineNumbers.Format(archived)}  ·  Вне архива: {FormatHistorySize(amount)}");
             }
         }
 
@@ -150,8 +150,8 @@ public partial class MainWindow
             header.Children.Add(summary);
 
             var page = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Foreground = FocusTheme.Muted };
-            var back = FocusButton(new Button { Content = "Назад" });
-            var next = FocusButton(new Button { Content = "Дальше" });
+            var back = FocusButton(new Button { Content = Ui.Text("Назад") });
+            var next = FocusButton(new Button { Content = Ui.Text("Дальше") });
             var navigation = new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
@@ -185,10 +185,10 @@ public partial class MainWindow
         panel.Rows.Children.Clear();
         panel.Summary.Text = LineNumbers.Format(items.Count);
         if (items.Count == 0)
-            panel.Rows.Children.Add(new TextBlock { Text = "Список пуст", Foreground = FocusTheme.Muted, Margin = new Thickness(8, 4) });
+            panel.Rows.Children.Add(new TextBlock { Text = Ui.Text("Список пуст"), Foreground = FocusTheme.Muted, Margin = new Thickness(8, 4) });
         foreach (var item in items.Skip(panel.Page * HistoryPageSize).Take(HistoryPageSize)) panel.Rows.Children.Add(row(item));
         panel.Navigation.IsVisible = pages > 1;
-        panel.PageLabel.Text = $"{panel.Page + 1} из {pages}";
+        panel.PageLabel.Text = Ui.Format($"{panel.Page + 1} из {pages}");
         panel.Back.IsEnabled = panel.Page > 0;
         panel.Next.IsEnabled = panel.Page + 1 < pages;
     }
@@ -247,7 +247,7 @@ public partial class MainWindow
 
     private static string FormatHistorySize(long bytes)
     {
-        string[] units = ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ", "ПиБ"];
+        string[] units = [Ui.Text("Б"), Ui.Text("КиБ"), Ui.Text("МиБ"), Ui.Text("ГиБ"), Ui.Text("ТиБ"), Ui.Text("ПиБ")];
         var value = (double)bytes;
         var unit = 0;
         while (value >= 1024 && unit + 1 < units.Length)
@@ -278,7 +278,7 @@ public partial class MainWindow
                 var stillPresent = saved.DraftRef is { } reference && !reference.StartsWith("legacy/", StringComparison.Ordinal)
                     && File.Exists(SessionStorage.GetDraftPath(saved));
                 if (stillPresent) _workspace.SetLastCheckpoint(WorkspaceCacheKey, null);
-                SetStatus(stillPresent ? "Запись удалена. Файл черновика пока остаётся в профиле." : "Запись удалена.");
+                SetStatus(stillPresent ? Ui.Text("Запись удалена. Файл черновика пока остаётся в профиле.") : Ui.Text("Запись удалена."));
             }
             finally { RefreshHistoryMenus(); }
         }
@@ -287,11 +287,11 @@ public partial class MainWindow
 
     private Task<bool> ConfirmForgetDraftAsync(string name, Window? owner = null)
     {
-        var body = DialogPanel(new TextBlock { Text = $"Сохранённый текст «{name}» будет удалён.", TextWrapping = TextWrapping.Wrap });
-        var dialog = Dialog("Удалить черновик?", body);
-        var cancel = FocusButton(Button("Отмена", () => dialog.Close(false)));
+        var body = DialogPanel(new TextBlock { Text = Ui.Format($"Сохранённый текст «{name}» будет удалён."), TextWrapping = TextWrapping.Wrap });
+        var dialog = Dialog(Ui.Text("Удалить черновик?"), body);
+        var cancel = FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close(false)));
         cancel.IsCancel = true;
-        var delete = Button("Удалить", () => dialog.Close(true));
+        var delete = Button(Ui.Text("Удалить"), () => dialog.Close(true));
         delete.Classes.Add("focus-danger");
         body.Children.Add(Row(cancel, delete));
         return dialog.ShowDialog<bool>(owner ?? this);

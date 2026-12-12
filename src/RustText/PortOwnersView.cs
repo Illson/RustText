@@ -14,10 +14,10 @@ namespace RustText.Demo;
 
 internal sealed class PortOwnersView : UserControl, IDisposable
 {
-    private const string PortHint = "Укажите локальный порт от 1 до 65535.";
-    private readonly TextBox _port = new() { PlaceholderText = "Например, 8080", Width = 140 };
-    private readonly Button _find = new() { Content = "Найти", Classes = { "focus-primary" } };
-    private readonly Button _stop = new() { Content = "Завершить процесс…", IsEnabled = false };
+    private static string PortHint => Ui.Text("Укажите локальный порт от 1 до 65535.");
+    private readonly TextBox _port = new() { PlaceholderText = Ui.Text("Например, 8080"), Width = 140 };
+    private readonly Button _find = new() { Content = Ui.Text("Найти"), Classes = { "focus-primary" } };
+    private readonly Button _stop = new() { Content = Ui.Text("Завершить процесс…"), IsEnabled = false };
     private readonly TextBlock _status = new() { Text = PortHint, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _warning = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _confirmation = new() { IsVisible = false, Spacing = 6 };
@@ -27,7 +27,7 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         {
             Text = $"{match.Owner.Label}   ·   {match.Binding.Protocol} {match.Binding.Local}"
                 + (match.Binding.State.Length == 0 ? "" : $"   ·   {match.Binding.State}")
-                + (match.Owner.CanClose ? "" : "   ·   Завершение недоступно"),
+                + (match.Owner.CanClose ? "" : Ui.Text("   ·   Завершение недоступно")),
             TextWrapping = TextWrapping.Wrap
         })
     };
@@ -37,10 +37,10 @@ internal sealed class PortOwnersView : UserControl, IDisposable
 
     public PortOwnersView()
     {
-        AutomationProperties.SetName(_port, "Номер локального порта");
-        AutomationProperties.SetName(_results, "Процессы, использующие порт");
-        var cancel = new Button { Content = "Отмена" };
-        var confirm = new Button { Content = "Завершить" };
+        AutomationProperties.SetName(_port, Ui.Text("Номер локального порта"));
+        AutomationProperties.SetName(_results, Ui.Text("Процессы, использующие порт"));
+        var cancel = new Button { Content = Ui.Text("Отмена") };
+        var confirm = new Button { Content = Ui.Text("Завершить") };
         _confirmation.Children.Add(_warning);
         _confirmation.Children.Add(new StackPanel
         {
@@ -76,8 +76,8 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         {
             if (!_stop.IsEnabled || _results.SelectedItem is not PortOwners.Match match) return;
             _pending = match;
-            _warning.Text = $"Принудительно завершить {match.Owner.Label}? "
-                + "Закроется весь процесс, а не только порт. Несохранённые данные могут быть потеряны.";
+            _warning.Text = Ui.Format($"Принудительно завершить {match.Owner.Label}? ")
+                + Ui.Text("Закроется весь процесс, а не только порт. Несохранённые данные могут быть потеряны.");
             UpdateActions();
             cancel.Focus();
         };
@@ -92,10 +92,10 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         {
             if (!OperatingSystem.IsWindows() || _pending is not { } match) return;
             _pending = null;
-            await RunAsync("Проверка и завершение процесса…", async token =>
+            await RunAsync(Ui.Text("Проверка и завершение процесса…"), async token =>
             {
                 await Task.Run(() => PortOwners.StopAsync(match, token), token);
-                await RefreshAsync(match.Binding.Local.Port, token, $"Процесс с PID {match.Owner.Id} завершён. ");
+                await RefreshAsync(match.Binding.Local.Port, token, Ui.Format($"Процесс с PID {match.Owner.Id} завершён. "));
             });
         };
     }
@@ -128,10 +128,10 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         if (!int.TryParse(_port.Text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
             || port is < 1 or > 65535)
         {
-            _status.Text = "Неверный номер порта. " + PortHint;
+            _status.Text = Ui.Text("Неверный номер порта. ") + PortHint;
             return Task.CompletedTask;
         }
-        return RunAsync($"Поиск по порту {port}…", token => RefreshAsync(port, token));
+        return RunAsync(Ui.Format($"Поиск по порту {port}…"), token => RefreshAsync(port, token));
     }
 
     [SupportedOSPlatform("windows")]
@@ -140,7 +140,7 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         var matches = await Task.Run(() => PortOwners.FindAsync(port, token), token);
         token.ThrowIfCancellationRequested();
         _results.ItemsSource = matches;
-        _status.Text = prefix + (matches.Length == 0 ? $"Порт {port} не найден в списке подключений." : $"Записей для порта {port}: {matches.Length}.");
+        _status.Text = prefix + (matches.Length == 0 ? Ui.Format($"Порт {port} не найден в списке подключений.") : Ui.Format($"Записей для порта {port}: {matches.Length}."));
     }
 
     private async Task RunAsync(string status, Func<CancellationToken, Task> action)

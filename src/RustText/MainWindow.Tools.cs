@@ -21,9 +21,9 @@ public partial class MainWindow
 
     private void BuildMenus()
     {
-        _recentMenu = new MenuItem { Header = "Недавние файлы" };
-        _closedFilesMenu = new MenuItem { Header = "Закрытые файлы" };
-        var draftsMenu = _closedDraftsMenu = new MenuItem { Header = "Призрачные вкладки" };
+        _recentMenu = new MenuItem { Header = Ui.Text("Недавние файлы") };
+        _closedFilesMenu = new MenuItem { Header = Ui.Text("Закрытые файлы") };
+        var draftsMenu = _closedDraftsMenu = new MenuItem { Header = Ui.Text("Призрачные вкладки") };
         ResetClosedDraftsMenu(draftsMenu);
         draftsMenu.PropertyChanged += (_, change) =>
         {
@@ -31,82 +31,82 @@ public partial class MainWindow
             if (draftsMenu.IsSubMenuOpen) PopulateClosedDraftsMenu(draftsMenu);
             else ResetClosedDraftsMenu(draftsMenu);
         };
-        _showArchivedDrafts = Command("Показывать архивные записи", () => Run(async () =>
+        _showArchivedDrafts = Command(Ui.Text("Показывать архивные записи"), () => Run(async () =>
         {
             try { await SaveWorkspaceSettingsAsync(settings => settings with { ShowArchivedDrafts = !settings.ShowArchivedDrafts }); }
             finally { RefreshHistoryMenus(); }
         }));
         _showArchivedDrafts.ToggleType = MenuItemToggleType.CheckBox;
-        _wordWrapMenu = Command("Перенос строк", ToggleWrap);
+        _wordWrapMenu = Command(Ui.Text("Перенос строк"), ToggleWrap);
         _wordWrapMenu.ToggleType = MenuItemToggleType.CheckBox;
         _wordWrapMenu.IsChecked = _wordWrap;
-        TopMenu.Items.Add(MenuGroup("_Файл",
-            Command("Новая вкладка   Ctrl+N", () => NewTab()),
-            Command("Новое окно", () => Run(() => OpenWorkspaceWindowAsync(_workspaceId))),
-            Command("Открыть…   Ctrl+O", () => Run(() => OpenDialogAsync())),
-            Command("Открыть как лог…", () => Run(() => OpenDialogAsync(asLog: true))),
-            Command("Открыть в Windows-1251…", () => Run(() => OpenDialogAsync(encoding: TextEncodingKind.Windows1251))),
-            Command("Открыть лог в Windows-1251…", () => Run(() => OpenDialogAsync(true, TextEncodingKind.Windows1251))),
-            MenuGroup("Перечитать в кодировке",
-                Command("Автоопределение", () => ReloadActive(null)),
+        TopMenu.Items.Add(MenuGroup(Ui.Text("_Файл"),
+            Command(Ui.Text("Новая вкладка   Ctrl+N"), () => NewTab()),
+            Command(Ui.Text("Новое окно"), () => Run(() => OpenWorkspaceWindowAsync(_workspaceId))),
+            Command(Ui.Text("Открыть…   Ctrl+O"), () => Run(() => OpenDialogAsync())),
+            Command(Ui.Text("Открыть как лог…"), () => Run(() => OpenDialogAsync(asLog: true))),
+            Command(Ui.Text("Открыть в Windows-1251…"), () => Run(() => OpenDialogAsync(encoding: TextEncodingKind.Windows1251))),
+            Command(Ui.Text("Открыть лог в Windows-1251…"), () => Run(() => OpenDialogAsync(true, TextEncodingKind.Windows1251))),
+            MenuGroup(Ui.Text("Перечитать в кодировке"),
+                Command(Ui.Text("Автоопределение"), () => ReloadActive(null)),
                 Command("UTF-8", () => ReloadActive(TextEncodingKind.Utf8)),
                 Command("UTF-16 LE", () => ReloadActive(TextEncodingKind.Utf16LittleEndian)),
                 Command("UTF-16 BE", () => ReloadActive(TextEncodingKind.Utf16BigEndian)),
                 Command("Windows-1251", () => ReloadActive(TextEncodingKind.Windows1251))),
             new Separator(),
-            Command("Сохранить   Ctrl+S", () => Run(() => SaveAsync())),
-            Command("Сохранить как…   Ctrl+Shift+S", () => Run(() => SaveAsync(true))),
-            Command("Закрыть вкладку   Ctrl+W", CloseActive),
-            Command("Восстановить вкладку   Ctrl+Shift+T", () => Run(RestoreLastClosedAsync)),
+            Command(Ui.Text("Сохранить   Ctrl+S"), () => Run(() => SaveAsync())),
+            Command(Ui.Text("Сохранить как…   Ctrl+Shift+S"), () => Run(() => SaveAsync(true))),
+            Command(Ui.Text("Закрыть вкладку   Ctrl+W"), CloseActive),
+            Command(Ui.Text("Восстановить вкладку   Ctrl+Shift+T"), () => Run(RestoreLastClosedAsync)),
             _recentMenu,
             _closedFilesMenu,
             new Separator(),
-            Command("Настроить открытие файлов в Windows…", () => Run(RegisterAssociationsAsync)),
-            Command("Выход", Close)));
-        TopMenu.Items.Add(MenuGroup("_Инструменты",
-            MenuGroup("Терминал",
+            Command(Ui.Text("Настроить открытие файлов в Windows…"), () => Run(RegisterAssociationsAsync)),
+            Command(Ui.Text("Выход"), Close)));
+        TopMenu.Items.Add(MenuGroup(Ui.Text("_Инструменты"),
+            MenuGroup(Ui.Text("Терминал"),
                 Command("CMD", () => Run(() => OpenShellAsync(ShellKind.Cmd))),
                 Command("PowerShell", () => Run(() => OpenShellAsync(ShellKind.PowerShell))),
-                Command("Подключиться к консоли…", () => Run(OpenConsoleAsync))),
-            MenuGroup("Редактор и просмотр",
-                Command("Перейти к строке…   Ctrl+G", () => Run(GoToLineAsync)),
+                Command(Ui.Text("Подключиться к консоли…"), () => Run(OpenConsoleAsync))),
+            MenuGroup(Ui.Text("Редактор и просмотр"),
+                Command(Ui.Text("Перейти к строке…   Ctrl+G"), () => Run(GoToLineAsync)),
                 _wordWrapMenu,
-                MenuGroup("Масштаб текста",
-                    Command("Увеличить", () => ResizeText(1)),
-                    Command("Уменьшить", () => ResizeText(-1)),
-                    Command("Сбросить", () => ResizeText(FocusTheme.EditorFontSize - _fontSize)))),
-            MenuGroup("Форматирование и данные",
-                Command("Форматировать JSON   Ctrl+Shift+J", () => Run(FormatJsonAsync)),
-                Command("Включить проверку JSON", EnableJson),
-                Command("Перемешать строки", () => Run(() => FormatLinesAsync(removeDuplicates: false))),
-                Command("Удалить дубликаты", () => Run(() => FormatLinesAsync(removeDuplicates: true))),
+                MenuGroup(Ui.Text("Масштаб текста"),
+                    Command(Ui.Text("Увеличить"), () => ResizeText(1)),
+                    Command(Ui.Text("Уменьшить"), () => ResizeText(-1)),
+                    Command(Ui.Text("Сбросить"), () => ResizeText(FocusTheme.EditorFontSize - _fontSize)))),
+            MenuGroup(Ui.Text("Форматирование и данные"),
+                Command(Ui.Text("Форматировать JSON   Ctrl+Shift+J"), () => Run(FormatJsonAsync)),
+                Command(Ui.Text("Включить проверку JSON"), EnableJson),
+                Command(Ui.Text("Перемешать строки"), () => Run(() => FormatLinesAsync(removeDuplicates: false))),
+                Command(Ui.Text("Удалить дубликаты"), () => Run(() => FormatLinesAsync(removeDuplicates: true))),
                 new Separator(),
-                Command("Генератор строк…", ShowGenerator),
-                Command("Сравнить списки…", ShowListComparison)),
-            MenuGroup("Шифрование",
-                Command("Зашифровать копию вкладки…", () => Run(EncryptActiveTabAsync)),
-                Command("Расшифровать файл…", () => Run(DecryptTabFileAsync))),
-            MenuGroup("История и черновики",
-                Command("Версии файла…", () => Run(ShowVersionsAsync)),
+                Command(Ui.Text("Генератор строк…"), ShowGenerator),
+                Command(Ui.Text("Сравнить списки…"), ShowListComparison)),
+            MenuGroup(Ui.Text("Шифрование"),
+                Command(Ui.Text("Зашифровать копию вкладки…"), () => Run(EncryptActiveTabAsync)),
+                Command(Ui.Text("Расшифровать файл…"), () => Run(DecryptTabFileAsync))),
+            MenuGroup(Ui.Text("История и черновики"),
+                Command(Ui.Text("Версии файла…"), () => Run(ShowVersionsAsync)),
                 new Separator(),
                 _closedDraftsMenu,
                 _showArchivedDrafts,
-                Command("Архив черновиков…", () => Run(ShowDraftArchiveAsync))),
-            MenuGroup("Удалить с диска",
-                Command("Выбрать файл…", () => Run(() => RecycleFromPickerAsync(folder: false))),
-                Command("Выбрать папку…", () => Run(() => RecycleFromPickerAsync(folder: true)))),
-            MenuGroup("Обновления",
-                Command("Проверить обновления…", () => Run(() => CheckUpdatesAsync(manual: true))),
-                Command("История выпусков…", () => Run(ShowReleaseHistoryAsync))),
-            Command("Поиск процессов", ShowProcessFinder),
-            Command("Прокси-чекер…", ShowProxyChecker),
+                Command(Ui.Text("Архив черновиков…"), () => Run(ShowDraftArchiveAsync))),
+            MenuGroup(Ui.Text("Удалить с диска"),
+                Command(Ui.Text("Выбрать файл…"), () => Run(() => RecycleFromPickerAsync(folder: false))),
+                Command(Ui.Text("Выбрать папку…"), () => Run(() => RecycleFromPickerAsync(folder: true)))),
+            MenuGroup(Ui.Text("Обновления"),
+                Command(Ui.Text("Проверить обновления…"), () => Run(() => CheckUpdatesAsync(manual: true))),
+                Command(Ui.Text("История выпусков…"), () => Run(ShowReleaseHistoryAsync))),
+            Command(Ui.Text("Поиск процессов"), ShowProcessFinder),
+            Command(Ui.Text("Прокси-чекер…"), ShowProxyChecker),
             new Separator(),
-            Command("Настройки…", () => Run(ShowSettingsAsync))));
-        TopMenu.Items.Add(MenuGroup("_Поиск",
-            Command("Найти   Ctrl+F", () => OpenSearchPanel()),
-            Command("Заменить   Ctrl+H", () => OpenSearchPanel(true)),
-            Command("Следующее совпадение   F3", () => Run(() => NavigateSearchAsync(false))),
-            Command("Предыдущее совпадение   Shift+F3", () => Run(() => NavigateSearchAsync(true)))));
+            Command(Ui.Text("Настройки…"), () => Run(ShowSettingsAsync))));
+        TopMenu.Items.Add(MenuGroup(Ui.Text("_Поиск"),
+            Command(Ui.Text("Найти   Ctrl+F"), () => OpenSearchPanel()),
+            Command(Ui.Text("Заменить   Ctrl+H"), () => OpenSearchPanel(true)),
+            Command(Ui.Text("Следующее совпадение   F3"), () => Run(() => NavigateSearchAsync(false))),
+            Command(Ui.Text("Предыдущее совпадение   Shift+F3"), () => Run(() => NavigateSearchAsync(true)))));
         TopMenu.Items.Add(BuildThemeMenu());
     }
 
@@ -316,7 +316,7 @@ public partial class MainWindow
         var formatted = await Task.Run(() => TextOperations.FormatJson(input, path, document, token), token);
         if (revision != tab.Revision)
         {
-            throw new InvalidOperationException("Текст изменился во время форматирования.");
+            throw new InvalidOperationException(Ui.Text("Текст изменился во время форматирования."));
         }
 
         if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
@@ -329,15 +329,15 @@ public partial class MainWindow
         if (_closing || ActiveTab is not { Closing: false, Loading: false, Editor: { IsReadOnly: false, IsEnabled: true } editor } tab)
         {
             SetStatus(removeDuplicates
-                ? "Удаление дубликатов доступно в обычном редакторе."
-                : "Перемешивание строк доступно в обычном редакторе.");
+                ? Ui.Text("Удаление дубликатов доступно в обычном редакторе.")
+                : Ui.Text("Перемешивание строк доступно в обычном редакторе."));
             return;
         }
 
         var selection = editor.TextArea.Selection;
         if (tab.MultiCaret?.IsActive == true || selection is RectangleSelection)
         {
-            SetStatus("Оставьте одно выделение или снимите его.");
+            SetStatus(Ui.Text("Оставьте одно выделение или снимите его."));
             return;
         }
 
@@ -367,10 +367,10 @@ public partial class MainWindow
             || !ReferenceEquals(editor, tab.Editor) || !ReferenceEquals(document, editor.Document)
             || editor.IsReadOnly || !editor.IsEnabled) return;
         if (tab.Revision != revision || tab.Format != format || !Equals(selection, editor.TextArea.Selection))
-            throw new InvalidOperationException("Текст, формат файла или выделение изменились во время обработки строк.");
+            throw new InvalidOperationException(Ui.Text("Текст, формат файла или выделение изменились во время обработки строк."));
         if (formatted is null)
         {
-            SetStatus(removeDuplicates ? "Дубликаты строк не найдены." : "Для перемешивания нужны хотя бы две разные непустые строки.");
+            SetStatus(removeDuplicates ? Ui.Text("Дубликаты строк не найдены.") : Ui.Text("Для перемешивания нужны хотя бы две разные непустые строки."));
             return;
         }
 
@@ -388,7 +388,7 @@ public partial class MainWindow
         }
 
         var limit = editor.Document.LineCount;
-        var input = await PromptAsync("Перейти к строке", $"Номер от 1 до {LineNumbers.Format(limit)}", LineNumbers.Format(editor.TextArea.Caret.Line));
+        var input = await PromptAsync(Ui.Text("Перейти к строке"), Ui.Format($"Номер от 1 до {LineNumbers.Format(limit)}"), LineNumbers.Format(editor.TextArea.Caret.Line));
         if (input is null)
         {
             return;
@@ -397,7 +397,7 @@ public partial class MainWindow
         if (!int.TryParse(input, NumberStyles.Integer | NumberStyles.AllowThousands, LineNumbers.FormatInfo, out var line)
             || line < 1 || line > limit)
         {
-            throw new ArgumentException($"Укажите строку от 1 до {LineNumbers.Format(limit)}.");
+            throw new ArgumentException(Ui.Format($"Укажите строку от 1 до {LineNumbers.Format(limit)}."));
         }
 
         SelectText(tab, editor.Document.GetLineByNumber(line).Offset, 0);
@@ -413,30 +413,30 @@ public partial class MainWindow
     private string OpenToolResult(string text, StorageService destination, bool select = true)
     {
         if (_closing || _workspaceSwitchPending || destination != SessionStorage)
-            return "Окно закрывается или рабочее пространство сменилось. Повторите команду в нужном окне.";
+            return Ui.Text("Окно закрывается или рабочее пространство сменилось. Повторите команду в нужном окне.");
 
         AddUntitledTab(text, select);
-        return "Результат открыт в новой вкладке.";
+        return Ui.Text("Результат открыт в новой вкладке.");
     }
 
     private void ShowGenerator()
     {
-        const string title = "Генератор строк";
+        var title = Ui.Text("Генератор строк");
         if (_closing || ActivateOpenTool(title)) return;
 
         var template = new TextBox { Text = "{int_from_1} {guid} {rand_string_8}", AcceptsReturn = true, MinHeight = 90 };
-        var count = new TextBox { Text = "1000", PlaceholderText = "Количество строк" };
+        var count = new TextBox { Text = "1000", PlaceholderText = Ui.Text("Количество строк") };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var progress = new ProgressBar { Minimum = 0, Maximum = 1, IsVisible = false };
-        var body = DialogPanel(new TextBlock { Text = "Шаблон" }, template, new TextBlock { Text = "Количество строк" }, count, progress, status);
+        var body = DialogPanel(new TextBlock { Text = Ui.Text("Шаблон") }, template, new TextBlock { Text = Ui.Text("Количество строк") }, count, progress, status);
         var dialog = Dialog(title, body, 560);
         CancellationTokenSource? source = null;
         var closeOwnerWhenIdle = false;
-        var generate = FocusButton(new Button { Content = "В новую вкладку" }, primary: true);
-        var file = FocusButton(new Button { Content = "В файл…" });
+        var generate = FocusButton(new Button { Content = Ui.Text("В новую вкладку") }, primary: true);
+        var file = FocusButton(new Button { Content = Ui.Text("В файл…") });
         generate.Click += (_, _) => Generate(false);
         file.Click += (_, _) => Generate(true);
-        body.Children.Add(Row(generate, file, FocusButton(Button("Отменить", () => source?.Cancel()))));
+        body.Children.Add(Row(generate, file, FocusButton(Button(Ui.Text("Отменить"), () => source?.Cancel()))));
         dialog.Closing += (_, e) =>
         {
             if (source is not null)
@@ -460,7 +460,7 @@ public partial class MainWindow
                 var token = source.Token;
                 if (!long.TryParse(count.Text, out var rows))
                 {
-                    throw new ArgumentException("Укажите целое количество строк.");
+                    throw new ArgumentException(Ui.Text("Укажите целое количество строк."));
                 }
 
                 var generator = new LineGenerator(template.Text ?? "", rows);
@@ -472,8 +472,8 @@ public partial class MainWindow
                 {
                     using var selected = await dialog.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                     {
-                        Title = "Сохранить сгенерированные строки",
-                        SuggestedFileName = "строки.txt",
+                        Title = Ui.Text("Сохранить сгенерированные строки"),
+                        SuggestedFileName = Ui.Text("строки.txt"),
                         FileTypeChoices = [TextFiles]
                     });
                     if (selected?.TryGetLocalPath() is { } path)
@@ -481,7 +481,7 @@ public partial class MainWindow
                         EncryptedTabFile.EnsurePlaintextTarget(path);
                         var expectedStamp = File.Exists(path) ? await DocumentFiles.GetStampAsync(path, token) : null;
                         await Task.Run(() => generator.GenerateFileAsync(path, expectedStamp, reporter, token), token);
-                        status.Text = $"Сохранено · {path}";
+                        status.Text = Ui.Format($"Сохранено · {path}");
                     }
                 }
                 else
@@ -494,11 +494,11 @@ public partial class MainWindow
             }
             catch (OperationCanceledException)
             {
-                status.Text = "Генерация отменена.";
+                status.Text = Ui.Text("Генерация отменена.");
             }
             catch (OutOfMemoryException) when (!export)
             {
-                status.Text = "Недостаточно памяти для открытия результата во вкладке. Выберите «В файл…».";
+                status.Text = Ui.Text("Недостаточно памяти для открытия результата во вкладке. Выберите «В файл…».");
             }
             catch (Exception error) when (IsUserError(error))
             {
@@ -522,11 +522,11 @@ public partial class MainWindow
 
     private void ShowListComparison()
     {
-        const string title = "Сравнение списков";
+        var title = Ui.Text("Сравнение списков");
         if (_closing || ActivateOpenTool(title)) return;
 
-        var left = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = "Левый список" };
-        var right = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = "Правый список" };
+        var left = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = Ui.Text("Левый список") };
+        var right = new TextBox { AcceptsReturn = true, MinHeight = 130, PlaceholderText = Ui.Text("Правый список") };
         var inputs = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
         inputs.Children.Add(left);
         Grid.SetColumn(right, 1);
@@ -535,9 +535,9 @@ public partial class MainWindow
         var results = new TabControl { MinHeight = 160 };
         var tabs = new (string Label, TextBox Text)[]
         {
-            ("Общие строки", new TextBox { AcceptsReturn = true, IsReadOnly = true }),
-            ("Только слева", new TextBox { AcceptsReturn = true, IsReadOnly = true }),
-            ("Только справа", new TextBox { AcceptsReturn = true, IsReadOnly = true })
+            (Ui.Text("Общие строки"), new TextBox { AcceptsReturn = true, IsReadOnly = true }),
+            (Ui.Text("Только слева"), new TextBox { AcceptsReturn = true, IsReadOnly = true }),
+            (Ui.Text("Только справа"), new TextBox { AcceptsReturn = true, IsReadOnly = true })
         };
         foreach (var tab in tabs)
         {
@@ -546,9 +546,9 @@ public partial class MainWindow
 
         results.SelectedIndex = 0;
         string? SelectedResult() => tabs[Math.Max(0, results.SelectedIndex)].Text.Text;
-        var compare = FocusButton(new Button { Content = "Сравнить" }, primary: true);
-        var copy = FocusButton(Button("Скопировать результат", () => Run(() => CopyTextAsync(SelectedResult()))));
-        var open = FocusButton(Button("Открыть во вкладке", () => SetStatus(OpenToolResult(SelectedResult() ?? "", SessionStorage))), primary: true);
+        var compare = FocusButton(new Button { Content = Ui.Text("Сравнить") }, primary: true);
+        var copy = FocusButton(Button(Ui.Text("Скопировать результат"), () => Run(() => CopyTextAsync(SelectedResult()))));
+        var open = FocusButton(Button(Ui.Text("Открыть во вкладке"), () => SetStatus(OpenToolResult(SelectedResult() ?? "", SessionStorage))), primary: true);
         copy.IsEnabled = open.IsEnabled = false;
         var dialog = Dialog(title, DialogPanel(inputs, compare, results, Row(copy, open)), 740);
         CancellationTokenSource? activeComparison = null;
@@ -633,7 +633,7 @@ public partial class MainWindow
         var body = DialogPanel(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap }, input);
         var dialog = Dialog(title, body);
         body.Children.Add(Row(FocusButton(Button("OK", () => dialog.Close(input.Text ?? "")), primary: true),
-            FocusButton(Button("Отмена", () => dialog.Close()))));
+            FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close()))));
         input.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)

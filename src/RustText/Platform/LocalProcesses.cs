@@ -38,7 +38,7 @@ internal static class LocalProcesses
         return ids.Distinct().Order().Select(id =>
         {
             using var handle = OpenProcess(QueryLimitedInformation, false, id);
-            var name = "Неизвестный процесс";
+            string? name = null;
             try
             {
                 using var process = Process.GetProcessById(id);
@@ -47,9 +47,9 @@ internal static class LocalProcesses
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) { }
 
             var start = ReadStart(handle);
-            var eligible = start != 0 && name != "Неизвестный процесс"
+            var eligible = start != 0 && name is not null
                 && CanAct(handle, id, caller.User, current.SessionId, name);
-            return new Owner(id, name, start, eligible);
+            return new Owner(id, name ?? Ui.Text("Неизвестный процесс"), start, eligible);
         }).ToArray();
     }
 
@@ -76,7 +76,7 @@ internal static class LocalProcesses
             var result = WaitForSingleObject(target, 5_000);
             token.ThrowIfCancellationRequested();
             if (result == WaitTimeout)
-                throw new TimeoutException("Запрос на завершение отправлен, но процесс ещё не закрылся.");
+                throw new TimeoutException(Ui.Text("Запрос на завершение отправлен, но процесс ещё не закрылся."));
             if (result != 0) throw new Win32Exception();
         }
         return true;

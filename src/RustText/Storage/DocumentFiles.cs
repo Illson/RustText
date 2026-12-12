@@ -62,7 +62,7 @@ public static class DocumentFiles
         // A capped prefix can end in the middle of a character.
         var length = GetEncoding(kind, strict).GetDecoder().GetChars(prefix[PreambleLength(prefix, kind)..], decoded, flush: !truncated);
         var text = decoded[..length];
-        if (strict && text.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+        if (strict && text.Contains('\0')) throw new InvalidDataException(Ui.Text("Файл содержит нулевые символы."));
         if (!strict) text.Replace('\0', '\uFFFD');
         return truncated ? string.Concat(text, "…") : new string(text);
     }
@@ -80,12 +80,12 @@ public static class DocumentFiles
     internal static async Task<(byte[] Bytes, FileStamp Stamp)?> ReadVerifiedBytesAsync(
         string path, CancellationToken cancellationToken, FileStamp? decodedStamp = null)
     {
-        const string changedDuringRead = "Файл изменился во время чтения.";
+        var changedDuringRead = Ui.Text("Файл изменился во время чтения.");
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var length = stream.Length;
-        if (length > MaximumDocumentBytes) throw new IOException("Файл больше лимита редактора (50 МиБ).");
+        if (length > MaximumDocumentBytes) throw new IOException(Ui.Text("Файл больше лимита редактора (50 МиБ)."));
         var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
         if (decodedStamp is not null && decodedStamp.Length == length && decodedStamp.LastWriteUtc == modified)
         {
@@ -151,7 +151,7 @@ public static class DocumentFiles
         ArgumentNullException.ThrowIfNull(text);
         var fullPath = Path.GetFullPath(path);
         var bytes = Encode(text, encoding, lineEnding, originalLineEndings);
-        var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException("Не удалось определить папку файла.");
+        var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
         Directory.CreateDirectory(directory);
         var temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.pending");
         try
@@ -188,7 +188,7 @@ public static class DocumentFiles
             1, FileOptions.Asynchronous | FileOptions.RandomAccess);
         var current = await FileStamp.CaptureAsync(guard, token).ConfigureAwait(false);
         if (current != expectedStamp)
-            throw new IOException("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения.");
+            throw new IOException(Ui.Text("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения."));
         token.ThrowIfCancellationRequested();
         PublishReplacement(staged, target, backup =>
         {
@@ -205,17 +205,17 @@ public static class DocumentFiles
         try { File.Replace(staged, target, backup, ignoreMetadataErrors); }
         catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && File.Exists(backup))
         {
-            throw new IOException($"Не удалось заменить файл. Копия заменяемого файла: {backup}", error);
+            throw new IOException(Ui.Format($"Не удалось заменить файл. Копия заменяемого файла: {backup}"), error);
         }
 
         // Another editor can rename the target while the original is open. Verify what was actually replaced.
         try
         {
-            if (!matchesExpected(backup)) throw new IOException("Файл изменился во время замены.");
+            if (!matchesExpected(backup)) throw new IOException(Ui.Text("Файл изменился во время замены."));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"Не удалось подтвердить замену файла. Предыдущее содержимое сохранено: {backup}", error);
+            throw new IOException(Ui.Format($"Не удалось подтвердить замену файла. Предыдущее содержимое сохранено: {backup}"), error);
         }
         try { File.Delete(backup); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
@@ -225,7 +225,7 @@ public static class DocumentFiles
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
         var fullPath = Path.GetFullPath(targetPath);
-        var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException("Не удалось определить папку файла.");
+        var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
         var nameHash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(fullPath).ToUpperInvariant()));
         var lockPath = Path.Combine(directory, $".rusttext-save-{Convert.ToHexString(nameHash)}.lock");
         try
@@ -234,7 +234,7 @@ public static class DocumentFiles
         }
         catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 80 or 183)
         {
-            throw new IOException("Файл занят другой операцией сохранения. Повторите сохранение после её завершения.", ex);
+            throw new IOException(Ui.Text("Файл занят другой операцией сохранения. Повторите сохранение после её завершения."), ex);
         }
     }
 
@@ -294,10 +294,10 @@ public static class DocumentFiles
         try
         {
             var decoded = GetEncoding(kind).GetString(bytes[skip..]);
-            if (decoded.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+            if (decoded.Contains('\0')) throw new InvalidDataException(Ui.Text("Файл содержит нулевые символы."));
             return (decoded, kind);
         }
-        catch (DecoderFallbackException ex) { throw new InvalidDataException($"Файл не соответствует {kind}.", ex); }
+        catch (DecoderFallbackException ex) { throw new InvalidDataException(Ui.Format($"Файл не соответствует {kind}."), ex); }
     }
 
     internal static int PreambleLength(ReadOnlySpan<byte> bytes, TextEncodingKind kind) => kind switch

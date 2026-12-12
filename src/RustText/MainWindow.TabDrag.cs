@@ -236,7 +236,7 @@ public partial class MainWindow
         public MainWindow Source { get; } = source;
         public WorkTab Tab { get; } = tab;
         public IPointer Pointer { get; } = pointer;
-        public TabDragPreview Preview { get; } = new(tab.Label.Text ?? "Без имени", tab.Dirty, tab.Item.Bounds.Width);
+        public TabDragPreview Preview { get; } = new(tab.Label.Text ?? Ui.Text("Без имени"), tab.Dirty, tab.Item.Bounds.Width);
         public TabDrop? Target { get; set; }
         public Dictionary<TabItem, TranslateTransform> Shifts { get; } = [];
     }
@@ -247,7 +247,7 @@ public partial class MainWindow
 
         public TabDragPreview(string title, bool dirty, double width)
         {
-            Title = "Перетаскивание вкладки";
+            Title = Ui.Text("Перетаскивание вкладки");
             Width = Math.Clamp(width + 24, 142, 260);
             Height = 48;
             WindowStartupLocation = WindowStartupLocation.Manual;

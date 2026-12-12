@@ -46,7 +46,7 @@ public partial class MainWindow
         try
         {
             var file = new FileInfo(watch.Path);
-            if (!file.Exists) throw new FileNotFoundException("Файл отсутствует на диске.", watch.Path);
+            if (!file.Exists) throw new FileNotFoundException(Ui.Text("Файл отсутствует на диске."), watch.Path);
             var readEncoding = tab.ReadEncoding;
             LoadedDocument? loaded = null;
             if (file.Length <= DocumentFiles.MaximumDocumentBytes)
@@ -99,11 +99,11 @@ public partial class MainWindow
         {
             if (attempt < 3) return true;
             ReportDiskState(error is FileNotFoundException or DirectoryNotFoundException
-                ? "Файл отсутствует на диске." : $"Не удалось обновить файл. {error.Message}");
+                ? Ui.Text("Файл отсутствует на диске.") : Ui.Format($"Не удалось обновить файл. {error.Message}"));
         }
         catch (Exception error) when (IsCurrent() && error is UnauthorizedAccessException or InvalidDataException)
         {
-            ReportDiskState($"Не удалось обновить файл. {error.Message}");
+            ReportDiskState(Ui.Format($"Не удалось обновить файл. {error.Message}"));
         }
         catch (Exception error) when (IsUserError(error) && !IsCurrent()) { }
         return false;
@@ -120,7 +120,7 @@ public partial class MainWindow
         }
     }
 
-    internal const string ExternalDraftStatus = "Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.";
+    internal static string ExternalDraftStatus => Ui.Text("Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.");
 
     private void PreserveEditorDraft(WorkTab source, SessionTab view)
     {
@@ -158,7 +158,7 @@ public partial class MainWindow
     private WorkTab AddRecoveryTab(WorkTab source)
     {
         var (tabs, _) = FindTabWorkspace(source)
-            ?? throw new InvalidOperationException("Рабочее пространство исходной вкладки закрыто.");
+            ?? throw new InvalidOperationException(Ui.Text("Рабочее пространство исходной вкладки закрыто."));
         return AddTabTo(tabs, source.Group, id: null, select: false);
     }
 

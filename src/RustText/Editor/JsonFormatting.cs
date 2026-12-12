@@ -93,7 +93,7 @@ internal static class JsonFormatting
                 _ => rest.IndexOfAny(ValueEnd) is var end && end >= 0 ? end : rest.Length
             };
             if ((long)result.Length + length > limit)
-                throw new InvalidDataException("Форматированный JSON превышает 64 МиБ.");
+                throw new InvalidDataException(Ui.Text("Форматированный JSON превышает 64 МиБ."));
             result.Append(rest[..length]);
             if (current is '{' or '[') depth++;
             afterLineComment = rest is ['/', '/', ..];
@@ -197,7 +197,7 @@ internal static class JsonFormatting
         catch (EncoderFallbackException error)
         {
             // Match the UTF-16 input contract of JsonDocument.Parse.
-            throw new ArgumentException("JSON содержит недопустимую последовательность UTF-16.", error);
+            throw new ArgumentException(Ui.Text("JSON содержит недопустимую последовательность UTF-16."), error);
         }
     }
 }

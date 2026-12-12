@@ -54,7 +54,7 @@ internal sealed class ConsoleCapture : IDisposable
         Process? worker = null;
         try
         {
-            var executable = Environment.ProcessPath ?? throw new IOException("Путь RustText недоступен.");
+            var executable = Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь RustText недоступен."));
             var start = new ProcessStartInfo(executable)
             {
                 UseShellExecute = false,
@@ -67,7 +67,7 @@ internal sealed class ConsoleCapture : IDisposable
                 start.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
             start.ArgumentList.Add(WorkerArgument);
             start.ArgumentList.Add(processId.ToString(CultureInfo.InvariantCulture));
-            worker = Process.Start(start) ?? throw new IOException("Не удалось запустить чтение консоли.");
+            worker = Process.Start(start) ?? throw new IOException(Ui.Text("Не удалось запустить чтение консоли."));
             // The input pipe also tells the helper to exit if an output read is still pending.
             using var disconnect = token.Register(worker.StandardInput.BaseStream.Dispose);
             using var output = worker.StandardOutput;
@@ -81,13 +81,13 @@ internal sealed class ConsoleCapture : IDisposable
                     await CopyFrameAsync(output, writer, count, MaximumCaptureBytes, token, pendingJoin).ConfigureAwait(false);
                 pendingJoin = nextJoin;
                 _ready.TrySetResult();
-                if (!completed) return new IOException("Достигнут предел захвата (256 МиБ). Собранный текст доступен для поиска.");
+                if (!completed) return new IOException(Ui.Text("Достигнут предел захвата (256 МиБ). Собранный текст доступен для поиска."));
             }
-            if (worker is null) throw new IOException("Чтение вывода консоли завершено.");
+            if (worker is null) throw new IOException(Ui.Text("Чтение вывода консоли завершено."));
             await worker.WaitForExitAsync(token).ConfigureAwait(false);
             if (!_ready.Task.IsCompletedSuccessfully)
-                throw new IOException("Чтение вывода консоли завершено до получения первого кадра.");
-            if (worker.ExitCode != 0) throw new IOException("Чтение вывода консоли завершено с ошибкой.");
+                throw new IOException(Ui.Text("Чтение вывода консоли завершено до получения первого кадра."));
+            if (worker.ExitCode != 0) throw new IOException(Ui.Text("Чтение вывода консоли завершено с ошибкой."));
             return null;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -130,7 +130,7 @@ internal sealed class ConsoleCapture : IDisposable
         for (var index = 0; index < count; index++)
         {
             var row = await source.ReadLineAsync(token).ConfigureAwait(false)
-                ?? throw new IOException("Поток вывода консоли прервался.");
+                ?? throw new IOException(Ui.Text("Поток вывода консоли прервался."));
             string? nextJoin = null;
             if (row.EndsWith(RightEdgeMarker))
             {

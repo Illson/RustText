@@ -10,7 +10,7 @@ namespace RustText.Demo;
 internal sealed class ProcessFinderView : UserControl, IDisposable
 {
     private readonly PortOwnersView _ports = new();
-    private readonly TextBox _query = new() { PlaceholderText = "PID или часть заголовка окна" };
+    private readonly TextBox _query = new() { PlaceholderText = Ui.Text("PID или часть заголовка окна") };
     private readonly TabControl _modes;
 
     public ProcessFinderView()
@@ -19,8 +19,8 @@ internal sealed class ProcessFinderView : UserControl, IDisposable
         {
             Items =
             {
-                new TabItem { Header = "По порту", Content = _ports },
-                new TabItem { Header = "По заголовку окна", Content = CreateWindowPane() }
+                new TabItem { Header = Ui.Text("По порту"), Content = _ports },
+                new TabItem { Header = Ui.Text("По заголовку окна"), Content = CreateWindowPane() }
             },
             SelectedIndex = 0
         };
@@ -39,10 +39,10 @@ internal sealed class ProcessFinderView : UserControl, IDisposable
     {
         var matches = new ListBox();
         var status = new TextBlock { Foreground = FocusTheme.Muted, TextWrapping = TextWrapping.Wrap };
-        var find = new Button { Content = "Найти", Classes = { "focus-primary" } };
-        var activate = new Button { Content = "Вывести окно", IsEnabled = false };
-        AutomationProperties.SetName(_query, "PID или часть заголовка окна");
-        AutomationProperties.SetName(matches, "Найденные окна");
+        var find = new Button { Content = Ui.Text("Найти"), Classes = { "focus-primary" } };
+        var activate = new Button { Content = Ui.Text("Вывести окно"), IsEnabled = false };
+        AutomationProperties.SetName(_query, Ui.Text("PID или часть заголовка окна"));
+        AutomationProperties.SetName(matches, Ui.Text("Найденные окна"));
         find.Click += (_, _) => Find();
         _query.KeyDown += (_, e) =>
         {
@@ -55,8 +55,8 @@ internal sealed class ProcessFinderView : UserControl, IDisposable
         {
             if (matches.SelectedItem is not ListBoxItem { Tag: WindowIdentity window }) return;
             status.Text = WindowFinder.ActivateWindow(window)
-                ? "Окно выведено на передний план."
-                : "Windows отклонила переключение либо окно было закрыто.";
+                ? Ui.Text("Окно выведено на передний план.")
+                : Ui.Text("Windows отклонила переключение либо окно было закрыто.");
         };
 
         var header = new StackPanel
@@ -78,7 +78,7 @@ internal sealed class ProcessFinderView : UserControl, IDisposable
                 matches.Items.Add(new ListBoxItem { Content = $"{window.ProcessId} · {window.Title}", Tag = window });
             }
 
-            status.Text = $"Окон найдено · {matches.Items.Count}";
+            status.Text = Ui.Format($"Окон найдено · {matches.Items.Count}");
         }
     }
 }

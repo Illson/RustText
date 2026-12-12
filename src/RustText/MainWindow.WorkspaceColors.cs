@@ -9,10 +9,10 @@ public partial class MainWindow
 {
     private static readonly (string Name, string Hex)[] ColorPresets =
     [
-        ("Синий", "#75A9FF"), ("Голубой", "#8DD9F5"), ("Бирюзовый", "#60D4CD"), ("Мятный", "#78DCB0"),
-        ("Зелёный", "#8AD196"), ("Салатовый", "#B7D982"), ("Жёлтый", "#F2DE79"), ("Золотой", "#F1BF69"),
-        ("Персиковый", "#F6AE82"), ("Красный", "#F18A83"), ("Розовый", "#E88EB9"), ("Сиреневый", "#BAA0F3"),
-        ("Фиолетовый", "#A58BF0"), ("Серо-синий", "#8199B6"), ("Серый", "#A5ABB6"), ("Белый", "#EDF0F6")
+        (Ui.Text("Синий"), "#75A9FF"), (Ui.Text("Голубой"), "#8DD9F5"), (Ui.Text("Бирюзовый"), "#60D4CD"), (Ui.Text("Мятный"), "#78DCB0"),
+        (Ui.Text("Зелёный"), "#8AD196"), (Ui.Text("Салатовый"), "#B7D982"), (Ui.Text("Жёлтый"), "#F2DE79"), (Ui.Text("Золотой"), "#F1BF69"),
+        (Ui.Text("Персиковый"), "#F6AE82"), (Ui.Text("Красный"), "#F18A83"), (Ui.Text("Розовый"), "#E88EB9"), (Ui.Text("Сиреневый"), "#BAA0F3"),
+        (Ui.Text("Фиолетовый"), "#A58BF0"), (Ui.Text("Серо-синий"), "#8199B6"), (Ui.Text("Серый"), "#A5ABB6"), (Ui.Text("Белый"), "#EDF0F6")
     ];
 
     private static WrapPanel CreateWorkspaceColorPalette(ColorView editor)
@@ -43,9 +43,9 @@ public partial class MainWindow
 
         var custom = new Button { Content = "+", FontSize = 17 };
         custom.Classes.Add("workspace-swatch");
-        AutomationProperties.SetName(custom, "Свой цвет");
+        AutomationProperties.SetName(custom, Ui.Text("Свой цвет"));
         AutomationProperties.SetAutomationId(custom, "WorkspaceCustomColor");
-        ToolTip.SetTip(custom, "Свой цвет");
+        ToolTip.SetTip(custom, Ui.Text("Свой цвет"));
         custom.Click += (_, _) => editor.IsVisible = !editor.IsVisible;
         palette.Children.Add(custom);
         editor.ColorChanged += (_, _) =>

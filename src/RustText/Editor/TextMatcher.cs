@@ -8,7 +8,7 @@ internal readonly struct TextMatcher
 {
     public TextMatcher(SearchOptions options, Regex? expression = null, bool multiline = true)
     {
-        if (options.Pattern.Length == 0) throw new ArgumentException("Введите текст для поиска.");
+        if (options.Pattern.Length == 0) throw new ArgumentException(Ui.Text("Введите текст для поиска."));
         if (!options.IsRegex && options.MatchCase && !options.WholeWord)
             Literal = options.Pattern;
         else

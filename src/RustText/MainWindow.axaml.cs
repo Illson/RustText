@@ -17,8 +17,8 @@ namespace RustText.Demo;
 
 public partial class MainWindow : Window
 {
-    private const string SplitAcrossLabel = "Разделить слева и справа";
-    private const string SplitBelowLabel = "Разделить сверху и снизу";
+    private static string SplitAcrossLabel => Ui.Text("Разделить слева и справа");
+    private static string SplitBelowLabel => Ui.Text("Разделить сверху и снизу");
 
     private readonly string[] _startupPaths;
     private readonly List<Grid> _splitGrids = [];
@@ -57,14 +57,15 @@ public partial class MainWindow : Window
     {
     }
 
-    internal MainWindow(string[] startupPaths) : this(startupPaths, null)
+    internal MainWindow(string[] startupPaths, UserSettings? settings = null)
+        : this(startupPaths, new WorkspaceSession { StartupSettings = settings })
     {
     }
 
-    private MainWindow(string[] startupPaths, WorkspaceSession? workspace, string? workspaceId = null, string? windowId = null,
+    private MainWindow(string[] startupPaths, WorkspaceSession workspace, string? workspaceId = null, string? windowId = null,
         bool shareDefaultSession = false, bool restoreWorkspace = true)
     {
-        _workspace = workspace ?? new WorkspaceSession();
+        _workspace = workspace;
         _storage = _workspace.Storage;
         _workspaceId = workspaceId ?? WorkspaceCatalogStore.DefaultWorkspaceId;
         _windowId = windowId ?? WorkspaceCatalogStore.PrimaryWindowId;
@@ -87,7 +88,7 @@ public partial class MainWindow : Window
             }
             catch (Exception error) when (IsUserError(error))
             {
-                SetStatus($"Не удалось обновить список окон. {error.Message}");
+                SetStatus(Ui.Format($"Не удалось обновить список окон. {error.Message}"));
             }
         };
         _startupPaths = startupPaths;
@@ -99,9 +100,9 @@ public partial class MainWindow : Window
         {
             if (_restoreFinished) FocusTheme.Apply(SelectedTheme);
         };
-        ToolTip.SetTip(CaptionMinimize, "Свернуть");
-        ToolTip.SetTip(CaptionMaximize, "Развернуть");
-        ToolTip.SetTip(CaptionClose, "Закрыть окно");
+        ToolTip.SetTip(CaptionMinimize, Ui.Text("Свернуть"));
+        ToolTip.SetTip(CaptionMaximize, Ui.Text("Развернуть"));
+        ToolTip.SetTip(CaptionClose, Ui.Text("Закрыть окно"));
         _root = _active = MakeGroup();
         BuildMenus();
         ApplyGlassToWindow(EffectiveGlassIntensity);
@@ -179,9 +180,9 @@ public partial class MainWindow : Window
     {
         var group = new Group(id ?? NextId());
         var add = Button("+", () => { _active = group; NewTab(); });
-        ToolTip.SetTip(add, "Новая вкладка");
+        ToolTip.SetTip(add, Ui.Text("Новая вкладка"));
         var restore = Button("↶", () => Run(RestoreLastClosedAsync));
-        ToolTip.SetTip(restore, "Восстановить закрытую вкладку");
+        ToolTip.SetTip(restore, Ui.Text("Восстановить закрытую вкладку"));
         var across = group.SplitAcrossButton = Button("│", () => SplitGroup(group, Orientation.Horizontal));
         ToolTip.SetTip(across, SplitAcrossLabel);
         AutomationProperties.SetName(across, SplitAcrossLabel);
@@ -189,8 +190,8 @@ public partial class MainWindow : Window
         ToolTip.SetTip(below, SplitBelowLabel);
         AutomationProperties.SetName(below, SplitBelowLabel);
         group.CloseButton = Button("×", () => CloseGroup(group));
-        ToolTip.SetTip(group.CloseButton, "Закрыть группу");
-        AutomationProperties.SetName(group.CloseButton, "Закрыть группу");
+        ToolTip.SetTip(group.CloseButton, Ui.Text("Закрыть группу"));
+        AutomationProperties.SetName(group.CloseButton, Ui.Text("Закрыть группу"));
         var tools = new WrapPanel { ItemSpacing = 2 };
         foreach (var button in new[] { add, restore, across, below, group.CloseButton })
         {
@@ -264,7 +265,7 @@ public partial class MainWindow : Window
         _workspace.NextId = Math.Max(_workspace.NextId, tab.Id);
         var label = new TextBlock
         {
-            Text = "Без имени", TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = Ui.Text("Без имени"), TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = 200, VerticalAlignment = VerticalAlignment.Center
         };
         var dirtyMark = new Avalonia.Controls.Shapes.Ellipse
@@ -281,8 +282,8 @@ public partial class MainWindow : Window
             Stroke = FocusTheme.Muted, StrokeThickness = 1.65, StrokeLineCap = PenLineCap.Round
         };
         close.Classes.Add("focus-icon");
-        AutomationProperties.SetName(close, "Закрыть вкладку");
-        ToolTip.SetTip(close, "Закрыть вкладку");
+        AutomationProperties.SetName(close, Ui.Text("Закрыть вкладку"));
+        ToolTip.SetTip(close, Ui.Text("Закрыть вкладку"));
         var header = new DockPanel { HorizontalSpacing = 5 };
         var title = new DockPanel();
         var pinMark = new Avalonia.Controls.Shapes.Path
@@ -322,17 +323,17 @@ public partial class MainWindow : Window
             e.Handled = true;
             Run(() => CloseTabAsync(tab));
         }, RoutingStrategies.Tunnel);
-        var filter = Command("Фильтр по уровню…", () => Run(() => OpenTabLevelFilterAsync(tab)));
-        var saveCopy = Command("Сохранить копию…", () => Run(() => SaveCurrentDraftCopyAsync(tab)));
-        var autoRefresh = Command("Автообновление с диска", () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
+        var filter = Command(Ui.Text("Фильтр по уровню…"), () => Run(() => OpenTabLevelFilterAsync(tab)));
+        var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
+        var autoRefresh = Command(Ui.Text("Автообновление с диска"), () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
         autoRefresh.ToggleType = MenuItemToggleType.CheckBox;
-        var logMode = Command("Режим лога", () => Run(() => ToggleLogModeAsync(tab)));
+        var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
         logMode.ToggleType = MenuItemToggleType.CheckBox;
-        var reveal = Command("Показать в Проводнике", () => RevealTab(tab));
-        var copyPath = Command("Скопировать путь", () => Run(() => CopyTextAsync(tab.Path)));
-        var moveWindow = Command("Переместить в новое окно", () => OpenTabWindow(tab));
+        var reveal = Command(Ui.Text("Показать в Проводнике"), () => RevealTab(tab));
+        var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
+        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
         var context = CreateTabCloseMenu(tab,
-            Command("Переименовать вкладку…", () => Run(() => RenameTabAsync(tab))),
+            Command(Ui.Text("Переименовать вкладку…"), () => Run(() => RenameTabAsync(tab))),
             reveal, copyPath, filter, saveCopy, logMode, autoRefresh, moveWindow);
         context.Opening += (_, _) =>
         {
@@ -394,7 +395,7 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(tab, ActiveTab)) Select(tab);
         if (tab.Log is { CanFilterLevels: true } log) log.OpenInlineLevelFilter();
         else if (tab.Editor is not null) ShowEditorLevelFilter(tab);
-        else SetStatus("Фильтр уровней недоступен для этой вкладки.");
+        else SetStatus(Ui.Text("Фильтр уровней недоступен для этой вкладки."));
     }
 
     private void MoveTab(WorkTab tab, Group target, WorkTab? before)
@@ -706,18 +707,18 @@ public partial class MainWindow : Window
 
         if (_tabs.Values.Any(tab => tab.Closing))
         {
-            SetStatus("Дождитесь сохранения закрываемой вкладки.");
+            SetStatus(Ui.Text("Дождитесь сохранения закрываемой вкладки."));
             return;
         }
         if (_tabs.Values.FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
         {
             Select(pending);
-            SetStatus("Завершите сохранение или отмените правки страницы перед закрытием окна.");
+            SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
             return;
         }
         if (_workspaceSwitchPending)
         {
-            SetStatus("Дождитесь завершения переключения пространства перед закрытием окна.");
+            SetStatus(Ui.Text("Дождитесь завершения переключения пространства перед закрытием окна."));
             return;
         }
 
@@ -804,7 +805,7 @@ public partial class MainWindow : Window
                 RefreshHistoryMenus();
             }
 
-            SetStatus($"Не удалось записать сессию. {error.Message}");
+            SetStatus(Ui.Format($"Не удалось записать сессию. {error.Message}"));
             foreach (var tab in _tabs.Values)
                 tab.Log?.SetWindowCloseInputBlocked(false);
             _closing = false;
@@ -859,7 +860,7 @@ public partial class MainWindow : Window
         {
             if (!_closed)
             {
-                SetStatus("Операция отменена.");
+                SetStatus(Ui.Text("Операция отменена."));
             }
         }
         catch (Exception error) when (IsUserError(error))

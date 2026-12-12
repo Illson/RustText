@@ -50,7 +50,7 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
                 while (input.IndexOfAny('\r', '\n', '\0') is var index && index >= 0)
                 {
                     var delimiter = input[index..];
-                    if (delimiter[0] == '\0') throw new InvalidDataException("Файл содержит нулевые символы.");
+                    if (delimiter[0] == '\0') throw new InvalidDataException(Ui.Text("Файл содержит нулевые символы."));
                     var kind = delimiter[0] == '\n' ? LineEndingKind.Lf
                         : delimiter is ['\r', '\n', ..] ? LineEndingKind.CrLf : LineEndingKind.Cr;
                     endings.Add(kind);
@@ -63,7 +63,7 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
                 rope.AddRange(buffer, 0, block.Length - output.Length + input.Length);
             }
         }
-        catch (DecoderFallbackException ex) { throw new InvalidDataException($"Файл не соответствует {encoding}.", ex); }
+        catch (DecoderFallbackException ex) { throw new InvalidDataException(Ui.Format($"Файл не соответствует {encoding}."), ex); }
         finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
 
         token.ThrowIfCancellationRequested();

@@ -12,20 +12,20 @@ public partial class MainWindow
 
     private static readonly (string Label, TabCloseTarget Target)[] TabCloseCommands =
     [
-        ("Закрыть все, кроме текущей", TabCloseTarget.Other),
-        ("Закрыть все, кроме закреплённых", TabCloseTarget.Unpinned),
-        ("Закрыть все вкладки слева", TabCloseTarget.Left),
-        ("Закрыть все вкладки справа", TabCloseTarget.Right),
-        ("Закрыть все без изменений", TabCloseTarget.Unchanged)
+        (Ui.Text("Закрыть все, кроме текущей"), TabCloseTarget.Other),
+        (Ui.Text("Закрыть все, кроме закреплённых"), TabCloseTarget.Unpinned),
+        (Ui.Text("Закрыть все вкладки слева"), TabCloseTarget.Left),
+        (Ui.Text("Закрыть все вкладки справа"), TabCloseTarget.Right),
+        (Ui.Text("Закрыть все без изменений"), TabCloseTarget.Unchanged)
     ];
 
     private ContextMenu CreateTabCloseMenu(WorkTab tab, params MenuItem[] documentCommands)
     {
-        var close = Command("Закрыть", () => Run(() => CloseTabAsync(tab)));
-        var pin = Command("Закрепить вкладку", () => Run(() => ToggleTabPinAsync(tab)));
+        var close = Command(Ui.Text("Закрыть"), () => Run(() => CloseTabAsync(tab)));
+        var pin = Command(Ui.Text("Закрепить вкладку"), () => Run(() => ToggleTabPinAsync(tab)));
         var actions = TabCloseCommands.Select(command =>
             Command(command.Label, () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
-        var closeGroup = MenuGroup("Закрытие вкладок", actions);
+        var closeGroup = MenuGroup(Ui.Text("Закрытие вкладок"), actions);
         var context = new ContextMenu { Items = { close, closeGroup, pin } };
         if (documentCommands.Length > 0)
         {
@@ -39,7 +39,7 @@ public partial class MainWindow
             close.IsEnabled = available && !tab.Closing && !tab.CheckingSession;
             pin.IsVisible = !tab.IsTransient;
             pin.IsEnabled = close.IsEnabled;
-            pin.Header = tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку";
+            pin.Header = tab.IsPinned ? Ui.Text("Открепить вкладку") : Ui.Text("Закрепить вкладку");
 
             var canCloseBatch = available && !_tabs.Values.Any(candidate => candidate.Closing);
             if (canCloseBatch)

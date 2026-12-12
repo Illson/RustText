@@ -8,6 +8,7 @@ namespace RustText.Demo;
 
 internal sealed record WorkspaceEntry(string Id, string Name, long LastUsedMs = 0)
 {
+    internal string DisplayName => Id == WorkspaceCatalogStore.DefaultWorkspaceId ? Ui.Text("По умолчанию") : Name;
     public string? Theme { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -81,7 +82,7 @@ internal sealed class WorkspaceCatalogStore
             using var catalogLock = await LockCatalogAsync(cancellationToken).ConfigureAwait(false);
             var catalog = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
             if (catalog.Workspaces.Count >= MaximumWorkspaceCount)
-                throw new InvalidOperationException("Достигнут предел в 200 рабочих пространств.");
+                throw new InvalidOperationException(Ui.Text("Достигнут предел в 200 рабочих пространств."));
             EnsureNameAvailable(catalog, name);
             var entry = new WorkspaceEntry(Guid.NewGuid().ToString("N"), name)
             {
@@ -104,17 +105,17 @@ internal sealed class WorkspaceCatalogStore
         if (symbol is null) return null;
         if (symbol.Length == 0 || string.IsNullOrWhiteSpace(symbol)
             || StringInfo.ParseCombiningCharacters(symbol).Length != 1)
-            throw new ArgumentException("Укажите один видимый символ или эмодзи.", nameof(symbol));
+            throw new ArgumentException(Ui.Text("Укажите один видимый символ или эмодзи."), nameof(symbol));
 
         var runes = new List<Rune>();
         var remaining = symbol.AsSpan();
         while (!remaining.IsEmpty)
         {
             if (Rune.DecodeFromUtf16(remaining, out var rune, out var consumed) != OperationStatus.Done)
-                throw new ArgumentException("Символ содержит некорректную последовательность Unicode.", nameof(symbol));
+                throw new ArgumentException(Ui.Text("Символ содержит некорректную последовательность Unicode."), nameof(symbol));
             runes.Add(rune);
             if (runes.Count > 32)
-                throw new ArgumentException("Символ слишком длинный.", nameof(symbol));
+                throw new ArgumentException(Ui.Text("Символ слишком длинный."), nameof(symbol));
             remaining = remaining[consumed..];
         }
 
@@ -126,22 +127,22 @@ internal sealed class WorkspaceCatalogStore
             if (Rune.IsWhiteSpace(rune) || category is UnicodeCategory.Control or UnicodeCategory.LineSeparator
                 or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Surrogate or UnicodeCategory.OtherNotAssigned
                 or UnicodeCategory.PrivateUse)
-                throw new ArgumentException("Символ должен быть видимым и не содержать управляющих знаков.", nameof(symbol));
+                throw new ArgumentException(Ui.Text("Символ должен быть видимым и не содержать управляющих знаков."), nameof(symbol));
 
             if (category == UnicodeCategory.Format && rune.Value != 0x200D
                 && rune.Value is not (>= 0xE0020 and <= 0xE007F))
-                throw new ArgumentException("Символ содержит невидимый управляющий знак.", nameof(symbol));
+                throw new ArgumentException(Ui.Text("Символ содержит невидимый управляющий знак."), nameof(symbol));
 
             if (rune.Value == 0x200D
                 && (!runes.Take(index).Any(previous => !IsNonVisibleRune(previous))
                     || !runes.Skip(index + 1).Any(next => !IsNonVisibleRune(next))))
-                throw new ArgumentException("Соединитель эмодзи должен находиться между видимыми символами.", nameof(symbol));
+                throw new ArgumentException(Ui.Text("Соединитель эмодзи должен находиться между видимыми символами."), nameof(symbol));
 
             if (!IsNonVisibleRune(rune)) hasVisibleRune = true;
         }
 
         if (!hasVisibleRune)
-            throw new ArgumentException("Укажите один видимый символ или эмодзи.", nameof(symbol));
+            throw new ArgumentException(Ui.Text("Укажите один видимый символ или эмодзи."), nameof(symbol));
         return symbol;
     }
 
@@ -149,11 +150,11 @@ internal sealed class WorkspaceCatalogStore
     {
         if (color is null) return null;
         if (color.Length != 7 || color[0] != '#')
-            throw new ArgumentException("Цвет должен быть задан в формате #RRGGBB.", nameof(color));
+            throw new ArgumentException(Ui.Text("Цвет должен быть задан в формате #RRGGBB."), nameof(color));
         for (var index = 1; index < color.Length; index++)
         {
             if (!char.IsAsciiHexDigit(color[index]))
-                throw new ArgumentException("Цвет должен быть задан в формате #RRGGBB.", nameof(color));
+                throw new ArgumentException(Ui.Text("Цвет должен быть задан в формате #RRGGBB."), nameof(color));
         }
         return color.ToUpperInvariant();
     }
@@ -174,7 +175,7 @@ internal sealed class WorkspaceCatalogStore
             using var catalogLock = await LockCatalogAsync(cancellationToken).ConfigureAwait(false);
             var catalog = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
             var selected = catalog.Workspaces.FirstOrDefault(item => item.Id == id)
-                ?? throw new KeyNotFoundException("Рабочее пространство не найдено.");
+                ?? throw new KeyNotFoundException(Ui.Text("Рабочее пространство не найдено."));
             if (selected.Theme == theme) return catalog;
             var updated = catalog with
             {
@@ -194,9 +195,9 @@ internal sealed class WorkspaceCatalogStore
         {
             using var catalogLock = await LockCatalogAsync(cancellationToken).ConfigureAwait(false);
             var catalog = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-            if (id == DefaultWorkspaceId) throw new InvalidOperationException("Рабочее пространство «По умолчанию» нельзя переименовать.");
+            if (id == DefaultWorkspaceId) throw new InvalidOperationException(Ui.Text("Рабочее пространство «По умолчанию» нельзя переименовать."));
             var selected = catalog.Workspaces.FirstOrDefault(item => item.Id == id)
-                ?? throw new KeyNotFoundException("Рабочее пространство не найдено.");
+                ?? throw new KeyNotFoundException(Ui.Text("Рабочее пространство не найдено."));
             EnsureNameAvailable(catalog, name, id);
             var updated = catalog with
             {
@@ -219,7 +220,7 @@ internal sealed class WorkspaceCatalogStore
             using var catalogLock = await LockCatalogAsync(cancellationToken).ConfigureAwait(false);
             var catalog = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
             if (!catalog.Workspaces.Any(item => item.Id == workspaceId))
-                throw new KeyNotFoundException("Рабочее пространство не найдено.");
+                throw new KeyNotFoundException(Ui.Text("Рабочее пространство не найдено."));
             var assignments = new Dictionary<string, string>(catalog.WindowAssignments, StringComparer.Ordinal)
             {
                 [windowId] = workspaceId
@@ -267,14 +268,14 @@ internal sealed class WorkspaceCatalogStore
 
     private async Task<WorkspaceCatalog> DeleteCoreAsync(string id, int? retentionLimit, CancellationToken cancellationToken)
     {
-        if (id == DefaultWorkspaceId) throw new InvalidOperationException("Пространство «По умолчанию» удалить нельзя.");
+        if (id == DefaultWorkspaceId) throw new InvalidOperationException(Ui.Text("Пространство «По умолчанию» удалить нельзя."));
         if (retentionLimit is < -1 or > MaximumWorkspaceCount) throw new ArgumentOutOfRangeException(nameof(retentionLimit));
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using var catalogLock = await LockCatalogAsync(cancellationToken).ConfigureAwait(false);
             var catalog = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-            if (!catalog.Workspaces.Any(item => item.Id == id)) throw new KeyNotFoundException("Рабочее пространство не найдено.");
+            if (!catalog.Workspaces.Any(item => item.Id == id)) throw new KeyNotFoundException(Ui.Text("Рабочее пространство не найдено."));
             var deletedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var archiveRoot = Path.Combine(_directory, "deleted");
             var directoryName = id + "-" + deletedAt.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -353,8 +354,8 @@ internal sealed class WorkspaceCatalogStore
             using var catalogLock = await LockCatalogAsync(cancellationToken).ConfigureAwait(false);
             var catalog = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
             var deleted = (catalog.DeletedWorkspaces ?? []).FirstOrDefault(item => item.Workspace.Id == id)
-                ?? throw new KeyNotFoundException("Удалённое рабочее пространство не найдено.");
-            if (catalog.Workspaces.Any(item => item.Id == id)) throw new InvalidOperationException("Рабочее пространство уже восстановлено.");
+                ?? throw new KeyNotFoundException(Ui.Text("Удалённое рабочее пространство не найдено."));
+            if (catalog.Workspaces.Any(item => item.Id == id)) throw new InvalidOperationException(Ui.Text("Рабочее пространство уже восстановлено."));
             var restoredWorkspace = deleted.Workspace;
             if (catalog.Workspaces.Any(item => string.Equals(item.Name, restoredWorkspace.Name, StringComparison.OrdinalIgnoreCase)))
                 restoredWorkspace = restoredWorkspace with { Name = CreateUniqueRestoredName(catalog, restoredWorkspace.Name) };
@@ -365,11 +366,11 @@ internal sealed class WorkspaceCatalogStore
             var workspacePath = GetWorkspaceDirectory(id);
             var moved = archivedPath is not null;
             if (moved && !Directory.Exists(archivedPath))
-                throw new InvalidDataException("Файлы удалённого пространства отсутствуют. Запись оставлена в истории.");
+                throw new InvalidDataException(Ui.Text("Файлы удалённого пространства отсутствуют. Запись оставлена в истории."));
             if (moved)
             {
                 EnsureNoReparsePoints(archivedPath!);
-                if (Directory.Exists(workspacePath)) throw new IOException("Целевая папка пространства уже существует.");
+                if (Directory.Exists(workspacePath)) throw new IOException(Ui.Text("Целевая папка пространства уже существует."));
                 System.IO.Directory.CreateDirectory(_directory);
                 await WriteMoveMarkerAsync(deleted.DirectoryName, cancellationToken).ConfigureAwait(false);
                 System.IO.Directory.Move(archivedPath!, workspacePath);
@@ -404,7 +405,7 @@ internal sealed class WorkspaceCatalogStore
     public string GetWorkspaceDirectory(string id)
     {
         if (id == DefaultWorkspaceId) return Path.Combine(_directory, DefaultWorkspaceId);
-        if (!Guid.TryParseExact(id, "N", out _)) throw new InvalidDataException("Идентификатор рабочего пространства некорректен.");
+        if (!Guid.TryParseExact(id, "N", out _)) throw new InvalidDataException(Ui.Text("Идентификатор рабочего пространства некорректен."));
         return Path.Combine(_directory, id);
     }
 
@@ -412,7 +413,7 @@ internal sealed class WorkspaceCatalogStore
     {
         if (!File.Exists(_indexPath))
         {
-            if (File.Exists(_moveMarker)) throw new InvalidDataException("Отсутствует каталог для незавершённого перемещения пространства.");
+            if (File.Exists(_moveMarker)) throw new InvalidDataException(Ui.Text("Отсутствует каталог для незавершённого перемещения пространства."));
             var initial = WorkspaceCatalog.CreateDefault();
             await SaveCoreAsync(initial, token).ConfigureAwait(false);
             return initial;
@@ -422,13 +423,13 @@ internal sealed class WorkspaceCatalogStore
         {
             await using var stream = new FileStream(_indexPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var catalog = Validate(await JsonSerializer.DeserializeAsync(stream, WorkspaceCatalogJsonContext.Default.WorkspaceCatalog, token).ConfigureAwait(false)
-                ?? throw new InvalidDataException("Каталог рабочих пространств пуст."));
+                ?? throw new InvalidDataException(Ui.Text("Каталог рабочих пространств пуст.")));
             await RecoverDirectoryMoveAsync(catalog, token).ConfigureAwait(false);
             return catalog;
         }
         catch (JsonException error)
         {
-            throw new InvalidDataException("Каталог рабочих пространств повреждён. Другие сохранённые данные не изменены.", error);
+            throw new InvalidDataException(Ui.Text("Каталог рабочих пространств повреждён. Другие сохранённые данные не изменены."), error);
         }
     }
 
@@ -456,12 +457,12 @@ internal sealed class WorkspaceCatalogStore
     {
         if (!File.Exists(_moveMarker)) return;
         EnsureNoReparsePoints(_moveMarker);
-        if (new FileInfo(_moveMarker).Length > 128) throw new InvalidDataException("Журнал перемещения пространства повреждён.");
+        if (new FileInfo(_moveMarker).Length > 128) throw new InvalidDataException(Ui.Text("Журнал перемещения пространства повреждён."));
         var name = await File.ReadAllTextAsync(_moveMarker, token).ConfigureAwait(false);
         var parts = name.Split('-');
         if (parts.Length != 3 || !Guid.TryParseExact(parts[0], "N", out _) || !long.TryParse(parts[1], out _)
             || !Guid.TryParseExact(parts[2], "N", out _))
-            throw new InvalidDataException("Журнал перемещения пространства повреждён.");
+            throw new InvalidDataException(Ui.Text("Журнал перемещения пространства повреждён."));
 
         var live = GetWorkspaceDirectory(parts[0]);
         var archived = Path.Combine(_directory, "deleted", name);
@@ -472,7 +473,7 @@ internal sealed class WorkspaceCatalogStore
             var target = active ? live : archived;
             var source = active ? archived : live;
             if (Directory.Exists(target) == Directory.Exists(source))
-                throw new InvalidDataException("Не удалось однозначно восстановить папку рабочего пространства.");
+                throw new InvalidDataException(Ui.Text("Не удалось однозначно восстановить папку рабочего пространства."));
             if (!Directory.Exists(target))
             {
                 EnsureNoReparsePoints(source);
@@ -490,9 +491,9 @@ internal sealed class WorkspaceCatalogStore
     {
         if (catalog.Workspaces is null || catalog.WindowAssignments is null || catalog.Workspaces.Count is < 1 or > MaximumWorkspaceCount
             || catalog.Workspaces.Any(item => item is null))
-            throw new InvalidDataException("Каталог рабочих пространств содержит недопустимое число записей.");
+            throw new InvalidDataException(Ui.Text("Каталог рабочих пространств содержит недопустимое число записей."));
         if (!catalog.Workspaces.Any(item => item.Id == DefaultWorkspaceId && item.Name == "По умолчанию"))
-            throw new InvalidDataException("В каталоге отсутствует пространство «По умолчанию».");
+            throw new InvalidDataException(Ui.Text("В каталоге отсутствует пространство «По умолчанию»."));
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -500,13 +501,13 @@ internal sealed class WorkspaceCatalogStore
         {
             if (item is null || (item.Id != DefaultWorkspaceId && !Guid.TryParseExact(item.Id, "N", out _))
                 || !ids.Add(item.Id) || !names.Add(ValidateStoredName(item.Name)))
-                throw new InvalidDataException("Каталог рабочих пространств содержит повторяющиеся или некорректные записи.");
+                throw new InvalidDataException(Ui.Text("Каталог рабочих пространств содержит повторяющиеся или некорректные записи."));
         }
 
         foreach (var assignment in catalog.WindowAssignments)
         {
             if (string.IsNullOrWhiteSpace(assignment.Key) || !ids.Contains(assignment.Value))
-                throw new InvalidDataException("Назначение рабочего пространства окну некорректно.");
+                throw new InvalidDataException(Ui.Text("Назначение рабочего пространства окну некорректно."));
         }
 
         foreach (var deleted in catalog.DeletedWorkspaces ?? [])
@@ -515,7 +516,7 @@ internal sealed class WorkspaceCatalogStore
                 || !Guid.TryParseExact(deleted.Workspace.Id, "N", out _) || ids.Contains(deleted.Workspace.Id)
                 || (deleted.DirectoryName.Length != 0 && (deleted.DirectoryName.Any(character => !Uri.IsHexDigit(character) && character != '-')
                     || !deleted.DirectoryName.StartsWith(deleted.Workspace.Id + "-", StringComparison.Ordinal))))
-                throw new InvalidDataException("История удалённых пространств содержит некорректную запись.");
+                throw new InvalidDataException(Ui.Text("История удалённых пространств содержит некорректную запись."));
             _ = ValidateStoredName(deleted.Workspace.Name);
         }
 
@@ -532,7 +533,7 @@ internal sealed class WorkspaceCatalogStore
         }
         catch (ArgumentException error)
         {
-            throw new InvalidDataException("Каталог содержит некорректный символ или цвет рабочего пространства.", error);
+            throw new InvalidDataException(Ui.Text("Каталог содержит некорректный символ или цвет рабочего пространства."), error);
         }
     }
 
@@ -546,27 +547,27 @@ internal sealed class WorkspaceCatalogStore
     {
         var value = name?.Trim() ?? "";
         if (value.Length is < 1 or > MaximumNameLength || value.Any(char.IsControl))
-            throw new ArgumentException("Имя рабочего пространства должно содержать от 1 до 80 печатных символов.", nameof(name));
+            throw new ArgumentException(Ui.Text("Имя рабочего пространства должно содержать от 1 до 80 печатных символов."), nameof(name));
         return value;
     }
 
     private static string ValidateStoredName(string name)
     {
         try { return ValidateName(name); }
-        catch (ArgumentException error) { throw new InvalidDataException("Имя рабочего пространства в каталоге некорректно.", error); }
+        catch (ArgumentException error) { throw new InvalidDataException(Ui.Text("Имя рабочего пространства в каталоге некорректно."), error); }
     }
 
     private static void EnsureNameAvailable(WorkspaceCatalog catalog, string name, string? exceptId = null)
     {
         if (catalog.Workspaces.Any(item => item.Id != exceptId && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("Рабочее пространство с таким именем уже существует.");
+            throw new InvalidOperationException(Ui.Text("Рабочее пространство с таким именем уже существует."));
     }
 
     private static string CreateUniqueRestoredName(WorkspaceCatalog catalog, string originalName)
     {
         for (var suffixIndex = 1; ; suffixIndex++)
         {
-            var suffix = suffixIndex == 1 ? " (восстановлено)" : $" (восстановлено {suffixIndex})";
+            var suffix = suffixIndex == 1 ? Ui.Text(" (восстановлено)") : Ui.Format($" (восстановлено {suffixIndex})");
             var prefixLength = Math.Min(originalName.Length, MaximumNameLength - suffix.Length);
             if (prefixLength > 0 && char.IsHighSurrogate(originalName[prefixLength - 1])) prefixLength--;
             var candidate = originalName[..prefixLength].TrimEnd() + suffix;
@@ -580,13 +581,13 @@ internal sealed class WorkspaceCatalogStore
         var root = Path.GetFullPath(_directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var target = Path.GetFullPath(path);
         if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Путь рабочего пространства выходит за пределы каталога.");
+            throw new InvalidDataException(Ui.Text("Путь рабочего пространства выходит за пределы каталога."));
         for (var current = target; current.StartsWith(root, StringComparison.OrdinalIgnoreCase); current = Path.GetDirectoryName(current)!)
         {
             if (File.Exists(current) || System.IO.Directory.Exists(current))
             {
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("Рабочее пространство содержит ссылку на другой каталог.");
+                    throw new InvalidDataException(Ui.Text("Рабочее пространство содержит ссылку на другой каталог."));
             }
             var parent = Path.GetDirectoryName(current);
             if (parent is null || string.Equals(parent, _directory, StringComparison.OrdinalIgnoreCase)) break;
@@ -602,7 +603,7 @@ internal sealed class WorkspaceCatalogStore
                 {
                     var attributes = File.GetAttributes(child);
                     if ((attributes & FileAttributes.ReparsePoint) != 0)
-                        throw new InvalidDataException("Рабочее пространство содержит ссылку на другой каталог.");
+                        throw new InvalidDataException(Ui.Text("Рабочее пространство содержит ссылку на другой каталог."));
                     if ((attributes & FileAttributes.Directory) != 0) pendingDirectories.Push(child);
                 }
             }

@@ -18,7 +18,7 @@ public partial class MainWindow
     private UpdateRelease? _availableUpdate;
 
     private static string CurrentUpdateVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
-    private static string ExecutablePath => Environment.ProcessPath ?? throw new IOException("Путь программы недоступен.");
+    private static string ExecutablePath => Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен."));
     internal static TimeSpan AutomaticUpdateCheckInterval => TimeSpan.FromHours(1);
 
     internal static bool ShouldRunAutomaticUpdateCheck(bool enabled, bool isWindows, string? profileOverride) =>
@@ -84,7 +84,7 @@ public partial class MainWindow
         var extensions = await ChooseFileAssociationsAsync(this, FileAssociations.ReadSelectedExtensions());
         if (extensions is null) return;
         FileAssociations.RegisterAndOpenDefaultAppsSettings(ExecutablePath, extensions);
-        SetStatus("Выберите приложение по умолчанию в параметрах Windows.");
+        SetStatus(Ui.Text("Выберите приложение по умолчанию в параметрах Windows."));
     }
 
     internal static async Task<IReadOnlySet<string>?> ChooseFileAssociationsAsync(Window owner, IReadOnlySet<string> selected)
@@ -95,14 +95,14 @@ public partial class MainWindow
         foreach (var (_, control) in choices) list.Children.Add(control);
         var body = DialogPanel(new TextBlock
         {
-            Text = "Отметьте форматы, для которых хотите назначить RustText. Подтвердите выбор в параметрах Windows. "
-                + "Эта команда регистрирует запущенную копию RustText. Если RustText уже назначен, Windows будет открывать файлы в этой копии. "
-                + "Снятие галочки не меняет уже назначенное приложение; RustText остаётся в меню «Открыть с помощью».",
+            Text = Ui.Text("Отметьте форматы, для которых хотите назначить RustText. Подтвердите выбор в параметрах Windows. ")
+                + Ui.Text("Эта команда регистрирует запущенную копию RustText. Если RustText уже назначен, Windows будет открывать файлы в этой копии. ")
+                + Ui.Text("Снятие галочки не меняет уже назначенное приложение; RustText остаётся в меню «Открыть с помощью»."),
             TextWrapping = TextWrapping.Wrap
         }, list);
-        var dialog = Dialog("Открытие файлов в Windows", body, 490);
-        body.Children.Add(Row(FocusButton(Button("Отмена", () => dialog.Close(false))),
-            FocusButton(Button("Сохранить и открыть параметры", () => dialog.Close(true)), primary: true)));
+        var dialog = Dialog(Ui.Text("Открытие файлов в Windows"), body, 490);
+        body.Children.Add(Row(FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close(false))),
+            FocusButton(Button(Ui.Text("Сохранить и открыть параметры"), () => dialog.Close(true)), primary: true)));
 
         return await dialog.ShowDialog<bool>(owner)
             ? choices.Where(choice => choice.Control.IsChecked == true).Select(choice => choice.Extension)
@@ -148,19 +148,19 @@ public partial class MainWindow
         {
             var when = DateTimeOffset.FromUnixTimeMilliseconds(version.CapturedMillis).LocalDateTime;
             var source = version.IsLegacy ? " · Rust" : string.Empty;
-            var encoding = version.Encoding is { } value ? $" · {value}" : " · кодировка неизвестна";
-            list.Items.Add(new ListBoxItem { Content = $"{when:g} · {version.Bytes:N0} байт{encoding}{source}", Tag = version });
+            var encoding = version.Encoding is { } value ? $" · {value}" : Ui.Text(" · кодировка неизвестна");
+            list.Items.Add(new ListBoxItem { Content = Ui.Format($"{when:g} · {version.Bytes:N0} байт{encoding}{source}"), Tag = version });
         }
 
         var preview = new TextBox
         {
             IsReadOnly = true, AcceptsReturn = true, MinHeight = 220, MaxHeight = 360,
-            PlaceholderText = "Выберите снимок", FontFamily = editor.FontFamily
+            PlaceholderText = Ui.Text("Выберите снимок"), FontFamily = editor.FontFamily
         };
-        var compare = new CheckBox { Content = "Подсветить отличия от текущего текста", IsEnabled = false };
+        var compare = new CheckBox { Content = Ui.Text("Подсветить отличия от текущего текста"), IsEnabled = false };
         var diffLegend = new TextBlock
         {
-            Text = "«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста.",
+            Text = Ui.Text("«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста."),
             TextWrapping = TextWrapping.Wrap, IsVisible = false
         };
         var diffPreview = new TextBlock { FontFamily = editor.FontFamily, TextWrapping = TextWrapping.Wrap };
@@ -185,8 +185,8 @@ public partial class MainWindow
         compare.IsCheckedChanged += (_, _) => RefreshVersionPreview();
         var body = DialogPanel(new TextBlock { Text = path, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
             list, compare, diffLegend, preview, diffScroll);
-        var dialog = Dialog("Версии файла", body, 760);
-        var restoreButton = Button("Восстановить в редакторе", () => Run(RestoreVersionAsync));
+        var dialog = Dialog(Ui.Text("Версии файла"), body, 760);
+        var restoreButton = Button(Ui.Text("Восстановить в редакторе"), () => Run(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
         list.SelectionChanged += (_, _) => Run(async () =>
         {
@@ -210,7 +210,7 @@ public partial class MainWindow
                 catch (InvalidDataException) { /* Older snapshots can carry an incorrect encoding. */ }
             }
             compare.IsChecked = false;
-            preview.Text = "Кодировка снимка неизвестна. Первые байты в HEX:\n\n"
+            preview.Text = Ui.Text("Кодировка снимка неизвестна. Первые байты в HEX:\n\n")
                 + Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 256)));
         });
 
@@ -219,30 +219,30 @@ public partial class MainWindow
             if (list.SelectedItem is ListBoxItem { Tag: VersionSnapshot selected } && _tabs.ContainsKey(active.Id))
             {
                 if (selected.Encoding is not { } encoding)
-                    throw new IOException("Кодировка старой версии неизвестна. Выберите другую версию.");
+                    throw new IOException(Ui.Text("Кодировка старой версии неизвестна. Выберите другую версию."));
                 var bytes = await versions.ReadAsync(path, selected, _lifetime.Token);
                 var revision = active.Revision;
-                var expected = active.Stamp ?? throw new IOException("Перечитайте исходный файл перед восстановлением.");
+                var expected = active.Stamp ?? throw new IOException(Ui.Text("Перечитайте исходный файл перед восстановлением."));
                 if (await DocumentFiles.GetStampAsync(path, _lifetime.Token) != expected)
                 {
-                    throw new IOException("Исходный файл изменился на диске. Откройте его заново.");
+                    throw new IOException(Ui.Text("Исходный файл изменился на диске. Откройте его заново."));
                 }
 
                 await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, _lifetime.Token);
                 var snapshot = DocumentFiles.DecodeSnapshot(bytes, encoding);
                 if (await DocumentFiles.GetStampAsync(path, _lifetime.Token) != expected || active.Revision != revision)
                 {
-                    throw new IOException("Файл или текст изменились во время восстановления.");
+                    throw new IOException(Ui.Text("Файл или текст изменились во время восстановления."));
                 }
 
                 if (!ReferenceEquals(active.Editor, editor)) return;
                 DocumentFormatHistory.For(editor.Document, active.Format).Restore(snapshot.Text,
                     EditorFileFormat.From(snapshot.Encoding, snapshot.Ending, snapshot.Endings));
                 dialog.Close();
-                SetStatus("Версия восстановлена в редакторе. Ctrl+S сохранит её на диск.");
+                SetStatus(Ui.Text("Версия восстановлена в редакторе. Ctrl+S сохранит её на диск."));
             }
         }
-        body.Children.Add(Row(FocusButton(restoreButton, primary: true), FocusButton(Button("Лимиты…", () => Run(ShowSettingsAsync)))));
+        body.Children.Add(Row(FocusButton(restoreButton, primary: true), FocusButton(Button(Ui.Text("Лимиты…"), () => Run(ShowSettingsAsync)))));
         await dialog.ShowDialog(this);
     }
 
@@ -285,7 +285,7 @@ public partial class MainWindow
     {
         using var item = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Сохранить копию черновика", SuggestedFileName = "черновик.txt", FileTypeChoices = [TextFiles]
+            Title = Ui.Text("Сохранить копию черновика"), SuggestedFileName = Ui.Text("черновик.txt"), FileTypeChoices = [TextFiles]
         });
         if (item?.TryGetLocalPath() is not { } path)
         {
@@ -306,7 +306,7 @@ public partial class MainWindow
 
             _lifetime.Token.ThrowIfCancellationRequested();
             File.Move(temporary, path, overwrite: true);
-            SetStatus($"Копия сохранена · {path}");
+            SetStatus(Ui.Format($"Копия сохранена · {path}"));
         }
         finally
         {
@@ -324,7 +324,7 @@ public partial class MainWindow
             return;
         }
 
-        const string checking = "Проверка обновлений…";
+        var checking = Ui.Text("Проверка обновлений…");
         _workspace.UpdateCheckInProgress = true;
         if (manual)
         {
@@ -352,7 +352,7 @@ public partial class MainWindow
             }
             if (manual && StatusText.Text == checking)
             {
-                SetStatus(release is null ? "Обновление Avalonia-сборки не найдено." : null);
+                SetStatus(release is null ? Ui.Text("Обновление Avalonia-сборки не найдено.") : null);
             }
             if (release is not null && ShouldInstallBackgroundUpdate(manual, UpdateService.IsWindowsServer,
                 release.Version, UpdateService.RolledBackUpdateVersion))
@@ -381,8 +381,8 @@ public partial class MainWindow
     private void UpdateNoticePresent(UpdateRelease? release)
     {
         _availableUpdate = release;
-        UpdateNoticeText.Text = release is null ? null : $"Обновление {release.Version}";
-        AutomationProperties.SetName(UpdateNoticeDetails, UpdateNoticeText.Text ?? "Проверить обновления");
+        UpdateNoticeText.Text = release is null ? null : Ui.Format($"Обновление {release.Version}");
+        AutomationProperties.SetName(UpdateNoticeDetails, UpdateNoticeText.Text ?? Ui.Text("Проверить обновления"));
         UpdateNotice.IsVisible = release is not null;
     }
 
@@ -423,7 +423,7 @@ public partial class MainWindow
                 }
 
                 UpdateNotice.IsVisible = false;
-                SetStatus("Скачивание и проверка архива…");
+                SetStatus(Ui.Text("Скачивание и проверка архива…"));
             }
 
             await using var stage = await UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token);
@@ -444,15 +444,15 @@ public partial class MainWindow
     {
         if (!_restoreFinished || _closing || _workspaceSwitchPending || _closedTabRestoreOperations > 0 || OwnedWindows.Count != 0
             || _tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
-            return "Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.";
+            return Ui.Text("Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.");
 
         if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
             || _workspaceViews.Values.Any(view => _workspace.UnavailableSessions.Contains(StorageCacheKey(view.Storage))))
-            return "Не удалось сохранить сеанс одного из окон. Сохраните открытые документы перед обновлением.";
+            return Ui.Text("Не удалось сохранить сеанс одного из окон. Сохраните открытые документы перед обновлением.");
 
         // Transient tabs are excluded from the saved session and can have running commands or live captures.
         if (automatic && LoadedWorkspaceTabs().Any(tab => tab.IsTransient))
-            return "Закройте временные вкладки перед автоматическим обновлением.";
+            return Ui.Text("Закройте временные вкладки перед автоматическим обновлением.");
 
         return null;
     }
@@ -460,14 +460,14 @@ public partial class MainWindow
     internal async Task RestartForUpdateAsync(Func<Task> startHelper, bool automatic = false)
     {
         if (!await _workspace.CloseGate.WaitAsync(0))
-            throw new IOException("Дождитесь завершения закрытия окна.");
+            throw new IOException(Ui.Text("Дождитесь завершения закрытия окна."));
 
         var switchGateHeld = false;
         MainWindow[] windows = [];
         try
         {
             if (!await _workspace.WorkspaceSwitchGate.WaitAsync(0))
-                throw new IOException("Дождитесь завершения переключения рабочего пространства.");
+                throw new IOException(Ui.Text("Дождитесь завершения переключения рабочего пространства."));
             switchGateHeld = true;
             windows = _workspace.Windows.Where(window => !window._closed).ToArray();
 

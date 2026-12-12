@@ -34,7 +34,7 @@ internal static partial class CmdInputHost
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
-            using var cmd = Process.Start(info) ?? throw new IOException("Не удалось запустить CMD.");
+            using var cmd = Process.Start(info) ?? throw new IOException(Ui.Text("Не удалось запустить CMD."));
             try
             {
                 var exit = cmd.WaitForExitAsync();

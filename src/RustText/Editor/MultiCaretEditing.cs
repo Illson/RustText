@@ -235,7 +235,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         return ([Primary(_area)], 0);
     }
 
-    private void ReportCaretLimit(int limit = MaxCarets) => _status($"Слишком много курсоров. Допустимо до {LineNumbers.Format(limit)}.");
+    private void ReportCaretLimit(int limit = MaxCarets) => _status(Ui.Format($"Слишком много курсоров. Допустимо до {LineNumbers.Format(limit)}."));
 
     private static bool ContainsOffset(CaretRange range, int offset) => offset >= range.Start && offset <= range.End;
 
@@ -470,7 +470,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         }
         if (!_canEdit(edits))
         {
-            _status("Операция с несколькими курсорами превышает лимит редактора.");
+            _status(Ui.Text("Операция с несколькими курсорами превышает лимит редактора."));
             return;
         }
         Replace(edits, primaryIndex);

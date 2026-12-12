@@ -23,6 +23,50 @@ public sealed class SettingsSidebarTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task LanguageChoicePersistsAcrossStartupAndCanReturnToAutomatic() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await ChooseLanguageAsync("Как в Windows", "English", "SettingsSave");
+            var saved = await storage.LoadSettingsAsync();
+            Assert.Equal("en", saved.Language);
+            await CloseAsync(window);
+            Ui.Initialize(saved.Language);
+            window = await OpenWorkspaceAsync();
+            var menu = window.FindControl<Menu>("TopMenu")!;
+            Assert.Contains(menu.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
+            Assert.Equal("Close window", AutomationProperties.GetName(window.FindControl<Button>("CaptionClose")!));
+            Assert.Equal("Line 42", Ui.Format($"Строка {42}"));
+            Assert.Equal("Default", WorkspaceCatalog.CreateDefault().Workspaces.Single().DisplayName);
+            Assert.Equal("По умолчанию", WorkspaceCatalog.CreateDefault().Workspaces.Single().Name);
+            await ChooseLanguageAsync("English", "Same as Windows", "SettingsCancel");
+            Assert.Equal("en", (await storage.LoadSettingsAsync()).Language);
+            await ChooseLanguageAsync("English", "Same as Windows", "SettingsSave");
+            Assert.Null((await storage.LoadSettingsAsync()).Language);
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+        }
+
+        async Task ChooseLanguageAsync(string before, string after, string button)
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>().Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            var language = FindControl<ComboBox>(dialog, "SettingsLanguage");
+            Assert.Equal(before, language.SelectedItem);
+            language.SelectedItem = after;
+            FindControl<Button>(dialog, button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showSettings;
+        }
+    });
+
+    [Fact]
     public Task SettingsSidebarKeepsDraftEditsAcrossSectionsAndSavesOnce() => HeadlessTests.RunAsync(async profile =>
     {
         var namedWorkspace = await new WorkspaceCatalogStore(profile).CreateAsync("Project logs");

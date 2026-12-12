@@ -49,7 +49,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         Width = PreviewColumns + Padding * 2;
         Cursor = new Cursor(StandardCursorType.Arrow);
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
-        ToolTip.SetTip(this, "Перейти к области документа");
+        ToolTip.SetTip(this, Ui.Text("Перейти к области документа"));
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

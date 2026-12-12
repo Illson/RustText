@@ -41,7 +41,7 @@ internal sealed class DraftArchiveService
         CancellationToken token = default)
     {
         if (tab.Path is not null || tab.DraftRef is null)
-            throw new InvalidDataException("Архивировать можно только закрытый черновик с сохранённым текстом.");
+            throw new InvalidDataException(Ui.Text("Архивировать можно только закрытый черновик с сохранённым текстом."));
 
         await _gate.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;
@@ -57,7 +57,7 @@ internal sealed class DraftArchiveService
             {
                 var sourceHash = await HashFileAsync(draftPath, token).ConfigureAwait(false);
                 if (!sourceHash.Equals(existing.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Сохранённый черновик изменился после архивации. Исходный текст оставлен в истории.");
+                    throw new InvalidDataException(Ui.Text("Сохранённый черновик изменился после архивации. Исходный текст оставлен в истории."));
                 return existing;
             }
 
@@ -66,12 +66,12 @@ internal sealed class DraftArchiveService
             temporary = Path.Combine(_archiveDirectory, id + ".tmp");
             var (bytes, hash) = await WriteArchiveAsync(draftPath, temporary, token).ConfigureAwait(false);
             if (tab.DraftSha256 is not null && !hash.Equals(tab.DraftSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Контрольная сумма черновика не совпала. Исходный текст сохранён.");
+                throw new InvalidDataException(Ui.Text("Контрольная сумма черновика не совпала. Исходный текст сохранён."));
 
             var entry = new DraftArchiveEntry(id, tab, tab.ClosedAtMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 bytes, hash, ReadDisplayName(draftPath, tab), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             if (!await VerifyArchiveFileAsync(temporary, entry.Bytes, entry.Sha256, token).ConfigureAwait(false))
-                throw new InvalidDataException("Проверка сжатого архива не пройдена. Исходный текст сохранён.");
+                throw new InvalidDataException(Ui.Text("Проверка сжатого архива не пройдена. Исходный текст сохранён."));
             File.Move(temporary, archivePath);
             temporary = null;
             var staleArchives = entries.Where(candidate => candidate.Tab.Id == tab.Id
@@ -105,12 +105,12 @@ internal sealed class DraftArchiveService
         {
             var entries = await ReadIndexAsync(token).ConfigureAwait(false);
             source = entries.FirstOrDefault(candidate => candidate.Id == entry.Id)
-                ?? throw new FileNotFoundException("Архивный черновик уже удалён.");
+                ?? throw new FileNotFoundException(Ui.Text("Архивный черновик уже удалён."));
             if (source.Bytes != entry.Bytes
                 || !source.Sha256.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Архивный черновик изменился после открытия списка.");
+                throw new InvalidDataException(Ui.Text("Архивный черновик изменился после открытия списка."));
             if (source.Tab.Path is not null || source.Tab.DraftRef is null)
-                throw new InvalidDataException("Запись архива не содержит закрытый черновик.");
+                throw new InvalidDataException(Ui.Text("Запись архива не содержит закрытый черновик."));
 
             temporary = Path.Combine(destination._archiveDirectory, $"copy-{Guid.NewGuid():N}.tmp");
             await CopyFileAsync(ArchivePath(source.Id), temporary, token).ConfigureAwait(false);
@@ -125,7 +125,7 @@ internal sealed class DraftArchiveService
         try
         {
             if (!await VerifyArchiveFileAsync(temporary!, source.Bytes, source.Sha256, token).ConfigureAwait(false))
-                throw new InvalidDataException("Копия архивного черновика не прошла проверку.");
+                throw new InvalidDataException(Ui.Text("Копия архивного черновика не прошла проверку."));
             await destination.CommitCopiedEntryAsync(source, temporary!, token).ConfigureAwait(false);
         }
         finally { TryDelete(temporary!); }
@@ -146,14 +146,14 @@ internal sealed class DraftArchiveService
             {
                 if (!SameArchiveContent(existing, copied)
                     || !await IsValidArchiveAsync(existing, token).ConfigureAwait(false))
-                    throw new InvalidDataException("В целевом архиве уже есть другой черновик с таким идентификатором.");
+                    throw new InvalidDataException(Ui.Text("В целевом архиве уже есть другой черновик с таким идентификатором."));
                 return;
             }
 
             if (File.Exists(archivePath))
             {
                 if (!await VerifyArchiveFileAsync(archivePath, copied.Bytes, copied.Sha256, token).ConfigureAwait(false))
-                    throw new InvalidDataException("В целевом архиве уже есть файл с таким идентификатором.");
+                    throw new InvalidDataException(Ui.Text("В целевом архиве уже есть файл с таким идентификатором."));
             }
             else
             {
@@ -197,7 +197,7 @@ internal sealed class DraftArchiveService
         using var zip = new ZipArchive(archiveStream, ZipArchiveMode.Read);
         var draft = zip.GetEntry(DraftPayloadName);
         if (draft is null || draft.Length != entry.Bytes)
-            throw new InvalidDataException("Архив не содержит ожидаемый текст черновика.");
+            throw new InvalidDataException(Ui.Text("Архив не содержит ожидаемый текст черновика."));
         await using var input = draft.Open();
         return await DocumentFiles.ReadPreviewAsync(input, TextEncodingKind.Utf8, token).ConfigureAwait(false);
     }
@@ -210,13 +210,13 @@ internal sealed class DraftArchiveService
         {
             var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToList();
             if (!entries.Any(candidate => candidate.Id == entry.Id))
-                throw new FileNotFoundException("Черновик уже удалён из архива.");
+                throw new FileNotFoundException(Ui.Text("Черновик уже удалён из архива."));
 
             var source = ArchivePath(entry.Id);
             temporary = Path.Combine(_draftDirectory, $"restore-{Guid.NewGuid():N}.tmp");
             var (bytes, hash) = await ExtractAndVerifyAsync(source, temporary, entry.Bytes, token).ConfigureAwait(false);
             if (bytes != entry.Bytes || !hash.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Архив повреждён или контрольная сумма не совпадает. Остальные черновики не затронуты.");
+                throw new InvalidDataException(Ui.Text("Архив повреждён или контрольная сумма не совпадает. Остальные черновики не затронуты."));
 
             var name = $"closed-{entry.Tab.Id}-{hash}.txt";
             var target = Path.Combine(_draftDirectory, name);
@@ -333,13 +333,13 @@ internal sealed class DraftArchiveService
                 || !Guid.TryParseExact(entry.Id, "N", out _) || !ids.Add(entry.Id) || entry.Bytes < 0
                 || entry.Sha256 is not { Length: 64 } || !entry.Sha256.All(char.IsAsciiHexDigit)
                 || !ValidTimestamp(entry.ClosedAtMs) || !ValidTimestamp(entry.ArchivedAtMs)))
-                throw new InvalidDataException("Индекс архива черновиков повреждён. Файлы архива не удалены.");
+                throw new InvalidDataException(Ui.Text("Индекс архива черновиков повреждён. Файлы архива не удалены."));
             RecoverDeleteTransactions(entries);
             return entries;
         }
         catch (JsonException error)
         {
-            throw new InvalidDataException("Индекс архива черновиков повреждён. Файлы архива не удалены.", error);
+            throw new InvalidDataException(Ui.Text("Индекс архива черновиков повреждён. Файлы архива не удалены."), error);
         }
     }
 
@@ -388,7 +388,7 @@ internal sealed class DraftArchiveService
 
     private string ArchivePath(string id)
     {
-        if (id.Length != 32 || !id.All(Uri.IsHexDigit)) throw new InvalidDataException("Недопустимый идентификатор архива.");
+        if (id.Length != 32 || !id.All(Uri.IsHexDigit)) throw new InvalidDataException(Ui.Text("Недопустимый идентификатор архива."));
         return Path.Combine(_archiveDirectory, id + ".zip");
     }
 
@@ -417,7 +417,7 @@ internal sealed class DraftArchiveService
     {
         await using var archiveStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var zip = new ZipArchive(archiveStream, ZipArchiveMode.Read);
-        var entry = zip.GetEntry(DraftPayloadName) ?? throw new InvalidDataException("В архиве отсутствует текст черновика.");
+        var entry = zip.GetEntry(DraftPayloadName) ?? throw new InvalidDataException(Ui.Text("В архиве отсутствует текст черновика."));
         await using var input = entry.Open();
         await using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -426,7 +426,7 @@ internal sealed class DraftArchiveService
         int read;
         while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
         {
-            if (bytes + read > maximumBytes) throw new InvalidDataException("Распакованный архив превышает сохранённый размер.");
+            if (bytes + read > maximumBytes) throw new InvalidDataException(Ui.Text("Распакованный архив превышает сохранённый размер."));
             await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
             hash.AppendData(buffer, 0, read);
             bytes += read;
@@ -487,7 +487,7 @@ internal sealed class DraftArchiveService
             if (character < 0 || character is '\r' or '\n') break;
             prefix.Append((char)character);
         }
-        return prefix.Length == 0 ? tab.UntitledName ?? "Без имени" : prefix.ToString();
+        return prefix.Length == 0 ? tab.UntitledName ?? Ui.Text("Без имени") : prefix.ToString();
     }
 
     private static void TryDelete(string path)

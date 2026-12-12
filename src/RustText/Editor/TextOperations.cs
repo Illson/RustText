@@ -28,7 +28,7 @@ internal static class TextOperations
     {
         if (options.Pattern.Length == 0)
         {
-            throw new ArgumentException("Введите текст для поиска.");
+            throw new ArgumentException(Ui.Text("Введите текст для поиска."));
         }
 
         var pattern = options.IsRegex ? options.Pattern : Regex.Escape(options.Pattern);
@@ -288,14 +288,14 @@ internal static class TextOperations
     private static void CheckReplacementLength(long length, int maximum)
     {
         if (length > maximum)
-            throw new InvalidDataException("Результат замены превышает лимит редактора. Замените текст частями.");
+            throw new InvalidDataException(Ui.Text("Результат замены превышает лимит редактора. Замените текст частями."));
     }
 
     private static void CheckBudget(long started, TimeSpan budget)
     {
         if (Stopwatch.GetElapsedTime(started) >= budget)
         {
-            throw new TimeoutException("Лимит времени операции истёк.");
+            throw new TimeoutException(Ui.Text("Лимит времени операции истёк."));
         }
     }
 
@@ -516,7 +516,7 @@ internal static class TextOperations
         var bytes = Encoding.UTF8.GetByteCount(input.Span);
         if (bytes > JsonByteLimit)
         {
-            throw new InvalidDataException("JSON превышает 64 МиБ.");
+            throw new InvalidDataException(Ui.Text("JSON превышает 64 МиБ."));
         }
         return bytes;
     }
@@ -525,7 +525,7 @@ internal static class TextOperations
     {
         if (length > JsonByteLimit)
         {
-            throw new InvalidDataException("Форматированный JSON превышает 64 МиБ.");
+            throw new InvalidDataException(Ui.Text("Форматированный JSON превышает 64 МиБ."));
         }
     }
 

@@ -26,8 +26,8 @@ public partial class MainWindow
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
     private const int BackgroundDocumentLength = 1024 * 1024;
     private const int MaxEditorLineLength = 64 * 1024;
-    private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
-    private static readonly FilePickerFileType OpenableFiles = new("Текст, логи и зашифрованные файлы")
+    private static readonly FilePickerFileType TextFiles = new(Ui.Text("Текст и логи")) { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
+    private static readonly FilePickerFileType OpenableFiles = new(Ui.Text("Текст, логи и зашифрованные файлы"))
     {
         Patterns = [.. TextFiles.Patterns!, "*" + EncryptedTabFile.Extension]
     };
@@ -64,7 +64,7 @@ public partial class MainWindow
     {
         var items = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = asLog ? "Открыть как лог" : "Открыть файлы",
+            Title = asLog ? Ui.Text("Открыть как лог") : Ui.Text("Открыть файлы"),
             AllowMultiple = true,
             FileTypeFilter = [OpenableFiles, EncryptedTabFiles, FilePickerFileTypes.All]
         });
@@ -139,7 +139,7 @@ public partial class MainWindow
         var file = new FileInfo(fullPath);
         if (!file.Exists)
         {
-            throw new FileNotFoundException($"Файл не найден. {fullPath}", fullPath);
+            throw new FileNotFoundException(Ui.Format($"Файл не найден. {fullPath}"), fullPath);
         }
 
         var openAsLog = asLog ?? (file.Length <= LargeFilePromptBytes && await ShouldOpenAsLogAsync(fullPath, encoding));
@@ -177,7 +177,7 @@ public partial class MainWindow
         tab.AutoDetectEncoding = encoding is null;
         tab.PendingFileOpenMode = mode;
         tab.Loading = true;
-        tab.Item.Content = new TextBlock { Text = "Ожидание загрузки…", Margin = new Thickness(18) };
+        tab.Item.Content = new TextBlock { Text = Ui.Text("Ожидание загрузки…"), Margin = new Thickness(18) };
         UpdateTab(tab);
         return new(tab, true, mode);
     }
@@ -195,20 +195,20 @@ public partial class MainWindow
 
     private async Task<bool?> ChooseLargeFileModeAsync(FileInfo file)
     {
-        var remember = new CheckBox { Content = "Запомнить выбор" };
+        var remember = new CheckBox { Content = Ui.Text("Запомнить выбор") };
         var body = DialogPanel(
-            new TextBlock { Text = $"{file.Name} · {file.Length / (1024d * 1024d):0.##} МиБ", TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = Ui.Format($"{file.Name} · {file.Length / (1024d * 1024d):0.##} МиБ"), TextWrapping = TextWrapping.Wrap },
             new TextBlock
             {
-                Text = "Для просмотра и поиска рекомендуем режим лога. В редакторе файл можно менять по страницам.",
+                Text = Ui.Text("Для просмотра и поиска рекомендуем режим лога. В редакторе файл можно менять по страницам."),
                 TextWrapping = TextWrapping.Wrap
             }, remember);
-        var dialog = Dialog("Открытие большого файла", body, 530);
-        var cancel = FocusButton(Button("Отмена", () => dialog.Close()));
+        var dialog = Dialog(Ui.Text("Открытие большого файла"), body, 530);
+        var cancel = FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close()));
         cancel.IsCancel = true;
         body.Children.Add(Row(
-            FocusButton(Button("Открыть как лог", () => dialog.Close(true)), primary: true),
-            FocusButton(Button("Открыть в редакторе", () => dialog.Close(false))), cancel));
+            FocusButton(Button(Ui.Text("Открыть как лог"), () => dialog.Close(true)), primary: true),
+            FocusButton(Button(Ui.Text("Открыть в редакторе"), () => dialog.Close(false))), cancel));
 
         var useLog = await dialog.ShowDialog<bool?>(this);
         if (useLog is not null && remember.IsChecked == true)
@@ -261,12 +261,12 @@ public partial class MainWindow
 
     private async Task LoadFileAsync(WorkTab tab, TextEncodingKind? encoding = null)
     {
-        var path = tab.Path ?? throw new InvalidOperationException("У вкладки нет пути.");
+        var path = tab.Path ?? throw new InvalidOperationException(Ui.Text("У вкладки нет пути."));
         if (encoding.HasValue && TryShareFileEditor(tab, encoding.Value)) return;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         tab.Loading = true;
         tab.LoadCancellation = source;
-        tab.Item.Content = LoadingSurface(source, "Чтение файла…");
+        tab.Item.Content = LoadingSurface(source, Ui.Text("Чтение файла…"));
         UpdateTab(tab);
         try
         {
@@ -409,14 +409,14 @@ public partial class MainWindow
             Foreground = FocusTheme.Danger,
             VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
         };
-        var jump = Button("Перейти к ошибке", () =>
+        var jump = Button(Ui.Text("Перейти к ошибке"), () =>
         {
             if (tab.JsonError is { } error)
             {
                 SelectText(tab, error.Offset, 0);
             }
         });
-        var disable = Button("Отключить проверку", () =>
+        var disable = Button(Ui.Text("Отключить проверку"), () =>
         {
             tab.JsonDisabled = true;
             ScheduleJsonValidation(tab);
@@ -599,11 +599,11 @@ public partial class MainWindow
     private async Task PersistRecoveredPageAsync(WorkTab tab, string text)
     {
         var (tabs, storage) = FindTabWorkspace(tab)
-            ?? throw new InvalidOperationException("Рабочее пространство черновика закрыто.");
+            ?? throw new InvalidOperationException(Ui.Text("Рабочее пространство черновика закрыто."));
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         tab.LoadCancellation = source;
         tab.Loading = true;
-        tab.Item.Content = LoadingSurface(source, "Сохраняю черновик…");
+        tab.Item.Content = LoadingSurface(source, Ui.Text("Сохраняю черновик…"));
         try
         {
             await _workspace.SaveGate.WaitAsync(source.Token);
@@ -667,7 +667,7 @@ public partial class MainWindow
             if (newline >= 0) break;
         }
         var firstLine = new string(buffer, 0, count).Trim();
-        if (firstLine.Length == 0) return "Без имени";
+        if (firstLine.Length == 0) return Ui.Text("Без имени");
         var builder = new StringBuilder();
         foreach (var rune in firstLine.EnumerateRunes().Take(10)) builder.Append(rune);
         return builder.ToString();
@@ -792,12 +792,12 @@ public partial class MainWindow
 
         if (tab.Dirty)
         {
-            throw new InvalidOperationException("Сначала сохраните изменения.");
+            throw new InvalidOperationException(Ui.Text("Сначала сохраните изменения."));
         }
 
         if (tab.Log is { } log)
         {
-            if (log.HasPendingEdit) throw new IOException("Сохраните или отмените правки страницы.");
+            if (log.HasPendingEdit) throw new IOException(Ui.Text("Сохраните или отмените правки страницы."));
             if (tab.Recovery is null)
             {
                 tab.AutoDetectEncoding = encoding is null;
@@ -828,7 +828,7 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab, ActiveTab))
             {
-                SetStatus("Перечитывание отменено: документ изменён.");
+                SetStatus(Ui.Text("Перечитывание отменено: документ изменён."));
             }
             return;
         }
@@ -867,7 +867,7 @@ public partial class MainWindow
             RestoreEditorView(viewTab, view);
             if (!ReferenceEquals(viewTab, owner.ActiveTab)) continue;
             if (hadFocus) viewTab.Editor?.Focus();
-            if (diskStatus is null) owner.SetStatus("Файл перечитан.");
+            if (diskStatus is null) owner.SetStatus(Ui.Text("Файл перечитан."));
             else owner.UpdateStatus(viewTab);
         }
     }
@@ -897,8 +897,8 @@ public partial class MainWindow
         {
             using var item = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Сохранить документ",
-                SuggestedFileName = path is null ? "текст.txt" : Path.GetFileName(path),
+                Title = Ui.Text("Сохранить документ"),
+                SuggestedFileName = path is null ? Ui.Text("текст.txt") : Path.GetFileName(path),
                 FileTypeChoices = [TextFiles, FilePickerFileTypes.All]
             });
             var target = item?.TryGetLocalPath();
@@ -919,7 +919,7 @@ public partial class MainWindow
         var changedPath = !SamePath(tab.Path, path);
         if (changedPath && FileViews(path).Any(view => !ReferenceEquals(view.Tab, tab)))
         {
-            throw new IOException("Этот файл уже открыт в другой вкладке.");
+            throw new IOException(Ui.Text("Этот файл уже открыт в другой вкладке."));
         }
 
         var savedText = editor.Document.CreateSnapshot(0, editor.Document.TextLength);
@@ -972,8 +972,8 @@ public partial class MainWindow
         var recentWarning = await RecordRecentAsync(tab);
         var postSaveVersionWarning = await CaptureVersionAsync(path, format.Encoding, stamp);
         var versionWarning = preSaveVersionWarning ?? postSaveVersionWarning;
-        SetStatus($"Сохранено · {path}"
-            + (versionWarning is null ? "" : $". Версию не удалось записать: {versionWarning}")
+        SetStatus(Ui.Format($"Сохранено · {path}")
+            + (versionWarning is null ? "" : Ui.Format($". Версию не удалось записать: {versionWarning}"))
             + (recentWarning is null ? "" : $". {recentWarning}"));
     }
 
@@ -983,12 +983,12 @@ public partial class MainWindow
         if (log.IsWritingPage) return false;
         if (tab.Recovery is null)
         {
-            var body = DialogPanel(new TextBlock { Text = $"Сохранить изменения страницы в файле «{Path.GetFileName(tab.Path)}»?" });
-            var dialog = Dialog("Изменения страницы", body);
-            var cancel = FocusButton(Button("Отмена", () => dialog.Close()));
+            var body = DialogPanel(new TextBlock { Text = Ui.Format($"Сохранить изменения страницы в файле «{Path.GetFileName(tab.Path)}»?") });
+            var dialog = Dialog(Ui.Text("Изменения страницы"), body);
+            var cancel = FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close()));
             cancel.IsCancel = true;
-            body.Children.Add(Row(cancel, Button("Без сохранения", () => dialog.Close(false)),
-                Button("Сохранить", () => dialog.Close(true))));
+            body.Children.Add(Row(cancel, Button(Ui.Text("Без сохранения"), () => dialog.Close(false)),
+                Button(Ui.Text("Сохранить"), () => dialog.Close(true))));
             var save = await dialog.ShowDialog<bool?>(this);
             if (save is null) return false;
             if (save == false)
@@ -1038,7 +1038,7 @@ public partial class MainWindow
                         if (!IsCurrent() || !ReferenceEquals(tab.Editor, editor)) return;
                         if (revision != tab.Revision)
                         {
-                            SetStatus("Текст изменился во время переключения. Повторите команду.");
+                            SetStatus(Ui.Text("Текст изменился во время переключения. Повторите команду."));
                             return;
                         }
                         AttachPagedDraftEditor(tab, saved, storage.GetDraftPath(saved)!);
@@ -1121,14 +1121,14 @@ public partial class MainWindow
         // A restoring draft can become dirty while the close waits to record its history.
         if (tab is { Loading: true, Deferred.DraftRef: not null })
         {
-            SetStatus("Дождитесь восстановления черновика и повторите закрытие.");
+            SetStatus(Ui.Text("Дождитесь восстановления черновика и повторите закрытие."));
             return false;
         }
 
         if (tab.Saving || tab.Log?.IsWritingPage == true)
         {
             Select(tab);
-            SetStatus("Завершите сохранение или отмените правки страницы перед закрытием.");
+            SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием."));
             return false;
         }
 
@@ -1146,13 +1146,13 @@ public partial class MainWindow
             {
                 var body = DialogPanel(new TextBlock
                 {
-                    Text = $"Вкладка «{Path.GetFileName(path)}» содержит несохранённый текст.",
+                    Text = Ui.Format($"Вкладка «{Path.GetFileName(path)}» содержит несохранённый текст."),
                     TextWrapping = TextWrapping.Wrap
                 });
-                var dialog = Dialog("Закрыть без сохранения?", body);
-                var cancel = FocusButton(Button("Отмена", () => dialog.Close(false)));
+                var dialog = Dialog(Ui.Text("Закрыть без сохранения?"), body);
+                var cancel = FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close(false)));
                 cancel.IsCancel = true;
-                var discard = Button("Закрыть", () => dialog.Close(true));
+                var discard = Button(Ui.Text("Закрыть"), () => dialog.Close(true));
                 discard.Classes.Add("focus-danger");
                 body.Children.Add(Row(cancel, discard));
                 _confirmingTabClose = true;
@@ -1284,7 +1284,7 @@ public partial class MainWindow
     {
         var content = new StackPanel { Margin = new Thickness(18), Spacing = 8 };
         content.Children.Add(new TextBlock { Text = message });
-        content.Children.Add(Button("Отменить загрузку", source.Cancel));
+        content.Children.Add(Button(Ui.Text("Отменить загрузку"), source.Cancel));
         return content;
     }
 
@@ -1295,7 +1295,7 @@ public partial class MainWindow
         tab.Label.Text = title;
         tab.RefreshHeaderMark();
         tab.PinMark.IsVisible = tab.IsPinned;
-        AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? ", закреплено" : "") + (tab.Dirty ? ", изменено" : ""));
+        AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? Ui.Text(", закреплено") : "") + (tab.Dirty ? Ui.Text(", изменено") : ""));
         ToolTip.SetTip(tab.Label, tab.Path ?? title);
         if (ReferenceEquals(tab, ActiveTab))
         {
@@ -1308,12 +1308,12 @@ public partial class MainWindow
         var count = tab.Editor?.Document.LineCount ?? tab.Log?.DisplayLineCount ?? tab.Deferred?.LineCount;
         tab.LineCountLabel.IsVisible = Settings.ShowDraftLineCount && tab.Path is null && count.HasValue;
         if (tab.LineCountLabel.IsVisible)
-            tab.LineCountLabel.Text = $"{LineNumbers.Format(count!.Value)} стр.";
+            tab.LineCountLabel.Text = Ui.Format($"{LineNumbers.Format(count!.Value)} стр.");
     }
 
     private async Task RenameTabAsync(WorkTab tab)
     {
-        var name = await PromptAsync("Переименовать вкладку", "Название вкладки. Оставьте поле пустым для автоматического названия.",
+        var name = await PromptAsync(Ui.Text("Переименовать вкладку"), Ui.Text("Название вкладки. Оставьте поле пустым для автоматического названия."),
             tab.CustomTitle ?? tab.Label.Text ?? "");
         if (name is null || _closing || !_tabs.ContainsKey(tab.Id)) return;
         tab.CustomTitle = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
@@ -1327,14 +1327,14 @@ public partial class MainWindow
     {
         if (tab.Editor?.Document is not { } document || document.TextLength == 0)
         {
-            return (tab.Deferred ?? tab.Recovery)?.UntitledName ?? "Без имени";
+            return (tab.Deferred ?? tab.Recovery)?.UntitledName ?? Ui.Text("Без имени");
         }
 
         var line = document.GetLineByNumber(1);
         var raw = document.GetText(line.Offset, Math.Min(line.Length, 1600)).Trim();
         if (raw.Length == 0)
         {
-            return "Без имени";
+            return Ui.Text("Без имени");
         }
 
         var builder = new StringBuilder();
@@ -1352,8 +1352,8 @@ public partial class MainWindow
         SetCaption(tab.Label.Text);
         if (tab.Editor is { } editor)
         {
-            var status = tab.Dirty ? "Изменено" : "Сохранено";
-            SetStatus($"{status} · {tab.Path ?? "Без имени"}{(tab.DiskStatus is { } disk ? $" · {disk}" : "")}");
+            var status = tab.Dirty ? Ui.Text("Изменено") : Ui.Text("Сохранено");
+            SetStatus($"{status} · {tab.Path ?? Ui.Text("Без имени")}{(tab.DiskStatus is { } disk ? $" · {disk}" : "")}");
             UpdateEditorPosition(tab, editor);
         }
         else
@@ -1367,23 +1367,23 @@ public partial class MainWindow
     {
         var area = editor.TextArea;
         var count = MultiCaretEditing.Count(area);
-        var carets = count > 1 ? $" · Курсоры: {LineNumbers.Format(count)}" : "";
+        var carets = count > 1 ? Ui.Format($" · Курсоры: {LineNumbers.Format(count)}") : "";
         var position = FormatCaretStatus(area.Caret.Line, area.Selection.Length);
-        FormatText.Text = $"{position} · Стлб. {LineNumbers.Format(area.Caret.Column)} · {EncodingName(tab.Encoding)} · {tab.Format.Ending}{carets}";
+        FormatText.Text = Ui.Format($"{position} · Стлб. {LineNumbers.Format(area.Caret.Column)} · {EncodingName(tab.Encoding)} · {tab.Format.Ending}{carets}");
     }
 
     private void UpdateLogPosition(WorkTab tab)
     {
         var mode = tab.Log is { EditsPagesByDefault: true }
-            ? tab.Recovery is null ? "Редактор по страницам" : "Редактирование черновика"
-            : tab.IsLog ? "Просмотр лога" : "";
+            ? tab.Recovery is null ? Ui.Text("Редактор по страницам") : Ui.Text("Редактирование черновика")
+            : tab.IsLog ? Ui.Text("Просмотр лога") : "";
         FormatText.Text = tab.Log?.TextPosition is { } position
             ? $"{FormatCaretStatus(position.Line, position.Selected, position.IsPageLine)} · {mode}"
             : mode;
     }
 
     private static string FormatCaretStatus(long line, int selected, bool isPageLine = false) =>
-        $"Строка {LineNumbers.Format(line)}{(isPageLine ? " на странице" : "")} · Выделено {LineNumbers.Format(selected)} симв.";
+        Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
 
     private static void SetSyntax(TextEditor editor, string? path)
     {
@@ -1464,7 +1464,7 @@ public partial class MainWindow
             {
                 tab.JsonError = problem;
                 tab.JsonErrorMarker?.SetOffset(problem.Offset);
-                tab.JsonMessage!.Text = $"Ошибка JSON · строка {problem.Line}, столбец {problem.Column}";
+                tab.JsonMessage!.Text = Ui.Format($"Ошибка JSON · строка {problem.Line}, столбец {problem.Column}");
                 ToolTip.SetTip(tab.JsonMessage, problem.Message);
                 tab.JsonBanner!.IsVisible = true;
             }
@@ -1622,7 +1622,7 @@ public partial class MainWindow
             LoadMark.IsVisible = loading || waiting;
             LoadMark.Text = loading ? "↻" : "◷";
             DirtyMark.Opacity = !LoadMark.IsVisible && Dirty ? 1 : 0;
-            var status = loading ? "Загрузка вкладки" : waiting ? "Загрузится при выборе" : null;
+            var status = loading ? Ui.Text("Загрузка вкладки") : waiting ? Ui.Text("Загрузится при выборе") : null;
             AutomationProperties.SetName(LoadMark, status);
             ToolTip.SetTip(HeaderMarks, status);
         }

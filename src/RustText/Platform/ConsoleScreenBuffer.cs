@@ -19,15 +19,15 @@ internal sealed partial class ConsoleScreenBuffer : IDisposable
     {
         FreeConsole();
         if (!AttachConsole((uint)processId))
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось подключиться к консоли процесса.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), Ui.Text("Не удалось подключиться к консоли процесса."));
         try
         {
             // AttachConsole resets the helper's control handlers.
             if (!SetConsoleCtrlHandler(0, true))
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось настроить обработку Ctrl+C.");
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), Ui.Text("Не удалось настроить обработку Ctrl+C."));
             _output = OpenOutput("CONOUT$", GenericRead, FileShare.ReadWrite, 0, FileMode.Open, 0, 0);
             if (_output.IsInvalid)
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось открыть буфер консоли.");
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), Ui.Text("Не удалось открыть буфер консоли."));
             _scrollTracker = ConsoleScrollTracker.TryCreate();
         }
         catch
@@ -159,7 +159,7 @@ internal sealed partial class ConsoleScreenBuffer : IDisposable
     private BufferInfo GetBufferInfo()
     {
         if (!GetConsoleScreenBufferInfo(_output, out var info))
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось прочитать буфер консоли.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), Ui.Text("Не удалось прочитать буфер консоли."));
         return info;
     }
 
@@ -178,7 +178,7 @@ internal sealed partial class ConsoleScreenBuffer : IDisposable
                 var height = (short)Math.Min(chunkRows, end - start);
                 var area = new Rect(0, (short)start, (short)(width - 1), (short)(start + height - 1));
                 if (!ReadConsoleOutput(_output, buffer, new Coord(width, height), default, ref area))
-                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось прочитать вывод консоли.");
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), Ui.Text("Не удалось прочитать вывод консоли."));
                 if (area != new Rect(0, (short)start, (short)(width - 1), (short)(start + height - 1)))
                     return null;
 

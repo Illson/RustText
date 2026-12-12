@@ -32,6 +32,7 @@ public partial class MainWindow
         public UpdateRelease? KnownUpdate;
         public string? DismissedUpdateVersion;
         public UserSettings Settings { get; set; } = new();
+        public UserSettings? StartupSettings { get; init; }
         public bool SettingsReady { get; set; }
         public List<MainWindow> Windows { get; } = [];
         public Dictionary<string, List<SessionTab>> ClosedTabs { get; } = new(StringComparer.Ordinal);
@@ -283,8 +284,8 @@ public partial class MainWindow
             return true;
 
         SetStatus(tab.Recovery is null
-            ? "Сначала откройте сохранённый черновик, чтобы перенести его в другой сеанс."
-            : "Для переноса постраничного черновика в другой сеанс используйте «Сохранить копию…».");
+            ? Ui.Text("Сначала откройте сохранённый черновик, чтобы перенести его в другой сеанс.")
+            : Ui.Text("Для переноса постраничного черновика в другой сеанс используйте «Сохранить копию…»."));
         return false;
     }
 
@@ -301,7 +302,7 @@ public partial class MainWindow
             return null;
         if (_workspace.DetachedDrafts.TryGetValue(source, out var existing)
             && !string.Equals(StorageCacheKey(existing.PrimaryStorage), StorageCacheKey(primary), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Окно черновика уже связано с другим рабочим пространством.");
+            throw new InvalidOperationException(Ui.Text("Окно черновика уже связано с другим рабочим пространством."));
         return (source, primary);
     }
 

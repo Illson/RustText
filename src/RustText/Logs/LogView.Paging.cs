@@ -79,7 +79,7 @@ internal sealed partial class LogView
         }
         if (dragging)
         {
-            SetStatus("Выделение не помещается в загруженный блок. Скопируйте его, прежде чем продолжить прокрутку.");
+            SetStatus(Ui.Text("Выделение не помещается в загруженный блок. Скопируйте его, прежде чем продолжить прокрутку."));
             return false;
         }
         selection = new(0, 0, 0);
@@ -172,7 +172,7 @@ internal sealed partial class LogView
         }
         catch (OperationCanceledException) when (_closed) { }
         catch (ObjectDisposedException) when (_closed) { }
-        catch (IOException error) { if (!_closed) SetStatus($"Не удалось продолжить прокрутку. {error.Message}"); }
+        catch (IOException error) { if (!_closed) SetStatus(Ui.Format($"Не удалось продолжить прокрутку. {error.Message}")); }
     }
 
     private ScrollAnchor? GetScrollAnchor(LogPage page, bool forward, double steps)

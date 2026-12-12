@@ -10,7 +10,7 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private static readonly FilePickerFileType EncryptedTabFiles = new("Зашифрованный файл RustText")
+    private static readonly FilePickerFileType EncryptedTabFiles = new(Ui.Text("Зашифрованный файл RustText"))
     {
         Patterns = ["*" + EncryptedTabFile.Extension]
     };
@@ -22,7 +22,7 @@ public partial class MainWindow
     {
         if (ActiveTab is not { Editor: { } editor } tab)
         {
-            SetStatus("Для шифрования откройте обычную текстовую вкладку.");
+            SetStatus(Ui.Text("Для шифрования откройте обычную текстовую вкладку."));
             return;
         }
         if (tab.Closing) return;
@@ -34,17 +34,17 @@ public partial class MainWindow
         if (views.Any(view => view.Owner._closing || view.Owner._closed || view.Owner._workspaceSwitchPending
             || view.Tab.Closing || view.Tab.Saving || view.Tab.Loading || view.Tab.CheckingSession))
         {
-            SetStatus("Дождитесь завершения операции с вкладкой перед шифрованием.");
+            SetStatus(Ui.Text("Дождитесь завершения операции с вкладкой перед шифрованием."));
             return;
         }
         if (EncryptionCleanupBlocked(views))
         {
-            SetStatus("Шифрование недоступно до восстановления сеанса. Вкладка и история оставлены без изменений.");
+            SetStatus(Ui.Text("Шифрование недоступно до восстановления сеанса. Вкладка и история оставлены без изменений."));
             return;
         }
         if (document.TextLength > EncryptedTabFile.MaxTextBytes)
         {
-            SetStatus("Максимальный размер текста для шифрования — 32 МиБ в UTF-8.");
+            SetStatus(Ui.Text("Максимальный размер текста для шифрования — 32 МиБ в UTF-8."));
             return;
         }
 
@@ -64,12 +64,12 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             if (File.Exists(path))
             {
-                SetStatus("Файл уже существует. Выберите новое имя; шифрование не перезаписывает файлы.");
+                SetStatus(Ui.Text("Файл уже существует. Выберите новое имя; шифрование не перезаписывает файлы."));
                 return;
             }
             if (!EncryptedTabFile.HasExtension(path))
             {
-                SetStatus("Для зашифрованной копии укажите имя с расширением .rte.");
+                SetStatus(Ui.Text("Для зашифрованной копии укажите имя с расширением .rte."));
                 return;
             }
 
@@ -127,12 +127,12 @@ public partial class MainWindow
         {
             if (source.Revision != revision || views.Any(view => !ReferenceEquals(view.Tab.Editor?.Document, document)))
             {
-                SetStatus("Зашифрованная копия сохранена. Вкладка изменена во время операции и оставлена открытой.");
+                SetStatus(Ui.Text("Зашифрованная копия сохранена. Вкладка изменена во время операции и оставлена открытой."));
                 return;
             }
             if (EncryptionCleanupBlocked(views))
             {
-                SetStatus("Зашифрованная копия сохранена. Сеанс недоступен, вкладка и история оставлены без изменений.");
+                SetStatus(Ui.Text("Зашифрованная копия сохранена. Сеанс недоступен, вкладка и история оставлены без изменений."));
                 return;
             }
 
@@ -201,8 +201,8 @@ public partial class MainWindow
             if (!owner._closed && owner._tabs.Count == 0) await TryCleanupAsync(owner.ShowHomeAsync);
         RefreshHistoryMenus();
         SetStatus(cleanupError is null
-            ? "Зашифрованная копия сохранена. Исходная вкладка закрыта без истории."
-            : $"Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {cleanupError}");
+            ? Ui.Text("Зашифрованная копия сохранена. Исходная вкладка закрыта без истории.")
+            : Ui.Format($"Зашифрованная копия сохранена, но не удалось полностью очистить историю вкладки. {cleanupError}"));
 
         void AddAffected(StorageService storage, long id)
         {
@@ -221,8 +221,8 @@ public partial class MainWindow
     {
         using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Сохранить зашифрованную копию",
-            SuggestedFileName = "Вкладка" + EncryptedTabFile.Extension,
+            Title = Ui.Text("Сохранить зашифрованную копию"),
+            SuggestedFileName = Ui.Text("Вкладка") + EncryptedTabFile.Extension,
             DefaultExtension = EncryptedTabFile.Extension[1..],
             FileTypeChoices = [EncryptedTabFiles]
         });
@@ -233,7 +233,7 @@ public partial class MainWindow
     {
         var items = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Расшифровать файл RustText",
+            Title = Ui.Text("Расшифровать файл RustText"),
             FileTypeFilter = [EncryptedTabFiles, FilePickerFileTypes.All]
         });
         if (items.Count == 0) return;
@@ -261,7 +261,7 @@ public partial class MainWindow
             try { await ForgetRecentFileAsync(path); }
             catch (Exception failure) when (IsUserError(failure))
             {
-                SetStatus($"Не удалось убрать зашифрованный файл из недавних. {failure.Message}");
+                SetStatus(Ui.Format($"Не удалось убрать зашифрованный файл из недавних. {failure.Message}"));
             }
         }
         string? error = null;
@@ -285,18 +285,18 @@ public partial class MainWindow
 
     private async Task<(string Password, string Hint)?> AskEncryptionPasswordAsync(bool creating, string hint, string? error)
     {
-        var password = new TextBox { PasswordChar = '●', PlaceholderText = "Пароль", IsUndoEnabled = false };
-        var confirmation = new TextBox { PasswordChar = '●', PlaceholderText = "Повторите пароль", IsUndoEnabled = false };
-        var hintInput = new TextBox { PlaceholderText = "Подсказка (необязательно)", MaxLength = EncryptedTabFile.MaxHintBytes };
+        var password = new TextBox { PasswordChar = '●', PlaceholderText = Ui.Text("Пароль"), IsUndoEnabled = false };
+        var confirmation = new TextBox { PasswordChar = '●', PlaceholderText = Ui.Text("Повторите пароль"), IsUndoEnabled = false };
+        var hintInput = new TextBox { PlaceholderText = Ui.Text("Подсказка (необязательно)"), MaxLength = EncryptedTabFile.MaxHintBytes };
         var status = new TextBlock { Text = error, Foreground = FocusTheme.Danger, TextWrapping = TextWrapping.Wrap };
         var body = DialogPanel(new TextBlock
         {
             Text = creating
-                ? "После записи новой копии .rte исходная вкладка закроется, а её запись и черновики будут удалены из истории. "
-                    + "Исходный файл на диске не изменится. Отдельно сохранённые версии и копии не шифруются и не удаляются.\n\n"
-                    + "Рекомендуется длинный уникальный пароль. "
-                    + "Подсказку видно без пароля: не помещайте в неё секреты."
-                : string.IsNullOrEmpty(hint) ? "Подсказка не сохранена." : $"Подсказка из файла (ещё не проверена):\n{hint}",
+                ? Ui.Text("После записи новой копии .rte исходная вкладка закроется, а её запись и черновики будут удалены из истории. ")
+                    + Ui.Text("Исходный файл на диске не изменится. Отдельно сохранённые версии и копии не шифруются и не удаляются.\n\n")
+                    + Ui.Text("Рекомендуется длинный уникальный пароль. ")
+                    + Ui.Text("Подсказку видно без пароля: не помещайте в неё секреты.")
+                : string.IsNullOrEmpty(hint) ? Ui.Text("Подсказка не сохранена.") : Ui.Format($"Подсказка из файла (ещё не проверена):\n{hint}"),
             TextWrapping = TextWrapping.Wrap
         }, password);
         if (creating)
@@ -305,30 +305,30 @@ public partial class MainWindow
             body.Children.Add(hintInput);
         }
         body.Children.Add(status);
-        var dialog = Dialog(creating ? "Зашифровать копию вкладки" : "Расшифровать файл", body, 490);
-        var submit = FocusButton(Button(creating ? "Зашифровать" : "Расшифровать", () =>
+        var dialog = Dialog(creating ? Ui.Text("Зашифровать копию вкладки") : Ui.Text("Расшифровать файл"), body, 490);
+        var submit = FocusButton(Button(creating ? Ui.Text("Зашифровать") : Ui.Text("Расшифровать"), () =>
         {
             var value = password.Text ?? string.Empty;
             if (value.Length == 0)
             {
-                status.Text = creating ? "Введите пароль для шифрования."
-                    : "Введите пароль для расшифровки.";
+                status.Text = creating ? Ui.Text("Введите пароль для шифрования.")
+                    : Ui.Text("Введите пароль для расшифровки.");
                 return;
             }
             if (creating && !string.Equals(value, confirmation.Text, StringComparison.Ordinal))
             {
-                status.Text = "Пароли не совпадают.";
+                status.Text = Ui.Text("Пароли не совпадают.");
                 return;
             }
             if (creating && System.Text.Encoding.UTF8.GetByteCount(hintInput.Text ?? "") > EncryptedTabFile.MaxHintBytes)
             {
-                status.Text = "Подсказка не должна превышать 1024 байта в UTF-8.";
+                status.Text = Ui.Text("Подсказка не должна превышать 1024 байта в UTF-8.");
                 return;
             }
             dialog.Close(true);
         }), primary: true);
         submit.IsDefault = true;
-        var cancel = FocusButton(Button("Отмена", () => dialog.Close(false)));
+        var cancel = FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close(false)));
         cancel.IsCancel = true;
         body.Children.Add(Row(cancel, submit));
         dialog.Opened += (_, _) => password.Focus();
@@ -362,16 +362,16 @@ public partial class MainWindow
         editor.Options.EnableHyperlinks = false;
         editor.Options.EnableEmailHyperlinks = false;
         var body = new DockPanel { Margin = new Thickness(10) };
-        var dialog = Dialog("Расшифрованный текст", body, 720, scrollContent: false);
+        var dialog = Dialog(Ui.Text("Расшифрованный текст"), body, 720, scrollContent: false);
         dialog.SizeToContent = SizeToContent.Manual;
         dialog.Height = 480;
         var notice = new TextBlock
         {
-            Text = "Только чтение. RustText не сохраняет этот текст в сессии или черновиках.",
+            Text = Ui.Text("Только чтение. RustText не сохраняет этот текст в сессии или черновиках."),
             Margin = new Thickness(0, 0, 0, 10),
             TextWrapping = TextWrapping.Wrap
         };
-        var close = FocusButton(Button("Закрыть", () => dialog.Close()));
+        var close = FocusButton(Button(Ui.Text("Закрыть"), () => dialog.Close()));
         close.IsCancel = true;
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Margin = new Thickness(0, 10, 0, 0);

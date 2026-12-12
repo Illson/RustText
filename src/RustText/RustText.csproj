@@ -19,6 +19,7 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="4194304" />
     <RuntimeHostConfigurationOption Include="System.GC.RegionSize" Value="1048576" />
     <InternalsVisibleTo Include="RustText.Tests" />
+    <EmbeddedResource Include="Languages/*.json" LogicalName="RustText.Languages.%(Filename)%(Extension)" WithCulture="false" />
     <AvaloniaResource Include="../../assets/rusttext.ico" Link="Assets/rusttext.ico" />
     <AvaloniaResource Include="Assets/Fonts/Monocraft.ttf;Assets/Fonts/Monocraft-OFL.txt" />
     <AvaloniaResource Include="Assets/Fonts/JetBrainsMono-Regular.ttf;Assets/Fonts/JetBrainsMono-OFL.txt" />
