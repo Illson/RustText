@@ -10,6 +10,31 @@ public sealed class SnapshotReplacementTests
 {
     private const int Block = SearchSnapshot.BlockSize;
 
+    [Fact]
+    public void SingleLiteralReplacementKeepsTheSameOrdinalEndingsAsReplaceAll()
+    {
+        var snapshot = new SearchSnapshot(new TextDocument("before\nA\nB\nafter\n").CreateSnapshot());
+        var options = new SearchOptions("A\nB\n", false, true, false);
+        var query = TextOperations.BuildRegex(options);
+        var original = new MixedLineEndings([Lf, CrLf, Cr, Lf]);
+        var (inserted, endings) = SnapshotReplacement.ReplaceSelection(snapshot, options, query, "B\n",
+            "before\n".Length, options.Pattern.Length, original, default);
+
+        Assert.Equal("B\n", inserted);
+        Assert.Equal(new[] { Lf, CrLf, Lf }, endings);
+        Assert.Equal(new[] { Lf, CrLf, Cr, Lf }, original);
+    }
+
+    [Fact]
+    public void SingleReplaceReplaysThePreviousMatchBeforeEvaluatingTheContiguousAnchor()
+    {
+        var snapshot = new SearchSnapshot(new StringTextSource("x x"));
+        var options = new SearchOptions(@"(\Gx)|(x)", true, true, false);
+        var (inserted, _) = SnapshotReplacement.ReplaceSelection(snapshot, options, TextOperations.BuildRegex(options),
+            "$2!", 2, 1, null, default);
+        Assert.Equal("x!", inserted);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

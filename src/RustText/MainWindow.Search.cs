@@ -213,6 +213,7 @@ public partial class MainWindow
         PanelHost.IsVisible = false;
         ClearWorkspaceSearchMatch();
         CancelSearch();
+        _searchResults.Items.Clear();
         _highlightPattern = null;
         _searchFocus = null;
         RefreshSearchHighlights();
@@ -368,8 +369,11 @@ public partial class MainWindow
         var incomplete = false;
         var results = new List<SearchResult>(100);
         var total = 0L;
-        var initialSelection = jumpToFirst && active?.SearchEditor is { } target
-            ? MultiCaretEditing.Primary(target.TextArea) : (CaretRange?)null;
+        var target = jumpToFirst || selectAll ? active?.SearchEditor : null;
+        var initialSelection = target?.TextArea.Selection;
+        var initialCaret = target?.CaretOffset;
+        bool SelectionUnchanged(TextEditor editor) => target is null || ReferenceEquals(target, editor)
+            && initialCaret == editor.CaretOffset && Equals(initialSelection, editor.TextArea.Selection);
         SearchSummary? selection = null;
         TextEditor? selectionEditor = null;
         long selectionRevision = 0;
@@ -460,7 +464,7 @@ public partial class MainWindow
                     && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
                     && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor)
                     && tab.Revision == revision && ReferenceEquals(editor.Document.Version, editorSnapshot.Version)
-                    && (initialSelection is null || initialSelection == MultiCaretEditing.Primary(editor.TextArea)))
+                    && SelectionUnchanged(editor))
                 {
                     var hit = await first.Task;
                     _searchFocus = (tab, hit);
@@ -529,6 +533,8 @@ public partial class MainWindow
             }
             if (selection.Carets is { Count: > 0 } ranges)
             {
+                // Typing after a click in the editor must not overwrite every match.
+                if (!SelectionUnchanged(selectionEditor) || focusMoved && selectionEditor.IsKeyboardFocusWithin) return;
                 multiCaret.SelectMatches(ranges, focusEditor: !focusMoved
                     && ReferenceEquals(initialFocus, FocusManager?.GetFocusedElement()));
                 _searchStatus.Text = $"Выделено {MultiCaretEditing.Count(selectionEditor.TextArea):N0}";
@@ -616,34 +622,36 @@ public partial class MainWindow
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);
         var replacement = _replacement.Text ?? "";
+        var source = GetSearchSnapshot(editor.Document);
+        var revision = tab.Revision;
+        var format = tab.Format;
         if (!all)
         {
             MultiCaretEditing.CollapseToPrimary(editor.TextArea);
+            // A rectangular selection is not one contiguous match. Select a match first.
+            if (editor.TextArea.Selection is RectangleSelection)
+            {
+                await NavigateSearchFromAsync(false, null);
+                return;
+            }
+
+            var selection = editor.TextArea.Selection;
             var offset = editor.SelectionStart;
-            var rectangle = editor.TextArea.Selection is RectangleSelection;
-            var length = rectangle ? editor.SelectedText.Length : editor.SelectionLength;
-            string? inserted = null;
-            if (!rectangle && !options.IsRegex)
-            {
-                if (length == options.Pattern.Length)
-                {
-                    var left = options.WholeWord && offset > 0 ? 1 : 0;
-                    var right = options.WholeWord && offset + length < editor.Document.TextLength ? 1 : 0;
-                    var context = editor.Document.GetTextAsMemory(offset - left, left + length + right);
-                    var matches = query.EnumerateMatches(context.Span, left);
-                    if (matches.MoveNext() && matches.Current.Index == left) inserted = replacement;
-                }
-            }
-            else
-            {
-                var match = query.Match(editor.Text, offset);
-                if (match.Success && match.Index == offset && match.Length == length)
-                    inserted = options.IsRegex ? match.Result(replacement) : replacement;
-            }
+            var length = editor.SelectionLength;
+            var token = _lifetime.Token;
+            (string? Text, MixedLineEndings? Endings) ReplaceSelection() =>
+                SnapshotReplacement.ReplaceSelection(source, options, query, replacement, offset, length, format.MixedEndings, token);
+            var (inserted, endings) = options.IsRegex || format.MixedEndings is not null
+                ? await Task.Run(ReplaceSelection, token) : ReplaceSelection();
+            if (!PanelHost.IsVisible || !ReferenceEquals(ActiveTab, tab) || !CanApply() || !Equals(selection, editor.TextArea.Selection)
+                || offset != editor.SelectionStart || CurrentQuery() != options || (_replacement.Text ?? "") != replacement) return;
+
             int? nextOffset = null;
             if (inserted is not null)
             {
-                editor.Document.Replace(offset, length, inserted);
+                if (endings is null) editor.Document.Replace(offset, length, inserted);
+                else DocumentFormatHistory.For(editor.Document, format).Replace(offset, length, inserted,
+                    format with { MixedEndings = endings });
                 var end = offset + inserted.Length;
                 editor.Select(end, 0);
                 editor.CaretOffset = end;
@@ -654,17 +662,9 @@ public partial class MainWindow
             return;
         }
 
-        var source = GetSearchSnapshot(editor.Document);
-        var revision = tab.Revision;
-        var format = tab.Format;
         var result = await Task.Run(() => SnapshotReplacement.ReplaceAll(source, options, query, replacement,
             _lifetime.Token, format.MixedEndings), _lifetime.Token);
-        if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
-        if (tab.Revision != revision || tab.Format != format || !_tabs.ContainsKey(tab.Id)
-            || !ReferenceEquals(editor.Document.Version, source.Version))
-        {
-            throw new InvalidOperationException("Текст или формат документа изменился во время замены.");
-        }
+        if (!CanApply()) return;
 
         if (result.Count > 0)
         {
@@ -681,6 +681,15 @@ public partial class MainWindow
         }
 
         _searchStatus.Text = $"Заменено {result.Count:N0}";
+
+        bool CanApply()
+        {
+            if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return false;
+            if (tab.Revision != revision || tab.Format != format || !_tabs.ContainsKey(tab.Id)
+                || !ReferenceEquals(editor.Document.Version, source.Version))
+                throw new InvalidOperationException("Текст или формат документа изменился во время замены.");
+            return true;
+        }
     }
 
     private void RefreshSearchHighlights()

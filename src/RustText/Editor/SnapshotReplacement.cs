@@ -9,6 +9,72 @@ namespace RustText.Demo.Editor;
 // A rope-backed result can be applied and undone as one TextDocument change.
 internal sealed record SnapshotReplacement(ITextSource Text, int Count, IReadOnlyList<LineEndingKind>? MixedEndings)
 {
+    internal static (string? Text, MixedLineEndings? Endings) ReplaceSelection(SearchSnapshot snapshot,
+        SearchOptions options, Regex query, string replacement, int offset, int length, MixedLineEndings? original,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var started = Stopwatch.GetTimestamp();
+        Match? match = null;
+        IReadOnlyList<ReplacementLineEndings.Reference> references = [];
+        var inserted = replacement;
+        if (options.IsRegex)
+        {
+            // Restarting at the selection would move \G and could change the winning capture.
+            var start = TextOperations.HasContiguousAnchor(options) ? 0 : offset;
+            match = query.Match(snapshot.Text.Value, start);
+            while (match.Success && match.Index < offset)
+            {
+                CheckOperation();
+                match = match.NextMatch();
+            }
+            if (!match.Success || match.Index != offset || match.Length != length) return default;
+            if (replacement.Contains('$'))
+            {
+                // Repeated prefix/suffix references can exceed the CLR string limit before Result returns.
+                const int maxStringLength = 0x3FFFFFDF;
+                var template = ReplacementLineEndings.Analyze(query, replacement, CheckOperation);
+                references = template.References;
+                long expandedLength = template.LiteralLength;
+                foreach (var reference in references)
+                {
+                    var range = reference.Source(match, snapshot.Source.TextLength);
+                    expandedLength += range.End.Value - range.Start.Value;
+                    TextOperations.CheckReplacementLength(expandedLength, maxStringLength);
+                }
+                CheckOperation();
+                inserted = match.Result(replacement);
+            }
+        }
+        else
+        {
+            if (length != options.Pattern.Length) return default;
+            var left = options.WholeWord && offset > 0 ? 1 : 0;
+            var right = options.WholeWord && offset + length < snapshot.Source.TextLength ? 1 : 0;
+            var context = snapshot.Source.GetTextAsMemory(offset - left, left + length + right);
+            var matches = query.EnumerateMatches(context.Span, left);
+            if (!matches.MoveNext() || matches.Current.Index != left) return default;
+        }
+
+        CheckOperation();
+        if (original is null) return (inserted, null);
+        var removed = match is null ? options.Pattern.AsSpan() : match.ValueSpan;
+        if (!removed.ContainsAny('\r', '\n') && !inserted.AsSpan().ContainsAny('\r', '\n')
+            && (offset == 0 || snapshot.Source.GetCharAt(offset - 1) != '\r'))
+            return (inserted, null);
+
+        var text = snapshot.Text.Value;
+        var endings = new ReplacementLineEndings(text, original, replacement, references, CheckOperation);
+        endings.AppendSource(0, offset);
+        if (match is null) endings.AppendLiteralReplacement(offset, length, inserted);
+        else endings.AppendReplacement(match, inserted);
+        endings.AppendSource(offset + length, text.Length);
+        CheckOperation();
+        return (inserted, endings.Result.Build());
+
+        void CheckOperation() => TextOperations.CheckReplacementBudget(started, token);
+    }
+
     internal static SnapshotReplacement ReplaceAll(SearchSnapshot snapshot, SearchOptions options, Regex query,
         string replacement, CancellationToken token, IReadOnlyList<LineEndingKind>? originalEndings = null)
     {

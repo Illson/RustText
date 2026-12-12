@@ -10,7 +10,7 @@ internal readonly struct TextMatcher
     public TextMatcher(SearchOptions options, Regex? expression = null, bool multiline = true)
     {
         if (options.Pattern.Length == 0) throw new ArgumentException("Введите текст для поиска.");
-        IsRegex = options.IsRegex;
+        Options = options;
         if (!options.IsRegex && options.MatchCase && !options.WholeWord)
             Literal = options.Pattern;
         else
@@ -24,7 +24,8 @@ internal readonly struct TextMatcher
     public string? Literal { get; }
     // A unique first character rules out overlapping matches when scanning backwards.
     public bool CanReverseLiteral => Literal is { } literal && !literal.AsSpan(1).Contains(literal[0]);
-    public bool IsRegex { get; }
+    public SearchOptions Options { get; }
+    public bool IsRegex => Options.IsRegex;
     public Regex? Expression { get; }
     private readonly SearchOptions? _asciiOptions;
 

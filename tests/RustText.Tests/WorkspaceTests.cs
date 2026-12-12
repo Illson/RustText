@@ -1754,7 +1754,15 @@ public sealed class WorkspaceTests
             var input = (TextBox)Field(window, "_searchInput");
             input.Text = "aba";
             await CallAsync(window, "FindAsync");
-            if (closePanel) Invoke(window, "CloseSearchPanel");
+            if (closePanel)
+            {
+                var results = (ListBox)Field(window, "_searchResults");
+                Assert.NotEmpty(results.Items);
+                results.SelectedIndex = 0;
+                Invoke(window, "CloseSearchPanel");
+                Assert.Empty(results.Items);
+                Assert.Null(results.SelectedItem);
+            }
             editor.Select(0, 0);
             await CallAsync(window, "NavigateSearchAsync", true);
             Assert.Equal(4 + 799 * 6, editor.SelectionStart);
@@ -1982,6 +1990,44 @@ public sealed class WorkspaceTests
         }
         finally { await CloseAsync(window); }
     });
+
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(4, 0, false)]
+    [InlineData(4, 3, true)]
+    public Task PendingFindAllPreservesManualCaretAndSelection(int start, int length, bool returnToPanel) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            const string original = "hit old hit";
+            var path = Path.Combine(profile, "late-find-all.txt");
+            await File.WriteAllTextAsync(path, original);
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+                editor.Select(0, 0);
+                Invoke(window, "OpenSearchPanel", true);
+                ((TextBox)Field(window, "_searchInput")).Text = "hit";
+                Assert.True(((Button)Field(window, "_findAll")).Focus());
+
+                var pending = CallAsync(window, "FindMatchesAsync", true, false);
+                Assert.False(pending.IsCompleted);
+                Assert.True(editor.TextArea.Focus());
+                editor.Select(start, length);
+                if (returnToPanel) Assert.True(((TextBox)Field(window, "_replacement")).Focus());
+                await pending;
+
+                Assert.Equal(2, ((ListBox)Field(window, "_searchResults")).ItemCount);
+                Assert.Equal(1, MultiCaretEditing.Count(editor.TextArea));
+                Assert.Equal(start, editor.SelectionStart);
+                Assert.Equal(length, editor.SelectionLength);
+                if (returnToPanel) Assert.True(editor.TextArea.Focus());
+                window.KeyTextInput("X");
+                Assert.Equal(original.Remove(start, length).Insert(start, "X"), editor.Text);
+                editor.Undo();
+            }
+            finally { await CloseAsync(window); }
+        });
 
     [Theory]
     [InlineData(false)]

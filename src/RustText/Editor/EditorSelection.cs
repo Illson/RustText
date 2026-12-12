@@ -186,7 +186,7 @@ internal sealed class EditorSelection : Control
         if (view.VisualLines.Count == 0) return null;
         var line = view.VisualLines[0];
         var rows = line.TextLines;
-        if (rows.Count <= LongWrappedLineThreshold) return null;
+        if (rows.Count <= 1) return null;
         var scrollTop = view.ScrollOffset.Y;
         var defaultHeight = view.DefaultLineHeight;
         var top = line.VisualTop;

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -664,6 +665,8 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     private CancellationTokenSource? _pending;
     private (int Offset, int Length)[]? _spans;
     private RegexHighlightReplay? _replay;
+    private SearchOptions? _literal;
+    private List<int>? _literalStarts;
     private WeakReference<string>? _regexText;
     public Regex? Pattern
     {
@@ -684,6 +687,8 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         _complete = false;
         _spans = null;
         _replay = null;
+        _literal = null;
+        _literalStarts = null;
         _regexText = null;
     }
 
@@ -698,7 +703,12 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             Ranges = result.RegexRanges ?? result.Hits.Where(h => h.Length > 0).Select(h => new TextMatch(h.Offset, h.Length)).ToArray();
             _complete = true;
         }
-        else if (result.RegexCheckpoints is { } checkpoints)
+        else if (result.LiteralOptions is { } literal)
+        {
+            _literal = literal;
+            _literalStarts = result.HighlightCheckpoints;
+        }
+        else if (result.HighlightCheckpoints is { } checkpoints)
         {
             _replay = new(pattern, checkpoints);
             // Reuse the search text without pinning a full string for every inactive tab.
@@ -711,12 +721,12 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         if (_complete) return;
         var replay = _replay;
         var cachedText = _regexText;
-        var spans = VisibleDocumentLines(view, document).Where(line => replay is not null || line.Length <= 16 * 1024)
+        var literal = _literal;
+        var starts = _literalStarts;
+        var lines = VisibleDocumentLines(view, document)
+            .Where(line => replay is not null || literal is not null || line.Length <= SearchSnapshot.BlockSize)
             .Select(line => (line.Offset, line.Length)).ToArray();
-        // A wrapped line can have more matches than a page of highlights. Moving down
-        // inside that line must also advance the page without losing a crossing match.
-        if (replay is not null && spans.Length > 0 && firstVisible > spans[0].Offset)
-            spans[0] = (firstVisible, Math.Max(0, spans[0].Offset + spans[0].Length - firstVisible));
+        var spans = replay is null && literal is null ? lines : ClipLines(view, lines, firstVisible);
         if (_spans is not null && spans.AsSpan().SequenceEqual(_spans)) return;
         if (_pending is not null)
         {
@@ -740,7 +750,14 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             try
             {
                 token.ThrowIfCancellationRequested();
-                if (replay is not null)
+                if (literal is not null && starts is not null)
+                {
+                    // A multiline selection can overlap itself across a physical line boundary.
+                    var index = starts.BinarySearch(spans[0].Offset);
+                    var start = starts[index >= 0 ? index : ~index - 1];
+                    new SearchSnapshot(snapshot).CollectHighlights(new TextMatcher(literal, regex), start, spans, matches, token);
+                }
+                else if (replay is not null)
                 {
                     if (cachedText is null || !cachedText.TryGetTarget(out var text))
                     {
@@ -751,18 +768,28 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                 }
                 else
                 {
-                    foreach (var (offset, length) in spans)
+                    // Restart at physical line boundaries to preserve non-overlap, skipping folds.
+                    for (var i = 0; i < spans.Length; i++)
                     {
                         token.ThrowIfCancellationRequested();
-                        foreach (var match in regex.EnumerateMatches(snapshot.GetText(offset, length)))
+                        var (offset, length) = lines[i];
+                        var (left, width) = spans[i];
+                        if (literal is { Pattern.Length: 1, WholeWord: false })
+                        {
+                            length = Math.Min(width + 1, offset + length - left);
+                            offset = left;
+                        }
+                        var text = snapshot.GetTextAsMemory(offset, length);
+                        foreach (var match in regex.EnumerateMatches(text.Span))
                         {
                             token.ThrowIfCancellationRequested();
-                            if (match.Length == 0) continue;
+                            if (offset + match.Index > left + width) break;
+                            if (match.Length == 0 || offset + match.Index + match.Length <= left) continue;
                             matches.Add(new(offset + match.Index, match.Length));
                             if (matches.Count == TextOperations.MaximumHighlights) break;
                         }
                         if (matches.Count == TextOperations.MaximumHighlights
-                            || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
+                            || literal is null && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
                     }
                 }
             }
@@ -850,6 +877,38 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             foreach (var rect in EditorSelection.GetViewportSelectionRectangles(view, new(offset, offset + length), false, firstRow))
                 builder.AddRectangle(rect.Left, rect.Top, rect.Right, rect.Bottom);
         }
+    }
+
+    // Keep an off-screen prefix of one dense line from consuming the entire page of highlights.
+    private static (int Offset, int Length)[] ClipLines(TextView view, (int Offset, int Length)[] lines, int firstVisible)
+    {
+        if (lines.Sum(line => line.Length + 1) <= TextOperations.MaximumHighlights) return lines;
+        var spans = lines;
+        if (firstVisible > lines[0].Offset && firstVisible <= lines[0].Offset + lines[0].Length)
+        {
+            spans = lines.ToArray();
+            spans[0] = (firstVisible, lines[0].Offset + lines[0].Length - firstVisible);
+        }
+        var index = 0;
+        foreach (var visual in view.VisualLines)
+        {
+            var line = visual.FirstDocumentLine;
+            if (line != visual.LastDocumentLine || visual.TextLines.Count != 1) continue;
+            var row = visual.TextLines[0];
+            // Endpoints delimit a single logical interval only for a monotonic row.
+            if (row.WidthIncludingTrailingWhitespace <= view.Bounds.Width && view.ScrollOffset.X == 0
+                || row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 })) continue;
+            var y = visual.VisualTop + 1;
+            var x = view.ScrollOffset.X;
+            if (view.GetPositionFloor(new Point(x, y)) is not { } left || left.Line != line.LineNumber
+                || view.GetPositionFloor(new Point(x + view.Bounds.Width, y)) is not { } right || right.Line != left.Line) continue;
+            while (lines[index].Offset < line.Offset) index++;
+            var start = Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
+            var end = Math.Min(line.Length, Math.Max(left.Column, right.Column));
+            if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
+            spans[index] = (line.Offset + start, end - start);
+        }
+        return spans;
     }
 
     private static IEnumerable<DocumentLine> VisibleDocumentLines(TextView view, TextDocument document)

@@ -18,7 +18,8 @@ internal readonly record struct SearchBlock(ReadOnlyMemory<char> Text, int Offse
 internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, bool TimedOut,
     IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges)
 {
-    public List<int>? RegexCheckpoints { get; init; }
+    public List<int>? HighlightCheckpoints { get; init; }
+    public SearchOptions? LiteralOptions { get; init; }
     public bool RegexTimedOut { get; init; }
 }
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
@@ -69,7 +70,8 @@ internal static partial class TextOperations
         var hits = new List<SearchHit>(Math.Min(resultLimit, 256));
         // A multiline expression cannot in general be replayed one visible line at a time.
         var regexRanges = matcher.IsRegex ? new List<TextMatch>() : null;
-        var regexCheckpoints = matcher.IsRegex ? new List<int> { 0 } : null;
+        var checkpoints = matcher.IsRegex || matcher.Options.Pattern.AsSpan().ContainsAny('\r', '\n')
+            ? new List<int> { 0 } : null;
         var carets = caretLimit > 0 ? new List<CaretRange>() : null;
         var budget = carets is null ? SearchBudget : BulkOperationBudget;
         const int bucketsPerDimension = 1024;
@@ -119,13 +121,13 @@ internal static partial class TextOperations
                 }
 
                 if ((count & 255) == 0 && anchors is { Count: < 65536 }) anchors.Add(match.Index);
-                if (regexCheckpoints is not null && match.Length > 0)
+                if (checkpoints is not null && match.Length > 0)
                 {
                     if (regexRanges?.Count == MaximumHighlights) regexRanges = null;
                     regexRanges?.Add(match);
                     // Restart after a real nonempty match. This preserves non-overlap and \G
                     // while bounding the index to one offset per 8 Ki UTF-16 code units.
-                    if (next - regexCheckpoints[^1] >= 8192) regexCheckpoints.Add(next);
+                    if (next - checkpoints[^1] >= 8192) checkpoints.Add(next);
                 }
                 count++;
                 if (carets is not null && carets.Count < caretLimit)
@@ -177,14 +179,47 @@ internal static partial class TextOperations
         SearchSummary Summary(bool timedOut) =>
             new(hits, count, timedOut, carets, sampleMinimap ? sampledOffsets : minimapOffsets, regexRanges)
             {
-                RegexCheckpoints = regexRanges is null || timedOut ? regexCheckpoints : null
+                HighlightCheckpoints = regexRanges is null || timedOut ? checkpoints : null,
+                LiteralOptions = matcher.IsRegex ? null : matcher.Options
             };
+    }
+
+    internal static bool HasContiguousAnchor(SearchOptions options)
+    {
+        if (!options.IsRegex) return false;
+        var pattern = options.Pattern.AsSpan();
+        while (pattern.IndexOf('\\') is var slash && slash >= 0 && slash + 1 < pattern.Length)
+        {
+            if (pattern[slash + 1] == 'G') return true;
+            pattern = pattern[(slash + 2)..]; // Skip escaped backslashes, including the literal \\G.
+        }
+        return false;
     }
 
     public static TextMatch? FindNext(string text, TextMatcher matcher, int offset, bool backward,
         List<int>? anchors = null, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        if (HasContiguousAnchor(matcher.Options))
+        {
+            // Neither the caret nor a saved hit is necessarily the end of the previous match.
+            // Replay the same chain as Find and Replace All, including the step after empty matches.
+            if (backward) return FindPrevious([new(text.AsMemory(), 0, 0, text.Length)], matcher, offset, token);
+            var started = Stopwatch.GetTimestamp();
+            TextMatch? first = null;
+            var count = 0;
+            foreach (var match in matcher.Enumerate(text))
+            {
+                if ((count++ & 63) == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    CheckBudget(started, SearchBudget);
+                }
+                if (match.Index >= offset) return match;
+                first ??= match;
+            }
+            return first;
+        }
         if (!backward)
         {
             var next = matcher.Enumerate(text, Math.Clamp(offset, 0, text.Length));

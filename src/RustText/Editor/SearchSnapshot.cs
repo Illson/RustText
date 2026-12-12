@@ -59,6 +59,34 @@ internal sealed record SearchSnapshot(ITextSource Source)
         }
     }
 
+    internal void CollectHighlights(TextMatcher matcher, int start, (int Offset, int Length)[] spans,
+        List<TextMatch> matches, CancellationToken token)
+    {
+        var end = Math.Min(Source.TextLength, spans[^1].Offset + spans[^1].Length + 1);
+        var blocks = Source is RopeTextSource
+            ? Blocks(matcher.Options.Pattern.Length, start, end)
+            : [new SearchBlock(Text.Value.AsMemory(), 0, start, end)];
+        var line = 0;
+        var next = start;
+        foreach (var block in blocks)
+        {
+            token.ThrowIfCancellationRequested();
+            if (next >= block.End) continue;
+            foreach (var local in matcher.EnumerateDocument(block.Text.Span, Math.Max(next, block.Start) - block.Offset))
+            {
+                var index = block.Offset + local.Index;
+                if (index >= block.End) break;
+                token.ThrowIfCancellationRequested();
+                next = index + local.Length;
+                while (line < spans.Length && index > spans[line].Offset + spans[line].Length) line++;
+                if (line == spans.Length) return;
+                if (next <= spans[line].Offset) continue;
+                matches.Add(new(index, local.Length));
+                if (matches.Count == TextOperations.MaximumHighlights) return;
+            }
+        }
+    }
+
     public TextMatch? FindNext(SearchOptions options, Regex query, int offset, bool backward, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
