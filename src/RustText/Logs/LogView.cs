@@ -186,6 +186,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private bool _indexRestored;
     private LogIndexCache? _indexVersion;
     private bool _checkIndexOnResume;
+    private long _indexResumeGeneration;
     private bool _busy;
     private bool _closed;
     private bool _firstFrameReported;
@@ -480,8 +481,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (filtered)
             {
-                // A resumed index may still be running or have been paused again before reaching EOF.
-                var line = _indexOptIn && _autoRefresh ? null : hit.LineNumber;
+                // Only hits predating a resume need a new lookup. A fresh search can know the
+                // line number even when a paused index has not reached that part of the file.
+                var line = snapshot.IndexResumeGeneration == _indexResumeGeneration ? hit.LineNumber : null;
                 await LoadFilteredPageAsync(new FilterCursor(hit.Offset, SourceLine: line), search: snapshot,
                     minimumCharacters: hit.LineLengthBytes, searchToken: token);
             }
@@ -1565,7 +1567,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
     }
 
-    internal sealed record LogSearchSnapshot(long Generation, FileStamp Stamp, long Length,
+    internal sealed record LogSearchSnapshot(long Generation, long IndexResumeGeneration, FileStamp Stamp, long Length,
         long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels)
     {
         internal IReadOnlyList<LogSearchHit> WorkspaceHits { get; set; } = [];
@@ -1580,7 +1582,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         byte[] witness;
         try { witness = _reader.ComputeBookmarkDigest(length); }
         catch (Exception error) when (error is EndOfStreamException or ArgumentOutOfRangeException) { witness = []; }
-        return new LogSearchSnapshot(_searchGeneration, sameFile ? current : _fileStamp,
+        return new LogSearchSnapshot(_searchGeneration, _indexResumeGeneration, sameFile ? current : _fileStamp,
             length, _hiddenOffset, witness, _reader, SearchLevels);
     }
 
@@ -1874,7 +1876,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         var generation = ++_trimGeneration;
         try
         {
-            var backup = await Task.Run(() => TrimFile(_path, boundary, preambleLength, encoding, expected, token), token);
+            var backup = await Task.Run(() => TrimFile(_path, boundary, preambleLength, encoding,
+                _encodingOverride, expected, token), token);
             if (_closed || generation != _trimGeneration)
             {
                 return;
@@ -1957,6 +1960,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         long boundary,
         long preambleLength,
         TextEncodingKind encoding,
+        TextEncodingKind? encodingOverride,
         FileStamp expected,
         CancellationToken token)
     {
@@ -1970,10 +1974,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            // A same-size rewrite can move a line boundary without changing the file stamp.
-            var reader = new LogDataReader(source, encoding);
+            // A same-size rewrite can introduce a BOM. Reapply the original decoding policy
+            // before interpreting the byte preceding the saved boundary as a line ending.
+            var reader = new LogDataReader(source, LogDataReader.DetectEncoding(source, encodingOverride));
             if (boundary <= 0 || boundary < preambleLength || boundary > source.Length
-                || reader.PreambleLength != preambleLength || !reader.IsLineStart(boundary)
+                || reader.Encoding != encoding || reader.PreambleLength != preambleLength || !reader.IsLineStart(boundary)
                 || source.Length != expected.Length || ReadFileStamp(path, source) != expected)
             {
                 throw new IOException("Файл изменился до обрезки.");
@@ -2135,7 +2140,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 label.Text = SearchHitLabel(hit);
         }
 
-        bool Current() => !_closed && _autoRefresh && index == _lineIndex && !token.IsCancellationRequested;
+        bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
 
         Dictionary<long, long>? CheckLines(IEnumerable<LogSearchHit> results)
         {
@@ -2314,6 +2319,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             _indexOptIn = true;
             _indexRestored = false;
+            _indexResumeGeneration++;
             // This request can outlive the cancellation of the previous worker.
             _checkIndexOnResume = true;
             StartIndexIfNeeded();
@@ -2404,7 +2410,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         timer.Start();
         var follow = false;
-        var recheckSearch = _checkIndexOnResume && _autoRefresh;
+        // Pausing automatic refresh freezes the displayed text. A manual index request
+        // still reads the file, so saved hits and their line numbers must follow that index.
+        var recheckSearch = _checkIndexOnResume;
         var version = _indexVersion;
         void RestartAfterTruncation()
         {

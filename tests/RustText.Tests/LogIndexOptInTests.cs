@@ -558,11 +558,15 @@ public sealed class LogIndexOptInTests
         });
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public Task ResumingFilteredSearchRejectsRewrittenHitsOnTheNextPage(bool allTabs, bool append) =>
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public Task ResumingFilteredSearchRejectsRewrittenHitsOnTheNextPage(bool allTabs, bool append, bool autoRefresh) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "filtered-next.log");
@@ -570,7 +574,7 @@ public sealed class LogIndexOptInTests
                 + string.Concat(Enumerable.Repeat("[ERR] keep\n", 100));
             var suffix = string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
             await File.WriteAllTextAsync(path, prefix + "[ERR] before\n" + suffix);
-            var (window, log) = ShowLog(path);
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: autoRefresh));
             try
             {
                 await log.InitialPageLoad;
@@ -614,6 +618,7 @@ public sealed class LogIndexOptInTests
                     && Field<CancellationTokenSource?>(log, "_filterReading") is null);
 
                 Assert.Equal(firstPage, log.VisibleLogText.Text);
+                Assert.Equal(autoRefresh, log.AutoRefresh);
                 Assert.False(log.IsSearchSnapshotCurrent(snapshot));
                 Assert.False(await log.NavigateToSearchHitAsync(snapshot, hit));
                 var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
@@ -625,10 +630,44 @@ public sealed class LogIndexOptInTests
             finally { Close(window, log); }
         });
 
+    [Fact]
+    public Task RestoredPausedIndexKeepsTheLineNumberOfAFreshFilteredSearchBeyondTheScanLimit() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "filtered-paused.log");
+            // Fill the first filtered page, then put the hit beyond the 128 KiB lookup limit.
+            var prefix = string.Concat(Enumerable.Repeat("[ERR] keep\n", 100))
+                + string.Concat(Enumerable.Repeat("[INF] keep\n", 15_000));
+            await File.WriteAllTextAsync(path, prefix + "[ERR] needle\n");
+            var state = new LogTabState(AutoRefresh: false, IndexPaused: true, IndexOptIn: true);
+            var (window, log) = ShowLog(path, state);
+            try
+            {
+                await log.InitialPageLoad;
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                Assert.DoesNotContain("needle", log.VisibleLogText.Text);
+
+                log.FocusSearch();
+                Field<TextBox>(log, "_searchBox").Text = "needle";
+                await log.NavigateMatchAsync(false);
+
+                Assert.Equal(0, Field<long>(log, "_indexedTo"));
+                Assert.Equal("needle", log.VisibleLogText.SelectedText);
+                Assert.Equal(15_101, Assert.Single(Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults")).LineNumber);
+                Assert.Equal(15_101, Assert.Single(Field<FilterPage>(log, "_filteredPage").Rows).SourceLine);
+                Assert.Equal($"От строки {LineNumbers.Format(15_101)}", Field<TextBlock>(log, "_filterStatus").Text);
+            }
+            finally { Close(window, log); }
+        });
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task ResumingFilteredSearchChecksTheSourceLineEvenWhenHitBytesMatch(bool splitLine) =>
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public Task ResumingFilteredSearchChecksTheSourceLineEvenWhenHitBytesMatch(bool splitLine, bool autoRefresh) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "filtered-number.log");
@@ -636,7 +675,7 @@ public sealed class LogIndexOptInTests
             var prefix = string.Concat(Enumerable.Repeat(line, 100));
             var suffix = "[ERR] needle\n" + string.Concat(Enumerable.Repeat("[ERR] tail\n", 105));
             await File.WriteAllTextAsync(path, prefix + suffix);
-            var (window, log) = ShowLog(path);
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: autoRefresh));
             try
             {
                 FilterPage Page() => Field<FilterPage>(log, "_filteredPage");
@@ -670,6 +709,7 @@ public sealed class LogIndexOptInTests
                     && Field<CancellationTokenSource?>(log, "_filterReading") is null);
                 var expected = splitLine ? 102 : 101;
                 Assert.Equal(splitLine ? 207 : 206, log.KnownLineCount);
+                await HeadlessTests.WaitForAsync(() => Page().Rows[0].SourceLine is not null);
                 Assert.Equal(expected, Page().Rows[0].SourceLine);
                 await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
                 Assert.DoesNotContain("needle", log.VisibleLogText.Text);

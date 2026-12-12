@@ -1722,6 +1722,41 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(@"\Afoo", true, 0, 3)]
+    [InlineData(@"(?<=foo\n)foo", true, 4, 3)]
+    [InlineData("foo\nfoo", false, 0, 7)]
+    public Task SelectAllBeforeWorkspaceScanKeepsDocumentContextInOtherTabs(string pattern, bool regex, int offset, int length) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var otherPath = Path.Combine(profile, "other.txt");
+            var sourcePath = Path.Combine(profile, "source.txt");
+            const string text = "foo\nfoo\n";
+            await File.WriteAllTextAsync(otherPath, text);
+            await File.WriteAllTextAsync(sourcePath, text);
+            var window = await OpenWorkspaceAsync(otherPath, sourcePath);
+            try
+            {
+                var source = ActiveTab(window);
+                var other = Tabs(window).Single(tab => Read<string>(tab, "Path") == otherPath);
+                var highlights = Read<SearchHighlights>(other, "Highlights");
+                Invoke(window, "OpenSearchPanel", false);
+                ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+                ((ToggleButton)Field(window, "_regexOption")).IsChecked = regex;
+                ((TextBox)Field(window, "_searchInput")).Text = pattern;
+                // Cancel the debounce in this dispatcher turn, before the other tab has an index.
+                await CallAsync(window, "FindMatchesAsync", true, false);
+                Assert.Equal(text.Substring(offset, length), Read<TextEditor>(source, "Editor").SelectedText);
+                Assert.Empty(highlights.Ranges);
+
+                Invoke(window, "Select", other);
+                var expected = new TextMatch(offset, length);
+                await WaitForHighlightAsync(window, other, expected);
+                Assert.Equal(expected, Assert.Single(highlights.Ranges));
+            }
+            finally { await CloseAsync(window); }
+        });
+
     [Fact]
     public Task SelectAllPreservesMultilineHighlightsInOtherTabsAfterScrolling() => HeadlessTests.RunAsync(async profile =>
     {

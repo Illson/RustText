@@ -695,6 +695,21 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         _regexText = null;
     }
 
+    internal void ShowPattern(Regex pattern, SearchOptions options)
+    {
+        // Select All may have interrupted the workspace scan before it reached this tab.
+        // Keep any completed index, otherwise collect matches on the first visible paint.
+        if (ReferenceEquals(Pattern, pattern)) return;
+        Pattern = pattern;
+        if (options.IsRegex)
+            _replay = new(pattern, [0]);
+        else
+        {
+            _literal = options;
+            if (options.Pattern.AsSpan().ContainsAny('\r', '\n')) _literalStarts = [0];
+        }
+    }
+
     internal void SetResults(Regex pattern, SearchSummary result, Lazy<string>? text = null)
     {
         if (ReferenceEquals(Pattern, pattern)) ResetRanges();

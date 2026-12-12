@@ -735,6 +735,7 @@ public partial class MainWindow
 
     private void RefreshSearchHighlights(bool deferPattern = false)
     {
+        SearchOptions? options = null;
         foreach (var tab in _tabs.Values)
         {
             var filter = tab.EditorLogFilter;
@@ -746,8 +747,12 @@ public partial class MainWindow
             }
 
             if (!deferPattern)
-                highlights.Pattern = PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true)
-                    ? _highlightPattern : null;
+            {
+                if (PanelHost.IsVisible && _highlightPattern is { } pattern
+                    && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true))
+                    highlights.ShowPattern(pattern, options ??= CurrentQuery());
+                else highlights.Pattern = null;
+            }
             highlights.OnlyCurrent = _onlyCurrent.IsChecked == true;
             highlights.Current = PanelHost.IsVisible && _searchFocus is { } active && ReferenceEquals(active.Tab, tab)
                 ? (active.Hit.Offset, active.Hit.Length) : null;
