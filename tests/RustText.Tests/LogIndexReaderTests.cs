@@ -73,6 +73,23 @@ public sealed class LogIndexReaderTests
         Assert.Equal(new(output.Length, 1_200_001), reader.ScanLineBreaks(head, output.Length, null, default));
     }
 
+    [Theory]
+    [InlineData(TextEncodingKind.Utf16LittleEndian)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    public void DenseUtf16DoesNotOverflowVectorSumsOrSplitCrLf(TextEncodingKind kind)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "dense.log");
+        var encoding = DocumentFiles.GetEncoding(kind);
+        var prefix = new string('\n', 2 * Block + 1);
+        var mixed = string.Concat(Enumerable.Range(0, 32).Select(n => new string('x', n) + "\r\n\r\r\n\n\u0d00\u0a00"));
+        File.WriteAllText(path, prefix + mixed, encoding);
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, kind);
+        var end = reader.ScanLineBreaks(default, file.Length, null, default);
+        Assert.Equal(new LogLineCheckpoint(file.Length, prefix.Length + 32 * 4), end);
+    }
+
     [Fact]
     public async Task IndexStaysOnOriginalHandleAfterRotationAndStopsOnCancellation()
     {

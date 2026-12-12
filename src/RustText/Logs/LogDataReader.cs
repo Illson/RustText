@@ -156,6 +156,32 @@ internal sealed partial class LogDataReader
             }
             previousCr = carry != 0;
         }
+        else if (Sse2.IsSupported && units.Length > Vector128<ushort>.Count)
+        {
+            // The portable win-x64 Native AOT build can omit AVX2 and POPCNT even
+            // on newer CPUs. Compare each lane with its predecessor as in UTF-8.
+            if (units[0] == cr || (units[0] == lf && !previousCr)) lines++;
+            i = 1;
+            ref var start = ref MemoryMarshal.GetReference(units);
+            var width = Vector128<ushort>.Count;
+            var crs = Vector128.Create(cr);
+            var lfs = Vector128.Create(lf);
+            while (i <= units.Length - width)
+            {
+                // Both the individual lanes and their sum must fit in a ushort.
+                var stop = i + Math.Min((units.Length - i) / width, 4096) * width;
+                var counts = Vector128<ushort>.Zero;
+                for (; i < stop; i += width)
+                {
+                    var current = Vector128.LoadUnsafe(ref start, (nuint)i);
+                    var prior = Vector128.LoadUnsafe(ref start, (nuint)(i - 1));
+                    var followsCr = Vector128.Equals(prior, crs);
+                    counts -= Vector128.Equals(current, crs) | Vector128.AndNot(Vector128.Equals(current, lfs), followsCr);
+                }
+                lines += Vector128.Sum(counts);
+            }
+            previousCr = units[i - 1] == cr;
+        }
         for (; i < units.Length; i++)
         {
             if (units[i] == cr || (units[i] == lf && !previousCr)) lines++;
