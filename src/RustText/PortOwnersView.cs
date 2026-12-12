@@ -93,16 +93,17 @@ internal sealed class PortOwnersView : UserControl, IDisposable
             await RunAsync(Ui.Text("Проверка и завершение процесса…"), async token =>
             {
                 await Task.Run(() => PortOwners.StopAsync(match, token), token);
-                await RefreshAsync(match.Binding.Local.Port, token, Ui.Format($"Процесс с PID {match.Owner.Id} завершён. "));
+                await RefreshAsync(match.Binding.Local.Port, token, match.Owner.Id);
             });
         };
     }
 
     private static string FormatMatch(PortOwners.Match match)
     {
-        var row = $"{match.Owner.Label}   ·   {match.Binding.Protocol} {match.Binding.Local}";
-        if (match.Binding.State.Length > 0) row += $"   ·   {match.Binding.State}";
-        return match.Owner.CanClose ? row : Ui.Combine(row, Ui.Text("   ·   Завершение недоступно"));
+        var binding = $"   ·   {match.Binding.Protocol} {match.Binding.Local}";
+        if (match.Binding.State.Length > 0) binding += $"   ·   {match.Binding.State}";
+        return match.Owner.CanClose ? match.Owner.Label + binding
+            : Ui.Combine(match.Owner.Label, binding, Ui.Text("   ·   Завершение недоступно"));
     }
 
     public void FocusInput() => _port.Focus();
@@ -140,11 +141,12 @@ internal sealed class PortOwnersView : UserControl, IDisposable
     }
 
     [SupportedOSPlatform("windows")]
-    private async Task RefreshAsync(int port, CancellationToken token, string prefix = "")
+    private async Task RefreshAsync(int port, CancellationToken token, int? stoppedPid = null)
     {
         var matches = await Task.Run(() => PortOwners.FindAsync(port, token), token);
         token.ThrowIfCancellationRequested();
         _results.ItemsSource = matches;
+        var prefix = stoppedPid is { } pid ? Ui.Format($"Процесс с PID {pid} завершён. ") : "";
         _status.Text = Ui.Combine(prefix, matches.Length == 0
             ? Ui.Format($"Порт {port} не найден в списке подключений.") : Ui.Format($"Записей для порта {port}: {matches.Length}."));
     }

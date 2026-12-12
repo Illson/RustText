@@ -22,6 +22,26 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Ui.Resolve(preference, CultureInfo.GetCultureInfo(system)));
 
     [Fact]
+    public void ThaiZeroHistoryWarningCoversEarlierWorkspaceCopies()
+    {
+        var warning = Ui.Load("th")["Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления."];
+        Assert.Contains("ไม่สามารถกู้คืนแท็บและฉบับร่าง", warning);
+        Assert.Contains("สำเนาทั้งหมดของพื้นที่ทำงานที่เคยลบ", warning);
+        Assert.Contains("จะถูกลบอย่างถาวร", warning);
+    }
+
+    [Fact]
+    public void VietnameseHistoryRemovalDistinguishesTheEntryFromTheDraftFile()
+    {
+        var messages = Ui.Load("vi");
+        var removed = messages["Запись удалена."];
+        var retained = messages["Запись удалена. Файл черновика пока остаётся в профиле."];
+        Assert.Contains("Đã xóa mục khỏi lịch sử", removed);
+        Assert.StartsWith(removed, retained);
+        Assert.Contains("Tệp bản nháp vẫn còn trong hồ sơ", retained);
+    }
+
+    [Fact]
     public void TraditionalChineseWarningsExplainWhatWillBeDeletedAndWhenToSave()
     {
         var messages = Ui.Load("zh-Hant");

@@ -47,20 +47,30 @@ public sealed class PortOwnersTests
             var list = Assert.Single(tool.GetVisualDescendants().OfType<ListBox>());
             var match = new PortOwners.Match(new PortOwners.Binding("TCP", new IPEndPoint(IPAddress.Loopback, 1234), "BOUND", 42),
                 new LocalProcesses.Owner(42, "Завершение недоступно", 0, false));
-            list.ItemsSource = new[] { match };
+            var unknown = new PortOwners.Match(match.Binding with { Pid = 43 },
+                new LocalProcesses.Owner(43, Ui.Text("Неизвестный процесс"), 0, false));
+            list.ItemsSource = new[] { match, unknown };
             list.SelectedItem = match;
             preview.UpdateLayout();
             var row = Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(),
                 block => block.Text?.Contains("PID 42") == true);
+            var unknownRow = Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.Text?.Contains("PID 43") == true);
+            var originalUnknown = unknownRow.Text;
+            Assert.StartsWith("Неизвестный процесс (PID 43)", originalUnknown);
             var original = row.Text;
             Assert.EndsWith("Завершение недоступно", original);
             var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
             apply.Invoke(window, ["en"]);
             Assert.StartsWith("Завершение недоступно (PID 42)", row.Text);
             Assert.EndsWith("BOUND   ·   Termination unavailable", row.Text);
+            Assert.StartsWith("Unknown process (PID 43)", unknownRow.Text);
+            Assert.EndsWith("BOUND   ·   Termination unavailable", unknownRow.Text);
+            Assert.Equal("Unknown process (PID 43)", unknown.Owner.Label);
             Assert.Same(match, list.SelectedItem);
             apply.Invoke(window, ["ru"]);
             Assert.Equal(original, row.Text);
+            Assert.Equal(originalUnknown, unknownRow.Text);
         }
         finally
         {
@@ -70,6 +80,25 @@ public sealed class PortOwnersTests
             await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
         }
     });
+
+    [Fact]
+    public void BlockedOwnersTranslateOnlyTheUnknownProcessPlaceholder()
+    {
+        var originalLanguage = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var real = new LocalProcesses.Owner(17, "Неизвестный процесс", 0, false);
+            var missing = new LocalProcesses.Owner(18, Ui.Text("Неизвестный процесс"), 0, false);
+            var owners = Ui.Join(", ", [real.Label, missing.Label]);
+            Ui.Initialize("en");
+            var english = Ui.TranslateLabel(owners);
+            Assert.Equal("Неизвестный процесс (PID 17), Unknown process (PID 18)", english);
+            Ui.Initialize("ru");
+            Assert.Equal(owners, Ui.TranslateLabel(english));
+        }
+        finally { Ui.Initialize(originalLanguage); }
+    }
 
     [Fact]
     public Task FindsAndStopsOnlyAConfirmedCurrentOwnerInTheSameWindow() => HeadlessTests.RunAsync(async profile =>

@@ -87,10 +87,21 @@ internal static class Ui
     internal static string Combine(string first, string second, string third, string fourth = "") =>
         Format($"{first}{second}{third}{fourth}");
 
+    private sealed record JoinedLabels(string Separator, string[] Parts);
+
+    internal static string Join(string separator, string[] parts)
+    {
+        if (parts.Length == 1) return parts[0];
+        var label = string.Join(separator, parts);
+        if (parts.Any(IsLabel)) Sources.Add(label, new JoinedLabels(separator, parts));
+        return label;
+    }
+
     internal static string TranslateLabel(string value)
     {
         if (!Sources.TryGetValue(value, out var source)) return value;
         if (source is string key) return Text(key);
+        if (source is JoinedLabels list) return Join(list.Separator, list.Parts.Select(TranslateLabel).ToArray());
         var message = (FormattableString)source;
         var args = message.GetArguments().Select(arg => arg is string text ? TranslateLabel(text) : arg).ToArray();
         return Format(FormattableStringFactory.Create(message.Format, args));

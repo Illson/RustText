@@ -1446,6 +1446,14 @@ internal sealed partial class LogView : UserControl, IDisposable
         SetStatus(message);
     }
 
+    internal static string FormatSearchStatus(int count, bool hasMore, string? notice)
+    {
+        var status = count == 0 ? Ui.Text("Совпадений не найдено.") : Ui.Format($"Найдено {count:N0}");
+        if (hasMore) status = Ui.Combine(status, Ui.Text(" · нажмите «Ещё»"));
+        // The worker can skip a long line well before the search finishes and the UI language may change.
+        return notice is null ? status : Ui.Format($"{status} · {Ui.TranslateLabel(notice)}");
+    }
+
     private async Task SearchAsync(bool continueSearch, bool jumpToFirst = false)
     {
         _searchDebounce.Stop();
@@ -1515,11 +1523,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             UpdateMinimapSearch();
             _searchCursor = result.NextCursor;
             _searchHasMore = result.HasMore;
-            var count = _searchResults.Count;
-            var status = count == 0 ? Ui.Text("Совпадений не найдено.") : Ui.Format($"Найдено {count:N0}");
-            if (_searchHasMore) status = Ui.Combine(status, Ui.Text(" · нажмите «Ещё»"));
-            if (result.Message is not null) status = Ui.Format($"{status} · {result.Message}");
-            SetSearchStatus(status);
+            SetSearchStatus(FormatSearchStatus(_searchResults.Count, _searchHasMore, result.Message));
             if (jumpToFirst && !continueSearch && result.Hits.Count > 0 && _searchBox.IsFocused)
             {
                 // A live refresh can still own the page when the search finishes.

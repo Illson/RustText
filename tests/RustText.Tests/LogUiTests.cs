@@ -2440,6 +2440,35 @@ public sealed class LogUiTests
     });
 
     [Fact]
+    public Task LongLineWarningUsesTheLanguageAtSearchCompletion() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "localized-search.log");
+        await File.WriteAllTextAsync(path, new string('x', LogDataReader.MaximumSearchLineBytes + 1) + "\nend\n");
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        var originalLanguage = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var page = await log.SearchSnapshotAsync(log.CaptureSearchSnapshot(),
+                new SearchOptions("missing", false, false, false), null, 32, CancellationToken.None);
+            Assert.Empty(page.Hits);
+            Assert.Contains("Пропущена строка", page.Message);
+
+            // Change language between the worker's result and its presentation without depending on scan timing.
+            Ui.Initialize("en");
+            var status = LogView.FormatSearchStatus(page.Hits.Count, page.HasMore, page.Message);
+            Assert.Equal($"No matches found. · Skipped a line exceeding the search limit of {LogDataReader.MaximumSearchLineBytes:N0} bytes.", status);
+            Ui.Initialize("ru");
+            Assert.Equal($"Совпадений не найдено. · {page.Message}", Ui.TranslateLabel(status));
+        }
+        finally
+        {
+            Ui.Initialize(originalLanguage);
+            await CloseLogAsync(window, log);
+        }
+    });
+
+    [Fact]
     public Task SearchSkipsOverLimitLinesAndFindsTheNextLine() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "oversized-search.log");

@@ -17,7 +17,9 @@ internal static class LocalProcesses
 
     internal sealed record Owner(int Id, string Name, long Started, bool CanClose)
     {
-        public string Label => $"{Name} (PID {Id})";
+        public string Label => Ui.IsLabel(Name)
+            ? Ui.Combine(Ui.TranslateLabel(Name), $" (PID {Id})")
+            : $"{Name} (PID {Id})";
     }
 
     [SupportedOSPlatform("windows")]

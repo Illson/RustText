@@ -137,7 +137,7 @@ public partial class MainWindow
             var others = owners.Where(owner => !owner.CanClose).Select(owner => owner.Label).ToArray();
             var text = offered.Length == 0 ? "" : Ui.Combine(Ui.Text("Можно закрыть: "), string.Join(", ", offered));
             if (others.Length != 0)
-                text = Ui.Combine(text, Ui.Text("\nНельзя закрыть автоматически: "), string.Join(", ", others));
+                text = Ui.Combine(text, Ui.Text("\nНельзя закрыть автоматически: "), Ui.Join(", ", others));
             if (blocked.Any(item => item.ProcessIds.Count == 0))
                 text = Ui.Combine(text, Ui.Text("\nНе все владельцы блокировки определены."));
             return text;
