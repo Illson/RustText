@@ -9,7 +9,11 @@ namespace RustText.Demo.Logs;
 internal sealed record LogSearchCursor(long Offset, int MatchIndex, bool SkipLine = false,
     long LineOffset = -1, string PendingText = "", int? RegexStart = null);
 internal sealed record LogSearchHit(long Offset, long? LineNumber, string Preview, int MatchIndex, int MatchLength,
-    int LineLengthBytes, string LineDigest, bool WasIncomplete);
+    int LineLengthBytes, string LineDigest, bool WasIncomplete)
+{
+    // The UI can refine the displayed number after indexing without replacing a selected hit.
+    public long? LineNumber { get; set; } = LineNumber;
+}
 internal sealed record LogSearchPage(IReadOnlyList<LogSearchHit> Hits, LogSearchCursor? NextCursor, bool HasMore, string? Message);
 
 internal sealed partial class LogDataReader

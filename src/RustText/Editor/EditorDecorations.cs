@@ -663,6 +663,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     }
 
     internal IReadOnlyList<TextMatch> Ranges { get; private set; } = [];
+    internal bool ReplayWithoutResults { get; init; }
     private bool _complete;
     private CancellationTokenSource? _pending;
     private (int Offset, int Length)[]? _spans;
@@ -731,6 +732,9 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     private void RequestVisibleMatches(TextView view, TextDocument document, Regex regex, int firstVisible, int lastVisible)
     {
         if (_complete) return;
+        // The bounded console buffer changes without a new Find. Rebuild its context
+        // lazily so anchors and multiline matches still refer to the current document.
+        if (ReplayWithoutResults && _literal is null) _replay ??= new(regex, [0]);
         var replay = _replay;
         var cachedText = _regexText;
         var literal = _literal;
@@ -903,7 +907,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     private static int LastVisibleOffset(TextView view, EditorSelection.WrappedRow? firstRow)
     {
         var line = view.VisualLines[^1];
-        if (line.TextLines.Count > 1 && line.FirstDocumentLine == line.LastDocumentLine)
+        if (line.TextLines.Count > 1)
         {
             // Use the same one-row margin and heights as the selection geometry.
             var start = firstRow is { } row && row.Line == line ? row : new EditorSelection.WrappedRow(line, 0, 0, line.VisualTop);
@@ -927,15 +931,20 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     {
         if (lines.Sum(line => line.Length + 1) <= TextOperations.MaximumHighlights) return lines;
         var spans = lines;
-        if (firstVisible > lines[0].Offset && firstVisible <= lines[0].Offset + lines[0].Length)
+        if (firstVisible > lines[0].Offset || lastVisible < lines[^1].Offset + lines[^1].Length)
         {
-            spans = lines.ToArray();
-            spans[0] = (firstVisible, lines[0].Offset + lines[0].Length - firstVisible);
-        }
-        if (lastVisible >= spans[^1].Offset && lastVisible < spans[^1].Offset + spans[^1].Length)
-        {
-            if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
-            spans[^1] = (spans[^1].Offset, lastVisible - spans[^1].Offset);
+            // A wrapped visual line can cross several folds. Either viewport edge
+            // can fall in an interior span or in the gap between spans.
+            var first = 0;
+            var end = lines.Length;
+            while (first < end && lines[first].Offset + lines[first].Length < firstVisible) first++;
+            while (end > first && lines[end - 1].Offset > lastVisible) end--;
+            if (first == end) return [];
+            spans = lines[first..end];
+            var start = Math.Max(firstVisible, spans[0].Offset);
+            spans[0] = (start, spans[0].Offset + spans[0].Length - start);
+            var last = spans[^1];
+            spans[^1] = (last.Offset, Math.Min(last.Length, lastVisible - last.Offset));
         }
         List<(int Offset, int Length)>? clipped = null;
         var index = 0;
@@ -967,7 +976,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             {
                 // The ordinary one-span case needs no list or sorting.
                 slot = Math.Max(slot, index);
-                while (lines[slot].Offset < line.Offset) slot++;
+                while (spans[slot].Offset < line.Offset) slot++;
                 if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
                 spans[slot] = (line.Offset + start, end - start);
                 continue;

@@ -68,6 +68,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly List<long> _previousOffsets = [];
     private readonly ObservableCollection<LogSearchHit> _searchResults = [];
     private LogSearchSnapshot? _searchSnapshot;
+    // The All Tabs panel owns its snapshots. Do not retain its previews once the panel releases them.
+    private WeakReference<LogSearchSnapshot>? _workspaceSearch;
     private readonly TextBlock _fileLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBox _logText = new()
     {
@@ -478,7 +480,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (filtered)
             {
-                await LoadFilteredPageAsync(new FilterCursor(hit.Offset, SourceLine: hit.LineNumber), search: snapshot,
+                // A resumed index may still be running or have been paused again before reaching EOF.
+                var line = _indexOptIn && _autoRefresh ? null : hit.LineNumber;
+                await LoadFilteredPageAsync(new FilterCursor(hit.Offset, SourceLine: line), search: snapshot,
                     minimumCharacters: hit.LineLengthBytes, searchToken: token);
             }
             else
@@ -1457,6 +1461,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         SetStatus(message);
     }
 
+    private static string SearchHitLabel(LogSearchHit hit) =>
+        hit.LineNumber is { } line ? $"{LineNumbers.Format(line)} · {hit.Preview}" : hit.Preview;
+
     private async Task SearchAsync(bool continueSearch, bool jumpToFirst = false)
     {
         _searchDebounce.Stop();
@@ -1509,7 +1516,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                     Background = FocusTheme.Panel,
                     Content = new TextBlock
                     {
-                        Text = hit.LineNumber is { } line ? $"{LineNumbers.Format(line)} · {hit.Preview}" : hit.Preview,
+                        Text = SearchHitLabel(hit),
                         TextWrapping = TextWrapping.Wrap,
                         FontSize = 12,
                         Foreground = FocusTheme.Text,
@@ -1559,7 +1566,11 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     internal sealed record LogSearchSnapshot(long Generation, FileStamp Stamp, long Length,
-        long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels);
+        long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels)
+    {
+        internal IReadOnlyList<LogSearchHit> WorkspaceHits { get; set; } = [];
+        internal bool Invalidated { get; set; }
+    }
 
     internal LogSearchSnapshot CaptureSearchSnapshot()
     {
@@ -1575,7 +1586,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot)
     {
-        if (_closed || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
+        if (_closed || snapshot.Invalidated || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
             if (snapshot.Generation != _searchGeneration || !ReferenceEquals(snapshot.Reader, _reader)) return false;
@@ -1628,9 +1639,15 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             var result = await Task.Run(() => SearchFile(snapshot, options, start, maxResults, maxScanBytes, linked.Token), linked.Token);
-            return IsSearchSnapshotCurrent(snapshot)
-                ? result
-                : new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+            linked.Token.ThrowIfCancellationRequested();
+            if (!IsSearchSnapshotCurrent(snapshot))
+                return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+            if (!ReferenceEquals(snapshot, _searchSnapshot) && result.Hits.Count > 0)
+            {
+                snapshot.WorkspaceHits = result.Hits;
+                _workspaceSearch = new(snapshot);
+            }
+            return result;
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested && !token.IsCancellationRequested)
         {
@@ -2065,11 +2082,82 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         // In-place rewrites invalidate workspace hits without discarding in-flight filter navigation.
         _searchGeneration++;
+        _workspaceSearch = null;
+        _workspaceSearchMatch = null;
+        ClearRewrittenSearch();
+    }
+
+    private void ClearRewrittenSearch()
+    {
         StopSearch();
         _skippedSearchLines.Clear();
-        _workspaceSearchMatch = null;
         ClearSearchResults();
         _searchStatusText.Text = "";
+    }
+
+    private async Task RecheckSearchHitsAsync(LogDataReader reader, CancellationToken token)
+    {
+        // The visible page alone cannot certify hits on other pages. Only reread matching lines
+        // and the gaps to their nearest checkpoints, after the new index has been published.
+        var index = _lineIndex;
+        var local = _searchSnapshot;
+        var hits = _searchResults.ToArray();
+        if (_workspaceSearch?.TryGetTarget(out var workspace) == true && !workspace.Invalidated && workspace.Levels == SearchLevels
+            && workspace.HiddenOffset == _hiddenOffset)
+        {
+            var numbers = await Task.Run(() => CheckLines(workspace.WorkspaceHits), token);
+            // All Tabs holds its own rendered descriptions. Reject a stale snapshot independently
+            // of any local search the user may have started since the rewrite.
+            if (!Current()) return;
+            if (numbers is null || numbers.Count > 0)
+            {
+                workspace.Invalidated = true;
+                if (_workspaceSearch?.TryGetTarget(out var active) == true && ReferenceEquals(active, workspace))
+                    SetWorkspaceSearchMatch(null);
+            }
+        }
+        if (local is null || hits.Length == 0 || !ReferenceEquals(local, _searchSnapshot)) return;
+        var changes = await Task.Run(() => CheckLines(hits), token);
+        if (!Current() || !ReferenceEquals(local, _searchSnapshot)) return;
+        if (changes is null)
+        {
+            local.Invalidated = true;
+            ClearRewrittenSearch();
+            return;
+        }
+        if (changes.Count == 0) return;
+        for (var i = 0; i < _searchResults.Count; i++)
+        {
+            var hit = _searchResults[i];
+            if (!changes.TryGetValue(hit.Offset, out var line)) continue;
+            hit.LineNumber = line;
+            if (_searchResultButtons.Children[i] is Button { Content: TextBlock label })
+                label.Text = SearchHitLabel(hit);
+        }
+
+        bool Current() => !_closed && _autoRefresh && index == _lineIndex && !token.IsCancellationRequested;
+
+        Dictionary<long, long>? CheckLines(IEnumerable<LogSearchHit> results)
+        {
+            var numbers = new Dictionary<long, long>();
+            LogLineCheckpoint? previous = null;
+            foreach (var hit in results.DistinctBy(hit => hit.Offset))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!reader.IsLineStart(hit.Offset)) return null;
+                if (hit.LineNumber is { } expected && FindLineNumber(reader, hit.Offset, token, previous) is { } line)
+                {
+                    if (expected != line) numbers[hit.Offset] = line;
+                    previous = new(hit.Offset, line - 1);
+                }
+                var text = hit.WasIncomplete
+                    ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
+                        cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+                    : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
+                if (text is null || LogDataReader.SearchLineDigest(text) != hit.LineDigest) return null;
+            }
+            return numbers;
+        }
     }
 
     private void ResetLineIndex(bool keepPage = false)
@@ -2316,6 +2404,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         timer.Start();
         var follow = false;
+        var recheckSearch = _checkIndexOnResume && _autoRefresh;
         var version = _indexVersion;
         void RestartAfterTruncation()
         {
@@ -2400,7 +2489,9 @@ internal sealed partial class LogView : UserControl, IDisposable
                 if (start.Offset > 0 && check != ResumeCheck.Verified)
                 {
                     ResetLineIndex(keepPage: true);
-                    follow = true;
+                    start = default;
+                    points = _lineIndex;
+                    version = null;
                 }
                 if (reloadPage && _autoRefresh && _page is { } current)
                 {
@@ -2415,8 +2506,11 @@ internal sealed partial class LogView : UserControl, IDisposable
                     LoadMinimapSamples();
                 }
                 if (recheckFilter) RecheckFilteredPage();
-                if (follow) return;
-                if (start.Offset == length && _totalLineCount.HasValue) return;
+                if (start.Offset == length && _totalLineCount.HasValue)
+                {
+                    if (recheckSearch) await RecheckSearchHitsAsync(reader, token);
+                    return;
+                }
             }
             var result = await Task.Run(async () =>
             {
@@ -2456,6 +2550,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             _indexVersion = publishedTotal.HasValue ? version : null;
             PublishIndexProgress(reader, points, publishedTotal);
             follow = result.End.Offset > start.Offset && result.End.Offset == length && currentLength > length;
+            if (recheckSearch) await RecheckSearchHitsAsync(reader, token);
         }
         catch (EndOfStreamException) when (!_closed && reader == _reader)
         {

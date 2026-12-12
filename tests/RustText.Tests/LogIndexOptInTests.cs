@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RustText.Demo;
 using RustText.Demo.Logs;
@@ -552,6 +553,135 @@ public sealed class LogIndexOptInTests
                 else Assert.Equal(101, Assert.Single(page.Rows).SourceLine);
                 Assert.Equal(expected.Length == 0 ? "Совпадений нет" : "От строки 101",
                     Field<TextBlock>(log, "_filterStatus").Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task ResumingFilteredSearchRejectsRewrittenHitsOnTheNextPage(bool allTabs, bool append) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "filtered-next.log");
+            var prefix = string.Concat(Enumerable.Repeat("[INF] keep\n", 100))
+                + string.Concat(Enumerable.Repeat("[ERR] keep\n", 100));
+            var suffix = string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
+            await File.WriteAllTextAsync(path, prefix + "[ERR] before\n" + suffix);
+            var (window, log) = ShowLog(path);
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 241);
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                var firstPage = log.VisibleLogText.Text;
+                Assert.DoesNotContain("before", firstPage);
+                LogView.LogSearchSnapshot snapshot;
+                LogSearchHit hit;
+                if (allTabs)
+                {
+                    snapshot = log.CaptureSearchSnapshot();
+                    var results = await log.SearchSnapshotAsync(snapshot, new("before", false, true, false), null, 100, default);
+                    hit = Assert.Single(results.Hits);
+                }
+                else
+                {
+                    log.FocusSearch();
+                    Field<TextBox>(log, "_searchBox").Text = "before";
+                    await (Task)Invoke(log, "SearchAsync", false, false)!;
+                    snapshot = Field<LogView.LogSearchSnapshot>(log, "_searchSnapshot");
+                    hit = Assert.Single(Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults"));
+                }
+                Assert.Equal(201, hit.LineNumber);
+                Invoke(log, "ToggleIndexing");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, prefix + "[ERR] after!\n" + suffix + (append ? "[INF] append\n" : ""));
+                File.SetLastWriteTimeUtc(path, modified);
+                if (allTabs)
+                {
+                    // This local search already sees the rewrite. The stale workspace snapshot must
+                    // not clear a newer set of results when the index finishes.
+                    log.FocusSearch();
+                    Field<TextBox>(log, "_searchBox").Text = "after!";
+                    await (Task)Invoke(log, "SearchAsync", false, false)!;
+                }
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
+                    && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+
+                Assert.Equal(firstPage, log.VisibleLogText.Text);
+                Assert.False(log.IsSearchSnapshotCurrent(snapshot));
+                Assert.False(await log.NavigateToSearchHitAsync(snapshot, hit));
+                var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
+                if (allTabs) Assert.Contains("after!", Assert.Single(hits).Preview);
+                else Assert.Empty(hits);
+                await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                Assert.Equal("[ERR] after!", log.VisibleLogText.Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ResumingFilteredSearchChecksTheSourceLineEvenWhenHitBytesMatch(bool splitLine) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "filtered-number.log");
+            const string line = "[INF] keep\n";
+            var prefix = string.Concat(Enumerable.Repeat(line, 100));
+            var suffix = "[ERR] needle\n" + string.Concat(Enumerable.Repeat("[ERR] tail\n", 105));
+            await File.WriteAllTextAsync(path, prefix + suffix);
+            var (window, log) = ShowLog(path);
+            try
+            {
+                FilterPage Page() => Field<FilterPage>(log, "_filteredPage");
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 206);
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                log.FocusSearch();
+                Field<TextBox>(log, "_searchBox").Text = "needle";
+                await (Task)Invoke(log, "SearchAsync", false, false)!;
+                var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
+                var hit = Assert.Single(hits);
+                var snapshot = Field<LogView.LogSearchSnapshot>(log, "_searchSnapshot");
+                Assert.Equal(101, hit.LineNumber);
+                var button = Assert.IsType<Button>(Assert.Single(Field<StackPanel>(log, "_searchResultButtons").Children));
+                var workspace = log.CaptureSearchSnapshot();
+                var page = await log.SearchSnapshotAsync(workspace, new("needle", false, true, false), null, 100, default);
+                Assert.Equal(101, Assert.Single(page.Hits).LineNumber);
+                Invoke(log, "ToggleIndexing");
+                if (splitLine)
+                {
+                    // Insert an LF outside both the source viewport and the two bookmark samples.
+                    var modified = File.GetLastWriteTimeUtc(path);
+                    var space = 89 * line.Length + line.IndexOf(' ');
+                    File.WriteAllText(path, prefix[..space] + "\n" + prefix[(space + 1)..] + suffix);
+                    File.SetLastWriteTimeUtc(path, modified);
+                }
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
+                    && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                var expected = splitLine ? 102 : 101;
+                Assert.Equal(splitLine ? 207 : 206, log.KnownLineCount);
+                Assert.Equal(expected, Page().Rows[0].SourceLine);
+                await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                Assert.DoesNotContain("needle", log.VisibleLogText.Text);
+                Assert.True(log.IsSearchSnapshotCurrent(snapshot));
+                Assert.Equal(!splitLine, log.IsSearchSnapshotCurrent(workspace));
+                Assert.Equal(expected, Assert.Single(hits).LineNumber);
+                Assert.StartsWith($"{expected} · ", Assert.IsType<TextBlock>(button.Content).Text);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "needle");
+                Assert.Equal("needle", log.VisibleLogText.SelectedText);
+                Assert.Equal(expected, Page().Rows[0].SourceLine);
+                Assert.Equal($"От строки {expected}", Field<TextBlock>(log, "_filterStatus").Text);
             }
             finally { Close(window, log); }
         });

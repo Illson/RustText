@@ -36,7 +36,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
         RowDefinitions = new RowDefinitions("*,Auto");
         SelectionAutoScroll.Attach(Editor.TextArea);
         Editor.Document.UndoStack.SizeLimit = 0;
-        Highlights = new SearchHighlights(Editor);
+        Highlights = new SearchHighlights(Editor) { ReplayWithoutResults = true };
         Editor.TextArea.TextView.BackgroundRenderers.Add(Highlights);
         Editor.Background = FocusTheme.Editor;
         Editor.Foreground = FocusTheme.Text;

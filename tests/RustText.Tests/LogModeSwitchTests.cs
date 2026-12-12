@@ -1,10 +1,12 @@
 using System.Reflection;
 using System.Text;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Threading;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -127,6 +129,45 @@ public sealed class LogModeSwitchTests
         }
         finally { await CloseMainWindowAsync(window); }
     });
+
+    [Theory]
+    [InlineData(@"\Afoo", 1, 0, 3)]
+    [InlineData(@"foo\nbar", 0, 4, 7)]
+    public Task ConsoleAppendKeepsDocumentContextForRegexHighlights(string pattern, int initialCount, int offset, int length) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "console.log");
+            await File.WriteAllTextAsync(path, "foo\nfoo\n");
+            using var console = new ConsoleTextView(path, 12, false);
+            var window = new Window { Content = console, Width = 600, Height = 240 };
+            window.Show();
+            try
+            {
+                var editor = console.Editor;
+                await HeadlessTests.WaitForAsync(() => editor.Text == "foo\nfoo\n");
+                var options = new SearchOptions(pattern, true, true, false);
+                var regex = TextOperations.BuildRegex(options);
+                var snapshot = new SearchSnapshot(editor.Document.CreateSnapshot());
+                var result = snapshot.Find(options, regex, 100, default, 0, 0, null);
+                console.Highlights.SetResults(regex, result, snapshot.Text);
+                Assert.Equal(initialCount, result.Count);
+
+                await File.AppendAllTextAsync(path, "bar\n");
+                await HeadlessTests.WaitForAsync(() => editor.Text == "foo\nfoo\nbar\n");
+                using var bitmap = new RenderTargetBitmap(new PixelSize(600, 240));
+                await HeadlessTests.WaitForAsync(() =>
+                {
+                    window.UpdateLayout();
+                    var view = editor.TextArea.TextView;
+                    view.EnsureVisualLines();
+                    using var context = bitmap.CreateDrawingContext();
+                    console.Highlights.Draw(view, context);
+                    return console.Highlights.Ranges.Count > 0;
+                });
+                Assert.Equal(new TextMatch(offset, length), Assert.Single(console.Highlights.Ranges));
+            }
+            finally { window.Close(); }
+        });
 
     [Theory]
     [InlineData(true)]

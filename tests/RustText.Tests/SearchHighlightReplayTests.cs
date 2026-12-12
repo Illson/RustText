@@ -127,12 +127,16 @@ public sealed class SearchHighlightReplayTests
     [InlineData(false, "a", 12001)]
     [InlineData(true, "a", 12001)]
     [InlineData(true, "a+?", 12001)]
-    public Task FoldedJsonDoesNotExhaustTheVisibleHighlightBudget(bool isRegex, string pattern, int tailLength = 2)
+    [InlineData(false, "a", 12001, true)]
+    [InlineData(true, "a", 12001, true)]
+    [InlineData(true, "a+?", 12001, true)]
+    public Task FoldedJsonDoesNotExhaustTheVisibleHighlightBudget(bool isRegex, string pattern,
+        int tailLength = 2, bool wrap = false)
         => HeadlessTests.RunAsync(async _ =>
     {
         var nested = "[\"" + new string('a', 1500) + "\",\n0],";
         var text = "[" + string.Concat(Enumerable.Repeat(nested, 4)) + "\"" + new string('a', tailLength) + "\"]";
-        var editor = new TextEditor { Text = text, WordWrap = false };
+        var editor = new TextEditor { Text = text, WordWrap = wrap };
         var folding = FoldingManager.Install(editor.TextArea);
         var options = new SearchOptions(pattern, isRegex, true, false);
         var regex = TextOperations.BuildRegex(options);
@@ -161,7 +165,14 @@ public sealed class SearchHighlightReplayTests
             }
 
             var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
-            scroll.Offset = new Vector(scroll.Extent.Width, 0);
+            if (wrap)
+            {
+                scroll.Offset = new Vector(0, (scroll.Extent.Height - scroll.Viewport.Height) / 2);
+                await CheckAsync(first + tailLength / 2);
+                Assert.DoesNotContain(new TextMatch(first, 1), highlights.Ranges);
+                Assert.DoesNotContain(new TextMatch(last, 1), highlights.Ranges);
+            }
+            scroll.Offset = wrap ? new Vector(0, scroll.Extent.Height) : new Vector(scroll.Extent.Width, 0);
             await CheckAsync(last);
             Assert.DoesNotContain(new TextMatch(first, 1), highlights.Ranges);
             scroll.Offset = default;
