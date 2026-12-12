@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Avalonia.Markup.Xaml;
 
 namespace RustText.Demo;
 
@@ -51,9 +50,4 @@ internal static class Ui
 
     internal static string Format(FormattableString message) =>
         string.Format(CultureInfo.CurrentCulture, Text(message.Format), message.GetArguments());
-}
-
-internal sealed class TranslateExtension(string source) : MarkupExtension
-{
-    public override object ProvideValue(IServiceProvider serviceProvider) => Ui.Text(source);
 }

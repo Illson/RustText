@@ -92,7 +92,9 @@ public static class FileAssociations
         if (onlyIfChanged && ReadRegisteredExecutable(userRoot) is { } incumbent
             && !string.Equals(incumbent, fullPath, StringComparison.OrdinalIgnoreCase) && File.Exists(incumbent))
             fullPath = incumbent;
-        var stamp = $"1|{fullPath}|{string.Join(',', SupportedExtensions)}";
+        var openLabel = Ui.Text("Открыть в RustText");
+        var description = Ui.Text("Просмотрщик и редактор логов RustText");
+        var stamp = $"1|{fullPath}|{string.Join(',', SupportedExtensions)}|{openLabel}|{description}";
         if (onlyIfChanged && string.Equals(capabilities.GetValue(RegistrationStamp) as string, stamp, StringComparison.OrdinalIgnoreCase))
             return false;
 
@@ -144,14 +146,14 @@ public static class FileAssociations
 
             using var verb = classes.CreateSubKey($@"SystemFileAssociations\{association.Extension}\shell\RustText", writable: true)
                 ?? throw new IOException("Could not create the Explorer context menu entry.");
-            verb.SetValue(null, Ui.Text("Открыть в RustText"), RegistryValueKind.String);
+            verb.SetValue(null, openLabel, RegistryValueKind.String);
             using var verbCommand = verb.CreateSubKey("command", writable: true)
                 ?? throw new IOException("Could not create the Explorer context menu command.");
             verbCommand.SetValue(null, openCommand, RegistryValueKind.String);
         }
 
         capabilities.SetValue("ApplicationName", ApplicationName, RegistryValueKind.String);
-        capabilities.SetValue("ApplicationDescription", Ui.Text("Просмотрщик и редактор логов RustText"), RegistryValueKind.String);
+        capabilities.SetValue("ApplicationDescription", description, RegistryValueKind.String);
         capabilities.SetValue("ApplicationIcon", $"{QuoteWindowsArgument(fullPath)},0", RegistryValueKind.String);
         using (var fileAssociations = capabilities.CreateSubKey("FileAssociations", writable: true)
             ?? throw new IOException("Could not create the file association capabilities."))

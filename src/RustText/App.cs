@@ -10,6 +10,11 @@ using RustText.Demo.Platform;
 
 namespace RustText.Demo;
 
+internal sealed class TranslateExtension(string source) : MarkupExtension
+{
+    public override object ProvideValue(IServiceProvider serviceProvider) => Ui.Text(source);
+}
+
 internal sealed class App : Application
 {
     internal UserSettings? StartupSettings { get; init; }
