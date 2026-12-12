@@ -1987,6 +1987,41 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData("Следующее совпадение   F3", 8)]
+    [InlineData("Предыдущее совпадение   Shift+F3", 0)]
+    public Task EnterOnFocusedSearchMenuItemNavigatesAfterPopupCloses(string command, int expectedOffset) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "menu-search.txt");
+            await File.WriteAllTextAsync(path, "foo bar foo");
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+                Invoke(window, "OpenSearchPanel", false);
+                ((TextBox)Field(window, "_searchInput")).Text = "foo";
+                await CallAsync(window, "FindAsync");
+                editor.Select(4, 3);
+                Assert.True(editor.TextArea.Focus());
+
+                var menu = window.FindControl<Menu>("TopMenu")!;
+                var search = menu.Items.OfType<MenuItem>().Single(group => Equals(group.Header, "_Поиск"));
+                var item = search.Items.OfType<MenuItem>().Single(entry => Equals(entry.Header, command));
+                search.IsSubMenuOpen = true;
+                await HeadlessTests.WaitForAsync(() => TopLevel.GetTopLevel(item) is not null);
+                var popup = TopLevel.GetTopLevel(item)!;
+                Assert.True(item.Focus());
+                Assert.True(item.IsFocused);
+                popup.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+
+                await HeadlessTests.WaitForAsync(() => !search.IsSubMenuOpen && editor.SelectionStart == expectedOffset);
+                Assert.Equal("foo", editor.SelectedText);
+                Assert.True(editor.IsKeyboardFocusWithin);
+            }
+            finally { await CloseAsync(window); }
+        });
+
     [Fact]
     public Task PendingBackwardSearchPreservesReplacementFocus() => HeadlessTests.RunAsync(async profile =>
     {

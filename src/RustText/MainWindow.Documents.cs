@@ -357,9 +357,14 @@ public partial class MainWindow
     private bool CanReuseEditor(WorkTab other, EditorFileFormat format, FileStamp stamp, TextEncodingKind? readEncoding)
     {
         if (other.Stamp == stamp || HasPendingFileWork(other)) return true;
-        if (other.Stamp?.Sha256 != stamp.Sha256 || other.Format.Ending != format.Ending ||
-            other.Format.MixedEndings is { } map && (format.MixedEndings is null || !map.SequenceEqual(format.MixedEndings)))
-            return false;
+        if (other.Stamp?.Sha256 != stamp.Sha256) return false;
+        // Without a delimiter the reader defaults to LF. Keep the editor's choice for the next newline.
+        if (other.Editor?.Document.LineCount != 1)
+        {
+            if (other.Format.Ending != format.Ending) return false;
+            if (other.Format.MixedEndings is { } map && (format.MixedEndings is null || !map.SequenceEqual(format.MixedEndings)))
+                return false;
+        }
 
         // A timestamp-only change must not discard undo/redo. Each view retains its own decoding mode.
         foreach (var (_, peer) in DocumentViews(other))

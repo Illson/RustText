@@ -105,9 +105,18 @@ public partial class MainWindow
         TopMenu.Items.Add(MenuGroup("_Поиск",
             Command("Найти   Ctrl+F", () => OpenSearchPanel()),
             Command("Заменить   Ctrl+H", () => OpenSearchPanel(true)),
-            Command("Следующее совпадение   F3", () => Run(() => NavigateSearchAsync(false))),
-            Command("Предыдущее совпадение   Shift+F3", () => Run(() => NavigateSearchAsync(true)))));
+            Command("Следующее совпадение   F3", () => NavigateFromSearchMenu(false)),
+            Command("Предыдущее совпадение   Shift+F3", () => NavigateFromSearchMenu(true))));
         TopMenu.Items.Add(BuildThemeMenu());
+    }
+
+    private void NavigateFromSearchMenu(bool backward)
+    {
+        // Enter raises Click before the popup releases focus. Track focus on the editor
+        // so closing the menu cannot cancel the jump, but moving to another control can.
+        TopMenu.Close();
+        ActiveTab?.SearchEditor?.TextArea.Focus();
+        Run(() => NavigateSearchAsync(backward));
     }
 
     private void OnWorkspaceKey(object? sender, KeyEventArgs e)

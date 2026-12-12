@@ -445,6 +445,43 @@ public sealed class EditorRefreshTests
             Assert.Equal("local a\nb\nc", Editor(two).Text);
         });
 
+    [Theory]
+    [InlineData("\r\n", LineEndingKind.CrLf)]
+    [InlineData("\r", LineEndingKind.Cr)]
+    public Task TimestampOnlyChangeKeepsUndoAndNextLineEndingAfterLastDelimiterIsRemoved(
+        string delimiter, LineEndingKind ending) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            await File.WriteAllTextAsync(path, "original" + delimiter);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+            var document = Editor(one).Document;
+            document.Remove(document.TextLength - 1, 1);
+            var save = typeof(MainWindow).GetMethod("SaveAsync", Hidden)!;
+            await (Task)save.Invoke(first, [false])!;
+            Assert.Equal("original", await File.ReadAllTextAsync(path));
+            Assert.False((bool)Property(one, "Dirty"));
+
+            var previous = (FileStamp)Property(one, "Stamp");
+            File.SetLastWriteTimeUtc(path, previous.LastWriteUtc.AddMinutes(1));
+            var stamp = await DocumentFiles.GetStampAsync(path);
+            Assert.NotEqual(previous, stamp);
+            var two = AddDeferredEditor(second, path, forceUtf8: false);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+
+            Assert.Same(document, Editor(one).Document);
+            Assert.Same(document, Editor(two).Document);
+            Assert.Equal(stamp, Property(one, "Stamp"));
+            Assert.Equal(stamp, Property(two, "Stamp"));
+            Assert.Equal(ending, ((EditorFileFormat)Property(two, "Format")).Ending);
+            Editor(two).Undo();
+            Assert.Equal("original\n", Editor(one).Text);
+            document.UndoStack.Redo();
+            document.Insert(document.TextLength, "\nnext");
+            await (Task)save.Invoke(second, [false])!;
+            Assert.Equal(Encoding.UTF8.GetBytes("original" + delimiter + "next"), await File.ReadAllBytesAsync(path));
+        });
+
     [Fact]
     public Task LateSmallOpenCannotRollBackARefreshedPeer() =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
