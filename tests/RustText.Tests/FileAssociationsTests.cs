@@ -10,6 +10,35 @@ namespace RustText.Tests;
 public sealed class FileAssociationLanguageTests
 {
     [Theory]
+    [InlineData("ru", "en-US", "en", "Открыть в RustText", "Просмотрщик и редактор логов RustText")]
+    [InlineData("en", "ru-RU", "ru", "Open in RustText", "RustText log viewer and editor")]
+    [InlineData(null, "en-US", "ru", "Open in RustText", "RustText log viewer and editor")]
+    public void ExplorerLabelsUseSavedLanguageWithoutChangingPreview(string? savedLanguage, string system,
+        string preview, string expectedOpen, string expectedDescription)
+    {
+        var oldCulture = CultureInfo.CurrentUICulture;
+        var oldLanguage = Ui.Language;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(system);
+            Ui.Initialize(preview);
+            var previewLabel = Ui.Text("Открыть в RustText");
+
+            var labels = FileAssociations.RegistrationLabels(savedLanguage);
+
+            Assert.Equal(expectedOpen, labels.Open);
+            Assert.Equal(expectedDescription, labels.Description);
+            Assert.Equal(preview, Ui.Language);
+            Assert.Same(previewLabel, Ui.Text("Открыть в RustText"));
+        }
+        finally
+        {
+            Ui.Initialize(oldLanguage);
+            CultureInfo.CurrentUICulture = oldCulture;
+        }
+    }
+
+    [Theory]
     [InlineData("{\"language\":\"en\"}", "ru-RU")]
     [InlineData(null, "en-US")]
     [InlineData("{", "en-US")]

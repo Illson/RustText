@@ -45,6 +45,13 @@ internal static class Ui
         return document.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
     }
 
+    // Persistent Windows labels must ignore a language preview in another window.
+    internal static IReadOnlyDictionary<string, string>? MessagesFor(string? preference)
+    {
+        var code = Resolve(preference, CultureInfo.CurrentUICulture);
+        return code == Language ? _messages : code == "ru" ? null : Load(code);
+    }
+
     internal static bool Initialize(string? preference)
     {
         var code = Resolve(preference, CultureInfo.CurrentUICulture);

@@ -31,7 +31,8 @@ public static class FileAssociations
     /// <summary>Registers the RustText ProgIDs and context-menu verbs in the current user's registry hive.</summary>
     public static void RegisterCurrentUser(string executablePath) => RegisterCurrentUser(executablePath, null, false);
 
-    private static void RegisterCurrentUser(string executablePath, IReadOnlySet<string>? selected, bool onlyIfChanged)
+    private static void RegisterCurrentUser(string executablePath, IReadOnlySet<string>? selected, bool onlyIfChanged,
+        (string Open, string Description)? labels = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
         if (!OperatingSystem.IsWindows())
@@ -46,7 +47,7 @@ public static class FileAssociations
         }
 
         using var userRoot = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default);
-        if (!WriteRegistration(userRoot, fullPath, selected, onlyIfChanged)) return;
+        if (!WriteRegistration(userRoot, fullPath, selected, onlyIfChanged, labels)) return;
         SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
     }
 
@@ -83,8 +84,15 @@ public static class FileAssociations
             StringComparer.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
     }
 
+    internal static (string Open, string Description) RegistrationLabels(string? savedLanguage)
+    {
+        var messages = Ui.MessagesFor(savedLanguage);
+        string Translate(string source) => messages?.GetValueOrDefault(source) ?? source;
+        return (Translate("Открыть в RustText"), Translate("Просмотрщик и редактор логов RustText"));
+    }
+
     internal static bool WriteRegistration(RegistryKey userRoot, string fullPath,
-        IReadOnlySet<string>? selected = null, bool onlyIfChanged = false)
+        IReadOnlySet<string>? selected = null, bool onlyIfChanged = false, (string Open, string Description)? labels = null)
     {
         using var capabilities = userRoot.CreateSubKey(CapabilitiesPath, writable: true)
             ?? throw new IOException("Could not create the application capabilities.");
@@ -92,8 +100,7 @@ public static class FileAssociations
         if (onlyIfChanged && ReadRegisteredExecutable(userRoot) is { } incumbent
             && !string.Equals(incumbent, fullPath, StringComparison.OrdinalIgnoreCase) && File.Exists(incumbent))
             fullPath = incumbent;
-        var openLabel = Ui.Text("Открыть в RustText");
-        var description = Ui.Text("Просмотрщик и редактор логов RustText");
+        var (openLabel, description) = labels ?? RegistrationLabels(Ui.Language);
         var stamp = $"1|{fullPath}|{string.Join(',', SupportedExtensions)}|{openLabel}|{description}";
         if (onlyIfChanged && string.Equals(capabilities.GetValue(RegistrationStamp) as string, stamp, StringComparison.OrdinalIgnoreCase))
             return false;
@@ -184,9 +191,10 @@ public static class FileAssociations
     }
 
     /// <summary>Registers RustText and opens Windows default-app settings for the user to choose associations.</summary>
-    internal static void RegisterAndOpenDefaultAppsSettings(string executablePath, IReadOnlySet<string> selected)
+    internal static void RegisterAndOpenDefaultAppsSettings(string executablePath, IReadOnlySet<string> selected,
+        string? savedLanguage)
     {
-        RegisterCurrentUser(executablePath, selected, false);
+        RegisterCurrentUser(executablePath, selected, false, RegistrationLabels(savedLanguage));
         if (TryOpenSettings(selected.Count == 0 ? DefaultAppsUri : $"{DefaultAppsUri}?registeredAppUser={ApplicationName}"))
             return;
         if (selected.Count != 0 && TryOpenSettings(DefaultAppsUri)) return;

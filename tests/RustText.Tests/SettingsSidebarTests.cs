@@ -23,6 +23,72 @@ public sealed class SettingsSidebarTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task RetriedSettingsReadAppliesSavedLanguageToTheOpenWindow() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { Language = "en" });
+        var culture = CultureInfo.CurrentUICulture;
+        var language = Ui.Language;
+        MainWindow? window = null;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ru-RU");
+            using (File.Open(Path.Combine(storage.RootDirectory, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var startup = typeof(Program).GetMethod("InitializeLanguage", BindingFlags.Static | BindingFlags.NonPublic)!;
+                Assert.Null(startup.Invoke(null, [storage]));
+                Assert.Equal("ru", Ui.Language);
+            }
+
+            window = await OpenWorkspaceAsync();
+            Assert.Equal("en", Ui.Language);
+            Assert.Contains(window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
+            Assert.Equal("Find in text", ((TextBox)Field(window, "_searchInput")).PlaceholderText);
+        }
+        finally
+        {
+            if (window is { IsVisible: true }) await CloseAsync(window);
+            CultureInfo.CurrentUICulture = culture;
+            Ui.Initialize(language);
+        }
+    });
+
+    [Fact]
+    public Task LanguagePreviewUpdatesSearchTitlesWithoutReplacingResults() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["\nneedle Без имени"]);
+            typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            var item = Assert.Single(results.Items.OfType<ListBoxItem>());
+            results.SelectedItem = item;
+            Assert.Equal("Без имени · 2: needle Без имени", item.Content);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            FindControl<ComboBox>(dialog, "SettingsLanguage").SelectedItem = "English";
+            Assert.Same(item, results.SelectedItem);
+            Assert.Equal("Untitled · 2: needle Без имени", item.Content);
+            dialog.Close();
+            await show;
+            Assert.Same(item, results.SelectedItem);
+            Assert.Equal("Без имени · 2: needle Без имени", item.Content);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
     public Task DefaultWorkspaceRemainsDistinctFromUserNameDuringLanguagePreview() => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);

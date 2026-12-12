@@ -42,6 +42,9 @@ public partial class MainWindow
                 try
                 {
                     _workspace.Settings = _workspace.StartupSettings ?? await _storage.LoadSettingsAsync(_lifetime.Token);
+                    // A locked profile may only become readable after the window has been built in the system language.
+                    if (_workspace.StartupSettings is null && Settings.Language is { } language && ApplyLanguage(language))
+                        RefreshFileAssociationLanguage();
                 }
                 finally
                 {

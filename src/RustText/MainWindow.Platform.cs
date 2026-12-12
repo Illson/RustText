@@ -83,7 +83,7 @@ public partial class MainWindow
 
         var extensions = await ChooseFileAssociationsAsync(this, FileAssociations.ReadSelectedExtensions());
         if (extensions is null) return;
-        FileAssociations.RegisterAndOpenDefaultAppsSettings(ExecutablePath, extensions);
+        FileAssociations.RegisterAndOpenDefaultAppsSettings(ExecutablePath, extensions, Settings.Language);
         SetStatus(Ui.Text("Выберите приложение по умолчанию в параметрах Windows."));
     }
 
@@ -158,6 +158,11 @@ public partial class MainWindow
             IsReadOnly = true, AcceptsReturn = true, MinHeight = 220, MaxHeight = 360,
             PlaceholderText = Ui.Text("Выберите снимок"), FontFamily = editor.FontFamily
         };
+        var hexHint = new TextBlock
+        {
+            Text = Ui.Text("Кодировка снимка неизвестна. Первые байты в HEX:\n\n"),
+            TextWrapping = TextWrapping.Wrap, IsVisible = false
+        };
         var compare = new CheckBox { Content = Ui.Text("Подсветить отличия от текущего текста"), IsEnabled = false };
         var diffLegend = new TextBlock
         {
@@ -185,7 +190,7 @@ public partial class MainWindow
         }
         compare.IsCheckedChanged += (_, _) => RefreshVersionPreview();
         var body = DialogPanel(new TextBlock { Text = path, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
-            list, compare, diffLegend, preview, diffScroll);
+            list, compare, diffLegend, hexHint, preview, diffScroll);
         var dialog = Dialog(Ui.Text("Версии файла"), body, 760);
         var restoreButton = Button(Ui.Text("Восстановить в редакторе"), () => Run(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
@@ -193,6 +198,7 @@ public partial class MainWindow
         {
             restoreButton.IsEnabled = compare.IsEnabled = false;
             displayedDiffText = null;
+            hexHint.IsVisible = false;
             preview.Text = null;
             RefreshVersionPreview();
             if (list.SelectedItem is not ListBoxItem { Tag: VersionSnapshot selected } item) return;
@@ -211,8 +217,8 @@ public partial class MainWindow
                 catch (InvalidDataException) { /* Older snapshots can carry an incorrect encoding. */ }
             }
             compare.IsChecked = false;
-            preview.Text = Ui.Text("Кодировка снимка неизвестна. Первые байты в HEX:\n\n")
-                + Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 256)));
+            hexHint.IsVisible = true;
+            preview.Text = Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 256)));
         });
 
         async Task RestoreVersionAsync()

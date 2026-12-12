@@ -102,7 +102,24 @@ public sealed class VersionTests
             var preview = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
             await HeadlessTests.WaitForAsync(() => !string.IsNullOrEmpty(preview.Text));
 
-            Assert.Contains(Convert.ToHexString(bytes), preview.Text!, StringComparison.Ordinal);
+            var hex = Convert.ToHexString(bytes);
+            Assert.Equal(hex, preview.Text);
+            var hint = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.IsVisible && label.Text?.StartsWith("Кодировка снимка неизвестна.", StringComparison.Ordinal) == true);
+            var original = hint.Text;
+            var selected = list.SelectedItem;
+            preview.SelectionStart = 2;
+            preview.SelectionEnd = 6;
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.StartsWith("Unknown snapshot encoding.", hint.Text);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal(hex, preview.Text);
+            Assert.Equal(hex[2..6], preview.SelectedText);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal(original, hint.Text);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal(hex, preview.Text);
+            Assert.Equal(hex[2..6], preview.SelectedText);
             Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>()).IsEnabled);
             var restore = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, "Восстановить в редакторе"));
@@ -112,7 +129,12 @@ public sealed class VersionTests
             dialog.Close();
             await dialogTask;
         }
-        finally { await CloseAsync(window); }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
     });
 
     [Fact]

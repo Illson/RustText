@@ -272,8 +272,7 @@ public partial class MainWindow
             if (!saved) ApplyLanguage(originalLanguage);
         }
 
-        if (originalLanguage != Ui.Language)
-            FileAssociations.TryRegisterOnStartup(Environment.ProcessPath, Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
+        if (originalLanguage != Ui.Language) RefreshFileAssociationLanguage();
 
         UserSettings Merge(UserSettings current, UserSettings edited)
         {
@@ -410,6 +409,9 @@ public partial class MainWindow
         static T Changed<T>(T before, T after, T current) =>
             EqualityComparer<T>.Default.Equals(before, after) ? current : after;
     }
+
+    private static void RefreshFileAssociationLanguage() =>
+        FileAssociations.TryRegisterOnStartup(Environment.ProcessPath, Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
 
     private bool ApplyLanguage(string? language)
     {

@@ -456,7 +456,7 @@ public partial class MainWindow
                 {
                     _searchResults.Items.Add(new ListBoxItem
                     {
-                        Content = $"{result.Tab.Label.Text} · {result.Description}",
+                        Content = Ui.Format($"{result.Tab.Label.Text} · {result.Description}"),
                         Tag = result,
                     });
                 }

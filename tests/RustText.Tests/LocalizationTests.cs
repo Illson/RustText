@@ -22,6 +22,20 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Ui.Resolve(preference, CultureInfo.GetCultureInfo(system)));
 
     [Fact]
+    public void TraditionalChineseWarningsExplainWhatWillBeDeletedAndWhenToSave()
+    {
+        var messages = Ui.Load("zh-Hant");
+        var encrypt = messages["После записи новой копии .rte исходная вкладка закроется, а её запись и черновики будут удалены из истории. "];
+        Assert.Contains("原始分頁將關閉", encrypt);
+        Assert.Contains("歷史記錄與草稿也會被刪除", encrypt);
+        var recycle = messages["Проводник переместит объект в корзину. Если корзина недоступна, Windows может предложить удаление без восстановления."];
+        Assert.Contains("若無法使用資源回收筒", recycle);
+        Assert.Contains("永久刪除", recycle);
+        Assert.Contains("無法復原", recycle);
+        Assert.Contains("請先儲存變更", messages["Если приложение предлагает сохранить изменения, сначала сохраните их."]);
+    }
+
+    [Fact]
     public void EmbeddedLanguagesCoverTheSameMessagesAndPreserveFormatArguments()
     {
         var english = Ui.Load("en");
