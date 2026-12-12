@@ -10,7 +10,7 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private static readonly FilePickerFileType EncryptedTabFiles = new(Ui.Text("Зашифрованный файл RustText"))
+    private static FilePickerFileType EncryptedTabFiles => new(Ui.Text("Зашифрованный файл RustText"))
     {
         Patterns = ["*" + EncryptedTabFile.Extension]
     };

@@ -350,7 +350,7 @@ public partial class MainWindow
                 if (manual) _workspace.DismissedUpdateVersion = null;
                 PresentUpdate(release);
             }
-            if (manual && StatusText.Text == checking)
+            if (manual && StatusText.Text == Ui.TranslateLabel(checking))
             {
                 SetStatus(release is null ? Ui.Text("Обновление Avalonia-сборки не найдено.") : null);
             }

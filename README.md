@@ -13,7 +13,7 @@ RustText is a portable Windows x64 editor built with C#, .NET, and Avalonia. Use
 
 Run the EXE directly, or extract it from the ZIP first. No installer or separate .NET runtime is required.
 
-RustText follows the Windows display language and falls back to English. To override it, choose **Tools → Settings… → Editor → Interface language**, save and restart RustText. All 23 language options are built into the EXE.
+RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 23 language options are built into the EXE.
 
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 

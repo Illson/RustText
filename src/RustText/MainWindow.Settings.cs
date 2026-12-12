@@ -15,6 +15,11 @@ public partial class MainWindow
     private async Task ShowSettingsAsync()
     {
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
+        if (_workspace.SettingsDialog is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
         var initial = Settings with { WordWrap = _wordWrap, FontSize = _fontSize };
         var language = SettingsControl(new ComboBox
         {
@@ -118,12 +123,7 @@ public partial class MainWindow
             [Ui.Text("дней"), Ui.Text("недель"), Ui.Text("месяцев"), Ui.Text("лет")], [1, 7, 30, 365], 3650);
 
         var editor = SettingsPage(Ui.Text("Редактор"), SettingsRow(Ui.Text("Язык интерфейса"), language),
-            new TextBlock
-            {
-                Text = Ui.Text("Язык изменится после перезапуска RustText."),
-                Foreground = FocusTheme.Muted,
-                TextWrapping = TextWrapping.Wrap
-            }, showToolbar, wordWrap, SettingsRow(Ui.Text("Размер текста (8–48 px)"), fontSize));
+            showToolbar, wordWrap, SettingsRow(Ui.Text("Размер текста (8–48 px)"), fontSize));
         var rowLimitFields = SettingsRow(Ui.Text("Максимум рядов вкладок"), maxTabRows);
         rowLimitFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
         Grid.SetColumn(unlimitedTabRows, 2);
@@ -139,8 +139,8 @@ public partial class MainWindow
             SettingsRow(Ui.Text("Стартовое пространство"), startupWorkspace),
             workspaceHistoryFields, new TextBlock
             {
-                Text = Ui.Text("Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. ")
-                    + Ui.Format($"0 — при следующем удалении очистится вся история. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}."),
+                Text = Ui.Combine(Ui.Text("Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. "),
+                    Ui.Format($"0 — при следующем удалении очистится вся история. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}.")),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
@@ -237,9 +237,41 @@ public partial class MainWindow
         footer.Children.Add(actions);
         dialog.Opened += (_, _) => sections.Focus();
 
-        if (await dialog.ShowDialog<UserSettings?>(this) is not { } edited) return;
+        string? SelectedLanguage() => language.SelectedIndex > 0 ? Ui.Languages[language.SelectedIndex - 1].Code : null;
+
+        void PreviewLanguage(object? sender, SelectionChangedEventArgs args)
+        {
+            if (language.SelectedIndex < 0 || !ApplyLanguage(SelectedLanguage())) return;
+            language.SelectionChanged -= PreviewLanguage;
+            TranslateOptions(language);
+            language.SelectionChanged += PreviewLanguage;
+            TranslateOptions(startupMode);
+            TranslateOptions(largeFiles);
+            archiveAfter.TranslateOptions();
+            archiveRetention.TranslateOptions();
+        }
+
+        var originalLanguage = Ui.Language;
+        var saved = false;
         var previous = Settings;
-        await SaveWorkspaceSettingsAsync(current =>
+        _workspace.SettingsDialog = dialog;
+        language.SelectionChanged += PreviewLanguage;
+        try
+        {
+            if (await dialog.ShowDialog<UserSettings?>(this) is not { } edited) return;
+            await SaveWorkspaceSettingsAsync(current => Merge(current, edited));
+            saved = true;
+        }
+        finally
+        {
+            _workspace.SettingsDialog = null;
+            if (!saved) ApplyLanguage(originalLanguage);
+        }
+
+        if (originalLanguage != Ui.Language)
+            FileAssociations.TryRegisterOnStartup(Environment.ProcessPath, Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
+
+        UserSettings Merge(UserSettings current, UserSettings edited)
         {
             previous = current;
             return current with
@@ -266,7 +298,7 @@ public partial class MainWindow
                 ArchivedDraftRetentionDays = Changed(initial.ArchivedDraftRetentionDays, edited.ArchivedDraftRetentionDays,
                     current.ArchivedDraftRetentionDays)
             };
-        });
+        }
 
         var turnedOn = !previous.AutoCheckUpdates && Settings.AutoCheckUpdates;
         SynchronizeAutomaticUpdateTimer(runImmediately: turnedOn, forceImmediateCheck: turnedOn);
@@ -341,7 +373,7 @@ public partial class MainWindow
                 ? selectedWorkspace?.Id : initial.StartupWorkspaceId;
             dialog.Close(initial with
             {
-                Language = language.SelectedIndex > 0 ? Ui.Languages[language.SelectedIndex - 1].Code : null,
+                Language = SelectedLanguage(),
                 UntitledTabLimit = length,
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
@@ -373,6 +405,34 @@ public partial class MainWindow
 
         static T Changed<T>(T before, T after, T current) =>
             EqualityComparer<T>.Default.Equals(before, after) ? current : after;
+    }
+
+    private bool ApplyLanguage(string? language)
+    {
+        if (!Ui.Initialize(language)) return false;
+        ((App)Application.Current!).RefreshLabels();
+        foreach (var window in _workspace.Windows)
+        {
+            if (window._workspaceLoadWarning is { } warning) window._workspaceLoadWarning = Ui.TranslateLabel(warning);
+            foreach (var tab in window.LoadedWorkspaceTabs())
+            {
+                if (tab.CustomTitle is { } title && tab.IsTool) tab.CustomTitle = Ui.TranslateLabel(title);
+                if (tab.DiskStatus is { } status) tab.DiskStatus = Ui.TranslateLabel(status);
+                window.UpdateTabHeader(tab);
+            }
+            if (window.ActiveTab is { } active) window.SetCaption(active.Label.Text);
+            window.RefreshWorkspaceButton();
+            window.RefreshHistoryMenusLocal();
+            if (window._home) window._refreshHome?.Invoke();
+        }
+        return true;
+    }
+
+    private static void TranslateOptions(ComboBox box)
+    {
+        var selected = box.SelectedIndex;
+        box.ItemsSource = box.Items.Cast<string>().Select(Ui.TranslateLabel).ToArray();
+        box.SelectedIndex = selected;
     }
 
     private static T SettingsControl<T>(T control, string id) where T : Control
@@ -429,8 +489,8 @@ public partial class MainWindow
                 SelectedIndex = selected >= 0 ? presets[selected].Unit : 0,
                 Width = 100
             }, id + "Unit");
-            AutomationProperties.SetName(Count, label + Ui.Text(" — число"));
-            AutomationProperties.SetName(_unit, label + Ui.Text(" — единица времени"));
+            AutomationProperties.SetName(Count, Ui.Combine(label, Ui.Text(" — число")));
+            AutomationProperties.SetName(_unit, Ui.Combine(label, Ui.Text(" — единица времени")));
 
             var manual = Row(Count, _unit);
             manual.HorizontalAlignment = HorizontalAlignment.Right;
@@ -441,6 +501,12 @@ public partial class MainWindow
 
         public TextBox Count { get; }
         public Control Fields { get; }
+
+        public void TranslateOptions()
+        {
+            MainWindow.TranslateOptions(_preset);
+            MainWindow.TranslateOptions(_unit);
+        }
 
         public bool TryRead(out int value)
         {

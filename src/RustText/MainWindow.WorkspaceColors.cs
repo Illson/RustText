@@ -7,7 +7,7 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private static readonly (string Name, string Hex)[] ColorPresets =
+    private static (string Name, string Hex)[] ColorPresets =>
     [
         (Ui.Text("Синий"), "#75A9FF"), (Ui.Text("Голубой"), "#8DD9F5"), (Ui.Text("Бирюзовый"), "#60D4CD"), (Ui.Text("Мятный"), "#78DCB0"),
         (Ui.Text("Зелёный"), "#8AD196"), (Ui.Text("Салатовый"), "#B7D982"), (Ui.Text("Жёлтый"), "#F2DE79"), (Ui.Text("Золотой"), "#F1BF69"),

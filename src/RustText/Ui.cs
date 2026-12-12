@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace RustText.Demo;
@@ -7,15 +9,19 @@ internal static class Ui
 {
     internal static readonly (string Code, string Name)[] Languages =
     [
+        ("ru", "Русский"), ("en", "English"),
         ("ar", "العربية"), ("bn", "বাংলা"), ("cs", "Čeština"), ("de", "Deutsch"),
-        ("en", "English"), ("es", "Español"), ("fa", "فارسی"), ("fr", "Français"),
+        ("es", "Español"), ("fa", "فارسی"), ("fr", "Français"),
         ("hi", "हिन्दी"), ("id", "Bahasa Indonesia"), ("it", "Italiano"), ("ja", "日本語"),
         ("ko", "한국어"), ("nl", "Nederlands"), ("pl", "Polski"), ("pt", "Português"),
-        ("ru", "Русский"), ("th", "ไทย"), ("tr", "Türkçe"), ("uk", "Українська"),
+        ("th", "ไทย"), ("tr", "Türkçe"), ("uk", "Українська"),
         ("vi", "Tiếng Việt"), ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文")
     ];
 
-    private static IReadOnlyDictionary<string, string>? _messages;
+    private static volatile IReadOnlyDictionary<string, string>? _messages;
+    private static readonly ConcurrentDictionary<string, string> Russian = new();
+    private static readonly ConditionalWeakTable<string, object> Sources = new();
+    internal static string Language { get; private set; } = "ru";
 
     internal static string? Normalize(string? language) =>
         Languages.FirstOrDefault(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase)).Code;
@@ -39,15 +45,44 @@ internal static class Ui
         return document.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
     }
 
-    // Choose once before Avalonia creates any controls, including shared templates.
-    internal static void Initialize(string? preference)
+    internal static bool Initialize(string? preference)
     {
         var code = Resolve(preference, CultureInfo.CurrentUICulture);
-        _messages = code == "ru" ? null : Load(code);
+        if (Language == code) return false;
+        var messages = code == "ru" ? null : Load(code);
+        if (messages is not null)
+            foreach (var (source, translation) in messages) Sources.Add(translation, source);
+        _messages = messages;
+        Language = code;
+        return true;
     }
 
-    internal static string Text(string source) => _messages?.GetValueOrDefault(source) ?? source;
+    // Track by reference, never by value: user text can be identical to a caption.
+    internal static string Text(string source) => _messages?.GetValueOrDefault(source)
+        ?? Russian.GetOrAdd(source, static key =>
+        {
+            var label = new string(key.AsSpan());
+            Sources.Add(label, key);
+            return label;
+        });
 
-    internal static string Format(FormattableString message) =>
-        string.Format(CultureInfo.CurrentCulture, Text(message.Format), message.GetArguments());
+    internal static string Format(FormattableString message)
+    {
+        var label = string.Format(CultureInfo.CurrentCulture, Text(message.Format), message.GetArguments());
+        Sources.Add(label, message);
+        return label;
+    }
+
+    internal static bool IsLabel(string value) => Sources.TryGetValue(value, out _);
+
+    internal static string Combine(string first, string second) => Format($"{first}{second}");
+
+    internal static string TranslateLabel(string value)
+    {
+        if (!Sources.TryGetValue(value, out var source)) return value;
+        if (source is string key) return Text(key);
+        var message = (FormattableString)source;
+        var args = message.GetArguments().Select(arg => arg is string text ? TranslateLabel(text) : arg).ToArray();
+        return Format(FormattableStringFactory.Create(message.Format, args));
+    }
 }

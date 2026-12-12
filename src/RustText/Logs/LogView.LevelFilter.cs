@@ -294,7 +294,8 @@ internal sealed partial class LogView
                 if ((scroll is not null || readBefore || search is not null) && generation == _filterGeneration)
                 {
                     _filterNext = _filteredPage?.Next;
-                    if (_filterStatus.Text == scrollingStatus) _filterStatus.Text = oldStatus;
+                    if (_filterStatus.Text == Ui.TranslateLabel(scrollingStatus))
+                        _filterStatus.Text = oldStatus is null ? null : Ui.TranslateLabel(oldStatus);
                 }
                 _filterReading = null;
                 reading.Dispose();

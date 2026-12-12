@@ -206,7 +206,7 @@ public partial class MainWindow
             };
             AutomationProperties.SetAutomationId(button, "Toolbar" + id);
             AutomationProperties.SetName(button, label);
-            ToolTip.SetTip(button, shortcut is null ? label : $"{label} ({shortcut})");
+            ToolTip.SetTip(button, shortcut is null ? label : Ui.Format($"{label} ({shortcut})"));
             ToolTip.SetShowOnDisabled(button, true);
             row.Children.Add(button);
         }

@@ -24,7 +24,7 @@ public partial class MainWindow
         var close = Command(Ui.Text("Закрыть"), () => Run(() => CloseTabAsync(tab)));
         var pin = Command(Ui.Text("Закрепить вкладку"), () => Run(() => ToggleTabPinAsync(tab)));
         var actions = TabCloseCommands.Select(command =>
-            Command(command.Label, () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
+            Command(Ui.TranslateLabel(command.Label), () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
         var closeGroup = MenuGroup(Ui.Text("Закрытие вкладок"), actions);
         var context = new ContextMenu { Items = { close, closeGroup, pin } };
         if (documentCommands.Length > 0)

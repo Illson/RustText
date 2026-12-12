@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -22,7 +24,36 @@ internal sealed class App : Application
     private static MainWindow? _window;
     private static bool _drainingRequests;
 
-    static App() => TextArea.LoadedEvent.AddClassHandler<TextArea>(static (area, _) => EditorSelection.Attach(area));
+    // Hidden settings pages, inactive tabs and context menus may be outside the visual tree.
+    private readonly ConditionalWeakTable<AvaloniaObject, HashSet<AvaloniaProperty>> _labels = new();
+
+    static App()
+    {
+        TextArea.LoadedEvent.AddClassHandler<TextArea>(static (area, _) => EditorSelection.Attach(area));
+        AvaloniaProperty[] captions =
+        [
+            Window.TitleProperty, MenuItem.HeaderProperty, TabItem.HeaderProperty,
+            ContentControl.ContentProperty, TextBlock.TextProperty, TextBox.PlaceholderTextProperty,
+            AutomationProperties.NameProperty, ToolTip.TipProperty
+        ];
+        foreach (var property in captions.Distinct())
+            property.Changed.AddClassHandler<Control>(static (control, change) =>
+            {
+                if (change.NewValue is string label && Ui.IsLabel(label) && Current is App app)
+                    app._labels.GetOrCreateValue(control).Add(change.Property);
+            });
+    }
+
+    internal void RefreshLabels()
+    {
+        foreach (var (control, properties) in _labels)
+            foreach (var property in properties)
+            {
+                if (control.GetValue(property) is not string label) continue;
+                var translated = Ui.TranslateLabel(label);
+                if (translated != label) control.SetCurrentValue(property, translated);
+            }
+    }
 
     public override void Initialize()
     {

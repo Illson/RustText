@@ -26,8 +26,8 @@ public partial class MainWindow
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
     private const int BackgroundDocumentLength = 1024 * 1024;
     private const int MaxEditorLineLength = 64 * 1024;
-    private static readonly FilePickerFileType TextFiles = new(Ui.Text("Текст и логи")) { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
-    private static readonly FilePickerFileType OpenableFiles = new(Ui.Text("Текст, логи и зашифрованные файлы"))
+    private static FilePickerFileType TextFiles => new(Ui.Text("Текст и логи")) { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
+    private static FilePickerFileType OpenableFiles => new(Ui.Text("Текст, логи и зашифрованные файлы"))
     {
         Patterns = [.. TextFiles.Patterns!, "*" + EncryptedTabFile.Extension]
     };
@@ -1290,6 +1290,12 @@ public partial class MainWindow
 
     private void UpdateTab(WorkTab tab)
     {
+        UpdateTabHeader(tab);
+        if (ReferenceEquals(tab, ActiveTab)) UpdateStatus(tab);
+    }
+
+    private void UpdateTabHeader(WorkTab tab)
+    {
         var title = tab.CustomTitle ?? (tab.Path is { } path ? Path.GetFileName(path) : UntitledName(tab));
         UpdateDraftLineCount(tab);
         tab.Label.Text = title;
@@ -1297,10 +1303,6 @@ public partial class MainWindow
         tab.PinMark.IsVisible = tab.IsPinned;
         AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? Ui.Text(", закреплено") : "") + (tab.Dirty ? Ui.Text(", изменено") : ""));
         ToolTip.SetTip(tab.Label, tab.Path ?? title);
-        if (ReferenceEquals(tab, ActiveTab))
-        {
-            UpdateStatus(tab);
-        }
     }
 
     private void UpdateDraftLineCount(WorkTab tab)
@@ -1353,7 +1355,8 @@ public partial class MainWindow
         if (tab.Editor is { } editor)
         {
             var status = tab.Dirty ? Ui.Text("Изменено") : Ui.Text("Сохранено");
-            SetStatus($"{status} · {tab.Path ?? Ui.Text("Без имени")}{(tab.DiskStatus is { } disk ? $" · {disk}" : "")}");
+            var file = tab.Path ?? Ui.Text("Без имени");
+            SetStatus(tab.DiskStatus is { } disk ? Ui.Format($"{status} · {file} · {disk}") : Ui.Format($"{status} · {file}"));
             UpdateEditorPosition(tab, editor);
         }
         else
@@ -1378,7 +1381,7 @@ public partial class MainWindow
             ? tab.Recovery is null ? Ui.Text("Редактор по страницам") : Ui.Text("Редактирование черновика")
             : tab.IsLog ? Ui.Text("Просмотр лога") : "";
         FormatText.Text = tab.Log?.TextPosition is { } position
-            ? $"{FormatCaretStatus(position.Line, position.Selected, position.IsPageLine)} · {mode}"
+            ? Ui.Format($"{FormatCaretStatus(position.Line, position.Selected, position.IsPageLine)} · {mode}")
             : mode;
     }
 

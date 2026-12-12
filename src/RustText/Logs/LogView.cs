@@ -274,7 +274,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public long? CurrentOffset => _page?.StartOffset;
     internal long FileLength => _fileStamp.Length;
     public long? KnownLineCount => _totalLineCount ?? _savedLineCount;
-    public string StatusText { get; private set; } = string.Empty;
+    public string StatusText => _statusLabel.Text ?? string.Empty;
 
     public bool WordWrap
     {
@@ -1517,8 +1517,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             _searchHasMore = result.HasMore;
             var count = _searchResults.Count;
             var status = count == 0 ? Ui.Text("Совпадений не найдено.") : Ui.Format($"Найдено {count:N0}");
-            if (_searchHasMore) status += Ui.Text(" · нажмите «Ещё»");
-            if (result.Message is not null) status += $" · {result.Message}";
+            if (_searchHasMore) status = Ui.Combine(status, Ui.Text(" · нажмите «Ещё»"));
+            if (result.Message is not null) status = Ui.Format($"{status} · {result.Message}");
             SetSearchStatus(status);
             if (jumpToFirst && !continueSearch && result.Hits.Count > 0 && _searchBox.IsFocused)
             {
@@ -2592,7 +2592,6 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void SetStatus(string text)
     {
-        StatusText = text;
         _statusLabel.Text = text;
         _statusLabel.IsVisible = text.Length > 0;
         StatusChanged?.Invoke(text);

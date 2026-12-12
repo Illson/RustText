@@ -76,8 +76,8 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         {
             if (!_stop.IsEnabled || _results.SelectedItem is not PortOwners.Match match) return;
             _pending = match;
-            _warning.Text = Ui.Format($"Принудительно завершить {match.Owner.Label}? ")
-                + Ui.Text("Закроется весь процесс, а не только порт. Несохранённые данные могут быть потеряны.");
+            _warning.Text = Ui.Combine(Ui.Format($"Принудительно завершить {match.Owner.Label}? "),
+                Ui.Text("Закроется весь процесс, а не только порт. Несохранённые данные могут быть потеряны."));
             UpdateActions();
             cancel.Focus();
         };
@@ -128,7 +128,7 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         if (!int.TryParse(_port.Text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
             || port is < 1 or > 65535)
         {
-            _status.Text = Ui.Text("Неверный номер порта. ") + PortHint;
+            _status.Text = Ui.Combine(Ui.Text("Неверный номер порта. "), PortHint);
             return Task.CompletedTask;
         }
         return RunAsync(Ui.Format($"Поиск по порту {port}…"), token => RefreshAsync(port, token));
@@ -140,7 +140,8 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         var matches = await Task.Run(() => PortOwners.FindAsync(port, token), token);
         token.ThrowIfCancellationRequested();
         _results.ItemsSource = matches;
-        _status.Text = prefix + (matches.Length == 0 ? Ui.Format($"Порт {port} не найден в списке подключений.") : Ui.Format($"Записей для порта {port}: {matches.Length}."));
+        _status.Text = Ui.Combine(prefix, matches.Length == 0
+            ? Ui.Format($"Порт {port} не найден в списке подключений.") : Ui.Format($"Записей для порта {port}: {matches.Length}."));
     }
 
     private async Task RunAsync(string status, Func<CancellationToken, Task> action)

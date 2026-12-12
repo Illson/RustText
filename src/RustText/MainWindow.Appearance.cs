@@ -55,7 +55,7 @@ public partial class MainWindow
         _themeMenu = new MenuItem { Header = Ui.Text("_Тема") };
         foreach (var option in ThemeOptions)
         {
-            var item = Command(option.Label, () => Run(() => SelectThemeAsync(option.Key)));
+            var item = Command(Ui.TranslateLabel(option.Label), () => Run(() => SelectThemeAsync(option.Key)));
             item.ToggleType = MenuItemToggleType.Radio;
             _themeMenu.Items.Add(item);
         }
@@ -63,7 +63,7 @@ public partial class MainWindow
         _fontMenu = new MenuItem { Header = Ui.Text("Шрифт") };
         foreach (var option in FontOptions)
         {
-            var item = Command(option.Label, () => Run(async () =>
+            var item = Command(Ui.TranslateLabel(option.Label), () => Run(async () =>
             {
                 try { await SaveWorkspaceSettingsAsync(settings => settings with { EditorFont = option.Key }); }
                 finally { RefreshFontMenu(); }
@@ -92,12 +92,12 @@ public partial class MainWindow
 
     private MenuItem FontLicenseCommand(string name, string fileName)
     {
-        var title = Ui.Format($"Лицензия {name}");
-        return Command(title + "…", () => Run(() =>
+        string Title() => Ui.Format($"Лицензия {name}");
+        return Command(Ui.Format($"{Title()}…"), () => Run(() =>
         {
             using var license = new StreamReader(AssetLoader.Open(new Uri($"{FontAssets}/{fileName}")));
             var text = new SelectableTextBlock { Text = license.ReadToEnd(), TextWrapping = TextWrapping.Wrap };
-            return Dialog(title, DialogPanel(text), 640).ShowDialog(this);
+            return Dialog(Title(), DialogPanel(text), 640).ShowDialog(this);
         }));
     }
 
