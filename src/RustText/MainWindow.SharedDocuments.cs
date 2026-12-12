@@ -22,12 +22,23 @@ public partial class MainWindow
         return FileViews(path).Where(view => ReferenceEquals(view.Tab.Editor?.Document, document)).ToArray();
     }
 
+    private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding)
+    {
+        if (tab.Path is not { } path) return null;
+        return FileViews(path).Select(view => view.Tab).FirstOrDefault(candidate =>
+            !ReferenceEquals(candidate, tab) && candidate.Encoding == encoding && candidate.Editor is not null);
+    }
+
     private bool TryShareFileEditor(WorkTab tab, TextEncodingKind encoding, string? recoveredText = null)
     {
-        if (tab.Path is not { } path) return false;
-        var other = FileViews(path).Select(view => view.Tab).FirstOrDefault(candidate =>
-            !ReferenceEquals(candidate, tab) && candidate.Encoding == encoding && candidate.Editor is not null);
-        if (other?.Editor is not { } editor) return false;
+        if (FindSharedFileEditor(tab, encoding) is not { } other) return false;
+        ShareFileEditor(tab, other, recoveredText);
+        return true;
+    }
+
+    private void ShareFileEditor(WorkTab tab, WorkTab other, string? recoveredText = null)
+    {
+        var editor = other.Editor!;
         var status = other.DiskStatus;
         if (recoveredText is not null && !string.Equals(editor.Text, recoveredText, StringComparison.Ordinal))
         {
@@ -44,6 +55,5 @@ public partial class MainWindow
         tab.DiskStatus = status;
         AttachEditor(tab, editor.Document);
         tab.DecodedSnapshot = other.DecodedSnapshot;
-        return true;
     }
 }

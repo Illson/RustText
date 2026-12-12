@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -34,7 +33,7 @@ internal sealed partial class ReplacementLineEndings
     private readonly List<int> _breakEnds = [];
     private readonly IReadOnlyList<Reference> _references;
     private bool _previousWasCr;
-    public ImmutableList<LineEndingKind>.Builder Result { get; } = ImmutableList.CreateBuilder<LineEndingKind>();
+    public MixedLineEndings.Builder Result { get; } = new();
 
     public ReplacementLineEndings(string source, IReadOnlyList<LineEndingKind> original, string template,
         IReadOnlyList<Reference> references, Action checkOperation)
@@ -104,13 +103,16 @@ internal sealed partial class ReplacementLineEndings
         _previousWasCr = _source[end - 1] == '\r';
         if (_previousWasCr && end < _source.Length && _source[end] == '\n') last++;
         var available = Math.Min(last, _original.Count);
-        for (var i = first; i < available; i++)
+        if (_original is MixedLineEndings mixed && available - first > 1)
+        {
+            Result.AddRange(mixed, first, available - first);
+            first = available;
+        }
+        for (var i = first; i < last; i++)
         {
             if ((i & 0x3fff) == 0) _checkOperation();
-            Result.Add(_original[i]);
+            Result.Add(i < available ? _original[i] : LineEndingKind.Lf);
         }
-        if (last > Math.Max(first, available))
-            Result.AddRange(Enumerable.Repeat(LineEndingKind.Lf, last - Math.Max(first, available)));
     }
 
     public void AppendReplacement(Match match, string inserted)

@@ -1154,6 +1154,45 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task ClosingAllTabsSearchResultReleasesItsNavigationSnapshot() => HeadlessTests.RunAsync(async profile =>
+    {
+        var resultPath = Path.Combine(profile, "result.txt");
+        var sourcePath = Path.Combine(profile, "source.txt");
+        await File.WriteAllTextAsync(resultPath, "other needle\n");
+        await File.WriteAllTextAsync(sourcePath, "source needle\n");
+        var window = await OpenWorkspaceAsync(resultPath, sourcePath);
+        try
+        {
+            var source = ActiveTab(window);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            results.SelectedItem = Assert.Single(results.Items.OfType<ListBoxItem>(), item =>
+                item.Content!.ToString()!.Contains("other needle", StringComparison.Ordinal));
+            var result = ActiveTab(window);
+            Assert.Equal(resultPath, Read<string>(result, "Path"));
+            await CallAsync(window, "NavigateSearchAsync", false);
+            Assert.Same(source, Field(window, "_searchTab"));
+            var snapshot = (SearchSnapshot)Field(window, "_searchSnapshot");
+            Assert.Same(Read<TextEditor>(result, "Editor").Document.Version, snapshot.Version);
+            Assert.True(snapshot.Text.IsValueCreated);
+
+            await CallAsync(window, "CloseTabAsync", result);
+            Assert.Same(source, Assert.Single(Tabs(window)));
+            Assert.Null(Field(window, "_searchSnapshot"));
+            var editor = Read<TextEditor>(source, "Editor");
+            editor.Select(0, 0);
+            await CallAsync(window, "NavigateSearchAsync", false);
+            Assert.Equal("needle", editor.SelectedText);
+            Assert.Same(editor.Document.Version, ((SearchSnapshot)Field(window, "_searchSnapshot")).Version);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task LogMinimapShowsLocalSearchHitAfterAnAllTabHit() => HeadlessTests.RunAsync(async profile =>
     {
         var logPath = Path.Combine(profile, "search-handoff.log");
@@ -1492,6 +1531,54 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task SelectAllPreservesMultilineHighlightsInOtherTabsAfterScrolling() => HeadlessTests.RunAsync(async profile =>
+    {
+        var otherPath = Path.Combine(profile, "other.txt");
+        var sourcePath = Path.Combine(profile, "source.txt");
+        const string pair = "term\nterm\n";
+        await File.WriteAllTextAsync(otherPath, string.Concat(Enumerable.Repeat(pair, TextOperations.MaximumHighlights + 1)));
+        await File.WriteAllTextAsync(sourcePath, pair);
+        var window = await OpenWorkspaceAsync(otherPath, sourcePath);
+        try
+        {
+            var source = ActiveTab(window);
+            var other = Tabs(window).Single(tab => Read<string>(tab, "Path") == otherPath);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = @"term\nterm";
+            await CallAsync(window, "FindAsync");
+            Invoke(window, "Select", other);
+            await WaitForHighlightAsync(window, other, new(0, 9));
+
+            Invoke(window, "Select", source);
+            await CallAsync(window, "FindMatchesAsync", true, false);
+            Assert.Equal("term\nterm", Read<TextEditor>(source, "Editor").SelectedText);
+            Invoke(window, "Select", other);
+            await WaitForHighlightAsync(window, other, new(0, 9));
+            var editor = Read<TextEditor>(other, "Editor");
+            editor.ScrollToEnd();
+            await WaitForHighlightAsync(window, other, new(editor.Document.TextLength - pair.Length, 9));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private static async Task WaitForHighlightAsync(MainWindow window, object tab, TextMatch match)
+    {
+        var view = Read<TextEditor>(tab, "Editor").TextArea.TextView;
+        var highlights = Read<SearchHighlights>(tab, "Highlights");
+        using var bitmap = new RenderTargetBitmap(new PixelSize(800, 600));
+        await HeadlessTests.WaitForAsync(() =>
+        {
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            using var context = bitmap.CreateDrawingContext();
+            highlights.Draw(view, context);
+            return highlights.Ranges.Contains(match);
+        });
+    }
+
+    [Fact]
     public Task HighlightRangesFollowScrollRevisionAndMultilineQuery() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "matches.txt");
@@ -1506,19 +1593,9 @@ public sealed class WorkspaceTests
             var input = (TextBox)Field(window, "_searchInput");
             input.Text = "term";
             await CallAsync(window, "FindAsync");
-            var view = editor.TextArea.TextView;
-            using var bitmap = new RenderTargetBitmap(new PixelSize(800, 600));
-            bool Shows(int offset)
-            {
-                window.UpdateLayout();
-                view.EnsureVisualLines();
-                using var context = bitmap.CreateDrawingContext();
-                highlights.Draw(view, context);
-                return highlights.Ranges.Contains(new TextMatch(offset, 4));
-            }
-            await HeadlessTests.WaitForAsync(() => Shows(0));
+            await WaitForHighlightAsync(window, tab, new(0, 4));
             editor.ScrollToEnd();
-            await HeadlessTests.WaitForAsync(() => Shows(editor.Document.TextLength - 4));
+            await WaitForHighlightAsync(window, tab, new(editor.Document.TextLength - 4, 4));
 
             ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
             input.Text = @"term\nterm";

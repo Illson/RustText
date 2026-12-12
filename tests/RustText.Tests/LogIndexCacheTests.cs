@@ -7,6 +7,67 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class LogIndexCacheTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task CheckingTheCacheDoesNotDenyConcurrentAppendOpens(bool locked) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "append.log");
+            const long length = 128L * 1024 * 1024;
+            using (var initial = File.Create(path)) initial.SetLength(length);
+            using var file = LogDataReader.Open(path);
+            var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+            if (locked && OperatingSystem.IsWindows()) file.Lock(0, 1);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var stop = new CancellationTokenSource();
+            var writes = Task.Run(() =>
+            {
+                var count = 0;
+                do
+                {
+                    using var writer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                    writer.WriteByte((byte)'\n');
+                    count++;
+                    started.TrySetResult();
+                } while (!stop.IsCancellationRequested);
+                return count;
+            });
+            try
+            {
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                for (var i = 0; i < 256 && !writes.IsCompleted; i++)
+                    LogIndexCache.Open(file, reader, file.Length);
+            }
+            finally { stop.Cancel(); }
+            Assert.Equal(length + await writes, file.Length);
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task NamedStreamNeverUsesOrPopulatesDefaultStreamIndex(bool namedFirst) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var path = Path.Combine(profile, "version.log");
+            var named = path + ":second.log";
+            File.WriteAllText(path, "a\nbcd");
+            try { File.WriteAllText(named, "a\nb\n\n"); }
+            catch (IOException) { return; } // The volume does not support named streams.
+            foreach (var target in namedFirst ? new[] { named, path } : new[] { path, named })
+            {
+                using var file = LogDataReader.Open(target);
+                var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+                var cache = LogIndexCache.Open(file, reader, file.Length);
+                if (target == named) Assert.Null(cache);
+                var points = new List<LogLineCheckpoint>();
+                Task<LogLineCheckpoint> Scan() => reader.ScanIndexAsync(default, file.Length, points.Add, default);
+                var end = cache is null ? await Scan() : await cache.BuildAsync(file, reader, points, points, Scan, default);
+                Assert.Equal(target == named ? 3 : 1, end.Lines);
+            }
+        });
+
     [Fact]
     public Task RestoresAllPointsButRejectsCorruptOrDifferentVersions() =>
         HeadlessTests.RunAsync(async profile =>

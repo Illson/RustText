@@ -86,6 +86,42 @@ public sealed class EditorRefreshTests
 
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    private static SemaphoreSlim DocumentGate => (SemaphoreSlim)typeof(OpenedFileText)
+        .GetField("LargeDocumentGate", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+    [Fact]
+    public async Task RefreshReleasesTheFileBeforeWaitingForDocumentConstruction()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "queued.txt");
+        await File.WriteAllTextAsync(path, "old");
+        var previous = await DocumentFiles.GetStampAsync(path);
+        await File.WriteAllTextAsync(path, "new");
+        var modified = File.GetLastWriteTimeUtc(path);
+        var gate = DocumentGate;
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = Thread.CurrentThread;
+        Task<EditorRefresh> refresh;
+        await gate.WaitAsync();
+        try
+        {
+            refresh = OpenedFileText.ReadRefreshAsync(path, null, previous, true, file =>
+            {
+                var build = file.BuildDocumentAsync(owner, default);
+                queued.SetResult();
+                return build;
+            }, default);
+            await queued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(refresh.IsCompleted);
+            using (var writer = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None))
+                writer.Write("end"u8);
+            File.SetLastWriteTimeUtc(path, modified);
+        }
+        finally { gate.Release(); }
+
+        await Assert.ThrowsAsync<IOException>(() => refresh);
+    }
+
     [Fact]
     public Task SharedViewsJoinOnePendingRefreshAndKeepWatching() =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
@@ -97,7 +133,7 @@ public sealed class EditorRefreshTests
             var peer = Property(two, "FileWatch");
 
             // Hold model construction so that both views definitely observe the same in-flight read.
-            var gate = (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            var gate = DocumentGate;
             var refresh = typeof(MainWindow).GetMethod("RefreshEditorFileAsync", Hidden)!;
             Task<bool> a, b;
             await gate.WaitAsync();
@@ -122,8 +158,49 @@ public sealed class EditorRefreshTests
             Assert.Same(Editor(one).Document, Editor(two).Document);
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task JoiningAStaleViewInANewEncodingRechecksTheLatestBytes(bool autoRefresh) =>
+        WithStaleViewAsync(async (first, one, two, path) =>
+        {
+            if (autoRefresh)
+            {
+                typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, true]);
+                await HeadlessTests.WaitForAsync(() => Editor(one).Text == "newer");
+            }
+            else
+            {
+                await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+                Assert.Null(Property(one, "FileWatch"));
+                Assert.Null(Property(two, "FileWatch"));
+            }
+
+            Assert.Equal("newer", Editor(one).Text);
+            Assert.Same(Editor(one).Document, Editor(two).Document);
+            Assert.Equal(await DocumentFiles.GetStampAsync(path), Property(one, "Stamp"));
+            Assert.Equal(Property(one, "Stamp"), Property(two, "Stamp"));
+        });
+
     [Fact]
-    public Task JoiningAStaleViewInANewEncodingRechecksTheLatestBytes() =>
+    public Task ReloadInANewEncodingPreservesUnsavedEditsInTheSharedView() =>
+        WithStaleViewAsync(async (first, one, two, _) =>
+        {
+            var document = Editor(two).Document;
+            document.Insert(0, "!");
+            var stamp = Property(two, "Stamp");
+
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+
+            Assert.Same(document, Editor(one).Document);
+            Assert.Same(document, Editor(two).Document);
+            Assert.Equal("!older", document.Text);
+            Assert.True((bool)Property(one, "Dirty"));
+            Assert.True((bool)Property(two, "Dirty"));
+            Assert.Equal(stamp, Property(one, "Stamp"));
+        });
+
+    private static Task WithStaleViewAsync(Func<MainWindow, object, object, string, Task> test) =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
         {
             var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!;
@@ -134,11 +211,7 @@ public sealed class EditorRefreshTests
             refresh.Invoke(second, [two, false]);
             Assert.Equal("older", Editor(two).Text);
             await File.WriteAllTextAsync(path, "newer", Encoding.Unicode);
-            refresh.Invoke(first, [one, true]);
-
-            await HeadlessTests.WaitForAsync(() => Editor(one).Text == "newer");
-            Assert.Same(Editor(one).Document, Editor(two).Document);
-            Assert.Equal(await DocumentFiles.GetStampAsync(path), Property(one, "Stamp"));
+            await test(first, one, two, path);
         });
 
     [Fact]

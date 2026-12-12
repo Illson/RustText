@@ -261,9 +261,11 @@ public partial class MainWindow
         if (isSearchSource || _allTabs.IsChecked == true && _searchCancellation is not null)
             CancelSearch();
 
-        if (isSearchSource)
+        if (isSearchSource) _searchTab = null;
+        // F3 can cache a different tab from the one that started an all-tabs search.
+        if (isSearchSource || tab.SearchEditor is { } editor
+            && _searchSnapshot?.Version.BelongsToSameDocumentAs(editor.Document.Version) == true)
         {
-            _searchTab = null;
             _searchSnapshot = null;
             _editorNavigation?.Cancel();
         }
@@ -343,7 +345,9 @@ public partial class MainWindow
             return;
         }
         Regex query;
-        try { query = TextOperations.BuildRegex(options); }
+        // ScheduleSearch invalidates this on query changes. Select all only rescans
+        // the active tab, so keep the other tabs' highlight checkpoints intact.
+        try { query = _highlightPattern ?? TextOperations.BuildRegex(options); }
         catch (ArgumentException ex)
         {
             _searchStatus.Text = ex.Message;

@@ -34,6 +34,17 @@ internal sealed class MixedLineEndings : IReadOnlyList<LineEndingKind>
         return new(updated);
     }
 
+    internal sealed class Builder
+    {
+        private readonly Rope<LineEndingKind> _values = new();
+
+        public int Count => _values.Length;
+        public void Add(LineEndingKind ending) => _values.Add(ending);
+        public void AddRange(MixedLineEndings source, int offset, int count) =>
+            _values.AddRange(source._values.GetRange(offset, count));
+        public MixedLineEndings Build() => new(_values.Clone());
+    }
+
     // Session snapshots never edit the bytes. Do not retain a full byte array per undo step.
     public byte[] Capture()
     {

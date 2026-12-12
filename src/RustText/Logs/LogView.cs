@@ -181,6 +181,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private string? _consoleDisconnectMessage;
     private bool _indexPaused;
     private bool _indexOptIn;
+    private bool _indexRestored;
     private bool _busy;
     private bool _closed;
     private bool _firstFrameReported;
@@ -2050,6 +2051,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             _indexedLineCount = 0;
         }
         _totalLineCount = null;
+        _indexRestored = false;
         RefreshLineCount();
         _skippedSearchLines.Clear();
         _workspaceSearchMatch = null;
@@ -2102,6 +2104,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 _fileStamp = now;
                 UpdateMinimapViewport();
                 _totalLineCount = null;
+                _indexRestored = false;
                 RefreshLineCount();
                 RefreshBookmarkProof();
                 if (FollowEnd || _page?.HasMore != true || wasEditing)
@@ -2180,6 +2183,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (!_indexPaused)
         {
             _indexOptIn = true;
+            _indexRestored = false;
             StartIndexIfNeeded();
         }
         RefreshButtons();
@@ -2202,6 +2206,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (loaded is null || _closed || reader != _reader || !_indexPaused || _indexOptIn
                 || _indexBuilding || _indexedTo != 0 || file.Length != length) return;
             lock (_lineIndexGate) _lineIndex = points;
+            _indexRestored = true;
             PublishIndexProgress(reader, points, loaded);
             RefreshButtons();
         }
@@ -2618,11 +2623,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         _indexButton.Background = _indexPaused ? FocusTheme.Hover : Brushes.Transparent;
         _indexButton.Foreground = _indexPaused ? FocusTheme.Accent : FocusTheme.Text;
         var largeIndexOptInRequired = _file.Length >= LargeLogIndexOptInBytes && !_indexOptIn && _totalLineCount is null;
-        var cached = _indexPaused && !_indexOptIn && _totalLineCount.HasValue;
-        _indexButton.Content = cached ? "Индекс готов"
+        _indexButton.Content = _indexRestored ? "Индекс готов"
             : !_indexPaused ? "Индексирование"
             : largeIndexOptInRequired ? "Индексировать весь файл" : "Продолжить индекс";
-        ToolTip.SetTip(_indexButton, cached
+        ToolTip.SetTip(_indexButton, _indexRestored
             ? "Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки."
             : _indexPaused && largeIndexOptInRequired
                 ? "Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход."

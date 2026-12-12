@@ -37,6 +37,68 @@ public sealed class SearchHighlightReplayTests
     });
 
     [Fact]
+    public Task NewQueryStartsBeforeThePreviousViewportCanPublish() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("ab\n", 1200)) };
+        var highlights = new SearchHighlights(editor);
+        var regex = TextOperations.BuildRegex(new("a", true, true, false));
+        highlights.SetResults(regex, new([], 0, true, null, [], null) { RegexCheckpoints = [0] });
+        var window = new Window { Content = editor, Width = 480, Height = 240 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var view = editor.TextArea.TextView;
+            view.EnsureVisualLines();
+            using var bitmap = new RenderTargetBitmap(new PixelSize(480, 240));
+            using (var context = bitmap.CreateDrawingContext())
+            {
+                highlights.Draw(view, context);
+                var literal = TextOperations.BuildRegex(new("b", false, true, false));
+                highlights.SetResults(literal, new([], 1200, false, null, [], null));
+                highlights.Draw(view, context);
+            }
+            // Both draws happened in one dispatcher turn. No third paint should be needed.
+            await HeadlessTests.WaitForAsync(() => highlights.Ranges.Count > 0);
+            Assert.Equal(new TextMatch(1, 1), highlights.Ranges[0]);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(@"aa|b\nb")]
+    [InlineData(@"(?=a)|b\nb")]
+    [InlineData(@"(?=a)|\Gb|b\nb")]
+    [InlineData(@"\G[ab]|(?=a)|b\nb")]
+    public async Task PartialRegexCountExtendsItsIndexAcrossSlicesAndScrolls(string pattern)
+    {
+        const int offset = 210001;
+        var text = "x" + new string('a', offset - 1) + "b\nb\nb\nb";
+        var regex = TextOperations.BuildRegex(new(pattern, true, true, false));
+        var replay = new RegexHighlightReplay(regex, [0]);
+        var matches = new List<TextMatch>();
+        await replay.CollectAsync(text, [(offset, 1)], matches, default);
+        Assert.Equal(new TextMatch(offset, 3), Assert.Single(matches));
+        Assert.InRange(replay.StartAt(offset + 4).Offset, offset - 8192, offset);
+        matches.Clear();
+        await replay.CollectAsync(text, [(offset + 4, 1)], matches, default);
+        Assert.Equal(new TextMatch(offset + 4, 3), Assert.Single(matches));
+    }
+
+    [Fact]
+    public Task EmptyMatchesYieldAndObserveCancellationBeforeReachingTheViewport() => HeadlessTests.RunAsync(async _ =>
+    {
+        var regex = TextOperations.BuildRegex(new("(?=a)", true, true, false));
+        var replay = new RegexHighlightReplay(regex, [0]);
+        using var request = new CancellationTokenSource();
+        var pending = replay.CollectAsync(new string('a', 250000), [(240000, 1)], [], request.Token);
+        // The continuation cannot run on this dispatcher until this turn returns.
+        Assert.False(pending.IsCompleted);
+        request.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    });
+
+    [Fact]
     public Task PartialLiteralCountStillHighlightsBeyondThePreviewList() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("hit\n", 1200)) };

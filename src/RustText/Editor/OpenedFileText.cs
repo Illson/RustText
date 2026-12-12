@@ -60,28 +60,35 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
     // A verified, previously decoded file needs no new text. A different file may
     // require page mode instead of a document, but still has to decode cleanly.
     internal static Task<EditorRefresh> ReadRefreshAsync(string path, TextEncodingKind? encoding, FileStamp previous,
-        bool wasDecoded, Thread owner, CancellationToken token) => Task.Run(async () =>
+        bool wasDecoded, Thread owner, CancellationToken token) =>
+        ReadRefreshAsync(path, encoding, previous, wasDecoded, file => file.BuildDocumentAsync(owner, token), token);
+
+    internal static Task<EditorRefresh> ReadRefreshAsync(string path, TextEncodingKind? encoding, FileStamp previous,
+        bool wasDecoded, Func<OpenedFileText, Task<TextDocument>> buildDocument, CancellationToken token) => Task.Run(async () =>
     {
-        await using var stream = DocumentFiles.OpenForRead(path);
-        var length = DocumentFiles.DocumentLength(stream);
-        var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
         OpenedFileText? file = null;
         FileStamp stamp;
-        if (wasDecoded && length == previous.Length && modified == previous.LastWriteUtc
-            && await ReadBlocksAsync(stream, length, null, token).ConfigureAwait(false) == previous.Sha256)
+        // Release the read handle before waiting for another document to finish building.
+        await using (var stream = DocumentFiles.OpenForRead(path))
         {
-            stamp = previous;
-        }
-        else
-        {
-            stream.Position = 0;
-            (file, stamp) = await DecodeBlocksAsync(stream, length, modified, encoding, token, forRefresh: true)
-                .ConfigureAwait(false);
+            var length = DocumentFiles.DocumentLength(stream);
+            var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+            if (wasDecoded && length == previous.Length && modified == previous.LastWriteUtc
+                && await ReadBlocksAsync(stream, length, null, token).ConfigureAwait(false) == previous.Sha256)
+            {
+                stamp = previous;
+            }
+            else
+            {
+                stream.Position = 0;
+                (file, stamp) = await DecodeBlocksAsync(stream, length, modified, encoding, token, forRefresh: true)
+                    .ConfigureAwait(false);
+            }
         }
 
         // Match the current path again after building, including unchanged probes.
         var document = file is not null && stamp.Sha256 != previous.Sha256
-            ? await file.BuildDocumentAsync(owner, token).ConfigureAwait(false) : null;
+            ? await buildDocument(file).ConfigureAwait(false) : null;
         if (!await MatchesFileAsync(path, stamp, token).ConfigureAwait(false))
             throw new IOException("Файл изменился во время чтения.");
         return new EditorRefresh(stamp, document, document is null ? null : file!.Format);

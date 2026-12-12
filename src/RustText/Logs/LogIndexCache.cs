@@ -1,7 +1,5 @@
 using System.Buffers.Binary;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using Microsoft.Win32.SafeHandles;
 
 namespace RustText.Demo.Logs;
 
@@ -34,7 +32,7 @@ internal sealed class LogIndexCache
             return null;
         try
         {
-            var version = ReadVersion(file, reader, length);
+            var version = LogIndexVersion.Read(file, reader, length);
             return version is null ? null : new(version, length, reader.PreambleLength, StorageService.GetProfileBaseDirectory());
         }
         catch (Exception ex) when (Unavailable(ex)) { return null; }
@@ -42,38 +40,6 @@ internal sealed class LogIndexCache
 
     private static bool Unavailable(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException;
-
-    // File size, timestamps and sampled text alone would miss a rewrite in the middle.
-    // Decline reuse when the file system cannot supply a change journal sequence number.
-    private static unsafe byte[]? ReadVersion(FileStream file, LogDataReader reader, long length)
-    {
-        const uint readFileUsn = 0x000900eb; // FSCTL_READ_FILE_USN_DATA
-        var handle = file.SafeFileHandle;
-        // A writer may coalesce multiple modifications under a single USN until close.
-        // Probe sharing just for an instant. Never hold a deny-write handle during I/O.
-        using (var probe = ReOpenFile(handle, 0x80000000, FileShare.Read | FileShare.Delete, 0))
-            if (probe.IsInvalid) return null;
-        Span<byte> record = stackalloc byte[1024];
-        Span<byte> key = stackalloc byte[80];
-        Span<byte> basic = stackalloc byte[40];
-        fixed (byte* info = basic, id = key, usn = record)
-        {
-            if (file.Length != length ||
-                !GetFileInformationByHandleEx(handle, 18, id, 24) || // FILE_ID_INFO
-                !GetFileInformationByHandleEx(handle, 0, info, 40) || // FILE_BASIC_INFO
-                !DeviceIoControl(handle, readFileUsn, null, 0, usn, (uint)record.Length, out var bytes, null)
-                || bytes < 48) return null;
-        }
-        var offset = BinaryPrimitives.ReadUInt16LittleEndian(record[4..]) switch { 2 => 24, 3 => 40, _ => -1 };
-        if (offset < 0 || BinaryPrimitives.ReadInt64LittleEndian(record[offset..]) <= 0) return null;
-        record.Slice(offset, 8).CopyTo(key[24..]);
-        basic[..8].CopyTo(key[32..]); // creation time, excluding last access
-        basic[16..32].CopyTo(key[40..]); // last write and change time
-        BinaryPrimitives.WriteInt64LittleEndian(key[56..], length);
-        BinaryPrimitives.WriteInt64LittleEndian(key[64..], (long)reader.Encoding);
-        BinaryPrimitives.WriteInt64LittleEndian(key[72..], reader.PreambleLength);
-        return SHA256.HashData(key);
-    }
 
     // Avoid a second full pass when another view is already building this exact version.
     private static readonly Dictionary<string, TaskCompletionSource> Pending = [];
@@ -135,7 +101,7 @@ internal sealed class LogIndexCache
                 var count = BinaryPrimitives.ReadUInt32LittleEndian(deltas[(i * 4)..]);
                 if (count > Math.Min(Step, _length - _preamble - (long)i * Step)) return false;
             }
-            if (!_version.AsSpan().SequenceEqual(ReadVersion(file, reader, _length))) return false;
+            if (!_version.AsSpan().SequenceEqual(LogIndexVersion.Read(file, reader, _length))) return false;
             token.ThrowIfCancellationRequested();
             lock (gate)
             {
@@ -156,7 +122,7 @@ internal sealed class LogIndexCache
     {
         try
         {
-            if (!_version.AsSpan().SequenceEqual(ReadVersion(file, reader, _length))) return;
+            if (!_version.AsSpan().SequenceEqual(LogIndexVersion.Read(file, reader, _length))) return;
             var data = GC.AllocateUninitializedArray<byte>(DataSize).AsSpan();
             _version.CopyTo(data);
             long previous = 0;
@@ -181,14 +147,4 @@ internal sealed class LogIndexCache
         }
         catch (Exception ex) when (Unavailable(ex)) { } // The live index remains authoritative.
     }
-
-    [DllImport("kernel32.dll")]
-    private static extern SafeFileHandle ReOpenFile(SafeFileHandle file, uint access, FileShare share, FileOptions options);
-
-    [DllImport("kernel32.dll")]
-    private static extern unsafe bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, byte* info, uint size);
-
-    [DllImport("kernel32.dll")]
-    private static extern unsafe bool DeviceIoControl(SafeFileHandle file, uint code, void* input, uint inputSize,
-        byte* output, uint outputSize, out uint bytes, void* overlapped);
 }

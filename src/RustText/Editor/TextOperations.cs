@@ -296,17 +296,23 @@ internal static partial class TextOperations
         CheckLength((long)builder.Length + text.Length - previousEnd);
         builder.Append(text.AsSpan(previousEnd));
         endings?.AppendSource(previousEnd, text.Length);
-        return new ReplaceAllResult(builder.ToString(), count, endings?.Result.ToImmutable());
+        return new ReplaceAllResult(builder.ToString(), count, endings?.Result.Build() ?? originalEndings);
 
         void Append(int index, int length, string inserted)
         {
             CheckLength((long)(builder?.Length ?? 0) + index - previousEnd + inserted.Length);
             builder ??= new StringBuilder(text.Length);
-            if (originalEndings is not null)
-                endings ??= new ReplacementLineEndings(text, originalEndings, replacement, references, CheckOperation);
             builder.Append(text.AsSpan(previousEnd, index - previousEnd));
             builder.Append(inserted);
-            endings?.AppendSource(previousEnd, index);
+            if (endings is not null)
+                endings.AppendSource(previousEnd, index);
+            else if (originalEndings is not null && (text.AsSpan(index, length).ContainsAny('\r', '\n')
+                || inserted.AsSpan().ContainsAny('\r', '\n') || index > 0 && text[index - 1] == '\r'))
+            {
+                // Earlier matches left the delimiters intact. An edit after CR can join or split CRLF.
+                endings = new ReplacementLineEndings(text, originalEndings, replacement, references, CheckOperation);
+                endings.AppendSource(0, index);
+            }
             previousEnd = index + length;
             count++;
         }

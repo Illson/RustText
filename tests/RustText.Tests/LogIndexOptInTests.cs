@@ -25,7 +25,13 @@ public sealed class LogIndexOptInTests
 
                 Assert.False(Field<bool>(log, "_indexPaused"));
                 Assert.False(Field<bool>(log, "_indexOptIn"));
-                Assert.Equal("Индексирование", Field<Button>(log, "_indexButton").Content);
+                var button = Field<Button>(log, "_indexButton");
+                Assert.Equal("Индексирование", button.Content);
+
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue && !Field<bool>(log, "_indexBuilding"));
+                Invoke(log, "ToggleIndexing");
+                Assert.Equal("Продолжить индекс", button.Content);
+                Assert.DoesNotContain("Загружен", ToolTip.GetTip(button)?.ToString());
             }
             finally
             {
@@ -266,6 +272,7 @@ public sealed class LogIndexOptInTests
                     await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue);
                     Assert.Equal(3, log.KnownLineCount);
                     Assert.Equal("Индекс готов", Field<Button>(log, "_indexButton").Content);
+                    Assert.Contains("Загружен сохранённый индекс", ToolTip.GetTip(Field<Button>(log, "_indexButton"))?.ToString());
                     state = log.CaptureState();
                     Assert.True(state.IndexPaused);
                     Assert.False(state.IndexOptIn);

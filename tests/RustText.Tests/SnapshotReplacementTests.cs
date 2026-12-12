@@ -2,6 +2,7 @@ using AvaloniaEdit.Document;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
+using static RustText.Demo.LineEndingKind;
 
 namespace RustText.Tests;
 
@@ -91,6 +92,64 @@ public sealed class SnapshotReplacementTests
         document.UndoStack.Undo();
         Assert.Equal(source, document.Text);
         Assert.Equal(format, history.Current);
+    }
+
+    [Fact]
+    public void RegexReplacingOnlyTextReusesTheMixedMapWithoutIndexingEveryLine()
+    {
+        var source = "first!" + string.Concat(Enumerable.Repeat("x\ny\n", 8 * Block));
+        var format = EditorFileFormat.From(TextEncodingKind.Utf8, Mixed,
+            Enumerable.Range(0, 16 * Block).Select(i => i % 2 == 0 ? CrLf : Lf));
+        var snapshot = new SearchSnapshot(new StringTextSource(source));
+        var options = new SearchOptions("(first)!", true, true, false);
+        var query = TextOperations.BuildRegex(options);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = SnapshotReplacement.ReplaceAll(snapshot, options, query, "$1?", default, format.MixedEndings);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(1, result.Count);
+        Assert.StartsWith("first?", result.Text.Text);
+        Assert.Same(format.MixedEndings, result.MixedEndings);
+        // Allow the StringBuilder and output string, but no per-line index or duplicate map.
+        Assert.True(allocated < 4 * source.Length + 512 * 1024, $"Allocated {allocated:N0} bytes.");
+    }
+
+    [Fact]
+    public void LaterMultilineMatchRemapsCapturesBeforeApplyingAndPreservesSavedBytesAcrossUndo()
+    {
+        var document = new TextDocument("keep\none\ntwo\nthree\nlast\n");
+        var format = EditorFileFormat.From(TextEncodingKind.Utf8, Mixed, [CrLf, Cr, Lf, CrLf, Cr]);
+        var history = DocumentFormatHistory.For(document, format);
+        var options = new SearchOptions(@"keep|(two\n)(three\n)", true, true, false);
+        var result = SnapshotReplacement.ReplaceAll(new SearchSnapshot(document.CreateSnapshot()), options,
+            TextOperations.BuildRegex(options), "X$2$1", default, format.MixedEndings);
+
+        Assert.Equal(2, result.Count);
+        var updated = EditorFileFormat.From(format.Encoding, format.Ending, result.MixedEndings);
+        Assert.Same(result.MixedEndings, updated.MixedEndings);
+        history.Restore(result.Text, updated);
+        var expected = "X\r\none\rXthree\r\ntwo\nlast\r"u8.ToArray();
+        Assert.Equal(expected, SavedBytes());
+        document.UndoStack.Undo();
+        Assert.Same(format.MixedEndings, history.Current.MixedEndings);
+        Assert.Equal("keep\r\none\rtwo\nthree\r\nlast\r"u8.ToArray(), SavedBytes());
+        document.UndoStack.Redo();
+        Assert.Equal(expected, SavedBytes());
+
+        byte[] SavedBytes() => DocumentFiles.Encode(document.Text, history.Current.Encoding,
+            history.Current.Ending, [.. history.Current.MixedEndings!]);
+    }
+
+    [Fact]
+    public void ZeroWidthRegexInsertionBetweenCrAndLfSplitsTheDelimiter()
+    {
+        var snapshot = new SearchSnapshot(new StringTextSource("a\r\nb\nc"));
+        var options = new SearchOptions(@"(?=\nb)", true, true, false);
+        var result = SnapshotReplacement.ReplaceAll(snapshot, options, TextOperations.BuildRegex(options),
+            "x", default, [CrLf, Cr]);
+
+        Assert.Equal("a\rx\nb\nc", result.Text.Text);
+        Assert.Equal([CrLf, CrLf, Cr], result.MixedEndings!);
     }
 
     [Fact]

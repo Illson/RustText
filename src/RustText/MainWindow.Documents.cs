@@ -848,17 +848,25 @@ public partial class MainWindow
             var draft = AddExternalDraft(tab, editor.Document);
             RestoreEditorView(draft, CaptureTab(tab));
         }
-        if (format.Encoding != tab.Encoding && TryShareFileEditor(tab, format.Encoding))
-        {
-            if (tab.Stamp != stamp) tab.FileWatch?.Schedule(force: true);
-            if (diskStatus is not null)
-            {
-                tab.DiskStatus = diskStatus;
-                if (ReferenceEquals(tab, ActiveTab)) UpdateStatus(tab);
-            }
-            return;
-        }
         var views = format.Encoding == tab.Encoding ? DocumentViews(tab) : [(this, tab)];
+        if (format.Encoding != tab.Encoding && FindSharedFileEditor(tab, format.Encoding) is { } other)
+        {
+            var peers = DocumentViews(other);
+            if (other.Stamp == stamp || peers.Any(view => view.Tab.Dirty || view.Tab.Saving || view.Tab.Loading))
+            {
+                ShareFileEditor(tab, other);
+                if (tab.Stamp != stamp) tab.FileWatch?.Schedule(force: true);
+                if (diskStatus is not null)
+                {
+                    tab.DiskStatus = diskStatus;
+                    if (ReferenceEquals(tab, ActiveTab)) UpdateStatus(tab);
+                }
+                return;
+            }
+
+            // A clean shared document may be stale even with all file watchers disabled.
+            views = [.. views, .. peers];
+        }
         foreach (var (owner, viewTab) in views)
         {
             var view = owner.CaptureTab(viewTab);

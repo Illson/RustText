@@ -661,9 +661,9 @@ internal sealed class SearchHighlights : IBackgroundRenderer
 
     internal IReadOnlyList<TextMatch> Ranges { get; private set; } = [];
     private bool _complete;
-    private bool _pending;
+    private CancellationTokenSource? _pending;
     private (int Offset, int Length)[]? _spans;
-    private List<int>? _regexCheckpoints;
+    private RegexHighlightReplay? _replay;
     private WeakReference<string>? _regexText;
     public Regex? Pattern
     {
@@ -678,10 +678,12 @@ internal sealed class SearchHighlights : IBackgroundRenderer
 
     private void ResetRanges()
     {
+        _pending?.Cancel();
+        _pending = null;
         Ranges = [];
         _complete = false;
         _spans = null;
-        _regexCheckpoints = null;
+        _replay = null;
         _regexText = null;
     }
 
@@ -698,7 +700,7 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         }
         else if (result.RegexCheckpoints is { } checkpoints)
         {
-            _regexCheckpoints = checkpoints;
+            _replay = new(pattern, checkpoints);
             // Reuse the search text without pinning a full string for every inactive tab.
             if (text is { IsValueCreated: true }) _regexText = new(text.Value);
         }
@@ -706,45 +708,55 @@ internal sealed class SearchHighlights : IBackgroundRenderer
 
     private void RequestVisibleMatches(TextView view, TextDocument document, Regex regex, int firstVisible)
     {
-        if (_complete || _pending) return;
-        var checkpoints = _regexCheckpoints;
+        if (_complete) return;
+        var replay = _replay;
         var cachedText = _regexText;
-        var spans = VisibleDocumentLines(view, document).Where(line => checkpoints is not null || line.Length <= 16 * 1024)
+        var spans = VisibleDocumentLines(view, document).Where(line => replay is not null || line.Length <= 16 * 1024)
             .Select(line => (line.Offset, line.Length)).ToArray();
         // A wrapped line can have more matches than a page of highlights. Moving down
         // inside that line must also advance the page without losing a crossing match.
-        if (checkpoints is not null && spans.Length > 0 && firstVisible > spans[0].Offset)
+        if (replay is not null && spans.Length > 0 && firstVisible > spans[0].Offset)
             spans[0] = (firstVisible, Math.Max(0, spans[0].Offset + spans[0].Length - firstVisible));
         if (_spans is not null && spans.AsSpan().SequenceEqual(_spans)) return;
+        if (_pending is not null)
+        {
+            // Let this viewport's worker hand off the updated index before starting the next one.
+            _pending.Cancel();
+            return;
+        }
         Ranges = [];
-        _spans = null;
+        _spans = spans;
         if (spans.Length == 0) return;
-        _pending = true;
+        var request = _pending = new CancellationTokenSource();
+        var token = request.Token;
         var version = document.Version;
         var snapshot = document.CreateSnapshot();
         var dispatcher = Dispatcher.UIThread;
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             var matches = new List<TextMatch>();
             var timedOut = false;
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
-                if (checkpoints is not null)
+                token.ThrowIfCancellationRequested();
+                if (replay is not null)
                 {
                     if (cachedText is null || !cachedText.TryGetTarget(out var text))
                     {
                         text = snapshot.Text;
                         cachedText = new(text);
                     }
-                    CollectVisibleRegexMatches(regex, text, checkpoints, spans, matches);
+                    await replay.CollectAsync(text, spans, matches, token);
                 }
                 else
                 {
                     foreach (var (offset, length) in spans)
                     {
+                        token.ThrowIfCancellationRequested();
                         foreach (var match in regex.EnumerateMatches(snapshot.GetText(offset, length)))
                         {
+                            token.ThrowIfCancellationRequested();
                             if (match.Length == 0) continue;
                             matches.Add(new(offset + match.Index, match.Length));
                             if (matches.Count == TextOperations.MaximumHighlights) break;
@@ -754,38 +766,23 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                     }
                 }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (RegexMatchTimeoutException) { timedOut = true; }
             dispatcher.Post(() =>
             {
-                _pending = false;
-                if (!_complete && ReferenceEquals(Pattern, regex) && ReferenceEquals(_editor.Document?.Version, version)
-                    && ReferenceEquals(_regexCheckpoints, checkpoints))
+                request.Dispose();
+                if (!ReferenceEquals(_pending, request)) return;
+                _pending = null;
+                _regexText = cachedText;
+                if (!token.IsCancellationRequested && ReferenceEquals(_editor.Document?.Version, version))
                 {
-                    _spans = spans;
-                    _regexText = cachedText;
                     Ranges = matches;
                     _complete = timedOut;
                 }
+                else _spans = null;
                 EditorSelection.InvalidateHighlights(view);
             });
         });
-    }
-
-    private static void CollectVisibleRegexMatches(Regex regex, string text, List<int> checkpoints,
-        (int Offset, int Length)[] spans, List<TextMatch> matches)
-    {
-        var index = checkpoints.BinarySearch(spans[0].Offset);
-        var start = checkpoints[index >= 0 ? index : ~index - 1];
-        var line = 0;
-        // Keep both sides of the viewport available for lookaround and multiline matches.
-        foreach (var match in regex.EnumerateMatches(text, start))
-        {
-            while (line < spans.Length && match.Index > spans[line].Offset + spans[line].Length) line++;
-            if (line == spans.Length) break;
-            if (match.Length == 0 || match.Index + match.Length <= spans[line].Offset) continue;
-            matches.Add(new(match.Index, match.Length));
-            if (matches.Count == TextOperations.MaximumHighlights) break;
-        }
     }
 
     public bool OnlyCurrent { get; set; }
