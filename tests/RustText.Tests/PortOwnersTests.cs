@@ -34,6 +34,44 @@ public sealed class PortOwnersTests
     }
 
     [Fact]
+    public Task PortResultTranslatesRestrictionWithoutReplacingSelection() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow();
+        window.Show();
+        using var tool = new PortOwnersView();
+        var preview = new Window { Content = tool, Height = 550, Width = 900 };
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_restoreFinished"));
+            preview.Show();
+            var list = Assert.Single(tool.GetVisualDescendants().OfType<ListBox>());
+            var match = new PortOwners.Match(new PortOwners.Binding("TCP", new IPEndPoint(IPAddress.Loopback, 1234), "BOUND", 42),
+                new LocalProcesses.Owner(42, "Завершение недоступно", 0, false));
+            list.ItemsSource = new[] { match };
+            list.SelectedItem = match;
+            preview.UpdateLayout();
+            var row = Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.Text?.Contains("PID 42") == true);
+            var original = row.Text;
+            Assert.EndsWith("Завершение недоступно", original);
+            var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
+            apply.Invoke(window, ["en"]);
+            Assert.StartsWith("Завершение недоступно (PID 42)", row.Text);
+            Assert.EndsWith("BOUND   ·   Termination unavailable", row.Text);
+            Assert.Same(match, list.SelectedItem);
+            apply.Invoke(window, ["ru"]);
+            Assert.Equal(original, row.Text);
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            preview.Close();
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
+        }
+    });
+
+    [Fact]
     public Task FindsAndStopsOnlyAConfirmedCurrentOwnerInTheSameWindow() => HeadlessTests.RunAsync(async profile =>
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));

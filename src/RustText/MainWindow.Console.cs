@@ -96,6 +96,11 @@ public partial class MainWindow
         var tab = AddConsoleTab(capture);
         var error = await capture.Completion;
         if (!ReferenceEquals(tab.Console, capture) || capture.IsDisposed) return;
+        ReportConsoleDisconnected(tab, error);
+    }
+
+    private static void ReportConsoleDisconnected(WorkTab tab, Exception? error)
+    {
         tab.ConsoleDisconnectStatus = error is null
             ? Ui.Text("Подключённый процесс завершил работу.")
             : Ui.Format($"Подключение к консоли завершено с ошибкой. {error.Message}");

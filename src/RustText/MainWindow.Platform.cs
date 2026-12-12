@@ -268,17 +268,11 @@ public partial class MainWindow
             };
             var text = line.LineNumber is { } number
                 ? $"{marker}{LineNumbers.Format(number).PadLeft(numberWidth)} │ {line.Text}"
-                : marker + line.Text;
+                : Ui.Combine(marker, line.Text);
             return (text, foreground);
         }
 
-        var inlines = target.Inlines;
-        if (inlines is null)
-        {
-            target.Text = string.Join(Environment.NewLine, lines.Select(line => FormatLine(line).Text));
-            return;
-        }
-
+        var inlines = target.Inlines ??= new InlineCollection();
         inlines.Clear();
         foreach (var line in lines)
         {

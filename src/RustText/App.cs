@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Documents;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using AvaloniaEdit.Editing;
@@ -33,11 +34,11 @@ internal sealed class App : Application
         AvaloniaProperty[] captions =
         [
             Window.TitleProperty, MenuItem.HeaderProperty, TabItem.HeaderProperty,
-            ContentControl.ContentProperty, TextBlock.TextProperty, TextBox.PlaceholderTextProperty,
+            ContentControl.ContentProperty, TextBlock.TextProperty, Run.TextProperty, TextBox.PlaceholderTextProperty,
             AutomationProperties.NameProperty, ToolTip.TipProperty
         ];
         foreach (var property in captions.Distinct())
-            property.Changed.AddClassHandler<Control>(static (control, change) =>
+            property.Changed.AddClassHandler<AvaloniaObject>(static (control, change) =>
             {
                 if (change.NewValue is string label && Ui.IsLabel(label) && Current is App app)
                     app._labels.GetOrCreateValue(control).Add(change.Property);

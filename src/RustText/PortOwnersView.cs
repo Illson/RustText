@@ -25,9 +25,7 @@ internal sealed class PortOwnersView : UserControl, IDisposable
     {
         ItemTemplate = new FuncDataTemplate<PortOwners.Match>((match, _) => match is null ? null : new TextBlock
         {
-            Text = $"{match.Owner.Label}   ·   {match.Binding.Protocol} {match.Binding.Local}"
-                + (match.Binding.State.Length == 0 ? "" : $"   ·   {match.Binding.State}")
-                + (match.Owner.CanClose ? "" : Ui.Text("   ·   Завершение недоступно")),
+            Text = FormatMatch(match),
             TextWrapping = TextWrapping.Wrap
         })
     };
@@ -98,6 +96,13 @@ internal sealed class PortOwnersView : UserControl, IDisposable
                 await RefreshAsync(match.Binding.Local.Port, token, Ui.Format($"Процесс с PID {match.Owner.Id} завершён. "));
             });
         };
+    }
+
+    private static string FormatMatch(PortOwners.Match match)
+    {
+        var row = $"{match.Owner.Label}   ·   {match.Binding.Protocol} {match.Binding.Local}";
+        if (match.Binding.State.Length > 0) row += $"   ·   {match.Binding.State}";
+        return match.Owner.CanClose ? row : Ui.Combine(row, Ui.Text("   ·   Завершение недоступно"));
     }
 
     public void FocusInput() => _port.Focus();

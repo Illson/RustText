@@ -138,6 +138,116 @@ public sealed class VersionTests
     });
 
     [Fact]
+    public Task OpenVersionDiffTranslatesInfoWithoutChangingTheSnapshot() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "same.txt");
+        const string text = "Отличий нет.";
+        await File.WriteAllTextAsync(path, text);
+        var store = VersionHistory.OpenDefault();
+        await store.CaptureExpectedAsync(path, TextEncodingKind.Utf8, await DocumentFiles.GetStampAsync(path));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var show = CallAsync(window, "ShowVersionsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(window.OwnedWindows);
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = Assert.Single(list.Items.OfType<ListBoxItem>());
+            var selected = list.SelectedItem;
+            var preview = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
+            var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
+            await HeadlessTests.WaitForAsync(() => compare.IsEnabled);
+            compare.IsChecked = true;
+            dialog.UpdateLayout();
+            var diff = dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text is null && block.Inlines is { Count: > 0 });
+            var info = Assert.Single(diff.Inlines!.OfType<Run>());
+            Assert.Equal("· Отличий нет.", info.Text);
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.Equal("· No differences.", info.Text);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal(text, preview.Text);
+            Assert.Equal(text, Read<TextEditor>(ActiveTab(window), "Editor").Text);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal("· Отличий нет.", info.Text);
+            dialog.Close();
+            await show;
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task SaveWarningsUseTheLanguageSelectedDuringTheWrite() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "note.txt");
+        await File.WriteAllTextAsync(path, "a");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var root = StorageService.OpenDefault().RootDirectory;
+            await File.WriteAllTextAsync(Path.Combine(root, "versions", "manifest.json"), "{");
+            Read<TextEditor>(ActiveTab(window), "Editor").Document.Insert(1, "b");
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            // The first version capture has already failed when the saved tab is marked clean.
+            status.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBlock.TextProperty && Equals(change.NewValue, $"Сохранено · {path}"))
+                    Invoke(window, "ApplyLanguage", "en");
+            };
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("ab", await File.ReadAllTextAsync(path));
+            Assert.Equal("en", Ui.Language);
+            Assert.Equal($"Saved · {path}. Could not save version: Version manifest damaged.", status.Text);
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SaveWarningsFollowLanguagePreviewAndCancel(bool alsoBlockRecent) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "Сохранено.txt");
+        await File.WriteAllTextAsync(path, "a");
+        var store = VersionHistory.OpenDefault();
+        await store.CaptureExpectedAsync(path, TextEncodingKind.Utf8, await DocumentFiles.GetStampAsync(path));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var root = StorageService.OpenDefault().RootDirectory;
+            using var manifest = File.Open(Path.Combine(root, "versions", "manifest.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+            using var recent = alsoBlockRecent
+                ? File.Open(Path.Combine(root, "recent-files.json"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)
+                : null;
+            Read<TextEditor>(ActiveTab(window), "Editor").Document.Insert(1, "b");
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("ab", await File.ReadAllTextAsync(path));
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            var original = status.Text;
+            Assert.StartsWith($"Сохранено · {path}. Версию не удалось записать", original);
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.StartsWith($"Saved · {path}. Could not save version", status.Text);
+            if (alsoBlockRecent) Assert.Contains("Could not update recent files.", status.Text);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal(original, status.Text);
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
     public async Task ExpectedStamp_RejectsExternalChangesWithoutReplacingOrCapturingThem()
     {
         await HeadlessTests.RunAsync(async profilePath =>

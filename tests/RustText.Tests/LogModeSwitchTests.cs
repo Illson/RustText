@@ -18,6 +18,89 @@ public sealed class LogModeSwitchTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    [Theory]
+    [InlineData(false, "The connected process has exited.")]
+    [InlineData(true, "Console connection failed. Could not read console output.")]
+    public Task DisconnectedConsoleKeepsCurrentLanguageAcrossViewChanges(bool failed, string expected) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            Ui.Initialize("ru");
+            using var capture = new ConsoleCapture("Synthetic console");
+            await using (var writer = new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete))
+                await writer.WriteAsync("capture\n"u8.ToArray());
+            var window = new MainWindow { Width = 900, Height = 700 };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                var tab = typeof(MainWindow).GetMethod("AddConsoleTab", Private)!.Invoke(window, [capture])!;
+                var item = Assert.IsType<TabItem>(Property(tab, "Item"));
+                var log = Assert.IsType<LogView>(item.Content);
+                await log.InitialPageLoad;
+                var error = failed ? Assert.Throws<IOException>(() =>
+                    ConsoleCapture.ParseFrameCount("Не удалось прочитать вывод консоли.")) : null;
+                typeof(MainWindow).GetMethod("ReportConsoleDisconnected", BindingFlags.Static | BindingFlags.NonPublic)!
+                    .Invoke(null, [tab, error]);
+                var original = Assert.IsType<string>(Property(tab, "ConsoleDisconnectStatus"));
+                void ChangeLanguage(string language) =>
+                    typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, [language]);
+
+                ChangeLanguage("en");
+                await HeadlessTests.WaitForAsync(() => !log.AutoRefresh);
+                Assert.Equal(expected, log.StatusText);
+                await InvokeTask(window, "ToggleLogModeAsync", tab);
+                var view = Assert.IsType<ConsoleTextView>(item.Content);
+                var status = Assert.IsType<TextBlock>(Field(view, "_status"));
+                Assert.Equal(expected, status.Text);
+                ChangeLanguage("ru");
+                Assert.Equal(original, status.Text);
+                ChangeLanguage("en");
+                await InvokeTask(window, "ToggleLogModeAsync", tab);
+                log = Assert.IsType<LogView>(item.Content);
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => !log.AutoRefresh);
+                Assert.Equal(expected, log.StatusText);
+            }
+            finally
+            {
+                Ui.Initialize("ru");
+                await CloseMainWindowAsync(window);
+            }
+        });
+
+    [Fact]
+    public void ConsoleWorkerTranslatesOnlyKnownErrorHeaders()
+    {
+        string[] keys =
+        [
+            "Не удалось подключиться к консоли процесса.",
+            "Не удалось настроить обработку Ctrl+C.",
+            "Не удалось открыть буфер консоли.",
+            "Не удалось прочитать буфер консоли.",
+            "Не удалось прочитать вывод консоли."
+        ];
+        var english = Ui.Load("en");
+        try
+        {
+            Ui.Initialize("en");
+            Assert.Equal(42, ConsoleCapture.ParseFrameCount("42"));
+            foreach (var key in keys)
+            {
+                var error = Assert.Throws<IOException>(() => ConsoleCapture.ParseFrameCount(key));
+                Assert.Equal(english[key], error.Message);
+                Assert.True(Ui.IsLabel(error.Message));
+            }
+            foreach (var raw in new[] { "System error 123", "Настройки…" })
+            {
+                var error = Assert.Throws<IOException>(() => ConsoleCapture.ParseFrameCount(raw));
+                Assert.Equal(raw, error.Message);
+                Assert.False(Ui.IsLabel(error.Message));
+            }
+        }
+        finally { Ui.Initialize("ru"); }
+    }
+
     [Fact]
     public Task ConsoleTabCanToggleLogModeFromItsMenuWithoutStoppingCapture() => HeadlessTests.RunAsync(async _ =>
     {

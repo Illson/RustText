@@ -968,9 +968,12 @@ public partial class MainWindow
         var recentWarning = await RecordRecentAsync(tab);
         var postSaveVersionWarning = await CaptureVersionAsync(path, format.Encoding, stamp);
         var versionWarning = preSaveVersionWarning ?? postSaveVersionWarning;
-        SetStatus(Ui.Format($"Сохранено · {path}")
-            + (versionWarning is null ? "" : Ui.Format($". Версию не удалось записать: {versionWarning}"))
-            + (recentWarning is null ? "" : $". {recentWarning}"));
+        var status = Ui.Format($"Сохранено · {path}");
+        // The language may have changed in another window while the writes were in progress.
+        if (versionWarning is not null)
+            status = Ui.Combine(status, Ui.Format($". Версию не удалось записать: {Ui.TranslateLabel(versionWarning)}"));
+        if (recentWarning is not null) status = Ui.Combine(status, ". ", Ui.TranslateLabel(recentWarning));
+        SetStatus(status);
     }
 
     private async Task<bool> ResolvePendingPageAsync(WorkTab tab)

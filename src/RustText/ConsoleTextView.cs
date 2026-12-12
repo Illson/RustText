@@ -75,9 +75,9 @@ internal sealed class ConsoleTextView : Grid, IDisposable
 
     private void UpdateStatus()
     {
-        _status.Text = _disconnected ?? (_earlierOutput
-            ? Ui.Text("Показан конец вывода. Для более ранних строк включите «Режим лога».")
-            : "");
+        _status.Text = _disconnected is { } message ? Ui.TranslateLabel(message)
+            : _earlierOutput ? Ui.Text("Показан конец вывода. Для более ранних строк включите «Режим лога».")
+            : "";
         _status.IsVisible = _status.Text.Length > 0;
     }
 

@@ -2138,14 +2138,14 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_closed) return;
         _consoleDisconnectMessage = message;
         RefreshButtons();
-        if (!_autoRefresh) SetStatus(message);
+        if (!_autoRefresh) SetStatus(Ui.TranslateLabel(message));
     }
 
     private void CompleteConsoleRefresh()
     {
         if (_consoleDisconnectMessage is null || _closed || _filterReading is not null) return;
         SetAutoRefresh(false);
-        SetStatus(_consoleDisconnectMessage);
+        SetStatus(Ui.TranslateLabel(_consoleDisconnectMessage));
     }
 
     private void ApplyLargeLogIndexOptInPolicy()

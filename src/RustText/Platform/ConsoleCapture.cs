@@ -75,8 +75,7 @@ internal sealed class ConsoleCapture : IDisposable
             string? pendingJoin = null;
             while (await output.ReadLineAsync(token).ConfigureAwait(false) is { } header)
             {
-                if (!int.TryParse(header, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
-                    throw new IOException(header);
+                var count = ParseFrameCount(header);
                 var (completed, nextJoin) =
                     await CopyFrameAsync(output, writer, count, MaximumCaptureBytes, token, pendingJoin).ConfigureAwait(false);
                 pendingJoin = nextJoin;
@@ -121,6 +120,10 @@ internal sealed class ConsoleCapture : IDisposable
             }
         }
     }
+
+    internal static int ParseFrameCount(string header) =>
+        int.TryParse(header, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            ? count : throw new IOException(ConsoleScreenBuffer.LocalizeError(header));
 
     internal static async Task<(bool Completed, string? PendingJoin)> CopyFrameAsync(TextReader source,
         StreamWriter writer, int count, long maximumBytes, CancellationToken token, string? pendingJoin = null)
