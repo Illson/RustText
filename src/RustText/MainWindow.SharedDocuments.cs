@@ -39,9 +39,10 @@ public partial class MainWindow
         return compatible;
     }
 
-    private bool TryShareFileEditor(WorkTab tab, TextEncodingKind encoding, string? recoveredText = null)
+    private bool TryShareFileEditor(WorkTab tab, TextEncodingKind encoding, string? recoveredText = null,
+        bool allowAutoDetected = true)
     {
-        if (FindSharedFileEditor(tab, encoding) is not { } other) return false;
+        if (FindSharedFileEditor(tab, encoding, allowAutoDetected) is not { } other) return false;
         ShareFileEditor(tab, other, recoveredText);
         return true;
     }

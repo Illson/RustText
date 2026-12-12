@@ -196,6 +196,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private long _minimapRequest;
     private string _lastSearchText = string.Empty;
     private long _dataGeneration;
+    private long _searchGeneration;
     private int[] _displayRowStarts = [];
     private long?[] _displaySourceLineNumbers = [];
 
@@ -1568,7 +1569,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         byte[] witness;
         try { witness = _reader.ComputeBookmarkDigest(length); }
         catch (Exception error) when (error is EndOfStreamException or ArgumentOutOfRangeException) { witness = []; }
-        return new LogSearchSnapshot(_dataGeneration, sameFile ? current : _fileStamp,
+        return new LogSearchSnapshot(_searchGeneration, sameFile ? current : _fileStamp,
             length, _hiddenOffset, witness, _reader, SearchLevels);
     }
 
@@ -1577,7 +1578,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_closed || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
-            if (snapshot.Generation != _dataGeneration || !ReferenceEquals(snapshot.Reader, _reader)) return false;
+            if (snapshot.Generation != _searchGeneration || !ReferenceEquals(snapshot.Reader, _reader)) return false;
             if (snapshot.PrefixWitness.Length != SHA256.HashSizeInBytes) return false;
             var current = FileStamp.Read(_path, _file);
             if (current.Identity != snapshot.Stamp.Identity || current.Length < snapshot.Length) return false;
@@ -1841,6 +1842,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var boundary = _hiddenOffset;
         var expected = _fileStamp;
         var preambleLength = _reader.PreambleLength;
+        var encoding = _reader.Encoding;
         var confirm = await ShowConfirmationAsync("Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?");
         if (!confirm || _closed || _busy)
         {
@@ -1855,7 +1857,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var generation = ++_trimGeneration;
         try
         {
-            var backup = await Task.Run(() => TrimFile(_path, boundary, preambleLength, expected, token), token);
+            var backup = await Task.Run(() => TrimFile(_path, boundary, preambleLength, encoding, expected, token), token);
             if (_closed || generation != _trimGeneration)
             {
                 return;
@@ -1937,6 +1939,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         string path,
         long boundary,
         long preambleLength,
+        TextEncodingKind encoding,
         FileStamp expected,
         CancellationToken token)
     {
@@ -1950,7 +1953,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            // A same-size rewrite can move a line boundary without changing the file stamp.
+            var reader = new LogDataReader(source, encoding);
             if (boundary <= 0 || boundary < preambleLength || boundary > source.Length
+                || reader.PreambleLength != preambleLength || !reader.IsLineStart(boundary)
                 || source.Length != expected.Length || ReadFileStamp(path, source) != expected)
             {
                 throw new IOException("Файл изменился до обрезки.");
@@ -2041,7 +2047,6 @@ internal sealed partial class LogView : UserControl, IDisposable
         var reader = new LogDataReader(replacement, encoding);
         _dataGeneration++;
         _indexCancellation?.Cancel();
-        _searchCancellation?.Cancel();
         var previous = _file;
         _file = replacement;
         _reader = reader;
@@ -2052,11 +2057,19 @@ internal sealed partial class LogView : UserControl, IDisposable
         _previousOffsets.Clear();
         _hiddenOffset = 0;
         ResetLineIndex();
+        InvalidateRewrittenSearch();
+        _logText.SelectionStart = _logText.SelectionEnd = 0;
+    }
+
+    private void InvalidateRewrittenSearch()
+    {
+        // In-place rewrites invalidate workspace hits without discarding in-flight filter navigation.
+        _searchGeneration++;
+        StopSearch();
         _skippedSearchLines.Clear();
         _workspaceSearchMatch = null;
         ClearSearchResults();
         _searchStatusText.Text = "";
-        _logText.SelectionStart = _logText.SelectionEnd = 0;
     }
 
     private void ResetLineIndex(bool keepPage = false)
@@ -2156,13 +2169,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
     }
 
-    private async Task ReloadRewrittenLogAsync(long? keepOffset = null)
+    private async Task ReloadRewrittenLogAsync()
     {
         ResetFileHandle();
         var preservedDraft = ExitPageEditForExternalRefresh();
-        if (keepOffset is null) SetStatus("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены.");
-        await LoadPageAsync(keepOffset ?? 0, saveHistory: false,
-            position: FollowEnd ? PagePosition.FollowEnd : keepOffset.HasValue ? PagePosition.Preserve : PagePosition.Start);
+        SetStatus("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены.");
+        await LoadPageAsync(0, saveHistory: false, position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start);
         if (_closed) return;
         LoadMinimapSamples();
         if (_levelFilterOpen && _levelFilter?.SelectedLevels != LogLevel.All)
@@ -2280,7 +2292,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         return end.Lines + (partialUnit || !reader.IsNewlineBefore(end.Offset) ? 1 : 0);
     }
 
-    private enum ResumeCheck { Verified, Reindex, ReloadPage, ReloadFile }
+    private enum ResumeCheck { Verified, Reindex, ReloadFile }
 
     private async Task BuildLineIndexAsync(long length)
     {
@@ -2312,38 +2324,47 @@ internal sealed partial class LogView : UserControl, IDisposable
                 _checkIndexOnResume = false;
                 // A verified handle can still refer to the old file after rotation.
                 var stamp = _fileStamp;
-                var witness = _autoRefresh && stamp.Length == length ? _observedDigest : null;
-                var visible = _autoRefresh && stamp.Length == length ? _page : null;
+                var witness = _autoRefresh ? _observedDigest : null;
+                var visible = _autoRefresh ? _page : null;
+                var hidden = _hiddenOffset;
+                var reloadPage = false;
+                var observed = stamp;
                 // Older cursors can carry a continuation level from a different version.
                 _recheckHistoryThrough = _filterGeneration;
                 var filterVersion = _filterVersion;
                 var recheckFilter = _autoRefresh && _levelFilterViewport?.IsVisible == true;
                 var check = await Task.Run(() =>
                 {
-                    if (stamp.Length > length || FileStamp.Read(_path, file).Identity != stamp.Identity)
+                    observed = FileStamp.Read(_path, file);
+                    if (stamp.Length > length || observed.Identity != stamp.Identity ||
+                        (hidden > 0 && !reader.IsLineStart(hidden)))
                         return ResumeCheck.ReloadFile;
-                    // The index can be newer than the filtered view if automatic refresh was off.
+                    // The index, source page and filter can come from three different reads.
                     if (recheckFilter && filterVersion?.IsCurrent(file, reader) == true) recheckFilter = false;
-                    if (version?.IsCurrent(file, reader) == true) return ResumeCheck.Verified;
-                    var fresh = new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride));
-                    if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
-                        return ResumeCheck.ReloadFile;
-                    // A mismatch invalidates the displayed page. Matching samples do not prove the index is current.
-                    if (witness is not null && !witness.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(length)))
-                        return ResumeCheck.ReloadFile;
+                    var verified = version?.IsCurrent(file, reader) == true;
+                    if (!verified)
+                    {
+                        var fresh = new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride));
+                        if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
+                            return ResumeCheck.ReloadFile;
+                        if (witness is not null && !witness.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length)))
+                            return ResumeCheck.ReloadFile;
+                    }
                     if (visible is { Rows.Count: > 0 })
                     {
-                        // Compare only the loaded window. Leave its selection and editor untouched if it still matches.
+                        // Growth can accompany a rewrite. Limit the comparison to the old window
+                        // so a pure append does not invalidate a partially displayed last line.
                         var bytes = (int)Math.Clamp(visible.NextOffset - visible.StartOffset, 4, LogDataReader.MaximumPageBytes);
                         var page = reader.ReadPage(visible.StartOffset, visible.Rows.Count,
-                            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token);
-                        if (!page.Rows.SequenceEqual(visible.Rows)) return ResumeCheck.ReloadPage;
+                            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token, visible.FileLength);
+                        reloadPage = !page.Rows.SequenceEqual(visible.Rows);
                     }
-                    return ResumeCheck.Reindex;
+                    return verified ? ResumeCheck.Verified : ResumeCheck.Reindex;
                 }, token);
                 if (_closed || reader != _reader) return;
                 token.ThrowIfCancellationRequested();
-                if (check is ResumeCheck.ReloadFile or ResumeCheck.ReloadPage || _hiddenOffset > length)
+                var reloadFile = check == ResumeCheck.ReloadFile || _hiddenOffset > length;
+                if (reloadFile || reloadPage)
                 {
                     while (_pageLoadFinished is { } loading) await loading.Task.WaitAsync(token);
                     if (_closed || reader != _reader) return;
@@ -2355,15 +2376,35 @@ internal sealed partial class LogView : UserControl, IDisposable
                         SetStatus("Файл изменился. Завершите работу со страницей и продолжите индексирование.");
                         return;
                     }
-                    await ReloadRewrittenLogAsync(check == ResumeCheck.ReloadPage ? _page?.StartOffset : null);
+                    if (reloadFile)
+                    {
+                        await ReloadRewrittenLogAsync();
+                        return;
+                    }
+                }
+                if (points != _lineIndex)
+                {
+                    _checkIndexOnResume = true;
+                    follow = true;
                     return;
                 }
-                if (points != _lineIndex) { follow = true; return; }
                 // The refresh timer only compares metadata. It cannot certify the scanned prefix.
                 if (start.Offset > 0 && check != ResumeCheck.Verified)
                 {
                     ResetLineIndex(keepPage: true);
                     follow = true;
+                }
+                if (reloadPage && _autoRefresh && _page is { } current)
+                {
+                    // The same file and encoding still back the view. Keep the filter cursor,
+                    // navigation history and any independently verified index.
+                    if (_fileStamp == stamp) _fileStamp = observed;
+                    RefreshBookmarkProof();
+                    InvalidateRewrittenSearch();
+                    await LoadPageAsync(current.StartOffset, saveHistory: false,
+                        position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Preserve);
+                    if (_closed || reader != _reader) return;
+                    LoadMinimapSamples();
                 }
                 if (recheckFilter) RecheckFilteredPage();
                 if (follow) return;

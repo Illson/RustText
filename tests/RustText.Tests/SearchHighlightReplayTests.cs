@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Folding;
 using RustText.Demo.Editor;
 using Xunit;
 
@@ -114,6 +115,65 @@ public sealed class SearchHighlightReplayTests
                 highlights.Draw(view, context);
                 return highlights.Ranges.Contains(new TextMatch(offset, pattern.Length))
                     && (wrap || highlights.Ranges.Contains(new TextMatch(offset + line.Length + 1, pattern.Length)));
+            });
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false, "a")]
+    [InlineData(true, "a")]
+    [InlineData(true, "a+?")]
+    [InlineData(false, "a", 12001)]
+    [InlineData(true, "a", 12001)]
+    [InlineData(true, "a+?", 12001)]
+    public Task FoldedJsonDoesNotExhaustTheVisibleHighlightBudget(bool isRegex, string pattern, int tailLength = 2)
+        => HeadlessTests.RunAsync(async _ =>
+    {
+        var nested = "[\"" + new string('a', 1500) + "\",\n0],";
+        var text = "[" + string.Concat(Enumerable.Repeat(nested, 4)) + "\"" + new string('a', tailLength) + "\"]";
+        var editor = new TextEditor { Text = text, WordWrap = false };
+        var folding = FoldingManager.Install(editor.TextArea);
+        var options = new SearchOptions(pattern, isRegex, true, false);
+        var regex = TextOperations.BuildRegex(options);
+        var snapshot = new SearchSnapshot(editor.Document.CreateSnapshot());
+        var result = snapshot.Find(options, regex, 100, default, 0, 0, null);
+        Assert.Equal(6000 + tailLength, result.Count);
+        var highlights = new SearchHighlights(editor);
+        highlights.SetResults(regex, result, snapshot.Text);
+        var window = new Window { Content = editor, Width = 1000, Height = 240 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            folding.UpdateFoldings(JsonFoldRanges.Create(text, default), -1);
+            foreach (var section in folding.AllFoldings.Where(f => f.StartOffset > 0).ToArray())
+                section.IsFolded = true;
+            var view = editor.TextArea.TextView;
+            using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 240));
+            var last = text.LastIndexOf('a');
+            var first = last - tailLength + 1;
+            await CheckAsync(first);
+            if (tailLength == 2)
+            {
+                Assert.Equal(new[] { new TextMatch(first, 1), new TextMatch(last, 1) }, highlights.Ranges);
+                return;
+            }
+
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            scroll.Offset = new Vector(scroll.Extent.Width, 0);
+            await CheckAsync(last);
+            Assert.DoesNotContain(new TextMatch(first, 1), highlights.Ranges);
+            scroll.Offset = default;
+            await CheckAsync(first);
+
+            Task CheckAsync(int offset) => HeadlessTests.WaitForAsync(() =>
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                using var context = bitmap.CreateDrawingContext();
+                highlights.Draw(view, context);
+                return highlights.Ranges.Contains(new TextMatch(offset, 1));
             });
         }
         finally { window.Close(); }

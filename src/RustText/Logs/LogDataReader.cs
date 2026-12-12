@@ -75,6 +75,9 @@ internal sealed partial class LogDataReader
 
     public bool IsNewlineBefore(long offset) => IsNewlineBefore(_file.SafeFileHandle, offset);
 
+    public bool IsLineStart(long offset) => offset == _bomLength ||
+        (offset > _bomLength && (offset - _bomLength) % _codeUnitBytes == 0 && IsNewlineBefore(offset));
+
     private LogLineCheckpoint PrepareScan(LogLineCheckpoint start, ref long end, out bool previousCr, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

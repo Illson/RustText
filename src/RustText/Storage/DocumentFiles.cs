@@ -26,7 +26,10 @@ public sealed record FileStamp(long Length, DateTime LastWriteUtc, string Sha256
     }
 }
 
-public sealed record LoadedDocument(string Text, TextEncodingKind Encoding, LineEndingKind LineEnding, ImmutableArray<LineEndingKind> OriginalLineEndings, FileStamp Stamp);
+public sealed record LoadedDocument(string Text, TextEncodingKind Encoding, LineEndingKind LineEnding, ImmutableArray<LineEndingKind> OriginalLineEndings, FileStamp Stamp)
+{
+    internal bool MatchesAutoDetection { get; init; }
+}
 
 public static class DocumentFiles
 {
@@ -122,12 +125,13 @@ public static class DocumentFiles
     internal static LoadedDocument DecodeLoadedDocument(byte[] bytes, FileStamp stamp, TextEncodingKind? encoding,
         CancellationToken cancellationToken)
     {
-        var detected = encoding ?? EncodingFromPreamble(bytes);
-        var (normalized, endings, style) = detected is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom
-            ? DecodeUtf8File(bytes, detected)
-            : NormalizeNewlines(Decode(bytes, detected).Text);
+        var detected = EncodingFromPreamble(bytes);
+        var selected = encoding ?? detected;
+        var (normalized, endings, style) = selected is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom
+            ? DecodeUtf8File(bytes, selected)
+            : NormalizeNewlines(Decode(bytes, selected).Text);
         cancellationToken.ThrowIfCancellationRequested();
-        return new(normalized, detected, style, endings, stamp);
+        return new(normalized, selected, style, endings, stamp) { MatchesAutoDetection = selected == detected };
     }
 
     internal static async Task<bool> MatchesSnapshotAsync(FileStream stream, byte[] bytes, DateTime modified, CancellationToken token)

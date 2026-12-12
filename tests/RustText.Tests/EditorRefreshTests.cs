@@ -5,6 +5,7 @@ using Avalonia.Platform.Storage;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
+using RustText.Demo.Logs;
 using Xunit;
 
 namespace RustText.Tests;
@@ -227,6 +228,32 @@ public sealed class EditorRefreshTests
         await File.WriteAllBytesAsync(path, "ABCD"u8.ToArray());
         return two;
     }
+
+    [Fact]
+    public Task ReturningFromLogModeKeepsAnExplicitDecoderSeparateAfterBomRemoval() =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(second, [two, forced])!;
+            var decoded = Encoding.Unicode.GetString("ABCD"u8);
+            Assert.Equal(decoded, Editor(two).Text);
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+
+            var toggle = typeof(MainWindow).GetMethod("ToggleLogModeAsync", Hidden)!;
+            await (Task)toggle.Invoke(second, [two])!;
+            await Assert.IsType<LogView>(Property(two, "Log")).InitialPageLoad;
+            await (Task)toggle.Invoke(second, [two])!;
+
+            Assert.Equal(forced, Property(two, "ReadEncoding"));
+            Assert.Equal(decoded, Editor(two).Text);
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+            Editor(two).Document.Insert(0, "!");
+            Assert.Equal("original", Editor(one).Text);
+            Editor(two).Undo();
+            Assert.Equal(decoded, Editor(two).Text);
+            Assert.False((bool)Property(two, "Dirty"));
+        });
 
     [Fact]
     public Task ChoosingTheSameDecoderRejoinsTheEditedDocumentAfterBomRemoval() =>

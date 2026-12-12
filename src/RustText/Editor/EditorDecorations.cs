@@ -735,10 +735,9 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         var cachedText = _regexText;
         var literal = _literal;
         var starts = _literalStarts;
-        var lines = VisibleDocumentLines(view, document)
-            .Where(line => replay is not null || literal is not null || line.Length <= SearchSnapshot.BlockSize)
-            .Select(line => (line.Offset, line.Length)).ToArray();
-        var spans = replay is null && literal is null ? lines : ClipLines(view, lines, firstVisible, lastVisible);
+        var indexed = replay is not null || literal is not null;
+        var lines = VisibleDocumentLines(view, document, indexed ? int.MaxValue : SearchSnapshot.BlockSize, out var spans);
+        if (indexed) spans = ClipLines(view, document, spans, firstVisible, lastVisible);
         if (_spans is not null && spans.AsSpan().SequenceEqual(_spans)) return;
         if (_pending is not null)
         {
@@ -923,12 +922,11 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     }
 
     // Keep an off-screen prefix of one dense line from consuming the entire page of highlights.
-    private static (int Offset, int Length)[] ClipLines(TextView view, (int Offset, int Length)[] lines,
+    private static (int Offset, int Length)[] ClipLines(TextView view, TextDocument document, (int Offset, int Length)[] lines,
         int firstVisible, int lastVisible)
     {
         if (lines.Sum(line => line.Length + 1) <= TextOperations.MaximumHighlights) return lines;
         var spans = lines;
-        List<(int Offset, int Length)>? extra = null;
         if (firstVisible > lines[0].Offset && firstVisible <= lines[0].Offset + lines[0].Length)
         {
             spans = lines.ToArray();
@@ -939,21 +937,45 @@ internal sealed class SearchHighlights : IBackgroundRenderer
             if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
             spans[^1] = (spans[^1].Offset, lastVisible - spans[^1].Offset);
         }
+        List<(int Offset, int Length)>? clipped = null;
         var index = 0;
+        var slot = 0;
         foreach (var visual in view.VisualLines)
         {
             var line = visual.FirstDocumentLine;
-            if (line != visual.LastDocumentLine || visual.TextLines.Count != 1) continue;
+            if (visual.TextLines.Count != 1) continue;
             var row = visual.TextLines[0];
             if (row.WidthIncludingTrailingWhitespace <= view.Bounds.Width && view.ScrollOffset.X == 0) continue;
             var y = visual.VisualTop + 1;
             var x = view.ScrollOffset.X;
             var rightX = x + view.Bounds.Width;
-            if (view.GetPositionFloor(new Point(x, y)) is not { } left || left.Line != line.LineNumber
-                || view.GetPositionFloor(new Point(rightX, y)) is not { } right || right.Line != left.Line) continue;
-            var start = Math.Clamp(Math.Min(left.Column, right.Column) - 2, 0, line.Length);
-            var end = Math.Min(line.Length, Math.Max(left.Column, right.Column));
-            if (row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 }))
+            var last = visual.LastDocumentLine;
+            if (view.GetPositionFloor(new Point(x, y)) is not { } left
+                || view.GetPositionFloor(new Point(rightX, y)) is not { } right
+                || Math.Min(left.Line, right.Line) < line.LineNumber || Math.Max(left.Line, right.Line) > last.LineNumber) continue;
+            // A folded row can start and end on different physical lines. Use offsets
+            // relative to its first line, just like VisualLine.GetRelativeOffset.
+            int Column(int number, int column) => number == line.LineNumber ? column
+                : document.GetLineByNumber(number).Offset - line.Offset + column;
+            var leftColumn = Column(left.Line, left.Column);
+            var rightColumn = Column(right.Line, right.Column);
+            var length = last.EndOffset - line.Offset;
+            var start = Math.Clamp(Math.Min(leftColumn, rightColumn) - 2, 0, length);
+            var end = Math.Min(length, Math.Max(leftColumn, rightColumn));
+            var bidi = row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 });
+            if (line == last && !bidi)
+            {
+                // The ordinary one-span case needs no list or sorting.
+                slot = Math.Max(slot, index);
+                while (lines[slot].Offset < line.Offset) slot++;
+                if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
+                spans[slot] = (line.Offset + start, end - start);
+                continue;
+            }
+
+            clipped ??= new(spans.Length);
+            while (index < spans.Length && spans[index].Offset < line.Offset) clipped.Add(spans[index++]);
+            if (bidi)
             {
                 // A visible LTR prefix can touch the logical end of a long RTL run.
                 // Keep the gap off-screen so its matches cannot consume the budget.
@@ -968,9 +990,9 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                         var from = visual.GetRelativeOffset(run.TextSourceCharacterIndex);
                         var to = visual.GetRelativeOffset(run.TextSourceCharacterIndex + run.Length);
                         if (rtl ? run.Rectangle.Right > rightX : run.Rectangle.Left < x)
-                            from = Math.Max(from, (rtl ? right.Column : left.Column) - 2);
+                            from = Math.Max(from, (rtl ? rightColumn : leftColumn) - 2);
                         if (rtl ? run.Rectangle.Left < x : run.Rectangle.Right > rightX)
-                            to = Math.Min(to, rtl ? left.Column : right.Column);
+                            to = Math.Min(to, rtl ? leftColumn : rightColumn);
                         if (from < to) visible.Add((from, to));
                     }
                 }
@@ -982,37 +1004,74 @@ internal sealed class SearchHighlights : IBackgroundRenderer
                     {
                         if (visible[i].Start > end)
                         {
-                            (extra ??= []).Add((line.Offset + start, end - start));
+                            AddVisible(start, end);
                             start = visible[i].Start;
                         }
                         end = Math.Max(end, visible[i].End);
                     }
                 }
             }
-            while (lines[index].Offset < line.Offset) index++;
-            if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
-            spans[index] = (line.Offset + start, end - start);
+            AddVisible(start, end);
+            while (index < spans.Length && spans[index].Offset <= last.EndOffset) index++;
+
+            // Intersect ordered screen intervals with the non-folded pieces. A
+            // single physical span can contribute to more than one bidi interval.
+            void AddVisible(int from, int to)
+            {
+                from += line.Offset;
+                to += line.Offset;
+                while (index < spans.Length && spans[index].Offset <= to)
+                {
+                    var (offset, width) = spans[index];
+                    var begin = Math.Max(from, offset);
+                    var limit = Math.Min(to, offset + width);
+                    if (begin <= limit) clipped.Add((begin, limit - begin));
+                    if (offset + width > to) break;
+                    index++;
+                }
+            }
         }
-        return extra is null ? spans : [.. spans.Concat(extra).OrderBy(span => span.Offset)];
+        if (clipped is null) return spans;
+        while (index < spans.Length) clipped.Add(spans[index++]);
+        return clipped.ToArray();
     }
 
-    private static IEnumerable<DocumentLine> VisibleDocumentLines(TextView view, TextDocument document)
+    private static (int Offset, int Length)[] VisibleDocumentLines(TextView view, TextDocument document,
+        int maxLength, out (int Offset, int Length)[] spans)
     {
+        var lines = new List<(int Offset, int Length)>(view.VisualLines.Count);
+        List<(int Offset, int Length)>? visible = null;
         foreach (var visual in view.VisualLines)
         {
             var first = visual.FirstDocumentLine;
             var line = first;
-            yield return line;
-            if (first == visual.LastDocumentLine) continue;
-
-            // A folded visual line can span many hidden document lines.
-            foreach (var element in visual.Elements)
+            var start = first.Offset;
+            if (first != visual.LastDocumentLine)
             {
-                var offset = first.Offset + element.RelativeTextOffset;
-                if (offset < line.Offset + line.TotalLength) continue;
-                line = document.GetLineByOffset(offset);
-                yield return line;
+                // Keep physical line boundaries for non-overlapping search, but only
+                // charge the highlight budget for text between collapsed sections.
+                visible ??= [.. lines];
+                foreach (var element in visual.Elements)
+                {
+                    var offset = first.Offset + element.RelativeTextOffset;
+                    var next = offset + element.DocumentLength;
+                    if (next <= line.EndOffset) continue;
+                    if (start < offset && line.Length <= maxLength)
+                    {
+                        lines.Add((line.Offset, line.Length));
+                        // Replay includes the right endpoint, normally the newline.
+                        visible.Add((start, offset - 1 - start));
+                    }
+                    line = document.GetLineByOffset(next);
+                    start = next;
+                }
             }
+            if (line.Length > maxLength) continue;
+            lines.Add((line.Offset, line.Length));
+            visible?.Add((start, line.EndOffset - start));
         }
+        var physical = lines.ToArray();
+        spans = visible?.ToArray() ?? physical;
+        return physical;
     }
 }

@@ -376,8 +376,8 @@ public partial class MainWindow
     private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded, TextEncodingKind? readEncoding)
     {
         // Mode switches and closed-tab restores have no final path check. Prefer the
-        // live editor here so a late read cannot roll back a newer shared document.
-        if (TryShareFileEditor(tab, loaded.Encoding)) return;
+        // compatible live editor so a late read cannot roll back a newer shared document.
+        if (TryShareFileEditor(tab, loaded.Encoding, allowAutoDetected: loaded.MatchesAutoDetection)) return;
         AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp,
             EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), readEncoding);
     }

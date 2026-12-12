@@ -126,12 +126,20 @@ public partial class MainWindow
         if (tab.Log is { } log)
         {
             var view = new ConsoleTextView(capture.Path, _fontSize, log.WordWrap, SelectedFont);
-            view.Editor.TextChanged += (_, _) =>
+            view.Editor.Document.Changed += (_, change) =>
             {
                 tab.Revision++;
                 // An old version keeps the changes, including output trimmed from the console.
                 if (_searchSnapshot?.Version.BelongsToSameDocumentAs(view.Editor.Document.Version) == true)
                     _searchSnapshot = null;
+                // Appending can change a lookahead or the word boundary at the old end.
+                if (_searchFocus is { } focus && ReferenceEquals(focus.Tab, tab)
+                    && (change.RemovalLength > 0 || _regexOption.IsChecked == true
+                        || (_wordOption.IsChecked == true && focus.Hit.Offset + focus.Hit.Length == change.Offset)))
+                {
+                    _searchFocus = null;
+                    view.Highlights.Current = null;
+                }
             };
             if (tab.ConsoleDisconnectStatus is { } status) view.ReportDisconnected(status);
             log.Close();

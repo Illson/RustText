@@ -94,8 +94,44 @@ public sealed class LogModeSwitchTests
         finally { await CloseMainWindowAsync(window); }
     });
 
-    [Fact]
-    public Task ConsoleOutputReleasesTheSearchSnapshotWhileThePanelStaysOpen() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ConsoleAppendInvalidatesContextDependentHits(bool regex) => HeadlessTests.RunAsync(async _ =>
+    {
+        using var capture = new ConsoleCapture("Synthetic console");
+        await using var writer = new StreamWriter(new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false)) { AutoFlush = true };
+        await writer.WriteAsync("first hit");
+        var window = new MainWindow { Width = 900, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tab = typeof(MainWindow).GetMethod("AddConsoleTab", Private)!.Invoke(window, [capture])!;
+            await Assert.IsType<LogView>(Property(tab, "Log")).InitialPageLoad;
+            await InvokeTask(window, "ToggleLogModeAsync", tab);
+            var view = Assert.IsType<ConsoleTextView>(Property(tab, "ConsoleText"));
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text == "first hit");
+            typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+            ((ToggleButton)Field(window, regex ? "_regexOption" : "_wordOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = regex ? "hit$" : "hit";
+            await InvokeTask(window, "FindAsync");
+            ((ListBox)Field(window, "_searchResults")).SelectedIndex = 0;
+            Assert.NotNull(view.Highlights.Current);
+            await writer.WriteAsync("s");
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text == "first hits");
+            await InvokeTask(window, "NavigateSearchAsync", false);
+            Assert.Null(Field(window, "_searchFocus"));
+            Assert.Null(view.Highlights.Current);
+        }
+        finally { await CloseMainWindowAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ConsoleOutputReleasesTheSearchSnapshotWhileThePanelStaysOpen(bool skipEarlierOutput) => HeadlessTests.RunAsync(async _ =>
     {
         using var capture = new ConsoleCapture("Synthetic console");
         await using var writer = new StreamWriter(new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
@@ -121,16 +157,24 @@ public sealed class LogModeSwitchTests
             await writer.WriteLineAsync("second hit");
             await HeadlessTests.WaitForAsync(() => view.Editor.Text.Contains("second hit"));
             Assert.Null(Field(window, "_searchSnapshot"));
+            Assert.NotNull(view.Highlights.Current);
             await InvokeTask(window, "NavigateSearchAsync", false);
             Assert.Equal(view.Editor.Text.LastIndexOf("hit", StringComparison.Ordinal), view.Editor.SelectionStart);
             Assert.Same(view.Editor.Document.Version, Assert.IsType<SearchSnapshot>(Field(window, "_searchSnapshot")).Version);
+            Assert.NotNull(view.Highlights.Current);
 
             var line = new string('x', 99) + "\n";
-            await writer.WriteAsync(string.Concat(Enumerable.Repeat(line, ConsoleTextView.TextLimit / line.Length)) + "end\n");
+            var burst = string.Concat(Enumerable.Repeat(line, ConsoleTextView.TextLimit / line.Length));
+            // A whole-window replacement and an append followed by trimming must both forget the hit.
+            await writer.WriteAsync((skipEarlierOutput ? burst : burst[..^4]) + "end\n");
             await HeadlessTests.WaitForAsync(() => view.Editor.Text.EndsWith("end\n", StringComparison.Ordinal));
             Assert.True(view.HasEarlierOutput);
             Assert.DoesNotContain("hit", view.Editor.Text);
             Assert.Null(Field(window, "_searchSnapshot"));
+            Assert.Null(Field(window, "_searchFocus"));
+            Assert.Null(view.Highlights.Current);
+            ((ToggleButton)Field(window, "_onlyCurrent")).IsChecked = true;
+            Assert.Null(view.Highlights.Current);
         }
         finally { await CloseMainWindowAsync(window); }
     });

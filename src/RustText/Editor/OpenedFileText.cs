@@ -57,7 +57,7 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         var loaded = DocumentFiles.DecodeLoadedDocument(bytes, stamp, encoding, token);
         return new(loaded.Text, loaded.Text.Length,
             EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), stamp,
-            loaded.Encoding == DocumentFiles.EncodingFromPreamble(bytes));
+            loaded.MatchesAutoDetection);
     }
 
     // A verified, previously decoded file needs no new text. A different file may

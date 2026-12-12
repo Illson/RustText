@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using RustText.Demo;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -21,11 +22,29 @@ public sealed class LogTrimTests
         var prefixLength = (long)encoding.GetPreamble().Length;
         var boundary = prefixLength + encoding.GetByteCount(beginning);
 
-        var backup = (string)Invoke("TrimFile", path, boundary, prefixLength, stamp, CancellationToken.None)!;
+        var backup = (string)Invoke("TrimFile", path, boundary, prefixLength, TextEncodingKind.Utf8Bom, stamp, CancellationToken.None)!;
 
         Assert.Equal(original, File.ReadAllBytes(backup));
         Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(tail)), File.ReadAllBytes(path));
         Assert.Empty(Directory.EnumerateFiles(directory.Path, "*.trim"));
+    }
+
+    [Theory]
+    [InlineData("abcЯ\nkept", 4L, TextEncodingKind.Utf8)]
+    [InlineData("abc\r\nkept", 4L, TextEncodingKind.Utf8)]
+    [InlineData("abc\nkept", 7L, TextEncodingKind.Utf16LittleEndian)]
+    public void TrimRejectsAnInvalidLineBoundaryBeforeCreatingBackup(string text, long boundary, TextEncodingKind kind)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "example.log");
+        var original = DocumentFiles.GetEncoding(kind, strict: false).GetBytes(text);
+        File.WriteAllBytes(path, original);
+        var failure = Assert.Throws<TargetInvocationException>(
+            () => Invoke("TrimFile", path, boundary, 0L, kind, ReadStamp(path), CancellationToken.None));
+
+        Assert.IsType<IOException>(failure.InnerException);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(directory.Path)));
     }
 
     [Fact]
@@ -39,7 +58,7 @@ public sealed class LogTrimTests
         cancelled.Cancel();
 
         var failure = Assert.Throws<TargetInvocationException>(
-            () => Invoke("TrimFile", path, 4L, 0L, ReadStamp(path), cancelled.Token));
+            () => Invoke("TrimFile", path, 4L, 0L, TextEncodingKind.Utf8, ReadStamp(path), cancelled.Token));
 
         Assert.IsType<OperationCanceledException>(failure.InnerException);
         Assert.Equal(original, File.ReadAllBytes(path));
