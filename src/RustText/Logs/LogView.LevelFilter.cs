@@ -39,6 +39,7 @@ internal sealed partial class LogView
     private int _sourceCaretIndex;
     private long?[] _filteredSourceLineNumbers = [];
     private FilterPage? _filteredPage;
+    private bool _recheckFilteredOffsets;
     private ScrollViewer? _filteredLogScrollViewer;
     private long _noFilteredMatchesBefore;
 
@@ -185,6 +186,7 @@ internal sealed partial class LogView
         var searchStamp = search is not null && search.Length >= _fileStamp.Length ? search : null;
         var stamp = searchStamp?.Stamp ?? _fileStamp;
         var dataGeneration = _dataGeneration;
+        var index = _lineIndex;
         var originalDigest = searchStamp?.PrefixWitness ?? _observedDigest;
         var encoding = _reader.Encoding;
         var levels = SearchLevels;
@@ -226,6 +228,12 @@ internal sealed partial class LogView
             }, token);
             if (reading.IsCancellationRequested || generation != _filterGeneration || dataGeneration != _dataGeneration || _closed
                 || !_levelFilterOpen || _levelFilterViewport?.IsVisible != true || scroll?.DragStillAtEdge?.Invoke() == false) return;
+            // A read already in flight can carry source numbers from a discarded index.
+            if (index != _lineIndex && !ReferenceEquals(page, scroll?.Page))
+            {
+                cursor = cursor with { SourceLine = null };
+                page = WithoutSourceLines(page);
+            }
             if (search is not null)
             {
                 if (!IsSearchSnapshotCurrent(search)) return;
@@ -262,13 +270,13 @@ internal sealed partial class LogView
             if ((previous ?? scroll?.Page) is not { } old || !page.Rows.SequenceEqual(old.Rows))
                 _filteredLogText.Text = _filteredLevelBands?.SetFilteredPage(page) ?? string.Empty;
             selection?.Restore(_filteredLogText);
+            _recheckFilteredOffsets = index != _lineIndex
+                || (_recheckFilteredOffsets && (previous is not null || scroll is not null));
             _filteredPage = page;
             UpdateFilteredLineGutter(page);
             UpdateFilteredMinimap(page);
             _ = RefreshFilteredLineNumbersAsync();
             _filterNext = page.Next;
-            _filterStatus.Text = page.Rows.Count == 0 ? "Совпадений нет" : page.Rows[0].SourceLine is { } line
-                ? $"От строки {LineNumbers.Format(line)}" : $"От байта {LineNumbers.Format(page.Rows[0].StartOffset)}";
             if (scroll is { } moved)
             {
                 Dispatcher.UIThread.Post(() =>
@@ -361,6 +369,29 @@ internal sealed partial class LogView
         else if (CanReadEarlierMatches) await LoadFilteredPageAsync(_filterCurrent, readBefore: true);
     }
 
+    private static FilterPage WithoutSourceLines(FilterPage page) => page with
+    {
+        Rows = page.Rows.Select(row => row with { SourceLine = null }).ToList(),
+        Next = page.Next is { } next ? next with { SourceLine = null } : null,
+        Tail = page.Tail with { SourceLine = null }
+    };
+
+    private void InvalidateFilteredLineNumbers()
+    {
+        if (_levelFilterViewport?.IsVisible != true) return;
+        // Keep navigation and selection at their byte offsets, including the Back stack.
+        _filterCurrent = _filterCurrent with { SourceLine = null };
+        if (_filterNext is { } next) _filterNext = next with { SourceLine = null };
+        var history = _filterHistory.ToArray();
+        _filterHistory.Clear();
+        for (var i = history.Length - 1; i >= 0; i--)
+            _filterHistory.Push(history[i] with { SourceLine = null });
+        if (_filteredPage is not { } page) return;
+        _recheckFilteredOffsets = true;
+        _filteredPage = WithoutSourceLines(page);
+        UpdateFilteredLineGutter(_filteredPage);
+    }
+
     private void UpdateFilteredLineGutter(FilterPage page)
     {
         var lineNumbers = new List<long?>(page.Rows.Count);
@@ -370,6 +401,8 @@ internal sealed partial class LogView
                 lineNumbers.Add(row.SourceLine);
         }
         _filteredSourceLineNumbers = [.. lineNumbers];
+        _filterStatus.Text = page.Rows.Count == 0 ? "Совпадений нет" : page.Rows[0].SourceLine is { } line
+            ? $"От строки {LineNumbers.Format(line)}" : $"От байта {LineNumbers.Format(page.Rows[0].StartOffset)}";
         UpdateLineGutterText();
         RefreshLineCount();
     }
@@ -383,16 +416,45 @@ internal sealed partial class LogView
         var generation = _filterGeneration;
         try
         {
-            var first = page.Rows[0];
-            var firstLine = first.SourceLine
-                ?? await Task.Run(() => FindLineNumber(reader, first.StartOffset, _closing.Token), _closing.Token);
-            if (firstLine is null || _closed || generation != _filterGeneration
+            var token = _closing.Token;
+            List<FilterRow> rows;
+            if (_recheckFilteredOffsets)
+            {
+                // A rewrite can change the number of skipped lines between visible matches.
+                if (page.Rows[^1].StartOffset > _indexedTo) return;
+                rows = await Task.Run(() =>
+                {
+                    var result = new List<FilterRow>(page.Rows.Count);
+                    LogLineCheckpoint? previous = null;
+                    long origin = 0;
+                    foreach (var row in page.Rows)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (Volatile.Read(ref _filterGeneration) != generation
+                            || FindLineNumber(reader, row.StartOffset, token, previous) is not { } line) break;
+                        if (previous is null) origin = line - row.RelativeLine;
+                        result.Add(row with { SourceLine = line, RelativeLine = line - origin });
+                        previous = new LogLineCheckpoint(row.StartOffset, line - 1);
+                    }
+                    return result;
+                }, token);
+                if (rows.Count != page.Rows.Count) return;
+            }
+            else
+            {
+                var first = page.Rows[0];
+                var firstLine = first.SourceLine
+                    ?? await Task.Run(() => FindLineNumber(reader, first.StartOffset, token), token);
+                if (firstLine is null) return;
+                rows = page.Rows.Select(row => row with
+                {
+                    SourceLine = row.SourceLine ?? (firstLine + row.RelativeLine - first.RelativeLine)
+                }).ToList();
+            }
+            if (_closed || generation != _filterGeneration
                 || !ReferenceEquals(reader, _reader) || !ReferenceEquals(page, _filteredPage)
                 || _levelFilterViewport?.IsVisible != true) return;
-            var rows = page.Rows.Select(row => row with
-            {
-                SourceLine = row.SourceLine ?? (firstLine + row.RelativeLine - first.RelativeLine)
-            }).ToList();
+            _recheckFilteredOffsets = false;
             _filteredPage = page with { Rows = rows };
             UpdateFilteredLineGutter(_filteredPage);
         }

@@ -255,7 +255,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
             position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
-        if (!_indexOptIn && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
+        if (_indexPaused && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
             _ = RestoreIndexIfCachedAsync();
         else
             StartIndexIfNeeded();
@@ -913,7 +913,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _middleButton.Click += async (_, _) => await NavigateAsync(Math.Max(_hiddenOffset, _reader.GetMidpointOffset(_closing.Token)), true);
         _pauseButton.Click += (_, _) => SetAutoRefresh(!_autoRefresh);
         _indexButton.Click += (_, _) => ToggleIndexing();
-        _cancelIndexButton.Click += (_, _) => { if (_indexBuilding) ToggleIndexing(); };
+        _cancelIndexButton.Click += (_, _) => { if (_indexBuilding && !_indexPaused) ToggleIndexing(); };
         _openSearchButton.Click += (_, _) => FocusSearch();
         _wrapCheckBox.Click += (_, _) => WordWrap = _wrapCheckBox.IsChecked == true;
         _hideButton.Click += async (_, _) => await HideBeginningAsync();
@@ -2044,6 +2044,16 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         _previousOffsets.Clear();
         _hiddenOffset = 0;
+        ResetLineIndex();
+        _skippedSearchLines.Clear();
+        _workspaceSearchMatch = null;
+        ClearSearchResults();
+        _searchStatusText.Text = "";
+        _logText.SelectionStart = _logText.SelectionEnd = 0;
+    }
+
+    private void ResetLineIndex(bool keepPage = false)
+    {
         lock (_lineIndexGate)
         {
             _lineIndex = [];
@@ -2052,12 +2062,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         _totalLineCount = null;
         _indexRestored = false;
-        RefreshLineCount();
-        _skippedSearchLines.Clear();
-        _workspaceSearchMatch = null;
-        ClearSearchResults();
-        _searchStatusText.Text = "";
-        _logText.SelectionStart = _logText.SelectionEnd = 0;
+        if (keepPage) InvalidateFilteredLineNumbers();
+        if (keepPage && _page is { Rows.Count: > 0 } page && page.Rows[0].StartOffset > _reader.PreambleLength)
+            UpdatePageLineNumbers(page, null);
+        else
+            RefreshLineCount();
     }
 
     private byte[]? TryReadObservedDigest(long size)
@@ -2103,9 +2112,17 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 _fileStamp = now;
                 UpdateMinimapViewport();
-                _totalLineCount = null;
-                _indexRestored = false;
-                RefreshLineCount();
+                // The two bookmark samples cannot prove the whole cached prefix is unchanged.
+                if (_indexRestored)
+                {
+                    ResetLineIndex(keepPage: true);
+                    RefreshButtons();
+                }
+                else
+                {
+                    _totalLineCount = null;
+                    RefreshLineCount();
+                }
                 RefreshBookmarkProof();
                 if (FollowEnd || _page?.HasMore != true || wasEditing)
                 {
@@ -2172,18 +2189,14 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void ToggleIndexing()
     {
-        if (_indexBuilding)
-        {
-            _indexPaused = true;
-            _indexCancellation?.Cancel();
-            RefreshButtons();
-            return;
-        }
         _indexPaused = !_indexPaused;
-        if (!_indexPaused)
+        if (_indexPaused)
+            _indexCancellation?.Cancel();
+        else
         {
             _indexOptIn = true;
-            _indexRestored = false;
+            // Re-enter the version-checked cache path even with file refresh paused.
+            if (_indexRestored) ResetLineIndex(keepPage: true);
             StartIndexIfNeeded();
         }
         RefreshButtons();
@@ -2201,9 +2214,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             var loaded = await Task.Run(() =>
                 LogIndexCache.Open(file, reader, length)?.TryLoad(file, reader, points, points, token) == true
-                    ? points[^1].Lines + (reader.IsNewlineBefore(length) ? 0 : 1)
+                    ? CountIndexedLines(reader, points[^1])
                     : (long?)null, token);
-            if (loaded is null || _closed || reader != _reader || !_indexPaused || _indexOptIn
+            if (loaded is null || _closed || reader != _reader || !_indexPaused
                 || _indexBuilding || _indexedTo != 0 || file.Length != length) return;
             lock (_lineIndexGate) _lineIndex = points;
             _indexRestored = true;
@@ -2224,8 +2237,23 @@ internal sealed partial class LogView : UserControl, IDisposable
             RefreshButtons();
             return;
         }
-        if (_indexedTo > length || length == 0 || (_indexedTo == length && _totalLineCount.HasValue)) return;
+        if (_indexedTo > length || (_indexedTo == length && _totalLineCount.HasValue)) return;
+        if (length == 0)
+        {
+            _totalLineCount = 0;
+            RefreshLineCount();
+            return;
+        }
         _ = BuildLineIndexAsync(length);
+    }
+
+    private static long CountIndexedLines(LogDataReader reader, LogLineCheckpoint end)
+    {
+        if (end.Offset <= reader.PreambleLength) return end.Lines;
+        // A dangling UTF-16 byte is rendered at EOF. Never pair it with the preceding unit.
+        var partialUnit = reader.Encoding is TextEncodingKind.Utf16LittleEndian or TextEncodingKind.Utf16BigEndian
+            && (end.Offset - reader.PreambleLength) % 2 != 0;
+        return end.Lines + (partialUnit || !reader.IsNewlineBefore(end.Offset) ? 1 : 0);
     }
 
     private async Task BuildLineIndexAsync(long length)
@@ -2269,9 +2297,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 var end = cache is null ? await Scan().ConfigureAwait(false)
                     : await cache.BuildAsync(file, reader, points, gate, Scan, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                long? total = end.Offset == length
-                    ? end.Lines + (length > reader.PreambleLength && !reader.IsNewlineBefore(length) ? 1 : 0)
-                    : null;
+                long? total = end.Offset == length ? CountIndexedLines(reader, end) : null;
                 return (End: end, Total: total);
             }, token);
             if (_closed || reader != _reader) return;
@@ -2304,7 +2330,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             _indexBuilding = false;
             if (!_closed)
             {
-                if (follow || reader != _reader) StartIndexIfNeeded();
+                // The user can resume while the old worker is draining cancelled reads.
+                if (follow || reader != _reader || token.IsCancellationRequested) StartIndexIfNeeded();
                 RefreshButtons();
             }
         }
@@ -2328,7 +2355,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _ = RefreshFilteredLineNumbersAsync();
     }
 
-    private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token)
+    private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token,
+        LogLineCheckpoint? previous = null)
     {
         if (offset < reader.PreambleLength) return null;
 
@@ -2361,6 +2389,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
 
+        // Adjacent filtered hits often share a block. Only read the gap between them.
+        if (previous is { } point && point.Offset > closest.Offset && point.Offset <= offset) closest = point;
         var result = reader.ScanLineBreaks(closest, offset, null, token);
         return result.Offset == offset ? result.Lines + 1 : null;
     }
@@ -2368,10 +2398,11 @@ internal sealed partial class LogView : UserControl, IDisposable
     private async Task RefreshCurrentPageNumbersAsync(LogDataReader reader, LogPage page, long generation)
     {
         var token = _closing.Token;
+        var index = _lineIndex;
         try
         {
             var line = await Task.Run(() => FindLineNumber(reader, page.Rows[0].StartOffset, token), token);
-            if (!_closed && _dataGeneration == generation && ReferenceEquals(_page, page))
+            if (!_closed && _dataGeneration == generation && ReferenceEquals(_page, page) && index == _lineIndex)
             {
                 UpdatePageLineNumbers(page, line);
             }
@@ -2640,7 +2671,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _liveLabel.IsVisible = !_isDraft && (_pageEdit is null || EditsPagesByDefault);
         _pauseButton.IsEnabled = !_closed && _consoleDisconnectMessage is null;
         _indexButton.IsEnabled = !_closed && (!_indexBuilding || _indexCancellation is not null);
-        _cancelIndexButton.IsVisible = _indexBuilding;
+        _cancelIndexButton.IsVisible = _indexBuilding && !_indexPaused;
         _cancelTrimButton.IsVisible = _trimCancellation is not null;
         _hideButton.IsVisible = !_isDraft && !EditsPagesByDefault;
         _revealButton.IsVisible = !_isDraft && !EditsPagesByDefault;
