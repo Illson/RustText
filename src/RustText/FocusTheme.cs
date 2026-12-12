@@ -353,6 +353,7 @@ internal static class FocusTheme
 
     public const double EditorFontSize = 12;
     public static AppTheme Current => State.AppliedTheme ?? AppTheme.Focus;
+    public static bool HasTitleSky => Current is AppTheme.Astra or AppTheme.Saturn;
     public static readonly FontFamily DefaultEditorFont = new("Cascadia Mono, Consolas, monospace");
     public static readonly FontFamily DefaultLogFont = new("Consolas, monospace");
 
