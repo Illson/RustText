@@ -1435,6 +1435,41 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task SingleWholeWordReplaceChecksBothNeighboursAndFindsNext() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replace-word.txt");
+        const string prefix = "xK K_ ЖK K\u0301 K ";
+        var text = prefix + string.Concat(Enumerable.Repeat("padding\n", 4096)) + "k";
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = "k";
+            ((TextBox)Field(window, "_replacement")).Text = "$&";
+            ((ToggleButton)Field(window, "_wordOption")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            Assert.Equal(2, ((ListBox)Field(window, "_searchResults")).ItemCount);
+            foreach (var index in Enumerable.Range(0, prefix.Length).Where(i => prefix[i] == 'K'))
+            {
+                editor.Select(index, 1);
+                await CallAsync(window, "ReplaceAsync", false);
+                Assert.Equal(text.Length, editor.Document.TextLength);
+                Assert.Equal("K", editor.SelectedText);
+            }
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal("$&", editor.Document.GetText(prefix.IndexOf('K'), 2));
+            Assert.Equal("k", editor.SelectedText);
+            Assert.Equal(text.Length, editor.SelectionStart);
+            Assert.False(((SearchSnapshot)Field(window, "_searchSnapshot")).Text.IsValueCreated);
+            editor.Undo();
+            Assert.Equal(text, editor.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task ZeroLengthReplaceAtEndWrapsToFirstOccurrence() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "anchors.txt");
@@ -3554,8 +3589,8 @@ public sealed class WorkspaceTests
         {
             var tab = ActiveTab(window);
             var editor = Read<TextEditor>(tab, "Editor");
-            var loaded = await DocumentFiles.ReadAsync(path);
-            var pending = new TaskCompletionSource<LoadedDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var loaded = await OpenedFileText.ReadAsync(path, null, default);
+            var pending = new TaskCompletionSource<OpenedFileText>(TaskCreationOptions.RunContinuationsAsynchronously);
             var reload = CallAsync(window, "ApplyEditorReloadAsync", tab, editor, pending.Task, true);
 
             editor.TextArea.Focus();
@@ -3852,8 +3887,8 @@ public sealed class WorkspaceTests
         {
             var tab = ActiveTab(window);
             var editor = Read<TextEditor>(tab, "Editor");
-            var loaded = await DocumentFiles.ReadAsync(second);
-            var pending = new TaskCompletionSource<LoadedDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var loaded = await OpenedFileText.ReadAsync(second, null, default);
+            var pending = new TaskCompletionSource<OpenedFileText>(TaskCreationOptions.RunContinuationsAsynchronously);
             var reload = CallAsync(window, "ApplyEditorReloadAsync", tab, editor, pending.Task, true);
             await CallAsync(window, "CloseTabAsync", tab);
             pending.SetResult(loaded);

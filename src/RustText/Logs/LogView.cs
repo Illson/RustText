@@ -52,7 +52,6 @@ internal sealed partial class LogView : UserControl, IDisposable
     private const int SearchResultsPerPage = 32;
     private const int MaximumSearchResultsPerCall = 256;
     private const int MaximumSearchBytesPerCall = 16 * 1024 * 1024;
-    private const int IndexBatchBytes = 16 * 1024 * 1024;
     private const long LargeLogIndexOptInBytes = 128L * 1024 * 1024;
     private const string PageLineNumberHint = "Номера с «+» — в пределах страницы";
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
@@ -156,7 +155,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         FontSize = 12,
     };
 
-    private readonly List<LogLineCheckpoint> _lineIndex = [];
+    private List<LogLineCheckpoint> _lineIndex = [];
     private readonly object _lineIndexGate = new();
     private readonly HashSet<long> _skippedSearchLines = [];
     private CancellationTokenSource? _searchCancellation;
@@ -255,7 +254,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
             position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
-        StartIndexIfNeeded();
+        if (!_indexOptIn && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
+            _ = RestoreIndexIfCachedAsync();
+        else
+            StartIndexIfNeeded();
         if (_autoRefresh)
         {
             _refreshTimer.Start();
@@ -634,7 +636,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _displaySourceLineNumbers = [];
         _page = null;
         _pageEdit = null;
-        lock (_lineIndexGate) _lineIndex.Clear();
+        lock (_lineIndexGate) _lineIndex = [];
         _closing.Dispose();
     }
 
@@ -910,7 +912,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _middleButton.Click += async (_, _) => await NavigateAsync(Math.Max(_hiddenOffset, _reader.GetMidpointOffset(_closing.Token)), true);
         _pauseButton.Click += (_, _) => SetAutoRefresh(!_autoRefresh);
         _indexButton.Click += (_, _) => ToggleIndexing();
-        _cancelIndexButton.Click += (_, _) => _indexCancellation?.Cancel();
+        _cancelIndexButton.Click += (_, _) => { if (_indexBuilding) ToggleIndexing(); };
         _openSearchButton.Click += (_, _) => FocusSearch();
         _wrapCheckBox.Click += (_, _) => WordWrap = _wrapCheckBox.IsChecked == true;
         _hideButton.Click += async (_, _) => await HideBeginningAsync();
@@ -2043,7 +2045,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _hiddenOffset = 0;
         lock (_lineIndexGate)
         {
-            _lineIndex.Clear();
+            _lineIndex = [];
             _indexedTo = 0;
             _indexedLineCount = 0;
         }
@@ -2100,6 +2102,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 _fileStamp = now;
                 UpdateMinimapViewport();
                 _totalLineCount = null;
+                RefreshLineCount();
                 RefreshBookmarkProof();
                 if (FollowEnd || _page?.HasMore != true || wasEditing)
                 {
@@ -2182,74 +2185,142 @@ internal sealed partial class LogView : UserControl, IDisposable
         RefreshButtons();
     }
 
+    // A fresh tab may reuse an existing index, but a miss must never opt in to a full scan.
+    private async Task RestoreIndexIfCachedAsync()
+    {
+        var reader = _reader;
+        var file = _file;
+        var length = file.Length;
+        var token = _closing.Token;
+        var points = new List<LogLineCheckpoint>();
+        try
+        {
+            var loaded = await Task.Run(() =>
+                LogIndexCache.Open(file, reader, length)?.TryLoad(file, reader, points, points, token) == true
+                    ? points[^1].Lines + (reader.IsNewlineBefore(length) ? 0 : 1)
+                    : (long?)null, token);
+            if (loaded is null || _closed || reader != _reader || !_indexPaused || _indexOptIn
+                || _indexBuilding || _indexedTo != 0 || file.Length != length) return;
+            lock (_lineIndexGate) _lineIndex = points;
+            PublishIndexProgress(reader, points, loaded);
+            RefreshButtons();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or ObjectDisposedException or OperationCanceledException) { }
+    }
+
     private void StartIndexIfNeeded()
     {
-        if (_closed || _indexPaused || _indexBuilding || _indexedTo >= _file.Length)
+        if (_closed || _indexPaused || _indexBuilding) return;
+        var length = _file.Length;
+        if (length >= LargeLogIndexOptInBytes && !_indexOptIn)
         {
+            _indexPaused = true;
+            RefreshButtons();
             return;
         }
-        _indexCancellation?.Dispose();
-        _indexCancellation = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
-        var token = _indexCancellation.Token;
-        _indexBuilding = true;
+        if (_indexedTo > length || length == 0 || (_indexedTo == length && _totalLineCount.HasValue)) return;
+        _ = BuildLineIndexAsync(length);
+    }
+
+    private async Task BuildLineIndexAsync(long length)
+    {
+        var file = _file;
         var reader = _reader;
         var start = new LogLineCheckpoint(_indexedTo, _indexedLineCount);
-        var length = _file.Length;
-        var batchEnd = start.Offset + Math.Min(IndexBatchBytes, length - start.Offset);
-        var generation = _dataGeneration;
-        _ = Task.Run(() =>
-        {
-            var points = new List<LogLineCheckpoint>();
-            var end = reader.ScanLineBreaks(start, batchEnd, points.Add, token);
-            long? total = end.Offset == length
-                ? end.Lines + (length > reader.PreambleLength && !reader.IsNewlineBefore(length) ? 1 : 0)
-                : null;
-            return (End: end, Points: points, Total: total);
-        }, token).ContinueWith(task => Dispatcher.UIThread.Post(() =>
-        {
-            _indexBuilding = false;
-            if (_closed)
-            {
-                return;
-            }
-            if (generation != _dataGeneration)
-            {
-                if (!_indexPaused)
-                {
-                    StartIndexIfNeeded();
-                }
-                RefreshButtons();
-                return;
-            }
-            if (task.Status == TaskStatus.RanToCompletion)
-            {
-                var result = task.Result;
-                lock (_lineIndexGate)
-                {
-                    _indexedTo = result.End.Offset;
-                    _indexedLineCount = result.End.Lines;
-                    _lineIndex.AddRange(result.Points);
-                }
-                _totalLineCount = length == _file.Length ? result.Total : null;
-                RefreshLineCount();
-                if (_page is { Rows.Count: > 0 } page && !_displaySourceLineNumbers.Any(line => line.HasValue)
-                    && page.Rows[0].StartOffset <= _indexedTo)
-                {
-                    _ = RefreshCurrentPageNumbersAsync(reader, page, generation);
-                }
-                _ = RefreshFilteredLineNumbersAsync();
-                if (_indexedTo > start.Offset && _indexedTo < _file.Length && !_indexPaused)
-                {
-                    StartIndexIfNeeded();
-                }
-            }
-            else if (task.IsFaulted && task.Exception is { } error)
-            {
-                SetStatus($"Индексирование остановлено. {error.GetBaseException().Message}");
-            }
-            RefreshButtons();
-        }), TaskScheduler.Default);
+        var points = _lineIndex;
+        var gate = _lineIndexGate;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        var token = cancel.Token;
+        _indexCancellation = cancel;
+        _indexBuilding = true;
         RefreshButtons();
+
+        // The worker never waits for a UI round trip. A busy window naturally skips intermediate ticks.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            if (!token.IsCancellationRequested && reader == _reader)
+                PublishIndexProgress(reader, points, null);
+        };
+        timer.Start();
+        var follow = false;
+        try
+        {
+            var result = await Task.Run(async () =>
+            {
+                if (start.Offset == 0)
+                {
+                    lock (gate) points.EnsureCapacity((int)Math.Min(length / LogIndexCache.Step + 1, 512 * 1024));
+                }
+
+                Task<LogLineCheckpoint> Scan() => reader.ScanIndexAsync(start, length, point =>
+                {
+                    lock (gate) points.Add(point);
+                }, token);
+
+                var cache = start.Offset == 0 && length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole
+                    ? LogIndexCache.Open(file, reader, length) : null;
+                var end = cache is null ? await Scan().ConfigureAwait(false)
+                    : await cache.BuildAsync(file, reader, points, gate, Scan, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                long? total = end.Offset == length
+                    ? end.Lines + (length > reader.PreambleLength && !reader.IsNewlineBefore(length) ? 1 : 0)
+                    : null;
+                return (End: end, Total: total);
+            }, token);
+            if (_closed || reader != _reader) return;
+            // The scanner emits no data checkpoint for a file containing just a BOM.
+            if (result.End.Offset == length && length == reader.PreambleLength)
+            {
+                lock (gate) points.Add(result.End);
+            }
+            PublishIndexProgress(reader, points, length == file.Length ? result.Total : null);
+            follow = result.End.Offset > start.Offset && result.End.Offset == length && file.Length > length;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (!_closed && reader == _reader)
+                PublishIndexProgress(reader, points, null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            if (!_closed && reader == _reader)
+            {
+                PublishIndexProgress(reader, points, null);
+                _indexPaused = true;
+                SetStatus($"Индексирование остановлено. {error.Message}");
+            }
+        }
+        finally
+        {
+            timer.Stop();
+            _indexCancellation = null;
+            _indexBuilding = false;
+            if (!_closed)
+            {
+                if (follow || reader != _reader) StartIndexIfNeeded();
+                RefreshButtons();
+            }
+        }
+    }
+
+    private void PublishIndexProgress(LogDataReader reader, List<LogLineCheckpoint> points, long? total)
+    {
+        lock (_lineIndexGate)
+        {
+            if (points.Count == 0 || (points[^1].Offset == _indexedTo && total is null)) return;
+            _indexedTo = points[^1].Offset;
+            _indexedLineCount = points[^1].Lines;
+        }
+        var updateGutter = total.HasValue || _totalLineCount.HasValue;
+        _totalLineCount = total;
+        if (updateGutter) RefreshLineCount();
+        else RefreshIndexLabel();
+        if (_page is { Rows.Count: > 0 } page && !_displaySourceLineNumbers.Any(line => line.HasValue)
+            && page.Rows[0].StartOffset <= _indexedTo)
+            _ = RefreshCurrentPageNumbersAsync(reader, page, _dataGeneration);
+        _ = RefreshFilteredLineNumbersAsync();
     }
 
     private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token)
@@ -2362,12 +2433,15 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void UpdateDisplayedLineCount() =>
         _positionLabel.Text = DisplayLineCount is { } count ? $"Всего строк · {LineNumbers.Format(count)}" : "";
-    private void RefreshLineCount()
-    {
-        UpdateDisplayedLineCount();
+    private void RefreshIndexLabel() =>
         _indexLabel.Text = KnownLineCount is null && _indexedLineCount > 0
             ? $"Посчитано · {LineNumbers.Format(_indexedLineCount)}"
             : "";
+
+    private void RefreshLineCount()
+    {
+        UpdateDisplayedLineCount();
+        RefreshIndexLabel();
         var sourceLineNumbers = _levelFilterViewport?.IsVisible == true ? _filteredSourceLineNumbers : _displaySourceLineNumbers;
         var last = sourceLineNumbers.LastOrDefault();
         var lastPageLine = Array.FindLastIndex(sourceLineNumbers, static value => value is null) + 1;
@@ -2543,13 +2617,16 @@ internal sealed partial class LogView : UserControl, IDisposable
         _liveLabel.Foreground = _autoRefresh && _consoleDisconnectMessage is null ? FocusTheme.Success : FocusTheme.Muted;
         _indexButton.Background = _indexPaused ? FocusTheme.Hover : Brushes.Transparent;
         _indexButton.Foreground = _indexPaused ? FocusTheme.Accent : FocusTheme.Text;
-        var largeIndexOptInRequired = _file.Length >= LargeLogIndexOptInBytes && !_indexOptIn;
-        _indexButton.Content = _indexPaused
-            ? largeIndexOptInRequired ? "Индексировать весь файл" : "Продолжить индекс"
-            : "Индексирование";
-        ToolTip.SetTip(_indexButton, _indexPaused && largeIndexOptInRequired
-            ? "Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход."
-            : "Построить индекс строк для навигации по файлу.");
+        var largeIndexOptInRequired = _file.Length >= LargeLogIndexOptInBytes && !_indexOptIn && _totalLineCount is null;
+        var cached = _indexPaused && !_indexOptIn && _totalLineCount.HasValue;
+        _indexButton.Content = cached ? "Индекс готов"
+            : !_indexPaused ? "Индексирование"
+            : largeIndexOptInRequired ? "Индексировать весь файл" : "Продолжить индекс";
+        ToolTip.SetTip(_indexButton, cached
+            ? "Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки."
+            : _indexPaused && largeIndexOptInRequired
+                ? "Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход."
+                : "Построить индекс строк для навигации по файлу.");
         _previousButton.IsEnabled = enabled && (_previousOffsets.Count > 0 || _page?.StartOffset > _hiddenOffset);
         _nextButton.IsEnabled = enabled && _page?.HasMore == true;
         _startButton.IsEnabled = enabled && _page is not null;

@@ -29,14 +29,14 @@ internal sealed partial class ReplacementLineEndings
 
     private readonly string _source;
     private readonly string _template;
-    private readonly ImmutableList<LineEndingKind> _original;
+    private readonly IReadOnlyList<LineEndingKind> _original;
     private readonly Action _checkOperation;
     private readonly List<int> _breakEnds = [];
     private readonly IReadOnlyList<Reference> _references;
     private bool _previousWasCr;
     public ImmutableList<LineEndingKind>.Builder Result { get; } = ImmutableList.CreateBuilder<LineEndingKind>();
 
-    public ReplacementLineEndings(string source, ImmutableList<LineEndingKind> original, string template,
+    public ReplacementLineEndings(string source, IReadOnlyList<LineEndingKind> original, string template,
         IReadOnlyList<Reference> references, Action checkOperation)
     {
         _source = source;
@@ -104,7 +104,11 @@ internal sealed partial class ReplacementLineEndings
         _previousWasCr = _source[end - 1] == '\r';
         if (_previousWasCr && end < _source.Length && _source[end] == '\n') last++;
         var available = Math.Min(last, _original.Count);
-        if (available > first) Result.AddRange(_original.GetRange(first, available - first));
+        for (var i = first; i < available; i++)
+        {
+            if ((i & 0x3fff) == 0) _checkOperation();
+            Result.Add(_original[i]);
+        }
         if (last > Math.Max(first, available))
             Result.AddRange(Enumerable.Repeat(LineEndingKind.Lf, last - Math.Max(first, available)));
     }

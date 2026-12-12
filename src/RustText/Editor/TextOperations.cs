@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -20,9 +19,9 @@ internal sealed record SearchSummary(IReadOnlyList<SearchHit> Hits, int Count, b
     IReadOnlyList<CaretRange>? Carets, IReadOnlyList<int> MinimapOffsets, IReadOnlyList<TextMatch>? RegexRanges);
 internal sealed record JsonProblem(int Offset, int Line, int Column, string Message);
 internal sealed record ListComparison(string Common, string LeftOnly, string RightOnly);
-internal sealed record ReplaceAllResult(string Text, int Count, ImmutableList<LineEndingKind>? MixedEndings = null);
+internal sealed record ReplaceAllResult(string Text, int Count, IReadOnlyList<LineEndingKind>? MixedEndings = null);
 
-internal static class TextOperations
+internal static partial class TextOperations
 {
     internal const int JsonByteLimit = 64 * 1024 * 1024;
     internal const int MaximumEditorCharacters = 8 * 1024 * 1024;
@@ -217,7 +216,7 @@ internal static class TextOperations
         {
             token.ThrowIfCancellationRequested();
             CheckBudget(started, SearchBudget);
-            foreach (var local in matcher.Enumerate(block.Text.Span, Math.Max(next, block.Start) - block.Offset))
+            foreach (var local in matcher.EnumerateDocument(block.Text.Span, Math.Max(next, block.Start) - block.Offset))
             {
                 var match = new TextMatch(block.Offset + local.Index, local.Length);
                 if (match.Index >= block.End && match.Length > 0) break;
@@ -238,7 +237,7 @@ internal static class TextOperations
     }
 
     public static ReplaceAllResult ReplaceAll(string text, TextMatcher matcher, string replacement, bool expandGroups,
-        CancellationToken cancellationToken = default, ImmutableList<LineEndingKind>? originalEndings = null)
+        CancellationToken cancellationToken = default, IReadOnlyList<LineEndingKind>? originalEndings = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var started = Stopwatch.GetTimestamp();
@@ -303,11 +302,7 @@ internal static class TextOperations
 
         void CheckLength(long length) => CheckReplacementLength(length, maxLength);
 
-        void CheckOperation()
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            CheckBudget(started, BulkOperationBudget);
-        }
+        void CheckOperation() => CheckReplacementBudget(started, cancellationToken);
     }
 
     private static ReplaceAllResult ReplaceOrdinal(string text, TextMatcher matcher, string replacement, long started,
@@ -317,8 +312,7 @@ internal static class TextOperations
         foreach (var _ in matcher.Enumerate(text))
         {
             if ((count++ & 63) != 0) continue;
-            token.ThrowIfCancellationRequested();
-            CheckBudget(started, BulkOperationBudget);
+            CheckReplacementBudget(started, token);
         }
         token.ThrowIfCancellationRequested();
         if (count == 0) return new(text, 0);
@@ -333,8 +327,7 @@ internal static class TextOperations
             {
                 if ((written++ & 63) == 0)
                 {
-                    state.token.ThrowIfCancellationRequested();
-                    CheckBudget(state.started, BulkOperationBudget);
+                    CheckReplacementBudget(state.started, state.token);
                 }
                 var unchanged = state.text.AsSpan(previousEnd, match.Index - previousEnd);
                 unchanged.CopyTo(destination);
@@ -344,12 +337,17 @@ internal static class TextOperations
             }
             state.text.AsSpan(previousEnd).CopyTo(destination);
         });
-        token.ThrowIfCancellationRequested();
-        CheckBudget(started, BulkOperationBudget);
+        CheckReplacementBudget(started, token);
         return new(result, count);
     }
 
-    private static void CheckReplacementLength(long length, int maximum)
+    internal static void CheckReplacementBudget(long started, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        CheckBudget(started, BulkOperationBudget);
+    }
+
+    internal static void CheckReplacementLength(long length, int maximum)
     {
         if (length > maximum)
             throw new InvalidDataException("Результат замены превышает лимит редактора. Замените текст частями.");
@@ -628,52 +626,6 @@ internal static class TextOperations
                 }
             } while (destination.SequenceEqual(state.text));
         });
-    }
-
-    public static (string? Text, ImmutableList<LineEndingKind>? MixedEndings) TryRemoveDuplicateLines(
-        string text, ImmutableList<LineEndingKind>? originalEndings, int firstLineIndex, bool followedByLf, CancellationToken token)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
-        StringBuilder? result = null;
-        ImmutableList<LineEndingKind>.Builder? endings = null;
-        var lineIndex = firstLineIndex;
-        var lastEndingLength = 0;
-        for (var offset = 0; offset < text.Length;)
-        {
-            token.ThrowIfCancellationRequested();
-            var input = text.AsMemory(offset);
-            var consumed = ReadLine(input, out var line);
-            var endingLength = consumed - line.Length;
-            if (seen.Add(line.Span))
-            {
-                if (result is not null)
-                {
-                    // A removed row can bring a bare CR and LF together; keep the two breaks.
-                    if (result[^1] == '\r' && input.Span[0] == '\n') result.Append('\n');
-                    result.Append(input.Span[..consumed]);
-                    if (endingLength != 0) endings?.Add(originalEndings![lineIndex]);
-                }
-                lastEndingLength = endingLength;
-            }
-            else if (result is null)
-            {
-                result = new StringBuilder().Append(text.AsSpan(0, offset));
-                endings = originalEndings?.GetRange(0, lineIndex).ToBuilder();
-            }
-            if (endingLength != 0) lineIndex++;
-            offset += consumed;
-        }
-
-        if (result is null) return (null, null);
-        if (lastEndingLength != 0 && text[^1] is not ('\r' or '\n'))
-        {
-            result.Length -= lastEndingLength;
-            endings?.RemoveAt(endings.Count - 1);
-        }
-        if (followedByLf && result[^1] == '\r') result.Append('\n');
-        if (originalEndings is not null)
-            endings!.AddRange(originalEndings.GetRange(lineIndex, originalEndings.Count - lineIndex));
-        return (result.ToString(), endings?.ToImmutable());
     }
 
     public static ListComparison CompareLists(string left, string right, CancellationToken token)

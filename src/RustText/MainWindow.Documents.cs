@@ -25,7 +25,6 @@ public partial class MainWindow
 {
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
     private const int BackgroundDocumentLength = 1024 * 1024;
-    private const int MaxEditorLineLength = 64 * 1024;
     internal StartupDocument? Startup { get; init; }
     private static readonly FilePickerFileType TextFiles = new("Текст и логи") { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
     private static readonly FilePickerFileType OpenableFiles = new("Текст, логи и зашифрованные файлы")
@@ -307,12 +306,9 @@ public partial class MainWindow
     private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded, TextEncodingKind? readEncoding)
     {
         if (TryShareFileEditor(tab, loaded.Encoding)) return;
-        AttachDiskSnapshot(tab, loaded, new TextDocument(loaded.Text), readEncoding);
-    }
-
-    private void AttachDiskSnapshot(WorkTab tab, LoadedDocument loaded, TextDocument document, TextEncodingKind? readEncoding) =>
-        AttachDiskSnapshot(tab, document, loaded.Stamp,
+        AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp,
             EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), readEncoding);
+    }
 
     private void AttachDiskSnapshot(WorkTab tab, TextDocument document, FileStamp stamp, EditorFileFormat format,
         TextEncodingKind? readEncoding)
@@ -343,7 +339,8 @@ public partial class MainWindow
     private void AttachEditor(WorkTab tab, TextDocument document, bool resetDirtyState)
     {
         EnsureIdleUnloadTimer();
-        _ = DetachEditor(tab);
+        // Keep listening across a replacement. WatchEditorFile below reconciles path and settings.
+        _ = DetachEditor(tab, keepFileWatch: true);
         tab.Log?.Close();
         tab.Log = null;
         tab.Recovery = null;
@@ -641,7 +638,7 @@ public partial class MainWindow
         foreach (var character in text)
         {
             if (character is '\r' or '\n') lineLength = 0;
-            else if (++lineLength > MaxEditorLineLength) return true;
+            else if (++lineLength > OpenedFileText.MaxEditorLineLength) return true;
         }
         return false;
     }
@@ -665,10 +662,13 @@ public partial class MainWindow
         return builder.ToString();
     }
 
-    private AvaloniaEdit.Document.TextDocument? DetachEditor(WorkTab tab)
+    private AvaloniaEdit.Document.TextDocument? DetachEditor(WorkTab tab, bool keepFileWatch = false)
     {
-        tab.FileWatch?.Dispose();
-        tab.FileWatch = null;
+        if (!keepFileWatch)
+        {
+            tab.FileWatch?.Dispose();
+            tab.FileWatch = null;
+        }
         tab.DecodedSnapshot = null;
         CloseEditorLevelFilter(tab);
         if (tab.Editor is not { } editor)
@@ -800,22 +800,22 @@ public partial class MainWindow
 
         if (tab.Editor is { } editor)
         {
-            await ApplyEditorReloadAsync(tab, editor, DocumentFiles.ReadAsync(path, encoding, _lifetime.Token),
-                autoDetectEncoding: encoding is null);
+            var read = OpenedFileText.ReadForPreparationAsync(path, encoding, _lifetime.Token, useBlocks: true);
+            await ApplyEditorReloadAsync(tab, editor, read, autoDetectEncoding: encoding is null);
         }
     }
 
-    private async Task ApplyEditorReloadAsync(WorkTab tab, TextEditor editor, Task<LoadedDocument> read,
+    private async Task ApplyEditorReloadAsync(WorkTab tab, TextEditor editor, Task<OpenedFileText> read,
         bool autoDetectEncoding)
     {
         var revision = tab.Revision;
         var path = tab.Path;
         var loaded = await read;
-        if (_closed || tab.Closing || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)
-            || !ReferenceEquals(tab.Editor, editor) || !SamePath(tab.Path, path))
-        {
-            return;
-        }
+        if (path is null || !CanApply()) return;
+        var prepared = loaded.Length >= BackgroundDocumentLength
+            ? await loaded.BuildDocumentAsync(Thread.CurrentThread, _lifetime.Token) : null;
+        var matches = await loaded.MatchesFileAsync(path, _lifetime.Token);
+        if (!CanApply()) return;
         if (tab.Dirty || tab.Revision != revision)
         {
             if (ReferenceEquals(tab, ActiveTab))
@@ -825,21 +825,32 @@ public partial class MainWindow
             return;
         }
 
-        ReplaceEditorFromDisk(tab, editor, loaded, autoDetectEncoding ? null : loaded.Encoding);
+        if (!matches) throw new IOException("Файл изменился во время чтения.");
+        ReplaceEditorFromDisk(tab, editor, prepared ?? new TextDocument(loaded.Text), loaded.Stamp, loaded.Format,
+            autoDetectEncoding ? null : loaded.Format.Encoding);
         foreach (var (_, view) in DocumentViews(tab))
+        {
             view.AutoDetectEncoding = autoDetectEncoding;
+            // A read already in flight belongs to the old editor and will be ignored.
+            if (view.FileWatch is { Pending: not null } watch) watch.Schedule(force: true);
+        }
+
+        bool CanApply() => !_closed && !tab.Closing && _tabs.TryGetValue(tab.Id, out var current)
+            && ReferenceEquals(tab, current) && ReferenceEquals(tab.Editor, editor) && SamePath(tab.Path, path)
+            && !DocumentViews(tab).Any(view => view.Tab.Saving);
     }
 
-    private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, LoadedDocument loaded, TextEncodingKind? readEncoding,
-        string? diskStatus = null, bool preserveEditorChanges = false)
+    private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, TextDocument snapshot, FileStamp stamp,
+        EditorFileFormat format, TextEncodingKind? readEncoding, string? diskStatus = null, bool preserveEditorChanges = false)
     {
         if (preserveEditorChanges)
         {
             var draft = AddExternalDraft(tab, editor.Document);
             RestoreEditorView(draft, CaptureTab(tab));
         }
-        if (loaded.Encoding != tab.Encoding && TryShareFileEditor(tab, loaded.Encoding))
+        if (format.Encoding != tab.Encoding && TryShareFileEditor(tab, format.Encoding))
         {
+            if (tab.Stamp != stamp) tab.FileWatch?.Schedule(force: true);
             if (diskStatus is not null)
             {
                 tab.DiskStatus = diskStatus;
@@ -847,14 +858,13 @@ public partial class MainWindow
             }
             return;
         }
-        var views = loaded.Encoding == tab.Encoding ? DocumentViews(tab) : [(this, tab)];
-        var snapshot = new TextDocument(loaded.Text);
+        var views = format.Encoding == tab.Encoding ? DocumentViews(tab) : [(this, tab)];
         foreach (var (owner, viewTab) in views)
         {
             var view = owner.CaptureTab(viewTab);
             var hadFocus = viewTab.Editor?.IsKeyboardFocusWithin == true;
             viewTab.Revision++;
-            owner.AttachDiskSnapshot(viewTab, loaded, snapshot, readEncoding);
+            owner.AttachDiskSnapshot(viewTab, snapshot, stamp, format, readEncoding);
             viewTab.DiskStatus = diskStatus;
             RestoreEditorView(viewTab, view);
             if (!ReferenceEquals(viewTab, owner.ActiveTab)) continue;
@@ -914,6 +924,8 @@ public partial class MainWindow
             throw new IOException("Этот файл уже открыт в другой вкладке.");
         }
 
+        // The file picker and the stamp check both yield. A detached editor has an empty document.
+        if (!ReferenceEquals(tab.Editor, editor)) return;
         var savedText = editor.Document.CreateSnapshot(0, editor.Document.TextLength);
         var revision = tab.Revision;
         var format = tab.Format;
@@ -938,7 +950,7 @@ public partial class MainWindow
         {
             // Save As gives this view a distinct file identity. Keep the old views and their undo state.
             var previous = CaptureTab(tab);
-            var copy = new TextDocument(editor.Text);
+            var copy = new TextDocument(editor.Document.CreateSnapshot());
             tab.Path = path;
             AttachEditor(tab, copy);
             RestoreEditorView(tab, previous);

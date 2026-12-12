@@ -6,9 +6,12 @@ using AvaloniaEdit.Utils;
 
 namespace RustText.Demo.Editor;
 
+internal readonly record struct EditorRefresh(FileStamp Stamp, TextDocument? Document, EditorFileFormat? Format);
+
 internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, EditorFileFormat Format, FileStamp Stamp)
 {
     internal const int StreamingThresholdBytes = 4 * 1024 * 1024;
+    internal const int MaxEditorLineLength = 64 * 1024;
     internal const int ByteBlockSize = 64 * 1024;
     private static readonly SemaphoreSlim LargeDocumentGate = new(1, 1);
 
@@ -35,13 +38,14 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         return file;
     }
 
-    // At startup the second pass belongs at handoff, after the window and model are ready.
-    internal static async Task<OpenedFileText> ReadForPreparationAsync(string path, TextEncodingKind? encoding, CancellationToken token)
+    // Block reads defer verification to handoff, after the model is ready.
+    internal static async Task<OpenedFileText> ReadForPreparationAsync(string path, TextEncodingKind? encoding,
+        CancellationToken token, bool useBlocks = false)
     {
         token.ThrowIfCancellationRequested();
         await using var stream = DocumentFiles.OpenForRead(path);
         var length = DocumentFiles.DocumentLength(stream);
-        if (length >= StreamingThresholdBytes)
+        if (useBlocks || length >= StreamingThresholdBytes)
         {
             var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
             return await Task.Run(() => DecodeInBlocksAsync(stream, length, modified, encoding, token), token).ConfigureAwait(false);
@@ -53,32 +57,73 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
             EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), stamp);
     }
 
-    internal async Task<bool> MatchesFileAsync(string path, CancellationToken token)
+    // A verified, previously decoded file needs no new text. A different file may
+    // require page mode instead of a document, but still has to decode cleanly.
+    internal static Task<EditorRefresh> ReadRefreshAsync(string path, TextEncodingKind? encoding, FileStamp previous,
+        bool wasDecoded, Thread owner, CancellationToken token) => Task.Run(async () =>
+    {
+        await using var stream = DocumentFiles.OpenForRead(path);
+        var length = DocumentFiles.DocumentLength(stream);
+        var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+        OpenedFileText? file = null;
+        FileStamp stamp;
+        if (wasDecoded && length == previous.Length && modified == previous.LastWriteUtc
+            && await ReadBlocksAsync(stream, length, null, token).ConfigureAwait(false) == previous.Sha256)
+        {
+            stamp = previous;
+        }
+        else
+        {
+            stream.Position = 0;
+            (file, stamp) = await DecodeBlocksAsync(stream, length, modified, encoding, token, forRefresh: true)
+                .ConfigureAwait(false);
+        }
+
+        // Match the current path again after building, including unchanged probes.
+        var document = file is not null && stamp.Sha256 != previous.Sha256
+            ? await file.BuildDocumentAsync(owner, token).ConfigureAwait(false) : null;
+        if (!await MatchesFileAsync(path, stamp, token).ConfigureAwait(false))
+            throw new IOException("Файл изменился во время чтения.");
+        return new EditorRefresh(stamp, document, document is null ? null : file!.Format);
+    }, token);
+
+    internal Task<bool> MatchesFileAsync(string path, CancellationToken token) => MatchesFileAsync(path, Stamp, token);
+
+    private static async Task<bool> MatchesFileAsync(string path, FileStamp stamp, CancellationToken token)
     {
         // Reopen by path: an atomic replacement can preserve both size and timestamp.
         await using var stream = DocumentFiles.OpenForRead(path);
-        bool SameMetadata() => stream.Length == Stamp.Length && File.GetLastWriteTimeUtc(stream.SafeFileHandle) == Stamp.LastWriteUtc;
+        bool SameMetadata() => stream.Length == stamp.Length && File.GetLastWriteTimeUtc(stream.SafeFileHandle) == stamp.LastWriteUtc;
         if (!SameMetadata()) return false;
-        var hash = await ReadBlocksAsync(stream, Stamp.Length, null, token).ConfigureAwait(false);
-        return SameMetadata() && hash == Stamp.Sha256;
+        var hash = await ReadBlocksAsync(stream, stamp.Length, null, token).ConfigureAwait(false);
+        return SameMetadata() && hash == stamp.Sha256;
     }
 
     private static async Task<string> ReadBlocksAsync(Stream stream, long length,
         Action<ReadOnlySpan<byte>, bool>? decode, CancellationToken token)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var bytes = ArrayPool<byte>.Shared.Rent(ByteBlockSize);
+        // Amortize file I/O and hashing across multiple decoder blocks. Keep cancellation
+        // and the char buffer at the decoder's original granularity.
+        var request = stream is FileStream && length >= StreamingThresholdBytes ? 8 * ByteBlockSize : ByteBlockSize;
+        var bytes = ArrayPool<byte>.Shared.Rent(request);
         try
         {
             // Bound both passes to the original length even if another process keeps appending.
             while (length > 0)
             {
-                var size = (int)Math.Min(length, ByteBlockSize);
+                var size = (int)Math.Min(length, request);
                 await stream.ReadExactlyAsync(bytes.AsMemory(0, size), token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 length -= size;
                 hash.AppendData(bytes, 0, size);
-                decode?.Invoke(bytes.AsSpan(0, size), length == 0);
+                if (decode is null) continue;
+                for (var start = 0; start < size; start += ByteBlockSize)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var count = Math.Min(ByteBlockSize, size - start);
+                    decode(bytes.AsSpan(start, count), length == 0 && start + count == size);
+                }
             }
             token.ThrowIfCancellationRequested();
             return Convert.ToHexString(hash.GetHashAndReset());
@@ -87,8 +132,16 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
     }
 
     internal static async Task<OpenedFileText> DecodeInBlocksAsync(Stream stream, int length, DateTime modified,
-        TextEncodingKind? requested, CancellationToken token)
+        TextEncodingKind? requested, CancellationToken token) =>
+        (await DecodeBlocksAsync(stream, length, modified, requested, token, forRefresh: false).ConfigureAwait(false)).File!;
+
+    private static async Task<(OpenedFileText? File, FileStamp Stamp)> DecodeBlocksAsync(Stream stream, int length,
+        DateTime modified, TextEncodingKind? requested, CancellationToken token, bool forRefresh)
     {
+        // No supported encoding needs more than four bytes per normalized UTF-16 unit,
+        // even for CRLF in UTF-16. Very large refreshes can validate without building a rope.
+        var paged = forRefresh && length > 4 * TextOperations.MaximumEditorCharacters + 3;
+        var lineLength = 0;
         // TextDocument can adopt a rope without materializing its contents as one string.
         var rope = new Rope<char>();
         var ending = LineEndingKind.Lf;
@@ -112,7 +165,8 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
 
         token.ThrowIfCancellationRequested();
         var stamp = new FileStamp(length, modified, hash);
-        return new(rope, rope.Length, EditorFileFormat.From(encoding, ending, mixed), stamp);
+        if (paged) return (null, stamp);
+        return (new OpenedFileText(rope, rope.Length, EditorFileFormat.From(encoding, ending, mixed), stamp), stamp);
 
         void Decode(ReadOnlySpan<byte> raw, bool last)
         {
@@ -127,6 +181,11 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
             var count = decoder.GetChars(raw, buffer, flush: last);
             if (count == 0) return;
             var block = buffer.AsSpan(0, count);
+            if (paged)
+            {
+                if (block.Contains('\0')) throw new InvalidDataException("Файл содержит нулевые символы.");
+                return;
+            }
             var input = block;
             if (trailingCr)
             {
@@ -139,6 +198,11 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
             {
                 var delimiter = input[index..];
                 if (delimiter[0] == '\0') throw new InvalidDataException("Файл содержит нулевые символы.");
+                if (forRefresh)
+                {
+                    if (lineLength + index > MaxEditorLineLength) paged = true;
+                    lineLength = 0;
+                }
                 var kind = delimiter[0] == '\n' ? LineEndingKind.Lf
                     : delimiter is ['\r', '\n', ..] ? LineEndingKind.CrLf : LineEndingKind.Cr;
                 // Emit LF now, but classify a final CR only when its successor is known.
@@ -148,8 +212,16 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
                 output = output[(index + 1)..];
                 input = delimiter[(kind == LineEndingKind.CrLf ? 2 : 1)..];
             }
+            var written = block.Length - output.Length + input.Length;
+            if (forRefresh)
+            {
+                lineLength += input.Length;
+                if (lineLength > MaxEditorLineLength || rope.Length + written > TextOperations.MaximumEditorCharacters)
+                    paged = true;
+                if (paged) return;
+            }
             input.CopyTo(output);
-            rope.AddRange(buffer!, 0, block.Length - output.Length + input.Length);
+            rope.AddRange(buffer!, 0, written);
         }
 
         void RecordEnding(LineEndingKind kind)

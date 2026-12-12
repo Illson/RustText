@@ -1,14 +1,17 @@
-using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using AvaloniaEdit.Document;
 
 namespace RustText.Demo.Editor;
 
 internal sealed record EditorFileFormat(TextEncodingKind Encoding, LineEndingKind Ending,
-    ImmutableList<LineEndingKind>? MixedEndings = null)
+    MixedLineEndings? MixedEndings = null)
 {
     public static EditorFileFormat From(TextEncodingKind encoding, LineEndingKind ending, IEnumerable<LineEndingKind>? endings) =>
-        new(encoding, ending, ending == LineEndingKind.Mixed ? endings?.ToImmutableList() ?? [] : null);
+        new(encoding, ending, ending == LineEndingKind.Mixed
+            ? endings as MixedLineEndings ?? new MixedLineEndings(endings ?? [])
+            : null);
+
+    public byte[]? CaptureLineEndings() => MixedEndings?.Capture();
 }
 
 // The format and saved state belong to the document, including when several tabs share it.
@@ -34,8 +37,7 @@ internal sealed class DocumentFormatHistory
         if (initial.MixedEndings is { } map && map.Count != document.LineCount - 1)
         {
             var count = document.LineCount - 1;
-            initial = initial with { MixedEndings = map.Count > count ? map.RemoveRange(count, map.Count - count)
-                : map.AddRange(Enumerable.Repeat(LineEndingKind.Lf, count - map.Count)) };
+            initial = initial with { MixedEndings = map.AdjustLength(map.Count, count - map.Count) };
         }
         Current = initial;
         document.Changing += BeforeTextChange;
@@ -72,15 +74,19 @@ internal sealed class DocumentFormatHistory
         var map = Current.MixedEndings!;
         // Retain existing delimiters in the replaced span and all delimiters outside the edit.
         var end = Math.Clamp(change.First + change.Removed, Math.Max(0, -delta), map.Count);
-        map = delta < 0 ? map.RemoveRange(end + delta, -delta)
-            : map.InsertRange(end, Enumerable.Repeat(LineEndingKind.Lf, delta));
-        SetUndoable(Current with { MixedEndings = map });
+        SetUndoable(Current with { MixedEndings = map.AdjustLength(end, delta) });
     }
 
     public void Restore(string text, EditorFileFormat format) =>
         Replace(0, _document.TextLength, text, format);
 
-    public void Replace(int offset, int length, string text, EditorFileFormat format)
+    public void Restore(ITextSource text, EditorFileFormat format) =>
+        Replace(0, _document.TextLength, text, format);
+
+    public void Replace(int offset, int length, string text, EditorFileFormat format) =>
+        Replace(offset, length, new StringTextSource(text), format);
+
+    private void Replace(int offset, int length, ITextSource text, EditorFileFormat format)
     {
         using var update = _document.RunUpdate();
         _restoringFormat = true;

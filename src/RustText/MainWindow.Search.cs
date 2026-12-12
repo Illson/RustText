@@ -436,7 +436,7 @@ public partial class MainWindow
                 var document = editor.Document;
                 var isActive = ReferenceEquals(tab, active);
                 var editorSnapshot = GetSearchSnapshot(document, isActive);
-                var anchors = isActive && !options.IsRegex && !options.WholeWord
+                var anchors = isActive && !options.IsRegex
                     ? new List<int>() : null;
                 var revision = tab.Revision;
                 var filter = tab.EditorLogFilter is { IsFiltering: true } activeFilter ? activeFilter : null;
@@ -619,10 +619,16 @@ public partial class MainWindow
             var rectangle = editor.TextArea.Selection is RectangleSelection;
             var length = rectangle ? editor.SelectedText.Length : editor.SelectionLength;
             string? inserted = null;
-            if (!rectangle && !options.IsRegex && !options.WholeWord)
+            if (!rectangle && !options.IsRegex)
             {
-                if (length == options.Pattern.Length && query.IsMatch(editor.Document.GetTextAsMemory(offset, length).Span))
-                    inserted = replacement;
+                if (length == options.Pattern.Length)
+                {
+                    var left = options.WholeWord && offset > 0 ? 1 : 0;
+                    var right = options.WholeWord && offset + length < editor.Document.TextLength ? 1 : 0;
+                    var context = editor.Document.GetTextAsMemory(offset - left, left + length + right);
+                    var matches = query.EnumerateMatches(context.Span, left);
+                    if (matches.MoveNext() && matches.Current.Index == left) inserted = replacement;
+                }
             }
             else
             {
@@ -644,23 +650,24 @@ public partial class MainWindow
             return;
         }
 
-        var source = GetSearchSnapshot(editor.Document).Text;
+        var source = GetSearchSnapshot(editor.Document);
         var revision = tab.Revision;
         var format = tab.Format;
-        var result = await Task.Run(() => TextOperations.ReplaceAll(source.Value, new TextMatcher(options, query), replacement, options.IsRegex,
+        var result = await Task.Run(() => SnapshotReplacement.ReplaceAll(source, options, query, replacement,
             _lifetime.Token, format.MixedEndings), _lifetime.Token);
-        if (tab.Revision != revision || !_tabs.ContainsKey(tab.Id))
+        if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
+        if (tab.Revision != revision || tab.Format != format || !_tabs.ContainsKey(tab.Id)
+            || !ReferenceEquals(editor.Document.Version, source.Version))
         {
-            throw new InvalidOperationException("Текст изменился во время замены.");
+            throw new InvalidOperationException("Текст или формат документа изменился во время замены.");
         }
 
-        if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
         if (result.Count > 0)
         {
             MultiCaretEditing.CollapseToPrimary(editor.TextArea);
             if (result.MixedEndings is { } mixedEndings)
             {
-                var updatedFormat = format with { MixedEndings = mixedEndings };
+                var updatedFormat = EditorFileFormat.From(format.Encoding, format.Ending, mixedEndings);
                 DocumentFormatHistory.For(editor.Document, format).Restore(result.Text, updatedFormat);
             }
             else

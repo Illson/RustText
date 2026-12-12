@@ -19,7 +19,7 @@ internal sealed partial class LogDataReader
     internal const int DefaultPageSize = 80;
     internal const int MaximumPageSize = 2_048;
     internal const int DefaultFrameBytes = 16 * 1024;
-    private const int IndexBufferBytes = 256 * 1024;
+    internal const int IndexBufferBytes = 256 * 1024;
     internal const int DefaultPageBytes = 128 * 1024;
 
     private readonly FileStream _file;
@@ -42,10 +42,9 @@ internal sealed partial class LogDataReader
     public byte[] ComputeBookmarkDigest(long witnessedSize)
     {
         var length = _file.Length;
-        if (witnessedSize < 0 || witnessedSize > length)
-        {
-            throw new ArgumentOutOfRangeException(nameof(witnessedSize));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(witnessedSize);
+        if (witnessedSize > length)
+            throw new EndOfStreamException("Файл уменьшился при проверке закладки лога.");
 
         var count = (int)Math.Min(witnessedSize, 256);
         Span<byte> witness = stackalloc byte[count * 2];
@@ -70,26 +69,36 @@ internal sealed partial class LogDataReader
 
     public bool IsNewlineBefore(long offset) => IsNewlineBefore(_file.SafeFileHandle, offset);
 
-    public LogLineCheckpoint ScanLineBreaks(LogLineCheckpoint start, long end,
-        Action<LogLineCheckpoint>? checkpoint, CancellationToken token)
+    private LogLineCheckpoint PrepareScan(LogLineCheckpoint start, ref long end, out bool previousCr, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        previousCr = false;
         var length = _file.Length;
-        if (length < _bomLength) return new(length, 0);
+        if (length < _bomLength)
+        {
+            end = length;
+            return new(length, 0);
+        }
         var offset = Math.Clamp(start.Offset, _bomLength, length);
         if (_codeUnitBytes == 2) offset -= (offset - _bomLength) % 2;
         end = Math.Clamp(end, offset, length);
-        var lines = start.Lines;
-        var handle = _file.SafeFileHandle;
-        var previousCr = false;
-        if (offset >= _bomLength + _codeUnitBytes)
+        if (offset < end && offset >= _bomLength + _codeUnitBytes)
         {
             Span<byte> preceding = stackalloc byte[2];
             var unit = preceding[.._codeUnitBytes];
-            previousCr = RandomAccess.Read(handle, unit, offset - _codeUnitBytes) == _codeUnitBytes && IsCarriageReturn(unit);
+            previousCr = ReadWindowInto(_file.SafeFileHandle, offset - _codeUnitBytes, unit, token) == unit.Length
+                && IsCarriageReturn(unit);
         }
+        return new(offset, start.Lines);
+    }
+
+    public LogLineCheckpoint ScanLineBreaks(LogLineCheckpoint start, long end,
+        Action<LogLineCheckpoint>? checkpoint, CancellationToken token)
+    {
+        var (offset, lines) = PrepareScan(start, ref end, out var previousCr, token);
         if (offset == end) return new(offset, lines);
 
+        var handle = _file.SafeFileHandle;
         var buffer = ArrayPool<byte>.Shared.Rent(IndexBufferBytes);
         try
         {
@@ -99,25 +108,10 @@ internal sealed partial class LogDataReader
                 var read = ReadWindowInto(handle, offset, buffer.AsSpan(0, request), token);
                 if (read == 0) break;
 
-                var bytes = buffer.AsSpan(0, read);
-                if (_codeUnitBytes == 1)
-                {
-                    lines += CountByteLineBreaks(bytes, previousCr);
-                    previousCr = bytes[^1] == '\r';
-                }
-                else
-                {
-                    for (var i = 0; i + 2 <= bytes.Length; i += 2)
-                    {
-                        var unit = bytes.Slice(i, 2);
-                        var cr = IsCarriageReturn(unit);
-                        if (cr || (!previousCr && IsLineFeed(unit))) lines++;
-                        previousCr = cr;
-                    }
-                }
-
+                lines += CountLineBreaks(buffer.AsSpan(0, read), ref previousCr);
                 offset += read;
                 checkpoint?.Invoke(new(offset, lines));
+                if (read < request) break;
             }
         }
         finally
@@ -125,6 +119,49 @@ internal sealed partial class LogDataReader
             ArrayPool<byte>.Shared.Return(buffer);
         }
         return new(offset, lines);
+    }
+
+    private int CountLineBreaks(ReadOnlySpan<byte> bytes, ref bool previousCr)
+    {
+        if (_codeUnitBytes == 1)
+        {
+            var count = CountByteLineBreaks(bytes, previousCr);
+            previousCr = bytes[^1] == '\r';
+            return count;
+        }
+
+        // The odd byte of a growing UTF-16 file will be read again on resume.
+        var units = MemoryMarshal.Cast<byte, ushort>(bytes);
+        var nativeOrder = BitConverter.IsLittleEndian == (Encoding == TextEncodingKind.Utf16LittleEndian);
+        var cr = (ushort)(nativeOrder ? '\r' : '\r' << 8);
+        var lf = (ushort)(nativeOrder ? '\n' : '\n' << 8);
+        var lines = 0;
+        var i = 0;
+        if (Avx2.IsSupported && Popcnt.IsSupported)
+        {
+            ref var start = ref MemoryMarshal.GetReference(units);
+            var crs = Vector256.Create(cr);
+            var lfs = Vector256.Create(lf);
+            uint carry = previousCr ? 1u : 0u;
+            for (; i <= units.Length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
+            {
+                var current = Vector256.LoadUnsafe(ref start, (nuint)i);
+                // Two bits per matched unit. Shift by one unit to exclude LF after CR,
+                // then count only the low bit of each pair.
+                var crMask = Vector256.Equals(current, crs).AsByte().ExtractMostSignificantBits();
+                var lfMask = Vector256.Equals(current, lfs).AsByte().ExtractMostSignificantBits();
+                var breaks = crMask | (lfMask & ~((crMask << 2) | carry));
+                lines += (int)Popcnt.PopCount(breaks & 0x5555_5555u);
+                carry = crMask >> 31;
+            }
+            previousCr = carry != 0;
+        }
+        for (; i < units.Length; i++)
+        {
+            if (units[i] == cr || (units[i] == lf && !previousCr)) lines++;
+            previousCr = units[i] == cr;
+        }
+        return lines;
     }
 
     // Each CR counts once. An LF counts only when the preceding byte is not CR.

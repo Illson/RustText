@@ -239,6 +239,73 @@ public sealed class LogIndexOptInTests
             }
         });
 
+    [Fact]
+    public Task ReopeningAndRestoringLargeLogUsesCompletedIndexWithoutOptingIntoScanning() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = await CreateLargeLogAsync(profile);
+            var (window, log) = ShowLog(path);
+            try
+            {
+                await log.InitialPageLoad;
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue);
+                Assert.Equal(3, log.KnownLineCount);
+            }
+            finally { Close(window, log); }
+
+            using var file = LogDataReader.Open(path);
+            if (LogIndexCache.Open(file, new(file, TextEncodingKind.Utf8), file.Length) is null) return;
+            LogTabState? state = null;
+            for (var pass = 0; pass < 2; pass++)
+            {
+                (window, log) = ShowLog(path, state);
+                try
+                {
+                    await log.InitialPageLoad;
+                    await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue);
+                    Assert.Equal(3, log.KnownLineCount);
+                    Assert.Equal("Индекс готов", Field<Button>(log, "_indexButton").Content);
+                    state = log.CaptureState();
+                    Assert.True(state.IndexPaused);
+                    Assert.False(state.IndexOptIn);
+                    Assert.False(Field<bool>(log, "_indexBuilding"));
+                    if (pass == 0) continue;
+
+                    using (var append = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                        append.Write("\nmore\n"u8);
+                    Invoke(log, "OnRefreshTimerTick", null, EventArgs.Empty);
+                    await HeadlessTests.WaitForAsync(() => log.KnownLineCount is null);
+                    Assert.Equal("", Field<TextBlock>(log, "_positionLabel").Text);
+                    Assert.False(Field<bool>(log, "_indexBuilding"));
+                    Invoke(log, "ToggleIndexing");
+                    await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue);
+                    Assert.Equal(4, log.KnownLineCount);
+                }
+                finally { Close(window, log); }
+            }
+        });
+
+    [Fact]
+    public Task StartingASecondPassRechecksTheActualFileSizeEvenWithoutRefresh() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "crossing.log");
+            File.WriteAllText(path, "first\n");
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue);
+                using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                    writer.SetLength(128L * 1024 * 1024);
+                Invoke(log, "StartIndexIfNeeded");
+                Assert.True(log.CaptureState().IndexPaused);
+                Assert.False(Field<bool>(log, "_indexBuilding"));
+            }
+            finally { Close(window, log); }
+        });
+
     private static async Task<string> CreateLargeLogAsync(string directory)
     {
         var path = Path.Combine(directory, "large.log");

@@ -14,7 +14,7 @@ internal sealed record SearchSnapshot(ITextSource Source)
     public List<int>? Anchors { get; init; }
 
     private bool UseBlocks(SearchOptions options) => !Text.IsValueCreated && Source is RopeTextSource
-        && Source.TextLength > BlockSize && !options.IsRegex && !options.WholeWord
+        && Source.TextLength > BlockSize && !options.IsRegex
         && options.Pattern.Length <= 2 * BlockSize;
 
     public SearchSummary Find(SearchOptions options, Regex query, int resultLimit, CancellationToken token,
@@ -28,27 +28,35 @@ internal sealed record SearchSnapshot(ITextSource Source)
             : TextOperations.Find(Text.Value, matcher, resultLimit, token, caretLimit, lineCount, anchors, onFirst);
     }
 
-    // The overlap supplies context for a preview and any match starting before End.
-    private IEnumerable<SearchBlock> Blocks(int length, int start, int end, bool backward = false)
+    // Include both neighbours for whole-word checks, even for a match starting at End - 1.
+    internal IEnumerable<SearchBlock> Blocks(int length, int start, int end, bool backward = false)
     {
+        if (start >= end) yield break;
         var rope = ((RopeTextSource)Source).GetRope();
-        var tail = Math.Max(length, SearchBlock.PreviewLength) - 1;
-        var buffer = ArrayPool<char>.Shared.Rent(SearchBlock.PreviewBefore + BlockSize + tail);
+        // Grow the step for large Ctrl+D selections so the same overlap isn't copied many times.
+        var step = length <= 2 * BlockSize ? BlockSize : length;
+        var tail = Math.Max(length, SearchBlock.PreviewLength - 1);
+        var size = Math.Min(rope.Length, SearchBlock.PreviewBefore + Math.Min(step, end - start) + tail);
+        var pooled = size <= 1024 * 1024;
+        var buffer = pooled ? ArrayPool<char>.Shared.Rent(size) : GC.AllocateUninitializedArray<char>(size);
         try
         {
             while (start < end)
             {
-                var count = Math.Min(BlockSize, end - start);
+                var count = Math.Min(step, end - start);
                 var first = backward ? end - count : start;
                 var offset = Math.Max(0, first - SearchBlock.PreviewBefore);
-                var size = Math.Min(rope.Length, first + count + tail) - offset;
-                rope.CopyTo(offset, buffer, 0, size);
-                yield return new(buffer.AsMemory(0, size), offset, first, first + count);
+                var copied = Math.Min(rope.Length, first + count + tail) - offset;
+                rope.CopyTo(offset, buffer, 0, copied);
+                yield return new(buffer.AsMemory(0, copied), offset, first, first + count);
                 if (backward) end -= count;
                 else start += count;
             }
         }
-        finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            if (pooled) ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     public TextMatch? FindNext(SearchOptions options, Regex query, int offset, bool backward, CancellationToken token)
@@ -79,16 +87,17 @@ internal sealed record SearchSnapshot(ITextSource Source)
                 token.ThrowIfCancellationRequested();
                 if (matcher.Expression is not null && Stopwatch.GetElapsedTime(started) >= query.MatchTimeout)
                     throw new RegexMatchTimeoutException();
-                var span = block.Text.Span.Slice(block.Start - block.Offset, block.End - block.Start + length - 1);
                 if (backward)
                 {
+                    var span = block.Text.Span.Slice(block.Start - block.Offset, block.End - block.Start + length - 1);
                     var last = span.LastIndexOf(options.Pattern, StringComparison.Ordinal);
                     if (last >= 0) return new(block.Start + last, length);
                 }
                 else
                 {
-                    var matches = matcher.Enumerate(span);
-                    if (matches.MoveNext()) return new(block.Start + matches.Current.Index, length);
+                    var matches = matcher.EnumerateDocument(block.Text.Span, block.Start - block.Offset);
+                    if (matches.MoveNext() && block.Offset + matches.Current.Index < block.End)
+                        return new(block.Offset + matches.Current.Index, length);
                 }
             }
             return null;
