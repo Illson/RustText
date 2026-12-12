@@ -262,7 +262,7 @@ public partial class MainWindow
     private async Task LoadFileAsync(WorkTab tab, TextEncodingKind? encoding = null)
     {
         var path = tab.Path ?? throw new InvalidOperationException("У вкладки нет пути.");
-        if (encoding.HasValue && TryShareFileEditor(tab, encoding.Value)) return;
+        if (encoding.HasValue && TrySharePendingEditor(tab, encoding.Value)) return;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         tab.Loading = true;
         tab.LoadCancellation = source;
@@ -285,26 +285,94 @@ public partial class MainWindow
     {
         if (encoding is null && Startup is { } startup && await startup.TakeAsync(path, token) is { } ready)
             return ready;
-        return (await OpenedFileText.ReadAsync(path, encoding, token), null);
+        return (await OpenedFileText.ReadForPreparationAsync(path, encoding, token), null);
     }
 
     private async Task AttachOpenedEditorAsync(WorkTab tab, OpenedFileText loaded,
         TextEncodingKind? readEncoding, CancellationToken token, TextDocument? prepared)
     {
         token.ThrowIfCancellationRequested();
-        if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
-        if (prepared is null && loaded.Length >= BackgroundDocumentLength)
+        var path = tab.Path!;
+        var other = FindSharedFileEditor(tab, loaded.Format.Encoding);
+        if (prepared is null && (loaded.Length >= BackgroundDocumentLength ||
+            loaded.Stamp.Length >= OpenedFileText.StreamingThresholdBytes))
         {
+            // A matching shared model needs no rebuild, but the block read still needs validation.
+            if (other?.Stamp?.Sha256 == loaded.Stamp.Sha256)
+            {
+                if (loaded.Stamp.Length >= OpenedFileText.StreamingThresholdBytes || other.Stamp != loaded.Stamp)
+                    await VerifyAsync();
+                if (TryShareCurrentEditor(tab, loaded.Format, loaded.Stamp, readEncoding)) return;
+            }
             prepared = await loaded.BuildDocumentAsync(Thread.CurrentThread, token);
-            token.ThrowIfCancellationRequested();
-            // Another window may have opened this file while the model was being built.
-            if (TryShareFileEditor(tab, loaded.Format.Encoding)) return;
+            await VerifyAsync();
         }
-        AttachDiskSnapshot(tab, prepared ?? new TextDocument(loaded.Text), loaded.Stamp, loaded.Format, readEncoding);
+        else if (other is not null && other.Stamp != loaded.Stamp && !HasPendingFileWork(other))
+        {
+            // A peer may have refreshed while this open was waiting for the UI thread.
+            await VerifyAsync();
+        }
+        // A peer may have changed or become dirty while the model was being built.
+        if (TryShareCurrentEditor(tab, loaded.Format, loaded.Stamp, readEncoding)) return;
+        var snapshot = prepared ?? new TextDocument(loaded.Text);
+        if (FindSharedFileEditor(tab, loaded.Format.Encoding) is { } peer)
+        {
+            foreach (var (owner, view) in DocumentViews(peer))
+                owner.ReplaceDiskView(view, snapshot, loaded.Stamp, loaded.Format, readEncoding, null);
+        }
+        AttachDiskSnapshot(tab, snapshot, loaded.Stamp, loaded.Format, readEncoding);
+
+        async Task VerifyAsync()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!await loaded.MatchesFileAsync(path, token))
+                throw new IOException("Файл изменился во время чтения.");
+            token.ThrowIfCancellationRequested();
+        }
+    }
+
+    private bool TrySharePendingEditor(WorkTab tab, TextEncodingKind encoding)
+    {
+        if (FindSharedFileEditor(tab, encoding) is not { } other || !HasPendingFileWork(other)) return false;
+        ShareFileEditor(tab, other);
+        return true;
+    }
+
+    private bool HasPendingFileWork(WorkTab tab) =>
+        DocumentViews(tab).Any(view => view.Tab.Dirty || view.Tab.Saving || view.Tab.Loading);
+
+    private bool TryShareCurrentEditor(WorkTab tab, EditorFileFormat format, FileStamp stamp, TextEncodingKind? readEncoding)
+    {
+        if (FindSharedFileEditor(tab, format.Encoding) is not { } other ||
+            !CanReuseEditor(other, format, stamp, readEncoding)) return false;
+        ShareFileEditor(tab, other);
+        if (tab.Stamp == stamp) tab.DecodedSnapshot = (stamp, readEncoding);
+        return true;
+    }
+
+    private bool CanReuseEditor(WorkTab other, EditorFileFormat format, FileStamp stamp, TextEncodingKind? readEncoding)
+    {
+        if (other.Stamp == stamp || HasPendingFileWork(other)) return true;
+        if (other.Stamp?.Sha256 != stamp.Sha256 || other.Format.Ending != format.Ending ||
+            other.Format.MixedEndings is { } map && (format.MixedEndings is null || !map.SequenceEqual(format.MixedEndings)))
+            return false;
+
+        // A timestamp-only change must not discard undo/redo. Each view retains its own decoding mode.
+        foreach (var (_, peer) in DocumentViews(other))
+        {
+            var decoded = peer.DecodedSnapshot;
+            peer.Stamp = stamp;
+            if (peer.ReadEncoding == readEncoding || peer.ReadEncoding == format.Encoding ||
+                decoded is { } prior && prior.Stamp.Sha256 == stamp.Sha256 && prior.Encoding == peer.ReadEncoding)
+                peer.DecodedSnapshot = (stamp, peer.ReadEncoding);
+        }
+        return true;
     }
 
     private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded, TextEncodingKind? readEncoding)
     {
+        // Mode switches and closed-tab restores have no final path check. Prefer the
+        // live editor here so a late read cannot roll back a newer shared document.
         if (TryShareFileEditor(tab, loaded.Encoding)) return;
         AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp,
             EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), readEncoding);
@@ -828,9 +896,10 @@ public partial class MainWindow
         if (!matches) throw new IOException("Файл изменился во время чтения.");
         ReplaceEditorFromDisk(tab, editor, prepared ?? new TextDocument(loaded.Text), loaded.Stamp, loaded.Format,
             autoDetectEncoding ? null : loaded.Format.Encoding);
+        tab.AutoDetectEncoding = autoDetectEncoding;
+        if (tab.Stamp == loaded.Stamp) tab.DecodedSnapshot = (loaded.Stamp, tab.ReadEncoding);
         foreach (var (_, view) in DocumentViews(tab))
         {
-            view.AutoDetectEncoding = autoDetectEncoding;
             // A read already in flight belongs to the old editor and will be ignored.
             if (view.FileWatch is { Pending: not null } watch) watch.Schedule(force: true);
         }
@@ -841,45 +910,62 @@ public partial class MainWindow
     }
 
     private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, TextDocument snapshot, FileStamp stamp,
-        EditorFileFormat format, TextEncodingKind? readEncoding, string? diskStatus = null, bool preserveEditorChanges = false)
+        EditorFileFormat format, TextEncodingKind? readEncoding, bool autoRefresh = false)
     {
-        if (preserveEditorChanges)
+        var original = DocumentViews(tab);
+        var views = original;
+        if (format.Encoding != tab.Encoding)
         {
-            var draft = AddExternalDraft(tab, editor.Document);
-            RestoreEditorView(draft, CaptureTab(tab));
+            // An explicit reload changes this view only. A watcher can move all compatible
+            // views together, including those without a watcher of their own.
+            views = autoRefresh
+                ? original.Where(view => view.Tab.ReadEncoding == readEncoding || view.Tab.ReadEncoding == format.Encoding).ToArray()
+                : [(this, tab)];
         }
-        var views = format.Encoding == tab.Encoding ? DocumentViews(tab) : [(this, tab)];
+        string? diskStatus = null;
+        if (autoRefresh && tab.Dirty)
+        {
+            // An explicitly encoded view left behind must never share edits with the draft.
+            var document = views.Length == original.Length ? editor.Document : new TextDocument(editor.Document.CreateSnapshot());
+            var draft = AddExternalDraft(tab, document);
+            RestoreEditorView(draft, CaptureTab(tab));
+            diskStatus = ExternalDraftStatus;
+        }
         if (format.Encoding != tab.Encoding && FindSharedFileEditor(tab, format.Encoding) is { } other)
         {
-            var peers = DocumentViews(other);
-            if (other.Stamp == stamp || peers.Any(view => view.Tab.Dirty || view.Tab.Saving || view.Tab.Loading))
+            if (CanReuseEditor(other, format, stamp, readEncoding))
             {
-                ShareFileEditor(tab, other);
-                if (tab.Stamp != stamp) tab.FileWatch?.Schedule(force: true);
-                if (diskStatus is not null)
+                foreach (var (owner, peer) in views)
                 {
-                    tab.DiskStatus = diskStatus;
-                    if (ReferenceEquals(tab, ActiveTab)) UpdateStatus(tab);
+                    owner.ShareFileEditor(peer, other);
+                    if (peer.Stamp != stamp) peer.FileWatch?.Schedule(force: true);
+                    if (diskStatus is null) continue;
+                    peer.DiskStatus = diskStatus;
+                    if (ReferenceEquals(peer, owner.ActiveTab)) owner.UpdateStatus(peer);
                 }
                 return;
             }
 
             // A clean shared document may be stale even with all file watchers disabled.
-            views = [.. views, .. peers];
+            views = [.. views, .. DocumentViews(other)];
         }
         foreach (var (owner, viewTab) in views)
-        {
-            var view = owner.CaptureTab(viewTab);
-            var hadFocus = viewTab.Editor?.IsKeyboardFocusWithin == true;
-            viewTab.Revision++;
-            owner.AttachDiskSnapshot(viewTab, snapshot, stamp, format, readEncoding);
-            viewTab.DiskStatus = diskStatus;
-            RestoreEditorView(viewTab, view);
-            if (!ReferenceEquals(viewTab, owner.ActiveTab)) continue;
-            if (hadFocus) viewTab.Editor?.Focus();
-            if (diskStatus is null) owner.SetStatus("Файл перечитан.");
-            else owner.UpdateStatus(viewTab);
-        }
+            owner.ReplaceDiskView(viewTab, snapshot, stamp, format, readEncoding, diskStatus);
+    }
+
+    private void ReplaceDiskView(WorkTab tab, TextDocument snapshot, FileStamp stamp, EditorFileFormat format,
+        TextEncodingKind? readEncoding, string? diskStatus)
+    {
+        var view = CaptureTab(tab);
+        var hadFocus = tab.Editor?.IsKeyboardFocusWithin == true;
+        tab.Revision++;
+        AttachDiskSnapshot(tab, snapshot, stamp, format, readEncoding);
+        tab.DiskStatus = diskStatus;
+        RestoreEditorView(tab, view);
+        if (!ReferenceEquals(tab, ActiveTab)) return;
+        if (hadFocus) tab.Editor?.Focus();
+        if (diskStatus is null) SetStatus("Файл перечитан.");
+        else UpdateStatus(tab);
     }
 
     private async Task SaveAsync(bool saveAs = false)

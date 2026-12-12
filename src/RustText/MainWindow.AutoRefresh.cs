@@ -96,8 +96,7 @@ public partial class MainWindow
             }
             else
             {
-                ReplaceEditorFromDisk(tab, editor, document, loaded.Stamp, loaded.Format!, readEncoding,
-                    dirty ? ExternalDraftStatus : null, preserveEditorChanges: dirty);
+                ReplaceEditorFromDisk(tab, editor, document, loaded.Stamp, loaded.Format!, readEncoding, autoRefresh: true);
             }
 
             if (dirty) Run(SaveSessionAsync);

@@ -818,7 +818,7 @@ public partial class MainWindow
             else if (saved.Path is { } path)
             {
                 var encoding = SavedReadEncoding(saved);
-                if (encoding is null || !TryShareFileEditor(tab, encoding.Value))
+                if (encoding is null || !TrySharePendingEditor(tab, encoding.Value))
                 {
                     if (new FileInfo(path).Length > DocumentFiles.MaximumDocumentBytes)
                         AttachLog(tab, path, encoding,

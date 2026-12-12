@@ -159,6 +159,168 @@ public sealed class EditorRefreshTests
         });
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public Task EncodingChangePreservesOneIndependentDraft(bool forceUtf8, bool watchBoth) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!;
+            refresh.Invoke(first, [one, false]);
+            var two = AddDeferredEditor(second, path, forceUtf8);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+            var original = Editor(one).Document;
+            Assert.Same(original, Editor(two).Document);
+            original.Insert(0, "local ");
+            await File.WriteAllTextAsync(path, "external", Encoding.Unicode);
+            refresh.Invoke(first, [one, true]);
+            if (watchBoth) refresh.Invoke(second, [two, true]);
+            await HeadlessTests.WaitForAsync(() => Editor(one).Text == "external");
+
+            var draft = Assert.Single(Tabs(first).Concat(Tabs(second)), tab => Property(tab, "Path") is null);
+            Assert.Equal("local original", Editor(draft).Text);
+            Assert.True((bool)Property(draft, "Dirty"));
+            if (forceUtf8)
+            {
+                Assert.Same(original, Editor(two).Document);
+                Assert.True((bool)Property(two, "Dirty"));
+                Assert.Equal(TextEncodingKind.Utf8, Property(two, "Encoding"));
+            }
+            else
+            {
+                Assert.Same(original, Editor(draft).Document);
+                Assert.Same(Editor(one).Document, Editor(two).Document);
+                Assert.False((bool)Property(two, "Dirty"));
+            }
+            Editor(draft).Document.Insert(0, "draft ");
+            Assert.Equal(forceUtf8 ? "local original" : "external", Editor(two).Text);
+            Assert.Equal("external", Editor(one).Text);
+
+            static IEnumerable<object> Tabs(MainWindow window) =>
+                ((System.Collections.IDictionary)typeof(MainWindow).GetField("_tabs", Hidden)!.GetValue(window)!).Values.Cast<object>();
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task DeferredOpenRefreshesOnlyCleanPeersWithWatchersDisabled(bool forceUtf8, bool dirty) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            var previous = (FileStamp)Property(one, "Stamp");
+            if (dirty) Editor(one).Document.Insert(0, "local ");
+            await File.WriteAllTextAsync(path, "replaced");
+            File.SetLastWriteTimeUtc(path, previous.LastWriteUtc);
+            var two = AddDeferredEditor(second, path, forceUtf8);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+
+            Assert.Null(Property(two, "FileWatch"));
+            Assert.Equal(!forceUtf8, Property(two, "AutoDetectEncoding"));
+            Assert.True((bool)Property(one, "AutoDetectEncoding"));
+            Assert.Null(Property(one, "ReadEncoding"));
+            Assert.Same(Editor(one).Document, Editor(two).Document);
+            Assert.Equal(dirty ? "local original" : "replaced", Editor(two).Text);
+            Assert.Equal(dirty, Property(two, "Dirty"));
+            Assert.Equal(dirty ? previous : await DocumentFiles.GetStampAsync(path), Property(two, "Stamp"));
+            Assert.Equal(Property(one, "Stamp"), Property(two, "Stamp"));
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TimestampOnlyChangeKeepsRedoAndEachViewsDecodingMode(bool forceFirst) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            TextEncodingKind? firstMode = forceFirst ? TextEncodingKind.Utf8 : null;
+            TextEncodingKind? secondMode = forceFirst ? null : TextEncodingKind.Utf8;
+            await File.WriteAllTextAsync(path, "a\r\nb\nc");
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, firstMode])!;
+            var document = Editor(one).Document;
+            document.Insert(0, "local ");
+            document.UndoStack.Undo();
+            Assert.False((bool)Property(one, "Dirty"));
+            var previous = (FileStamp)Property(one, "Stamp");
+            File.SetLastWriteTimeUtc(path, previous.LastWriteUtc.AddMinutes(1));
+            var stamp = await DocumentFiles.GetStampAsync(path);
+            Assert.NotEqual(previous, stamp);
+            var two = AddDeferredEditor(second, path, forceUtf8: !forceFirst);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+
+            Assert.Same(document, Editor(one).Document);
+            Assert.Same(document, Editor(two).Document);
+            Assert.Equal(stamp, Property(one, "Stamp"));
+            Assert.Equal(stamp, Property(two, "Stamp"));
+            Assert.Equal(firstMode, Property(one, "ReadEncoding"));
+            Assert.Equal(secondMode, Property(two, "ReadEncoding"));
+            Assert.Equal((stamp, firstMode), Property(one, "DecodedSnapshot"));
+            Assert.Equal((stamp, secondMode), Property(two, "DecodedSnapshot"));
+            document.UndoStack.Redo();
+            Assert.Equal("local a\nb\nc", Editor(two).Text);
+        });
+
+    [Fact]
+    public Task LateSmallOpenCannotRollBackARefreshedPeer() =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            var two = AddDeferredEditor(second, path, forceUtf8: false);
+            var stale = await OpenedFileText.ReadForPreparationAsync(path, null, default);
+            await File.WriteAllTextAsync(path, "replaced");
+            File.SetLastWriteTimeUtc(path, stale.Stamp.LastWriteUtc);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+            var opening = (Task)typeof(MainWindow).GetMethod("AttachOpenedEditorAsync", Hidden)!
+                .Invoke(second, [two, stale, null, CancellationToken.None, null])!;
+            await Assert.ThrowsAsync<IOException>(() => opening);
+            Assert.Equal("replaced", Editor(one).Text);
+            Assert.Equal(await DocumentFiles.GetStampAsync(path), Property(one, "Stamp"));
+            Assert.Null(Property(two, "Editor"));
+        });
+
+    [Fact]
+    public Task OpenRejectsSameMetadataReplacementWhileWaitingForDocumentConstruction() =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            var two = AddDeferredEditor(second, path, forceUtf8: false);
+            var bytes = new byte[OpenedFileText.StreamingThresholdBytes];
+            Array.Fill(bytes, (byte)'x');
+            await File.WriteAllBytesAsync(path, bytes);
+            var loaded = await OpenedFileText.ReadForPreparationAsync(path, null, default);
+            bytes[^1] = (byte)'y';
+            var replacement = path + ".tmp";
+            await File.WriteAllBytesAsync(replacement, bytes);
+            File.SetLastWriteTimeUtc(replacement, loaded.Stamp.LastWriteUtc);
+
+            var gate = DocumentGate;
+            Task opening;
+            await gate.WaitAsync();
+            try
+            {
+                opening = (Task)typeof(MainWindow).GetMethod("AttachOpenedEditorAsync", Hidden)!
+                    .Invoke(second, [two, loaded, null, CancellationToken.None, null])!;
+                Assert.False(opening.IsCompleted);
+                File.Move(replacement, path, overwrite: true);
+            }
+            finally { gate.Release(); }
+
+            await Assert.ThrowsAsync<IOException>(() => opening);
+            Assert.Null(Property(two, "Editor"));
+            Assert.Equal("original", Editor(one).Text);
+        });
+
+    private static object AddDeferredEditor(MainWindow window, string path, bool forceUtf8)
+    {
+        var tab = typeof(MainWindow).GetMethod("AddTab", Hidden)!.Invoke(window, [null, null, true])!;
+        var saved = new SessionTab((long)Property(tab, "Id"), path, TextEncodingKind.Utf8)
+            { AutoDetectEncoding = !forceUtf8, AutoRefresh = false };
+        typeof(MainWindow).GetMethod("SetDeferred", Hidden)!.Invoke(window, [tab, saved]);
+        return tab;
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task JoiningAStaleViewInANewEncodingRechecksTheLatestBytes(bool autoRefresh) =>
