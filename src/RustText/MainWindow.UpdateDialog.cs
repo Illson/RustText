@@ -37,7 +37,7 @@ public partial class MainWindow
 
         var dialog = new Window
         {
-            Title = release is null ? "История версий RustText" : "Обновление RustText",
+            Title = release is null ? Ui.Text("История версий RustText") : Ui.Text("Обновление RustText"),
             Width = 680,
             Height = 660,
             MinWidth = 420,
@@ -49,8 +49,8 @@ public partial class MainWindow
             Foreground = FocusTheme.Text,
             CanResize = true
         };
-        var latestButton = new Button { Content = "Что нового", IsVisible = release is not null };
-        var historyButton = new Button { Content = "История версий", IsVisible = release is not null };
+        var latestButton = new Button { Content = Ui.Text("Что нового"), IsVisible = release is not null };
+        var historyButton = new Button { Content = Ui.Text("История версий"), IsVisible = release is not null };
         var tabs = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -61,7 +61,7 @@ public partial class MainWindow
         tabs.Children.Add(historyButton);
         var hint = new TextBlock
         {
-            Text = release is null ? null : "Сессия открытых окон сохранится перед перезапуском.",
+            Text = release is null ? null : Ui.Text("Сессия открытых окон сохранится перед перезапуском."),
             Foreground = FocusTheme.Muted,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
@@ -74,14 +74,14 @@ public partial class MainWindow
             Margin = new Thickness(18, 9, 18, 15)
         };
         footer.Children.Add(hint);
-        var laterButton = new Button { Content = release is null ? "Закрыть" : "Позже", MinWidth = 90 };
+        var laterButton = new Button { Content = release is null ? Ui.Text("Закрыть") : Ui.Text("Позже"), MinWidth = 90 };
         laterButton.Classes.Add("focus-quiet");
         laterButton.Click += (_, _) => dialog.Close(false);
         Grid.SetColumn(laterButton, 1);
         footer.Children.Add(laterButton);
         if (release is not null)
         {
-            var updateButton = new Button { Content = "Скачать и перезапустить", MinWidth = 190 };
+            var updateButton = new Button { Content = Ui.Text("Скачать и перезапустить"), MinWidth = 190 };
             updateButton.Classes.Add("focus-primary");
             updateButton.Click += (_, _) =>
             {
@@ -113,7 +113,7 @@ public partial class MainWindow
             historyLoading = true;
             historyButton.IsEnabled = false;
             historyPanel.Children.Clear();
-            historyPanel.Children.Add(MutedText("Загружаются опубликованные версии."));
+            historyPanel.Children.Add(MutedText(Ui.Text("Загружаются опубликованные версии.")));
             try
             {
                 var history = await fetchHistory(historyLifetime.Token);
@@ -122,7 +122,7 @@ public partial class MainWindow
                 for (var index = 0; index < history.Count; index++)
                     historyPanel.Children.Add(BuildReleaseHistoryItem(history[index], index == 0));
                 if (history.Count == 0)
-                    historyPanel.Children.Add(MutedText("Опубликованных выпусков пока нет."));
+                    historyPanel.Children.Add(MutedText(Ui.Text("Опубликованных выпусков пока нет.")));
                 historyLoaded = true;
             }
             catch (OperationCanceledException) when (historyLifetime.IsCancellationRequested)
@@ -133,11 +133,11 @@ public partial class MainWindow
                 historyPanel.Children.Clear();
                 historyPanel.Children.Add(new TextBlock
                 {
-                    Text = "Не удалось загрузить историю выпусков. " + exception.Message,
+                    Text = Ui.Text("Не удалось загрузить историю выпусков. ") + exception.Message,
                     Foreground = FocusTheme.Warning,
                     TextWrapping = TextWrapping.Wrap
                 });
-                var retryButton = new Button { Content = "Повторить" };
+                var retryButton = new Button { Content = Ui.Text("Повторить") };
                 retryButton.Classes.Add("focus-quiet");
                 retryButton.Click += async (_, _) => await LoadHistoryAsync();
                 historyPanel.Children.Add(retryButton);
@@ -184,14 +184,14 @@ public partial class MainWindow
     {
         var title = new TextBlock
         {
-            Text = release is null ? "История выпусков RustText" : "Доступна новая версия",
+            Text = release is null ? Ui.Text("История выпусков RustText") : Ui.Text("Доступна новая версия"),
             FontSize = 19,
             FontWeight = FontWeight.SemiBold,
             Foreground = FocusTheme.Text
         };
         var subtitle = new TextBlock
         {
-            Text = release is null ? "Опубликованные версии и их изменения" : "RustText · Windows x64",
+            Text = release is null ? Ui.Text("Опубликованные версии и их изменения") : "RustText · Windows x64",
             Foreground = FocusTheme.Muted
         };
         var stack = new StackPanel { Spacing = 3 };
@@ -200,11 +200,11 @@ public partial class MainWindow
         if (release is not null)
         {
             var route = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
-            route.Children.Add(VersionCell("Установлена", CurrentUpdateVersion));
+            route.Children.Add(VersionCell(Ui.Text("Установлена"), CurrentUpdateVersion));
             var arrow = new TextBlock { Text = "→", Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
             Grid.SetColumn(arrow, 1);
             route.Children.Add(arrow);
-            var available = VersionCell("Доступна", release.Version, true);
+            var available = VersionCell(Ui.Text("Доступна"), release.Version, true);
             Grid.SetColumn(available, 2);
             route.Children.Add(available);
             stack.Children.Add(route);
@@ -246,14 +246,14 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 9, Margin = new Thickness(18, 6) };
         panel.Children.Add(new TextBlock
         {
-            Text = "Что нового в " + version,
+            Text = Ui.Text("Что нового в ") + version,
             FontSize = 15,
             FontWeight = FontWeight.SemiBold,
             Foreground = FocusTheme.Text
         });
         var rendered = RenderMarkdown(markdown);
         if (rendered.Children.Count == 0)
-            rendered.Children.Add(MutedText("Описание изменений пока не опубликовано."));
+            rendered.Children.Add(MutedText(Ui.Text("Описание изменений пока не опубликовано.")));
         panel.Children.Add(rendered);
         return panel;
     }
@@ -282,7 +282,7 @@ public partial class MainWindow
             var content = new StackPanel { Spacing = 8, Margin = new Thickness(12, 2, 12, 10) };
             var formatted = RenderMarkdown(release.Body);
             if (formatted.Children.Count == 0)
-                formatted.Children.Add(MutedText("Описание изменений пока не опубликовано."));
+                formatted.Children.Add(MutedText(Ui.Text("Описание изменений пока не опубликовано.")));
             content.Children.Add(formatted);
             content.Children.Add(ReleasePageButton(release.PageUri));
             expander.Content = content;
@@ -439,7 +439,7 @@ public partial class MainWindow
 
     private static Button ReleasePageButton(Uri? uri)
     {
-        var button = new Button { Content = "Открыть выпуск на GitHub", HorizontalAlignment = HorizontalAlignment.Left };
+        var button = new Button { Content = Ui.Text("Открыть выпуск на GitHub"), HorizontalAlignment = HorizontalAlignment.Left };
         button.Classes.Add("focus-quiet");
         button.Click += (_, _) =>
         {

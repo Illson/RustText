@@ -54,7 +54,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private const int MaximumSearchBytesPerCall = 16 * 1024 * 1024;
     private const int IndexBatchBytes = 16 * 1024 * 1024;
     private const long LargeLogIndexOptInBytes = 128L * 1024 * 1024;
-    private const string PageLineNumberHint = "Номера с «+» — в пределах страницы";
+    private static string PageLineNumberHint => Ui.Text("Номера с «+» — в пределах страницы");
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
 
     private readonly string _path;
@@ -84,7 +84,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         TextWrapping = TextWrapping.NoWrap,
     };
     private readonly LogLevelBands _levelBands;
-    private readonly Button _levelFilterButton = new() { Content = "Уровни…" };
+    private readonly Button _levelFilterButton = new() { Content = Ui.Text("Уровни…") };
     private readonly TextBox _percentBox = new()
     {
         Width = 76,
@@ -95,29 +95,29 @@ internal sealed partial class LogView : UserControl, IDisposable
         Foreground = FocusTheme.Text,
         BorderBrush = FocusTheme.Border,
     };
-    private readonly TextBox _searchBox = new() { PlaceholderText = "Текст или регулярное выражение" };
-    private readonly ToggleButton _regexBox = SearchBar.Option(".*", "Регулярное выражение");
-    private readonly ToggleButton _caseBox = SearchBar.Option("Aa", "Учитывать регистр");
-    private readonly ToggleButton _wholeWordBox = SearchBar.Option("«»", "Целое слово");
+    private readonly TextBox _searchBox = new() { PlaceholderText = Ui.Text("Текст или регулярное выражение") };
+    private readonly ToggleButton _regexBox = SearchBar.Option(".*", Ui.Text("Регулярное выражение"));
+    private readonly ToggleButton _caseBox = SearchBar.Option("Aa", Ui.Text("Учитывать регистр"));
+    private readonly ToggleButton _wholeWordBox = SearchBar.Option("«»", Ui.Text("Целое слово"));
     private readonly Button _pauseButton = new();
     private readonly Button _indexButton = new();
-    private readonly Button _searchButton = new() { Content = "Найти" };
-    private readonly Button _moreButton = new() { Content = "Ещё" };
+    private readonly Button _searchButton = new() { Content = Ui.Text("Найти") };
+    private readonly Button _moreButton = new() { Content = Ui.Text("Ещё") };
     private Button _cancelSearchButton = null!;
     private readonly TextBlock _searchStatusText = SearchBar.Status();
-    private readonly Button _cancelIndexButton = new() { Content = "Остановить индекс" };
-    private readonly CheckBox _wrapCheckBox = new() { Content = "Перенос строк" };
-    private readonly Button _hideButton = new() { Content = "Скрыть начало" };
-    private readonly Button _revealButton = new() { Content = "Показать весь файл" };
-    private readonly Button _trimButton = new() { Content = "Удалить начало…" };
-    private readonly Button _cancelTrimButton = new() { Content = "Отменить обрезку", IsVisible = false };
-    private readonly Button _timeButton = new() { Content = "Ко времени" };
-    private readonly Button _previousButton = new() { Content = "Назад" };
-    private readonly Button _nextButton = new() { Content = "Дальше" };
-    private readonly ToggleButton _endButton = new() { Content = "Конец" };
+    private readonly Button _cancelIndexButton = new() { Content = Ui.Text("Остановить индекс") };
+    private readonly CheckBox _wrapCheckBox = new() { Content = Ui.Text("Перенос строк") };
+    private readonly Button _hideButton = new() { Content = Ui.Text("Скрыть начало") };
+    private readonly Button _revealButton = new() { Content = Ui.Text("Показать весь файл") };
+    private readonly Button _trimButton = new() { Content = Ui.Text("Удалить начало…") };
+    private readonly Button _cancelTrimButton = new() { Content = Ui.Text("Отменить обрезку"), IsVisible = false };
+    private readonly Button _timeButton = new() { Content = Ui.Text("Ко времени") };
+    private readonly Button _previousButton = new() { Content = Ui.Text("Назад") };
+    private readonly Button _nextButton = new() { Content = Ui.Text("Дальше") };
+    private readonly ToggleButton _endButton = new() { Content = Ui.Text("Конец") };
     private readonly Button _middleButton = new() { Content = "50%" };
-    private readonly Button _startButton = new() { Content = "Начало" };
-    private readonly Button _openSearchButton = new() { Content = "Поиск в логе" };
+    private readonly Button _startButton = new() { Content = Ui.Text("Начало") };
+    private readonly Button _openSearchButton = new() { Content = Ui.Text("Поиск в логе") };
     private readonly TextBlock _positionLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _statusLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _countLabel = new();
@@ -274,7 +274,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public long? CurrentOffset => _page?.StartOffset;
     internal long FileLength => _fileStamp.Length;
     public long? KnownLineCount => _totalLineCount ?? _savedLineCount;
-    public string StatusText { get; private set; } = string.Empty;
+    public string StatusText => _statusLabel.Text ?? string.Empty;
 
     public bool WordWrap
     {
@@ -447,7 +447,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (_searchSnapshot is not { } snapshot || !IsSearchSnapshotCurrent(snapshot))
             {
                 ClearSearchResults();
-                SetSearchStatus("Файл изменился. Повторите поиск.");
+                SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
                 return;
             }
             await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
@@ -460,7 +460,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (!IsSearchSnapshotCurrent(snapshot))
         {
             ClearSearchResults();
-            SetSearchStatus("Файл изменился. Повторите поиск.");
+            SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
             return false;
         }
         if (!IsSearchHitCurrent(snapshot, hit)) return RemoveStaleSearchHit(hit);
@@ -490,7 +490,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (!IsSearchSnapshotCurrent(snapshot))
             {
                 ClearSearchResults();
-                SetSearchStatus("Файл изменился. Повторите поиск.");
+                SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
                 return false;
             }
             if (!IsSearchHitCurrent(snapshot, hit)) return RemoveStaleSearchHit(hit);
@@ -535,7 +535,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         if (_selectedSearchHit == hit) _selectedSearchHit = null;
         UpdateMinimapSearch();
-        SetSearchStatus("Строка изменилась после поиска. Повторите поиск для этой строки.");
+        SetSearchStatus(Ui.Text("Строка изменилась после поиска. Повторите поиск для этой строки."));
         return false;
     }
 
@@ -716,7 +716,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             Background = FocusTheme.Chrome,
             Child = _lineGutterText,
         };
-        AutomationProperties.SetName(_lineGutterScrollViewer, "Номера строк лога");
+        AutomationProperties.SetName(_lineGutterScrollViewer, Ui.Text("Номера строк лога"));
         AutomationProperties.SetAutomationId(_lineGutterScrollViewer, "LogLineNumbers");
         AutomationProperties.SetHelpText(_lineGutterScrollViewer, PageLineNumberHint);
         Grid.SetColumn(_lineGutterScrollViewer, 0);
@@ -726,11 +726,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         content.Children.Add(_logText);
         Grid.SetColumn(_levelBands, 1);
         content.Children.Add(_levelBands);
-        AutomationProperties.SetName(_minimap, "Прокрутка лога");
+        AutomationProperties.SetName(_minimap, Ui.Text("Прокрутка лога"));
         AutomationProperties.SetAutomationId(_minimap, "LogMinimap");
         Grid.SetColumn(_minimap, 2);
         content.Children.Add(_minimap);
-        AutomationProperties.SetName(_verticalLogScrollbar, "Прокрутка страницы лога");
+        AutomationProperties.SetName(_verticalLogScrollbar, Ui.Text("Прокрутка страницы лога"));
         Grid.SetColumn(_verticalLogScrollbar, 3);
         content.Children.Add(_verticalLogScrollbar);
         _contentViewport = new Grid();
@@ -754,7 +754,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         SearchBar.StyleCommand(_searchButton, primary: true);
         SearchBar.StyleCommand(_moreButton);
         SearchBar.AddRow(searchRow, 0, SearchBar.Options(_regexBox, _caseBox, _wholeWordBox),
-            _searchBox, _searchButton, _moreButton, SearchBar.Icon("×", "Закрыть поиск (Esc)", () => CloseSearch()));
+            _searchBox, _searchButton, _moreButton, SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), () => CloseSearch()));
         _searchPanel.Children.Add(searchRow);
         var searchResults = new ScrollViewer
         {
@@ -764,7 +764,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         root.SizeChanged += (_, e) => searchResults.MaxHeight = Math.Clamp(e.NewSize.Height / 8, 32, 48);
-        _cancelSearchButton = SearchBar.Icon("■", "Остановить поиск", StopSearch);
+        _cancelSearchButton = SearchBar.Icon("■", Ui.Text("Остановить поиск"), StopSearch);
         _searchPanel.Children.Add(SearchBar.Footer(_searchStatusText, _cancelSearchButton, SearchBar.ResultsToggle(searchResults)));
         _searchPanel.Children.Add(searchResults);
         var searchFrame = new Border
@@ -779,13 +779,13 @@ internal sealed partial class LogView : UserControl, IDisposable
         Grid.SetRow(searchFrame, 2);
         root.Children.Add(searchFrame);
 
-        SetNavigationIcon(_startButton, "В начало лога");
-        SetNavigationIcon(_previousButton, "Предыдущая страница");
-        SetNavigationIcon(_nextButton, "Следующая страница");
+        SetNavigationIcon(_startButton, Ui.Text("В начало лога"));
+        SetNavigationIcon(_previousButton, Ui.Text("Предыдущая страница"));
+        SetNavigationIcon(_nextButton, Ui.Text("Следующая страница"));
         SetButtonStyle(_endButton, "focus-icon");
         SetButtonStyle(_middleButton, "focus-quiet");
         SetButtonStyle(_timeButton, "focus-quiet");
-        var percentButton = new Button { Content = "Перейти, %" };
+        var percentButton = new Button { Content = Ui.Text("Перейти, %") };
         SetButtonStyle(percentButton, "focus-quiet");
         percentButton.Click += async (_, _) => await JumpByPercentageAsync();
 
@@ -820,11 +820,11 @@ internal sealed partial class LogView : UserControl, IDisposable
             button.Click += (_, _) => actionsFlyout.Hide();
             fileActions.Children.Add(button);
         }
-        var actions = new Button { Content = "Действия ▾", Flyout = actionsFlyout };
+        var actions = new Button { Content = Ui.Text("Действия ▾"), Flyout = actionsFlyout };
         SetButtonStyle(actions, "focus-quiet");
         navigation.Children.Add(_openSearchButton);
         SetButtonStyle(_levelFilterButton, "focus-quiet");
-        ToolTip.SetTip(_levelFilterButton, "Фильтр строк по уровням во всём логе");
+        ToolTip.SetTip(_levelFilterButton, Ui.Text("Фильтр строк по уровням во всём логе"));
         _levelFilterButton.Click += async (_, _) => await ShowLevelFilterAsync();
         navigation.Children.Add(_levelFilterButton);
         navigation.Children.Add(actions);
@@ -1207,7 +1207,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 if (savedPage is not null && edit is not null) _pageEditor!.TextArea.Caret.BringCaretToView();
             }, DispatcherPriority.Loaded);
             var rows = page.Rows.Count == 0 ? 0 : 1 + page.Rows.Skip(1).Count(row => !row.StartsWithinLine);
-            _countLabel.Text = $"Строк на странице · {LineNumbers.Format(rows)}";
+            _countLabel.Text = Ui.Format($"Строк на странице · {LineNumbers.Format(rows)}");
             if (_isDraft && !_indexOptIn && (KnownLineCount is null || (firstLine is null && rows > 0)))
             {
                 _indexOptIn = true;
@@ -1228,7 +1228,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 }
             }
             SetStatus(page.WasTruncated
-                ? "Файл изменился во время чтения. Позиция пересчитана по открытому файлу."
+                ? Ui.Text("Файл изменился во время чтения. Позиция пересчитана по открытому файлу.")
                 : edit is not null ? PageEditHint : string.Empty);
             if (!_firstFrameReported && page.Rows.Count > 0)
             {
@@ -1245,7 +1245,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            SetStatus($"Не удалось загрузить страницу. {error.Message}");
+            SetStatus(Ui.Format($"Не удалось загрузить страницу. {error.Message}"));
         }
         finally
         {
@@ -1307,7 +1307,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (ObjectDisposedException) when (_closed || !ReferenceEquals(reader, _reader)) { }
         catch (IOException error)
         {
-            if (!_closed && request == _minimapRequest) SetStatus($"Переход по миникарте остановлен. {error.Message}");
+            if (!_closed && request == _minimapRequest) SetStatus(Ui.Format($"Переход по миникарте остановлен. {error.Message}"));
         }
     }
 
@@ -1379,7 +1379,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (!double.TryParse(_percentBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)
             || percent is < 0 or > 100)
         {
-            SetStatus("Введите процент от 0 до 100.");
+            SetStatus(Ui.Text("Введите процент от 0 до 100."));
             return;
         }
         if (percent == 100)
@@ -1399,7 +1399,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         catch (IOException error)
         {
-            SetStatus($"Переход по проценту остановлен. {error.Message}");
+            SetStatus(Ui.Format($"Переход по проценту остановлен. {error.Message}"));
         }
     }
 
@@ -1415,7 +1415,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_file.Length < TextOperations.AutomaticSearchMaxBytes)
             _searchDebounce.Start();
         else
-            _searchStatusText.Text = "Нажмите «Найти» для поиска по большому файлу";
+            _searchStatusText.Text = Ui.Text("Нажмите «Найти» для поиска по большому файлу");
     }
 
     private void StopSearch()
@@ -1452,7 +1452,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var query = _searchBox.Text ?? string.Empty;
         if (query.Length == 0)
         {
-            SetSearchStatus("Введите текст для поиска.");
+            SetSearchStatus(Ui.Text("Введите текст для поиска."));
             return;
         }
 
@@ -1460,7 +1460,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (continueSearch && _searchSnapshot is { } previousSnapshot && !IsSearchSnapshotCurrent(previousSnapshot))
         {
             ClearSearchResults();
-            SetSearchStatus("Файл изменился. Повторите поиск.");
+            SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
             return;
         }
         _searchCancellation?.Cancel();
@@ -1475,7 +1475,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var caseSensitive = _caseBox.IsChecked == true;
         var wholeWord = _wholeWordBox.IsChecked == true;
         RefreshButtons();
-        SetSearchStatus("Поиск в логе…");
+        SetSearchStatus(Ui.Text("Поиск в логе…"));
         try
         {
             var snapshot = continueSearch ? _searchSnapshot ?? CaptureSearchSnapshot() : CaptureSearchSnapshot();
@@ -1483,10 +1483,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             var result = await SearchSnapshotAsync(snapshot, new SearchOptions(query, regex, caseSensitive, wholeWord),
                 continueSearch ? _searchCursor : null, SearchResultsPerPage, token, long.MaxValue);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration) return;
-            if (!IsSearchSnapshotCurrent(snapshot) || result.Message == "Файл изменился. Повторите поиск.")
+            if (!IsSearchSnapshotCurrent(snapshot) || result.FileChanged)
             {
                 ClearSearchResults();
-                SetSearchStatus("Файл изменился. Повторите поиск.");
+                SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
                 return;
             }
             foreach (var hit in result.Hits)
@@ -1516,9 +1516,9 @@ internal sealed partial class LogView : UserControl, IDisposable
             _searchCursor = result.NextCursor;
             _searchHasMore = result.HasMore;
             var count = _searchResults.Count;
-            var status = count == 0 ? "Совпадений не найдено." : $"Найдено {count:N0}";
-            if (_searchHasMore) status += " · нажмите «Ещё»";
-            if (result.Message is not null) status += $" · {result.Message}";
+            var status = count == 0 ? Ui.Text("Совпадений не найдено.") : Ui.Format($"Найдено {count:N0}");
+            if (_searchHasMore) status = Ui.Combine(status, Ui.Text(" · нажмите «Ещё»"));
+            if (result.Message is not null) status = Ui.Format($"{status} · {result.Message}");
             SetSearchStatus(status);
             if (jumpToFirst && !continueSearch && result.Hits.Count > 0 && _searchBox.IsFocused)
             {
@@ -1531,11 +1531,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (Exception error) when (token.IsCancellationRequested && error is OperationCanceledException or ObjectDisposedException)
         {
             if (!_closed && _searchPanel.IsVisible && ReferenceEquals(_searchCancellation, source))
-                SetSearchStatus("Поиск остановлен");
+                SetSearchStatus(Ui.Text("Поиск остановлен"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException)
         {
-            if (ReferenceEquals(_searchCancellation, source)) SetSearchStatus($"Поиск остановлен. {error.Message}");
+            if (ReferenceEquals(_searchCancellation, source)) SetSearchStatus(Ui.Format($"Поиск остановлен. {error.Message}"));
         }
         finally
         {
@@ -1609,25 +1609,24 @@ internal sealed partial class LogView : UserControl, IDisposable
             throw new ArgumentOutOfRangeException(nameof(maxResults));
         if (maxScanBytes < 4)
             throw new ArgumentOutOfRangeException(nameof(maxScanBytes));
-        if (!IsSearchSnapshotCurrent(snapshot))
-            return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+        static LogSearchPage ChangedFile() =>
+            new([], null, false, Ui.Text("Файл изменился. Повторите поиск.")) { FileChanged = true };
+        if (!IsSearchSnapshotCurrent(snapshot)) return ChangedFile();
 
         var start = cursor ?? new LogSearchCursor(snapshot.HiddenOffset, 0);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _closing.Token);
         try
         {
             var result = await Task.Run(() => SearchFile(snapshot, options, start, maxResults, maxScanBytes, linked.Token), linked.Token);
-            return IsSearchSnapshotCurrent(snapshot)
-                ? result
-                : new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+            return IsSearchSnapshotCurrent(snapshot) ? result : ChangedFile();
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested && !token.IsCancellationRequested)
         {
-            return new LogSearchPage([], null, false, "Вкладка закрыта.");
+            return new LogSearchPage([], null, false, Ui.Text("Вкладка закрыта."));
         }
         catch (ObjectDisposedException) when (_closing.IsCancellationRequested)
         {
-            return new LogSearchPage([], null, false, "Вкладка закрыта.");
+            return new LogSearchPage([], null, false, Ui.Text("Вкладка закрыта."));
         }
     }
 
@@ -1684,21 +1683,21 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!TryParseRequestedTime(_searchBox.Text?.Trim() ?? "", out var requested))
             {
-                SetStatus("Введите дату и время либо время в формате ЧЧ:ММ:СС[.доли].");
+                SetStatus(Ui.Text("Введите дату и время либо время в формате ЧЧ:ММ:СС[.доли]."));
                 return;
             }
             var snapshot = CaptureSearchSnapshot();
-            SetStatus("Поиск записи по времени…");
+            SetStatus(Ui.Text("Поиск записи по времени…"));
             var offset = await Task.Run(() => FindTimeOffset(snapshot, requested, token), token);
             if (_closed || generation != _dataGeneration) return;
             if (snapshot.HiddenOffset != _hiddenOffset || !IsSearchSnapshotCurrent(snapshot))
             {
-                SetStatus("Файл изменился. Повторите переход по времени.");
+                SetStatus(Ui.Text("Файл изменился. Повторите переход по времени."));
                 return;
             }
             if (offset is null)
             {
-                SetStatus("Подходящая запись не найдена.");
+                SetStatus(Ui.Text("Подходящая запись не найдена."));
                 return;
             }
             await NavigateAsync(offset.Value, true);
@@ -1709,7 +1708,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (ObjectDisposedException) when (_closed || generation != _dataGeneration) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException)
         {
-            if (!_closed && generation == _dataGeneration) SetStatus($"Переход по времени остановлен. {error.Message}");
+            if (!_closed && generation == _dataGeneration) SetStatus(Ui.Format($"Переход по времени остановлен. {error.Message}"));
         }
     }
 
@@ -1805,7 +1804,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var firstLine = page.Rows.FirstOrDefault(row => !IsContinuationAt(row.StartOffset));
         if (firstLine is null)
         {
-            SetStatus("Нельзя скрыть начало посреди длинной строки. Перейдите к следующей строке.");
+            SetStatus(Ui.Text("Нельзя скрыть начало посреди длинной строки. Перейдите к следующей строке."));
             return;
         }
         var boundary = firstLine.StartOffset;
@@ -1818,7 +1817,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             await NavigateAsync(_hiddenOffset, false);
         }
         RefreshButtons();
-        SetStatus("Просмотр и поиск начинаются с выбранной строки.");
+        SetStatus(Ui.Text("Просмотр и поиск начинаются с выбранной строки."));
     }
 
     private async Task TrimBeginningAsync()
@@ -1831,7 +1830,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var boundary = _hiddenOffset;
         var expected = _fileStamp;
         var preambleLength = _reader.PreambleLength;
-        var confirm = await ShowConfirmationAsync("Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?");
+        var confirm = await ShowConfirmationAsync(Ui.Text("Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?"));
         if (!confirm || _closed || _busy)
         {
             return;
@@ -1852,7 +1851,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
 
             ResetFileHandle();
-            SetStatus($"Начало удалено. Резервная копия: {backup}");
+            SetStatus(Ui.Format($"Начало удалено. Резервная копия: {backup}"));
             _busy = false;
             await LoadPageAsync(0, saveHistory: false);
             StartIndexIfNeeded();
@@ -1862,12 +1861,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!_closed)
             {
-                SetStatus("Обрезка отменена. Исходный файл не изменён.");
+                SetStatus(Ui.Text("Обрезка отменена. Исходный файл не изменён."));
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"Не удалось обрезать файл. {error.Message}");
+            SetStatus(Ui.Format($"Не удалось обрезать файл. {error.Message}"));
         }
         finally
         {
@@ -1888,7 +1887,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         var dialog = new Window
         {
-            Title = "Подтверждение обрезки",
+            Title = Ui.Text("Подтверждение обрезки"),
             Width = 460,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -1898,8 +1897,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         var result = false;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        var accept = new Button { Content = "Удалить начало", MinWidth = 120 };
-        var cancel = new Button { Content = "Отмена", MinWidth = 90 };
+        var accept = new Button { Content = Ui.Text("Удалить начало"), MinWidth = 120 };
+        var cancel = new Button { Content = Ui.Text("Отмена"), MinWidth = 90 };
         SetButtonStyle(accept, "focus-danger");
         SetButtonStyle(cancel, "focus-quiet");
         accept.Click += (_, _) => { result = true; dialog.Close(); };
@@ -1931,7 +1930,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var directory = System.IO.Path.GetDirectoryName(path) ?? throw new IOException("Не удалось определить папку файла.");
+        var directory = System.IO.Path.GetDirectoryName(path) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
         var fileName = System.IO.Path.GetFileName(path);
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
         var backup = System.IO.Path.Combine(directory, $"{fileName}.backup-{stamp}");
@@ -1943,7 +1942,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (boundary <= 0 || boundary < preambleLength || boundary > source.Length
                 || source.Length != expected.Length || ReadFileStamp(path, source) != expected)
             {
-                throw new IOException("Файл изменился до обрезки.");
+                throw new IOException(Ui.Text("Файл изменился до обрезки."));
             }
 
             using (var backupStream = new FileStream(backup, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.WriteThrough))
@@ -1992,7 +1991,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         token.ThrowIfCancellationRequested();
         if (ReadFileStamp(path, source) != expected)
         {
-            throw new IOException("Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена.");
+            throw new IOException(Ui.Text("Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена."));
         }
         DocumentFiles.PublishReplacement(staged, path, backup => ReadFileStamp(backup, source) == expected);
     }
@@ -2109,7 +2108,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
             else
             {
-                SetStatus("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены.");
+                SetStatus(Ui.Text("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены."));
                 await LoadPageAsync(0, saveHistory: false, position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start);
             }
             ApplyLargeLogIndexOptInPolicy();
@@ -2128,7 +2127,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"Не удалось проверить лог. {error.Message}");
+            SetStatus(Ui.Format($"Не удалось проверить лог. {error.Message}"));
         }
     }
 
@@ -2245,7 +2244,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
             else if (task.IsFaulted && task.Exception is { } error)
             {
-                SetStatus($"Индексирование остановлено. {error.GetBaseException().Message}");
+                SetStatus(Ui.Format($"Индексирование остановлено. {error.GetBaseException().Message}"));
             }
             RefreshButtons();
         }), TaskScheduler.Default);
@@ -2304,7 +2303,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (ObjectDisposedException) when (_closed || generation != _dataGeneration) { }
         catch (IOException error)
         {
-            if (!_closed && generation == _dataGeneration) SetStatus($"Не удалось уточнить номера строк. {error.Message}");
+            if (!_closed && generation == _dataGeneration) SetStatus(Ui.Format($"Не удалось уточнить номера строк. {error.Message}"));
         }
     }
 
@@ -2361,18 +2360,18 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private void UpdateDisplayedLineCount() =>
-        _positionLabel.Text = DisplayLineCount is { } count ? $"Всего строк · {LineNumbers.Format(count)}" : "";
+        _positionLabel.Text = DisplayLineCount is { } count ? Ui.Format($"Всего строк · {LineNumbers.Format(count)}") : "";
     private void RefreshLineCount()
     {
         UpdateDisplayedLineCount();
         _indexLabel.Text = KnownLineCount is null && _indexedLineCount > 0
-            ? $"Посчитано · {LineNumbers.Format(_indexedLineCount)}"
+            ? Ui.Format($"Посчитано · {LineNumbers.Format(_indexedLineCount)}")
             : "";
         var sourceLineNumbers = _levelFilterViewport?.IsVisible == true ? _filteredSourceLineNumbers : _displaySourceLineNumbers;
         var last = sourceLineNumbers.LastOrDefault();
         var lastPageLine = Array.FindLastIndex(sourceLineNumbers, static value => value is null) + 1;
         _lineNumberLabel.Text = lastPageLine > 0 ? PageLineNumberHint
-            : last is { } lastLine ? $"Строки {LineNumbers.Format(sourceLineNumbers[0]!.Value)}–{LineNumbers.Format(lastLine)}"
+            : last is { } lastLine ? Ui.Format($"Строки {LineNumbers.Format(sourceLineNumbers[0]!.Value)}–{LineNumbers.Format(lastLine)}")
             : string.Empty;
 
         var typeface = new Typeface(_lineGutterText.FontFamily);
@@ -2516,7 +2515,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!_closed)
             {
-                SetStatus($"Миникарта не обновлена. {error.Message}");
+                SetStatus(Ui.Format($"Миникарта не обновлена. {error.Message}"));
             }
         }
         finally
@@ -2537,19 +2536,19 @@ internal sealed partial class LogView : UserControl, IDisposable
         _levelFilterButton.IsVisible = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path));
         _levelBands.IsVisible = _levelFilterButton.IsVisible && _pageEdit is null && _levelFilterViewport?.IsVisible != true;
         _levelFilterButton.IsEnabled = CanFilterLevels || _levelFilterOpen;
-        _pauseButton.Content = _autoRefresh ? "Пауза" : "Продолжить";
-        _liveLabel.Text = _isDraft ? "" : _consoleDisconnectMessage is not null ? "● Источник отключён"
-            : _autoRefresh ? "● Обновляется" : "● На паузе";
+        _pauseButton.Content = _autoRefresh ? Ui.Text("Пауза") : Ui.Text("Продолжить");
+        _liveLabel.Text = _isDraft ? "" : _consoleDisconnectMessage is not null ? Ui.Text("● Источник отключён")
+            : _autoRefresh ? Ui.Text("● Обновляется") : Ui.Text("● На паузе");
         _liveLabel.Foreground = _autoRefresh && _consoleDisconnectMessage is null ? FocusTheme.Success : FocusTheme.Muted;
         _indexButton.Background = _indexPaused ? FocusTheme.Hover : Brushes.Transparent;
         _indexButton.Foreground = _indexPaused ? FocusTheme.Accent : FocusTheme.Text;
         var largeIndexOptInRequired = _file.Length >= LargeLogIndexOptInBytes && !_indexOptIn;
         _indexButton.Content = _indexPaused
-            ? largeIndexOptInRequired ? "Индексировать весь файл" : "Продолжить индекс"
-            : "Индексирование";
+            ? largeIndexOptInRequired ? Ui.Text("Индексировать весь файл") : Ui.Text("Продолжить индекс")
+            : Ui.Text("Индексирование");
         ToolTip.SetTip(_indexButton, _indexPaused && largeIndexOptInRequired
-            ? "Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход."
-            : "Построить индекс строк для навигации по файлу.");
+            ? Ui.Text("Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход.")
+            : Ui.Text("Построить индекс строк для навигации по файлу."));
         _previousButton.IsEnabled = enabled && (_previousOffsets.Count > 0 || _page?.StartOffset > _hiddenOffset);
         _nextButton.IsEnabled = enabled && _page?.HasMore == true;
         _startButton.IsEnabled = enabled && _page is not null;
@@ -2580,7 +2579,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             _startButton.IsEnabled = _endButton.IsEnabled = _middleButton.IsEnabled = false;
             _timeButton.IsEnabled = false;
             _hideButton.IsEnabled = _revealButton.IsEnabled = _trimButton.IsEnabled = false;
-            _levelFilterButton.Content = "Закрыть уровни";
+            _levelFilterButton.Content = Ui.Text("Закрыть уровни");
         }
         if (_levelFilterOpen)
         {
@@ -2593,7 +2592,6 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void SetStatus(string text)
     {
-        StatusText = text;
         _statusLabel.Text = text;
         _statusLabel.IsVisible = text.Length > 0;
         StatusChanged?.Invoke(text);

@@ -22,8 +22,8 @@ public partial class MainWindow
         WorkspaceBadgeSymbol.Foreground = workspace?.Symbol is null ? FocusTheme.AppIconForeground : FocusTheme.Text;
         WorkspaceBadge.BorderBrush = WorkspaceOutline(workspace?.Color);
         WorkspaceMenuButton.IsEnabled = _restoreFinished;
-        var name = _startEmpty ? "Пустое окно" : workspace?.Name ?? "По умолчанию";
-        var label = $"Рабочие пространства · {name}";
+        var name = _startEmpty ? Ui.Text("Пустое окно") : workspace?.DisplayName ?? Ui.Text("По умолчанию");
+        var label = Ui.Format($"Рабочие пространства · {name}");
         AutomationProperties.SetName(WorkspaceMenuButton, label);
         ToolTip.SetTip(WorkspaceMenuButton, label);
         if (_restoreFinished) PopulateWorkspaceMenu();
@@ -36,10 +36,10 @@ public partial class MainWindow
         foreach (var workspace in _workspace.Catalog?.Workspaces ?? [])
         {
             var current = !_startEmpty && workspace.Id == _workspaceId;
-            var item = Command(workspace.Name, () => Run(() => SwitchWorkspaceAsync(workspace.Id)));
+            var item = Command(workspace.DisplayName, () => Run(() => SwitchWorkspaceAsync(workspace.Id)));
             item.Header = new TextBlock
             {
-                Text = current ? workspace.Name + " · открыто" : workspace.Name,
+                Text = current ? workspace.DisplayName + Ui.Text(" · открыто") : workspace.DisplayName,
                 MaxWidth = 290, TextTrimming = TextTrimming.CharacterEllipsis
             };
             item.Icon = CreateWorkspaceBadge(workspace.Symbol ?? DefaultWorkspaceSymbol, workspace.Color);
@@ -48,19 +48,19 @@ public partial class MainWindow
         }
         if (_windowId == WorkspaceCatalogStore.PrimaryWindowId)
         {
-            var empty = Command(_startEmpty ? "Пустое окно · открыто" : "Пустое окно", () => Run(EnterEmptyStartupAsync));
+            var empty = Command(_startEmpty ? Ui.Text("Пустое окно · открыто") : Ui.Text("Пустое окно"), () => Run(EnterEmptyStartupAsync));
             empty.Icon = CreateWorkspaceBadge(EmptyWorkspaceSymbol, null);
             empty.IsEnabled = !_startEmpty;
             items.Add(empty);
         }
         items.Add(new Separator());
-        items.Add(Command("Новая рабочая область…", () => Run(ShowCreateWorkspaceAsync)));
-        items.Add(Command("Управление…", () => Run(ShowWorkspacesAsync)));
+        items.Add(Command(Ui.Text("Новая рабочая область…"), () => Run(ShowCreateWorkspaceAsync)));
+        items.Add(Command(Ui.Text("Управление…"), () => Run(ShowWorkspacesAsync)));
     }
 
     private async Task ShowCreateWorkspaceAsync()
     {
-        var name = new TextBox { MaxLength = 80, PlaceholderText = "Например, Разбор логов" };
+        var name = new TextBox { MaxLength = 80, PlaceholderText = Ui.Text("Например, Разбор логов") };
         var color = new ColorView
         {
             Color = Color.Parse(ColorPresets[0].Hex), IsVisible = false,
@@ -72,9 +72,9 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(name, "WorkspaceNameInput");
         AutomationProperties.SetAutomationId(color, "WorkspaceColorInput");
         AutomationProperties.SetAutomationId(symbol, "WorkspaceSymbolInput");
-        AutomationProperties.SetName(name, "Имя рабочей области");
-        AutomationProperties.SetName(color, "Точный цвет рамки");
-        AutomationProperties.SetName(symbol, "Символ рабочего пространства");
+        AutomationProperties.SetName(name, Ui.Text("Имя рабочей области"));
+        AutomationProperties.SetName(color, Ui.Text("Точный цвет рамки"));
+        AutomationProperties.SetName(symbol, Ui.Text("Символ рабочего пространства"));
 
         var symbols = new WrapPanel { ItemSpacing = 3, LineSpacing = 4 };
         symbols.Children.Add(symbol);
@@ -88,7 +88,7 @@ public partial class MainWindow
         var fields = new StackPanel
         {
             Spacing = 5,
-            Children = { new TextBlock { Text = "Цвет рамки" }, CreateWorkspaceColorPalette(color), new TextBlock { Text = "Символ" }, symbols }
+            Children = { new TextBlock { Text = Ui.Text("Цвет рамки") }, CreateWorkspaceColorPalette(color), new TextBlock { Text = Ui.Text("Символ") }, symbols }
         };
         var badge = CreateWorkspaceBadge(WorkspaceSymbols[0], RgbHex(color.Color), size: 48);
         AutomationProperties.SetAutomationId(badge, "WorkspaceBadgePreview");
@@ -101,10 +101,10 @@ public partial class MainWindow
         symbol.TextChanged += (_, _) => previewSymbol.Text = symbol.Text;
 
         var error = new TextBlock { Foreground = FocusTheme.Danger, TextWrapping = TextWrapping.Wrap, IsVisible = false };
-        var body = DialogPanel(new TextBlock { Text = "Имя" }, name, presentation, color, error);
-        var dialog = Dialog("Новая рабочая область", body, 420);
-        var create = FocusButton(new Button { Content = "Создать", IsDefault = true }, primary: true);
-        var cancel = FocusButton(new Button { Content = "Отмена", IsCancel = true });
+        var body = DialogPanel(new TextBlock { Text = Ui.Text("Имя") }, name, presentation, color, error);
+        var dialog = Dialog(Ui.Text("Новая рабочая область"), body, 420);
+        var create = FocusButton(new Button { Content = Ui.Text("Создать"), IsDefault = true }, primary: true);
+        var cancel = FocusButton(new Button { Content = Ui.Text("Отмена"), IsCancel = true });
         create.Click += async (_, _) =>
         {
             create.IsEnabled = cancel.IsEnabled = false;

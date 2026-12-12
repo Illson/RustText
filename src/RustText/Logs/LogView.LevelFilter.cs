@@ -51,7 +51,7 @@ internal sealed partial class LogView
     private Grid BuildLevelFilterViewport()
     {
         AutomationProperties.SetAutomationId(_filteredLogText, "LogLevelFilterResults");
-        AutomationProperties.SetName(_filteredLogText, "Строки лога с выбранными уровнями");
+        AutomationProperties.SetName(_filteredLogText, Ui.Text("Строки лога с выбранными уровнями"));
         AutomationProperties.SetAutomationId(_filterStatus, "LogLevelFilterStatus");
         var textLayer = new Grid { Background = FocusTheme.Editor };
         textLayer.Children.Add(_filteredLogText);
@@ -73,7 +73,7 @@ internal sealed partial class LogView
         _filterNext = null;
         _filteredLogText.FontSize = _logText.FontSize;
         _levelFilter!.IsVisible = true;
-        _levelFilterButton.Content = "Закрыть уровни";
+        _levelFilterButton.Content = Ui.Text("Закрыть уровни");
         RefreshButtons();
     }
 
@@ -93,7 +93,7 @@ internal sealed partial class LogView
         _filteredLevelBands?.SetEditedText(string.Empty);
         _filterHistory.Clear();
         _filterNext = null;
-        _levelFilterButton.Content = "Уровни…";
+        _levelFilterButton.Content = Ui.Text("Уровни…");
         if (wasFiltered) OnSearchLevelsChanged();
         RefreshButtons();
     }
@@ -154,7 +154,7 @@ internal sealed partial class LogView
         _filterReading = reading;
         var token = reading.Token;
         var generation = ++_filterGeneration;
-        const string scrollingStatus = "Поиск соседних совпадений…";
+        var scrollingStatus = Ui.Text("Поиск соседних совпадений…");
         var oldStatus = _filterStatus.Text;
         if (scroll is not null) _filterStatus.Text = scrollingStatus;
         var reset = previous is null && scroll is null && !readBefore && search is null;
@@ -173,7 +173,7 @@ internal sealed partial class LogView
             _filteredPage = null;
             _lineGutterText.Text = string.Empty;
             RefreshLineCount();
-            _filterStatus.Text = _levelFilter.SelectedLevels == 0 ? "Выберите уровень" : "Поиск по логу…";
+            _filterStatus.Text = _levelFilter.SelectedLevels == 0 ? Ui.Text("Выберите уровень") : Ui.Text("Поиск по логу…");
         }
         if (_levelFilter.SelectedLevels == 0)
         {
@@ -204,7 +204,7 @@ internal sealed partial class LogView
                 var now = FileStamp.Read(_path, file);
                 if (now != stamp && !(now.Identity == stamp.Identity && now.Length > stamp.Length && originalDigest is not null
                     && originalDigest.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length))))
-                    throw new IOException("Файл изменился. Закройте фильтр и повторите попытку.");
+                    throw new IOException(Ui.Text("Файл изменился. Закройте фильтр и повторите попытку."));
                 var sourceLine = cursor.SourceLine ?? (cursor.Offset < reader.PreambleLength
                     ? 1 : FindLineNumber(reader, cursor.Offset, token));
                 var start = cursor with { SourceLine = sourceLine };
@@ -267,8 +267,8 @@ internal sealed partial class LogView
             UpdateFilteredMinimap(page);
             _ = RefreshFilteredLineNumbersAsync();
             _filterNext = page.Next;
-            _filterStatus.Text = page.Rows.Count == 0 ? "Совпадений нет" : page.Rows[0].SourceLine is { } line
-                ? $"От строки {LineNumbers.Format(line)}" : $"От байта {LineNumbers.Format(page.Rows[0].StartOffset)}";
+            _filterStatus.Text = page.Rows.Count == 0 ? Ui.Text("Совпадений нет") : page.Rows[0].SourceLine is { } line
+                ? Ui.Format($"От строки {LineNumbers.Format(line)}") : Ui.Format($"От байта {LineNumbers.Format(page.Rows[0].StartOffset)}");
             if (scroll is { } moved)
             {
                 Dispatcher.UIThread.Post(() =>
@@ -284,7 +284,7 @@ internal sealed partial class LogView
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
             if (!reading.IsCancellationRequested && generation == _filterGeneration)
-                _filterStatus.Text = $"Не удалось прочитать лог. {error.Message}";
+                _filterStatus.Text = Ui.Format($"Не удалось прочитать лог. {error.Message}");
         }
         finally
         {
@@ -294,7 +294,8 @@ internal sealed partial class LogView
                 if ((scroll is not null || readBefore || search is not null) && generation == _filterGeneration)
                 {
                     _filterNext = _filteredPage?.Next;
-                    if (_filterStatus.Text == scrollingStatus) _filterStatus.Text = oldStatus;
+                    if (_filterStatus.Text == Ui.TranslateLabel(scrollingStatus))
+                        _filterStatus.Text = oldStatus is null ? null : Ui.TranslateLabel(oldStatus);
                 }
                 _filterReading = null;
                 reading.Dispose();
@@ -401,7 +402,7 @@ internal sealed partial class LogView
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             if (!_closed && generation == _filterGeneration && ReferenceEquals(reader, _reader))
-                _filterStatus.Text = $"Не удалось уточнить номера строк. {error.Message}";
+                _filterStatus.Text = Ui.Format($"Не удалось уточнить номера строк. {error.Message}");
         }
     }
 
@@ -479,7 +480,7 @@ internal sealed partial class LogView
         catch (ObjectDisposedException) when (_closed || !ReferenceEquals(reader, _reader)) { }
         catch (IOException error)
         {
-            if (!_closed && request == _minimapRequest) SetStatus($"Переход по миникарте остановлен. {error.Message}");
+            if (!_closed && request == _minimapRequest) SetStatus(Ui.Format($"Переход по миникарте остановлен. {error.Message}"));
         }
     }
 

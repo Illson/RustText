@@ -33,7 +33,7 @@ public partial class MainWindow
         {
             // A checkpoint can predate the live file in another workspace. Retain both versions.
             AddExternalDraft(tab, new TextDocument(recoveredText));
-            status = "Открыт общий документ. Отличающаяся сохранённая версия восстановлена в отдельном черновике.";
+            status = Ui.Text("Открыт общий документ. Отличающаяся сохранённая версия восстановлена в отдельном черновике.");
         }
 
         tab.Format = other.Format;

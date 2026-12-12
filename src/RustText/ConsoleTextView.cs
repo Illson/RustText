@@ -41,7 +41,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
         Editor.Background = FocusTheme.Editor;
         Editor.Foreground = FocusTheme.Text;
         SetAppearance(fontSize, wordWrap, font);
-        AutomationProperties.SetName(Editor, "Текст консоли");
+        AutomationProperties.SetName(Editor, Ui.Text("Текст консоли"));
         Children.Add(Editor);
         SetRow(_status, 1);
         Children.Add(_status);
@@ -76,7 +76,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
     private void UpdateStatus()
     {
         _status.Text = _disconnected ?? (_earlierOutput
-            ? "Показан конец вывода. Для более ранних строк включите «Режим лога»."
+            ? Ui.Text("Показан конец вывода. Для более ранних строк включите «Режим лога».")
             : "");
         _status.IsVisible = _status.Text.Length > 0;
     }
@@ -132,7 +132,7 @@ internal sealed class ConsoleTextView : Grid, IDisposable
         {
             if (!_disposed)
             {
-                ReportDisconnected($"Не удалось прочитать текст консоли. {error.Message}");
+                ReportDisconnected(Ui.Format($"Не удалось прочитать текст консоли. {error.Message}"));
                 _timer.Stop();
             }
         }

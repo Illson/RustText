@@ -9,7 +9,7 @@ public partial class MainWindow
         if (_closing || _closed || _workspaceSwitchPending || !OperatingSystem.IsWindows()) return;
         if (!_restoreFinished)
         {
-            SetStatus("Дождитесь открытия рабочего пространства.");
+            SetStatus(Ui.Text("Дождитесь открытия рабочего пространства."));
             return;
         }
 
@@ -18,7 +18,7 @@ public partial class MainWindow
         {
             tab = AddTab(select: false);
             tab.IsTransient = true;
-            tab.CustomTitle = "Поиск процессов";
+            tab.CustomTitle = Ui.Text("Поиск процессов");
             tab.Item.Content = new ProcessFinderView();
             SetTabContextMenu(tab, CreateTabCloseMenu(tab));
             UpdateTab(tab);

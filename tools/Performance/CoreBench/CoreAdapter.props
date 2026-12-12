@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)CoreAdapter.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)EditorCaretStub.cs" />
+    <Compile Include="$(SourceDir)/Ui.cs" Condition="Exists('$(SourceDir)/Ui.cs')" />
     <Compile Include="$(SourceDir)/Logs/LogDataReader.cs" />
     <Compile Include="$(SourceDir)/Logs/LogDataReader.Search.cs" Condition="Exists('$(SourceDir)/Logs/LogDataReader.Search.cs')" />
     <Compile Include="$(SourceDir)/Storage/DocumentFiles.cs" />

@@ -47,11 +47,11 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
 
     private readonly NumericUpDown _timeout = Number(5, 1, 120);
     private readonly NumericUpDown _parallelism = Number(8, 1, int.MaxValue);
-    private readonly CheckBox _lookupRegion = new() { Name = "ProxyCheckerLookupRegion", Content = "Проверять регион" };
-    private readonly Button _start = new() { Content = "Проверить", Classes = { "focus-primary" } };
-    private readonly Button _stop = new() { Content = "Остановить" };
-    private readonly Button _copy = new() { Content = "Копировать рабочие" };
-    private readonly Button _delay = new() { Content = "Задержка ↕", Classes = { "focus-quiet" } };
+    private readonly CheckBox _lookupRegion = new() { Name = "ProxyCheckerLookupRegion", Content = Ui.Text("Проверять регион") };
+    private readonly Button _start = new() { Content = Ui.Text("Проверить"), Classes = { "focus-primary" } };
+    private readonly Button _stop = new() { Content = Ui.Text("Остановить") };
+    private readonly Button _copy = new() { Content = Ui.Text("Копировать рабочие") };
+    private readonly Button _delay = new() { Content = Ui.Text("Задержка ↕"), Classes = { "focus-quiet" } };
     private readonly Button[] _filters = [new(), new(), new()];
     private readonly TextBlock _progress = Label("");
     private readonly TextBlock _empty = Label("");
@@ -71,12 +71,12 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         Name = nameof(ProxyCheckerView);
         _input.Options.EnableHyperlinks = false;
         _input.Options.EnableEmailHyperlinks = false;
-        AutomationProperties.SetName(_input, "Список прокси");
-        ToolTip.SetTip(_protocol, "Протокол для строк без http://, https:// или socks5://");
-        ToolTip.SetTip(_copy, "Копирует адреса со схемой и введёнными данными авторизации");
+        AutomationProperties.SetName(_input, Ui.Text("Список прокси"));
+        ToolTip.SetTip(_protocol, Ui.Text("Протокол для строк без http://, https:// или socks5://"));
+        ToolTip.SetTip(_copy, Ui.Text("Копирует адреса со схемой и введёнными данными авторизации"));
         _parallelism.Name = "ProxyCheckerParallelism";
-        ToolTip.SetTip(_parallelism, "Не больше числа адресов. Высокая параллельность увеличивает нагрузку на сеть.");
-        ToolTip.SetTip(_lookupRegion, "После проверки определяет регион выходного IP через ipwho.is. Запрос идёт через проверяемый прокси.");
+        ToolTip.SetTip(_parallelism, Ui.Text("Не больше числа адресов. Высокая параллельность увеличивает нагрузку на сеть."));
+        ToolTip.SetTip(_lookupRegion, Ui.Text("После проверки определяет регион выходного IP через ipwho.is. Запрос идёт через проверяемый прокси."));
 
         var commands = new WrapPanel
         {
@@ -84,8 +84,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             LineSpacing = 6,
             Children =
             {
-                _start, _stop, LabeledField("Без схемы", _protocol),
-                LabeledField("Тайм-аут, с", _timeout), LabeledField("Параллельно", _parallelism), _lookupRegion
+                _start, _stop, LabeledField(Ui.Text("Без схемы"), _protocol),
+                LabeledField(Ui.Text("Тайм-аут, с"), _timeout), LabeledField(Ui.Text("Параллельно"), _parallelism), _lookupRegion
             }
         };
         var toolbar = new Border
@@ -97,13 +97,13 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             Padding = new Thickness(10, 8)
         };
 
-        var inputHint = Label("По одному адресу на строку");
+        var inputHint = Label(Ui.Text("По одному адресу на строку"));
         inputHint.TextTrimming = TextTrimming.CharacterEllipsis;
         var inputHeader = new StackPanel
         {
             Spacing = 2,
             Margin = new Thickness(10, 7),
-            Children = { new TextBlock { Text = "Список прокси", FontWeight = FontWeight.SemiBold }, inputHint }
+            Children = { new TextBlock { Text = Ui.Text("Список прокси"), FontWeight = FontWeight.SemiBold }, inputHint }
         };
         var left = new DockPanel { Children = { inputHeader, _input } };
         DockPanel.SetDock(inputHeader, Dock.Top);
@@ -125,8 +125,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 1),
-            Child = Columns(Cell("Прокси", FocusTheme.Text), Cell("Статус", FocusTheme.Text),
-                _delay, Cell("Регион / детали", FocusTheme.Text))
+            Child = Columns(Cell(Ui.Text("Прокси"), FocusTheme.Text), Cell(Ui.Text("Статус"), FocusTheme.Text),
+                _delay, Cell(Ui.Text("Регион / детали"), FocusTheme.Text))
         };
         var list = new ListBox
         {
@@ -173,7 +173,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         DockPanel.SetDock(_copy, Dock.Right);
         _progress.Margin = new Thickness(0, 0, 8, 0);
         _progress.TextTrimming = TextTrimming.CharacterEllipsis;
-        ToolTip.SetTip(_progress, $"Адрес проверки: {ProxyChecker.ProbeUrl}");
+        ToolTip.SetTip(_progress, Ui.Format($"Адрес проверки: {ProxyChecker.ProbeUrl}"));
         var status = new Border
         {
             Child = footer,
@@ -201,14 +201,14 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _delay.Click += (_, _) =>
         {
             _ascending = _ascending is null ? true : !_ascending.Value;
-            _delay.Content = _ascending == true ? "Задержка ↑" : "Задержка ↓";
+            _delay.Content = _ascending == true ? Ui.Text("Задержка ↑") : Ui.Text("Задержка ↓");
             UpdateFilter();
         };
         _input.TextChanged += (_, _) => _start.IsEnabled = _run is null && _input.Document.TextLength > 0;
         _refresh.Tick += (_, _) => ReceiveResults();
         UpdateControls();
         UpdateResults();
-        _progress.Text = "Проверка через connectivitycheck.gstatic.com";
+        _progress.Text = Ui.Text("Проверка через connectivitycheck.gstatic.com");
     }
 
     public void Dispose()
@@ -231,7 +231,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         }
         if (count == 0)
         {
-            _progress.Text = "Добавьте хотя бы один адрес";
+            _progress.Text = Ui.Text("Добавьте хотя бы один адрес");
             return;
         }
 
@@ -274,9 +274,9 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             if (!_disposed)
             {
                 if (cancellation.IsCancellationRequested)
-                    _progress.Text = $"Остановлено · {_results.Count} из {_total}";
+                    _progress.Text = Ui.Format($"Остановлено · {_results.Count} из {_total}");
                 else if (interrupted)
-                    _progress.Text = $"Проверка прервана · {_results.Count} из {_total}";
+                    _progress.Text = Ui.Format($"Проверка прервана · {_results.Count} из {_total}");
                 UpdateControls();
             }
         }
@@ -292,7 +292,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         }
         catch (Exception)
         {
-            if (!_disposed) _progress.Text = "Не удалось записать в буфер обмена";
+            if (!_disposed) _progress.Text = Ui.Text("Не удалось записать в буфер обмена");
         }
     }
 
@@ -357,21 +357,21 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     {
         UpdateFiltersAndEmptyState();
         _copy.IsEnabled = _working > 0;
-        _progress.Text = $"Проверено {_results.Count} из {_total}";
+        _progress.Text = Ui.Format($"Проверено {_results.Count} из {_total}");
     }
 
     private void UpdateFiltersAndEmptyState()
     {
-        _filters[0].Content = $"Все {_results.Count}";
-        _filters[1].Content = $"Работают {_working}";
-        _filters[2].Content = $"Ошибки {_results.Count - _working}";
+        _filters[0].Content = Ui.Format($"Все {_results.Count}");
+        _filters[1].Content = Ui.Format($"Работают {_working}");
+        _filters[2].Content = Ui.Format($"Ошибки {_results.Count - _working}");
         for (var i = 0; i < _filters.Length; i++)
         {
             _filters[i].BorderBrush = i == _filter ? FocusTheme.Accent : FocusTheme.Border;
         }
 
         _empty.IsVisible = _visibleResults.Count == 0;
-        _empty.Text = _total == 0 ? "Здесь появятся результаты" : "Нет результатов";
+        _empty.Text = _total == 0 ? Ui.Text("Здесь появятся результаты") : Ui.Text("Нет результатов");
     }
 
     private void UpdateControls()
@@ -388,10 +388,10 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     {
         var (status, brush) = result.Status switch
         {
-            ProxyCheckStatus.Working => ("Работает", FocusTheme.Success),
-            ProxyCheckStatus.Timeout => ("Тайм-аут", FocusTheme.Warning),
-            ProxyCheckStatus.Invalid => ("Ошибка ввода", FocusTheme.Danger),
-            _ => ("Ошибка", FocusTheme.Danger)
+            ProxyCheckStatus.Working => (Ui.Text("Работает"), FocusTheme.Success),
+            ProxyCheckStatus.Timeout => (Ui.Text("Тайм-аут"), FocusTheme.Warning),
+            ProxyCheckStatus.Invalid => (Ui.Text("Ошибка ввода"), FocusTheme.Danger),
+            _ => (Ui.Text("Ошибка"), FocusTheme.Danger)
         };
 
         var address = Cell(result.Address, FocusTheme.Text);
@@ -405,7 +405,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         {
             detail = detail.Length == 0 ? region : $"{detail} · {region}";
         }
-        var elapsed = result.ElapsedMilliseconds is { } delay ? $"{delay} мс" : "—";
+        var elapsed = result.ElapsedMilliseconds is { } delay ? Ui.Format($"{delay} мс") : "—";
         var details = Cell(detail, FocusTheme.Muted);
         if (detail.Length != 0) ToolTip.SetTip(details, detail);
         return new Border

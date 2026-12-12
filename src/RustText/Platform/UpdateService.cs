@@ -567,7 +567,7 @@ public static partial class UpdateService
         catch (OperationCanceledException error) when (!token.IsCancellationRequested
             && (deadline.IsCancellationRequested || error.InnerException is TimeoutException))
         {
-            throw new TimeoutException("Истекло время ожидания ответа сервера обновлений.", error);
+            throw new TimeoutException(Ui.Text("Истекло время ожидания ответа сервера обновлений."), error);
         }
     }
 

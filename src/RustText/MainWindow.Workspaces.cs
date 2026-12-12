@@ -97,44 +97,44 @@ public partial class MainWindow
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         var catalog = _workspace.Catalog;
         var rows = new StackPanel { Spacing = 8 };
-        var dialog = Dialog("Рабочие пространства", DialogPanel(rows), 720);
+        var dialog = Dialog(Ui.Text("Рабочие пространства"), DialogPanel(rows), 720);
         foreach (var workspace in catalog.Workspaces)
         {
             var selected = !_startEmpty && workspace.Id == _workspaceId;
             var name = new TextBlock
             {
-                Text = workspace.Name + (selected ? " · открыто" : ""),
+                Text = workspace.DisplayName + (selected ? Ui.Text(" · открыто") : ""),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             var buttons = new WrapPanel { ItemSpacing = 5, LineSpacing = 4 };
-            buttons.Children.Add(FocusButton(Button("Переключить", () => Run(async () =>
+            buttons.Children.Add(FocusButton(Button(Ui.Text("Переключить"), () => Run(async () =>
             {
                 await SwitchWorkspaceAsync(workspace.Id);
                 dialog.Close();
             }))));
-            buttons.Children.Add(FocusButton(Button("Новое окно", () => Run(async () =>
+            buttons.Children.Add(FocusButton(Button(Ui.Text("Новое окно"), () => Run(async () =>
             {
                 await OpenWorkspaceWindowAsync(workspace.Id);
                 dialog.Close();
             }))));
-            buttons.Children.Add(FocusButton(Button("Дублировать…", () => Run(async () =>
+            buttons.Children.Add(FocusButton(Button(Ui.Text("Дублировать…"), () => Run(async () =>
             {
                 await DuplicateWorkspaceAsync(workspace, dialog);
             }))));
             if (workspace.Id != WorkspaceCatalogStore.DefaultWorkspaceId)
             {
-                buttons.Children.Add(FocusButton(Button("Переименовать", () => Run(async () =>
+                buttons.Children.Add(FocusButton(Button(Ui.Text("Переименовать"), () => Run(async () =>
                 {
-                    var name = await PromptAsync("Переименовать пространство", "Новое имя", workspace.Name);
+                    var name = await PromptAsync(Ui.Text("Переименовать пространство"), Ui.Text("Новое имя"), workspace.Name);
                     if (name is null) return;
                     await _workspace.CatalogStore.RenameAsync(workspace.Id, name, _lifetime.Token);
                     PublishWorkspaceCatalog(await _workspace.CatalogStore.LoadAsync(_lifetime.Token));
                     dialog.Close();
                     await ShowWorkspacesAsync();
                 }))));
-                buttons.Children.Add(FocusButton(Button("Удалить", () => Run(async () =>
+                buttons.Children.Add(FocusButton(Button(Ui.Text("Удалить"), () => Run(async () =>
                 {
                     await DeleteWorkspaceAsync(workspace, dialog);
                 }))));
@@ -158,9 +158,9 @@ public partial class MainWindow
             });
         }
 
-        var create = FocusButton(Button("Сохранить текущее как…", () => Run(async () =>
+        var create = FocusButton(Button(Ui.Text("Сохранить текущее как…"), () => Run(async () =>
         {
-            var name = await PromptAsync("Новое рабочее пространство", "Имя пространства");
+            var name = await PromptAsync(Ui.Text("Новое рабочее пространство"), Ui.Text("Имя пространства"));
             if (name is null) return;
             await CreateWorkspaceFromCurrentAsync(name);
             dialog.Close();
@@ -170,10 +170,10 @@ public partial class MainWindow
         var deleted = catalog.DeletedWorkspaces ?? [];
         if (deleted.Count > 0)
         {
-            rows.Children.Add(new TextBlock { Text = "Удалённые пространства", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 0) });
+            rows.Children.Add(new TextBlock { Text = Ui.Text("Удалённые пространства"), FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 0) });
             foreach (var item in deleted)
             {
-                var restore = FocusButton(Button($"Восстановить «{item.Workspace.Name}»", () => Run(async () =>
+                var restore = FocusButton(Button(Ui.Format($"Восстановить «{item.Workspace.Name}»"), () => Run(async () =>
                 {
                     PublishWorkspaceCatalog(await _workspace.CatalogStore.RestoreDeletedAsync(item.Workspace.Id, _lifetime.Token));
                     dialog.Close();
@@ -183,7 +183,7 @@ public partial class MainWindow
             }
         }
 
-        rows.Children.Add(FocusButton(Button("Закрыть", () => dialog.Close())));
+        rows.Children.Add(FocusButton(Button(Ui.Text("Закрыть"), () => dialog.Close())));
         await dialog.ShowDialog(this);
     }
 
@@ -222,7 +222,7 @@ public partial class MainWindow
             || _tabs.Values.Any(tab => tab.Closing || tab.Loading || tab.CheckingSession
                 || tab.Saving || tab.Log?.HasPendingEdit == true))
         {
-            SetStatus("Дождитесь завершения закрытия или загрузки вкладки перед переключением пространства.");
+            SetStatus(Ui.Text("Дождитесь завершения закрытия или загрузки вкладки перед переключением пространства."));
             return;
         }
 
@@ -231,14 +231,14 @@ public partial class MainWindow
         {
             var body = DialogPanel(new TextBlock
             {
-                Text = $"Открытые файлы содержат несохранённые изменения ({dirtyFiles.Length}). Сохраните их перед переключением или оставьте черновиками в текущем пространстве.",
+                Text = Ui.Format($"Открытые файлы содержат несохранённые изменения ({dirtyFiles.Length}). Сохраните их перед переключением или оставьте черновиками в текущем пространстве."),
                 TextWrapping = TextWrapping.Wrap
             });
-            var dialog = Dialog("Переключить рабочее пространство?", body);
+            var dialog = Dialog(Ui.Text("Переключить рабочее пространство?"), body);
             var answer = (string?)null;
-            var save = FocusButton(Button("Сохранить", () => { answer = "save"; dialog.Close(true); }), primary: true);
-            var keep = FocusButton(Button("Оставить черновики", () => { answer = "drafts"; dialog.Close(true); }));
-            var cancel = FocusButton(Button("Отмена", () => dialog.Close(false)));
+            var save = FocusButton(Button(Ui.Text("Сохранить"), () => { answer = "save"; dialog.Close(true); }), primary: true);
+            var keep = FocusButton(Button(Ui.Text("Оставить черновики"), () => { answer = "drafts"; dialog.Close(true); }));
+            var cancel = FocusButton(Button(Ui.Text("Отмена"), () => dialog.Close(false)));
             body.Children.Add(Row(save, keep, cancel));
             if (!await dialog.ShowDialog<bool>(this)) return;
             if (answer == "save")
@@ -254,7 +254,7 @@ public partial class MainWindow
 
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         if (!enteringEmpty && !_workspace.Catalog.Workspaces.Any(item => item.Id == workspaceId))
-            throw new KeyNotFoundException("Рабочее пространство не найдено.");
+            throw new KeyNotFoundException(Ui.Text("Рабочее пространство не найдено."));
         var cachedView = _workspaceViews.TryGetValue(workspaceId, out var existingView) ? existingView : null;
         var targetWindowId = _windowId;
         var targetStorage = enteringEmpty
@@ -265,7 +265,7 @@ public partial class MainWindow
         if (cachedView is null && targetState is null && (targetStorage.HasSessionCheckpoint || targetStorage.CheckpointReadBlocked))
         {
             _workspace.UnavailableSessions.Add(targetCacheKey);
-            throw new InvalidDataException("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений.");
+            throw new InvalidDataException(Ui.Text("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений."));
         }
         if (cachedView is null && targetState is null && targetWindowId != WorkspaceCatalogStore.PrimaryWindowId)
         {
@@ -280,7 +280,7 @@ public partial class MainWindow
             else if (_workspace.GetStorage(workspaceId, WorkspaceCatalogStore.PrimaryWindowId).HasSessionCheckpoint)
             {
                 _workspace.UnavailableSessions.Add(StorageCacheKey(_workspace.GetStorage(workspaceId, WorkspaceCatalogStore.PrimaryWindowId)));
-                throw new InvalidDataException("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений.");
+                throw new InvalidDataException(Ui.Text("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений."));
             }
         }
 
@@ -290,7 +290,7 @@ public partial class MainWindow
             _workspace.UnavailableSessions.Remove(targetCacheKey);
         _workspaceLoadWarning = targetStorage.CheckpointReadBlocked ? FallbackSessionWarning
             : _workspace.UnavailableSessions.Contains(targetCacheKey)
-                ? "Сеанс недоступен для записи. Перезапустите приложение после восстановления доступа." : null;
+                ? Ui.Text("Сеанс недоступен для записи. Перезапустите приложение после восстановления доступа.") : null;
         await SaveWorkspaceSessionAsync(excludeWindow: null);
         if (!enteringEmpty)
         {
@@ -361,7 +361,7 @@ public partial class MainWindow
         {
             _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
             if (!_workspace.Catalog.Workspaces.Any(item => item.Id == workspaceId))
-                throw new KeyNotFoundException("Рабочее пространство не найдено.");
+                throw new KeyNotFoundException(Ui.Text("Рабочее пространство не найдено."));
             StorageService sourceStorage;
             if (!_startEmpty && _workspaceId == workspaceId)
             {
@@ -391,7 +391,7 @@ public partial class MainWindow
 
     private async Task DuplicateWorkspaceAsync(WorkspaceEntry source, Window dialog)
     {
-        var name = await PromptAsync("Дублировать рабочее пространство", "Имя копии", source.Name + " (копия)");
+        var name = await PromptAsync(Ui.Text("Дублировать рабочее пространство"), Ui.Text("Имя копии"), source.DisplayName + Ui.Text(" (копия)"));
         if (name is null) return;
         if (source.Id == _workspaceId) await SaveWorkspaceSessionAsync(excludeWindow: null);
         var sourceStorage = _workspace.GetStorage(source.Id, _windowId, _shareDefaultSession);
@@ -465,10 +465,10 @@ public partial class MainWindow
     {
         if (ReferenceEquals(source, destination)) return;
         if (_workspace.UnavailableSessions.Contains(StorageCacheKey(source)) && SessionViews(source, null).Any())
-            throw new InvalidDataException("Рабочее пространство недоступно для записи. Перезапустите приложение перед копированием.");
+            throw new InvalidDataException(Ui.Text("Рабочее пространство недоступно для записи. Перезапустите приложение перед копированием."));
         var state = await source.LoadSessionAsync(_lifetime.Token);
         if (source.CheckpointReadBlocked || state is null && source.HasSessionCheckpoint)
-            throw new InvalidDataException("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений.");
+            throw new InvalidDataException(Ui.Text("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений."));
         if (state is null) return;
 
         var readers = new Dictionary<long, Func<TextReader>>();
@@ -487,19 +487,19 @@ public partial class MainWindow
         var retentionLimit = Settings.WorkspaceHistoryLimit;
         var retentionNotice = retentionLimit switch
         {
-            0 => "Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления.",
-            -1 => "Сохранённые вкладки и черновики можно будет восстановить из истории удалённых пространств.",
-            _ => $"В истории останется не более {retentionLimit} последних удалённых пространств. Более старые копии будут удалены без возможности восстановления."
+            0 => Ui.Text("Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления."),
+            -1 => Ui.Text("Сохранённые вкладки и черновики можно будет восстановить из истории удалённых пространств."),
+            _ => Ui.Format($"В истории останется не более {retentionLimit} последних удалённых пространств. Более старые копии будут удалены без возможности восстановления.")
         };
         var body = DialogPanel(new TextBlock
         {
-            Text = $"Удалить «{workspace.Name}»? {retentionNotice}",
+            Text = Ui.Format($"Удалить «{workspace.Name}»? {retentionNotice}"),
             TextWrapping = TextWrapping.Wrap
         });
-        var confirm = Dialog("Удалить рабочее пространство?", body);
+        var confirm = Dialog(Ui.Text("Удалить рабочее пространство?"), body);
         body.Children.Add(Row(
-            FocusButton(Button("Отмена", () => confirm.Close(false))),
-            FocusButton(Button("Удалить", () => confirm.Close(true)))));
+            FocusButton(Button(Ui.Text("Отмена"), () => confirm.Close(false))),
+            FocusButton(Button(Ui.Text("Удалить"), () => confirm.Close(true)))));
         if (!await confirm.ShowDialog<bool>(this)) return;
         await _workspace.WorkspaceSwitchGate.WaitAsync(_lifetime.Token);
         try
@@ -511,7 +511,7 @@ public partial class MainWindow
             try
             {
                 if (retentionLimit != Settings.WorkspaceHistoryLimit)
-                    throw new InvalidOperationException("Лимит истории изменился. Подтвердите удаление заново.");
+                    throw new InvalidOperationException(Ui.Text("Лимит истории изменился. Подтвердите удаление заново."));
                 var deletedCatalog = await _workspace.CatalogStore.DeleteAsync(workspace.Id, retentionLimit, _lifetime.Token);
                 ForgetCachedWorkspaceViews(workspace.Id);
                 PublishWorkspaceCatalog(deletedCatalog);
@@ -525,7 +525,7 @@ public partial class MainWindow
         void EnsureInactive()
         {
             if (_workspace.Windows.Any(window => !window._closed && window._workspaceId == workspace.Id))
-                throw new InvalidOperationException("Закройте окна с этим пространством перед удалением.");
+                throw new InvalidOperationException(Ui.Text("Закройте окна с этим пространством перед удалением."));
         }
     }
 

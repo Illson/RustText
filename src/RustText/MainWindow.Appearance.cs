@@ -14,15 +14,15 @@ public partial class MainWindow
 {
     private static readonly (AppTheme Theme, string Key, string Label)[] ThemeOptions =
     [
-        (AppTheme.Focus, "focus", "Фокус"),
-        (AppTheme.Neon, "neon", "Неон"),
+        (AppTheme.Focus, "focus", Ui.Text("Фокус")),
+        (AppTheme.Neon, "neon", Ui.Text("Неон")),
         (AppTheme.ViceCity, "vice_city", "Vice City")
     ];
 
     private const string FontAssets = "avares://rusttext/Assets/Fonts";
     private static readonly (string Key, string Label, FontFamily? Family)[] FontOptions =
     [
-        ("default", "Стандартный", null),
+        ("default", Ui.Text("Стандартный"), null),
         ("monocraft", "Monocraft", new FontFamily(FontAssets + "#Monocraft")),
         ("jetbrains_mono", "JetBrains Mono", new FontFamily(FontAssets + "#JetBrains Mono")),
         ("monospace", "Monospace", new FontFamily("Lucida Console, Consolas, monospace"))
@@ -52,18 +52,18 @@ public partial class MainWindow
 
     private MenuItem BuildThemeMenu()
     {
-        _themeMenu = new MenuItem { Header = "_Тема" };
+        _themeMenu = new MenuItem { Header = Ui.Text("_Тема") };
         foreach (var option in ThemeOptions)
         {
-            var item = Command(option.Label, () => Run(() => SelectThemeAsync(option.Key)));
+            var item = Command(Ui.TranslateLabel(option.Label), () => Run(() => SelectThemeAsync(option.Key)));
             item.ToggleType = MenuItemToggleType.Radio;
             _themeMenu.Items.Add(item);
         }
         _themeMenu.Items.Add(new Separator());
-        _fontMenu = new MenuItem { Header = "Шрифт" };
+        _fontMenu = new MenuItem { Header = Ui.Text("Шрифт") };
         foreach (var option in FontOptions)
         {
-            var item = Command(option.Label, () => Run(async () =>
+            var item = Command(Ui.TranslateLabel(option.Label), () => Run(async () =>
             {
                 try { await SaveWorkspaceSettingsAsync(settings => settings with { EditorFont = option.Key }); }
                 finally { RefreshFontMenu(); }
@@ -75,7 +75,7 @@ public partial class MainWindow
         _fontMenu.Items.Add(FontLicenseCommand("Monocraft", "Monocraft-OFL.txt"));
         _fontMenu.Items.Add(FontLicenseCommand("JetBrains Mono", "JetBrainsMono-OFL.txt"));
         _themeMenu.Items.Add(_fontMenu);
-        _smoothCaretMenu = new MenuItem { Header = "Плавный курсор", ToggleType = MenuItemToggleType.CheckBox };
+        _smoothCaretMenu = new MenuItem { Header = Ui.Text("Плавный курсор"), ToggleType = MenuItemToggleType.CheckBox };
         _themeMenu.Items.Add(_smoothCaretMenu);
         _themeMenu.Items.Add(BuildGlassMenuItem());
         _themeMenu.PropertyChanged += (_, change) =>
@@ -92,12 +92,12 @@ public partial class MainWindow
 
     private MenuItem FontLicenseCommand(string name, string fileName)
     {
-        var title = $"Лицензия {name}";
-        return Command(title + "…", () => Run(() =>
+        string Title() => Ui.Format($"Лицензия {name}");
+        return Command(Ui.Format($"{Title()}…"), () => Run(() =>
         {
             using var license = new StreamReader(AssetLoader.Open(new Uri($"{FontAssets}/{fileName}")));
             var text = new SelectableTextBlock { Text = license.ReadToEnd(), TextWrapping = TextWrapping.Wrap };
-            return Dialog(title, DialogPanel(text), 640).ShowDialog(this);
+            return Dialog(Title(), DialogPanel(text), 640).ShowDialog(this);
         }));
     }
 
@@ -117,7 +117,7 @@ public partial class MainWindow
             Minimum = 0, Maximum = 100, Width = 114,
             TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 10
         };
-        AutomationProperties.SetName(_glassSlider, "Интенсивность Liquid Glass");
+        AutomationProperties.SetName(_glassSlider, Ui.Text("Интенсивность Liquid Glass"));
         var header = new StackPanel
         {
             Spacing = 10, Orientation = Orientation.Horizontal,
@@ -167,7 +167,7 @@ public partial class MainWindow
     private void RefreshGlassMenu(int intensity)
     {
         _glassSlider.Value = intensity;
-        _glassValue.Text = intensity == 0 ? "0% · Выкл." : $"{intensity}%";
+        _glassValue.Text = intensity == 0 ? Ui.Text("0% · Выкл.") : $"{intensity}%";
     }
 
     private void UpdateTitlePalmClip(object? sender, EventArgs e)

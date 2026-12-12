@@ -14,11 +14,11 @@ public partial class MainWindow
         if (_closing || _closed || _workspaceSwitchPending) return;
         if (!_restoreFinished)
         {
-            SetStatus("Дождитесь открытия рабочего пространства.");
+            SetStatus(Ui.Text("Дождитесь открытия рабочего пространства."));
             return;
         }
         if (!OperatingSystem.IsWindows())
-            throw new InvalidOperationException("Терминал доступен в Windows.");
+            throw new InvalidOperationException(Ui.Text("Терминал доступен в Windows."));
 
         var session = SessionStorage;
         var folder = ActiveTab?.Path is { } path ? Path.GetDirectoryName(path) : null;
@@ -28,7 +28,7 @@ public partial class MainWindow
         try { history = await _storage.LoadShellHistoryAsync(shell, _lifetime.Token); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            historyError = $"Не удалось прочитать историю терминала. {error.Message}";
+            historyError = Ui.Format($"Не удалось прочитать историю терминала. {error.Message}");
         }
         if (_closing || _closed || _workspaceSwitchPending || !ReferenceEquals(session, SessionStorage)) return;
 
@@ -51,10 +51,10 @@ public partial class MainWindow
     {
         if (!OperatingSystem.IsWindows())
         {
-            SetStatus("Подключение к консоли доступно в Windows.");
+            SetStatus(Ui.Text("Подключение к консоли доступно в Windows."));
             return;
         }
-        var input = await PromptAsync("Подключиться к консоли", "Имя процесса или PID в классической консоли Windows");
+        var input = await PromptAsync(Ui.Text("Подключиться к консоли"), Ui.Text("Имя процесса или PID в классической консоли Windows"));
         if (string.IsNullOrWhiteSpace(input)) return;
         var query = input.Trim();
         int processId;
@@ -64,28 +64,28 @@ public partial class MainWindow
             var processes = Process.GetProcessesByName(name);
             try
             {
-                if (processes.Length == 0) throw new InvalidOperationException("Процесс с этим именем не найден.");
+                if (processes.Length == 0) throw new InvalidOperationException(Ui.Text("Процесс с этим именем не найден."));
                 if (processes.Length == 1) processId = processes[0].Id;
                 else
                 {
                     var ids = processes.Select(process => process.Id).Order().ToArray();
                     var shown = string.Join(", ", ids.Take(12)) + (ids.Length > 12 ? "…" : "");
-                    var pid = await PromptAsync("Выбрать процесс", $"Укажите PID процесса {name}. Найдены {shown}.");
+                    var pid = await PromptAsync(Ui.Text("Выбрать процесс"), Ui.Format($"Укажите PID процесса {name}. Найдены {shown}."));
                     if (pid is null) return;
                     if (!int.TryParse(pid.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out processId)
                         || !ids.Contains(processId))
-                        throw new InvalidOperationException("Введите PID одного из найденных процессов.");
+                        throw new InvalidOperationException(Ui.Text("Введите PID одного из найденных процессов."));
                 }
             }
             finally { foreach (var process in processes) process.Dispose(); }
         }
 
         if (processId <= 0 || processId == Environment.ProcessId)
-            throw new InvalidOperationException("Укажите PID консольной программы.");
+            throw new InvalidOperationException(Ui.Text("Укажите PID консольной программы."));
         using var target = Process.GetProcessById(processId);
         var title = $"{target.ProcessName} ({processId})";
         var storage = SessionStorage;
-        SetStatus($"Подключение к консоли {title}…");
+        SetStatus(Ui.Format($"Подключение к консоли {title}…"));
         var capture = await ConsoleCapture.ConnectAsync(processId, title, _lifetime.Token);
         if (_closing || _closed || _workspaceSwitchPending || !ReferenceEquals(storage, SessionStorage))
         {
@@ -97,8 +97,8 @@ public partial class MainWindow
         var error = await capture.Completion;
         if (!ReferenceEquals(tab.Console, capture) || capture.IsDisposed) return;
         tab.ConsoleDisconnectStatus = error is null
-            ? "Подключённый процесс завершил работу."
-            : $"Подключение к консоли завершено с ошибкой. {error.Message}";
+            ? Ui.Text("Подключённый процесс завершил работу.")
+            : Ui.Format($"Подключение к консоли завершено с ошибкой. {error.Message}");
         tab.Log?.ReportConsoleDisconnected(tab.ConsoleDisconnectStatus);
         tab.ConsoleText?.ReportDisconnected(tab.ConsoleDisconnectStatus);
     }

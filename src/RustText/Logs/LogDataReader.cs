@@ -53,7 +53,7 @@ internal sealed partial class LogDataReader
         if (ReadWindowInto(handle, 0, witness[..count], CancellationToken.None) != count
             || ReadWindowInto(handle, witnessedSize - count, witness[count..], CancellationToken.None) != count)
         {
-            throw new EndOfStreamException("Файл изменился при проверке закладки лога.");
+            throw new EndOfStreamException(Ui.Text("Файл изменился при проверке закладки лога."));
         }
 
         return SHA256.HashData(witness);

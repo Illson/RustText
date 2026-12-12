@@ -41,7 +41,7 @@ internal static class Program
         {
             try
             {
-                FileAssociations.RegisterCurrentUser(Environment.ProcessPath ?? throw new IOException("Путь программы недоступен."));
+                FileAssociations.RegisterCurrentUser(Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен.")));
                 return 0;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException
@@ -54,9 +54,10 @@ internal static class Program
 
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         SingleInstanceCoordinator? coordinator;
+        StorageService storage;
         try
         {
-            var storage = StorageService.OpenDefault();
+            storage = StorageService.OpenDefault();
             coordinator = SingleInstanceCoordinator.StartAsync(storage.RootDirectory,
                 new LaunchRequest(Environment.CurrentDirectory, args),
                 App.ForwardAsync).GetAwaiter().GetResult();
@@ -75,6 +76,16 @@ internal static class Program
 
         try
         {
+            UserSettings? settings = null;
+            try
+            {
+                settings = storage.LoadSettingsAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // Session restore retries and reports the error in the window.
+            }
+            Ui.Initialize(settings?.Language);
             try
             {
                 NativePayloadBootstrap.EnsureLoaded();
@@ -83,12 +94,12 @@ internal static class Program
                 or System.ComponentModel.Win32Exception or DllNotFoundException or BadImageFormatException
                 or System.Security.SecurityException or CryptographicException)
             {
-                Console.Error.WriteLine($"Не удалось подготовить графические библиотеки RustText. {error.Message}");
+                Console.Error.WriteLine(Ui.Format($"Не удалось подготовить графические библиотеки RustText. {error.Message}"));
                 return 1;
             }
 
             FileAssociations.TryRegisterOnStartup(Environment.ProcessPath, Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
-            return AppBuilder.Configure<App>()
+            return AppBuilder.Configure(() => new App { StartupSettings = settings })
                 .UsePlatformDetect()
                 .StartWithClassicDesktopLifetime(args);
         }

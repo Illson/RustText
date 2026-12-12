@@ -29,7 +29,7 @@ public partial class MainWindow
     private bool _mountingSessionTabs;
     private bool _emptyStartupPreserveAllHistory;
     private SessionTab[] _emptyHistoryBaseline = [];
-    private const string FallbackSessionWarning = "Последний снимок не удалось прочитать полностью. Открыт предыдущий, файлы оставлены без изменений. Сохраните нужные черновики в отдельные файлы.";
+    private static string FallbackSessionWarning => Ui.Text("Последний снимок не удалось прочитать полностью. Открыт предыдущий, файлы оставлены без изменений. Сохраните нужные черновики в отдельные файлы.");
 
     private async Task RestoreSessionAsync()
     {
@@ -41,7 +41,7 @@ public partial class MainWindow
             {
                 try
                 {
-                    _workspace.Settings = await _storage.LoadSettingsAsync(_lifetime.Token);
+                    _workspace.Settings = _workspace.StartupSettings ?? await _storage.LoadSettingsAsync(_lifetime.Token);
                 }
                 finally
                 {
@@ -96,7 +96,7 @@ public partial class MainWindow
         {
             state = null;
             _workspace.UnavailableSessions.Add(WorkspaceCacheKey);
-            _workspaceLoadWarning = $"Черновики пустого окна не удалось прочитать. {error.Message}";
+            _workspaceLoadWarning = Ui.Format($"Черновики пустого окна не удалось прочитать. {error.Message}");
             SetStatus(_workspaceLoadWarning);
         }
         finally { _validatingStartupSession = false; }
@@ -105,7 +105,7 @@ public partial class MainWindow
         if (state is null && (_pendingSession is not null || SessionStorage.HasSessionCheckpoint || SessionStorage.CheckpointReadBlocked))
         {
             _workspace.UnavailableSessions.Add(WorkspaceCacheKey);
-            _workspaceLoadWarning ??= "Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений.";
+            _workspaceLoadWarning ??= Ui.Text("Сохранённое рабочее пространство не удалось прочитать. Его файлы оставлены без изменений.");
             SetStatus(_workspaceLoadWarning);
             if (_pendingSession is not null) MountSessionTabs(new SessionState([]), pending: false);
             _pendingSession = null;
@@ -404,7 +404,7 @@ public partial class MainWindow
 
                 var saved = await source.LoadSessionAsync(token);
                 if (source.CheckpointReadBlocked || saved is null && source.HasSessionCheckpoint)
-                    throw new InvalidDataException("Не удалось прочитать черновики закрываемого окна. Сеанс оставлен без изменений.");
+                    throw new InvalidDataException(Ui.Text("Не удалось прочитать черновики закрываемого окна. Сеанс оставлен без изменений."));
                 var drafts = (saved?.Tabs ?? []).Concat(saved?.ClosedTabs ?? [])
                     .Where(tab => tab.DraftRef is not null && (complete is not null || pending.Contains(tab.Id)))
                     .DistinctBy(tab => tab.Id).ToArray();
@@ -420,7 +420,7 @@ public partial class MainWindow
                         && tab.Recovery is null && tab.Deferred?.DraftRef is null)
                     && (tab.Dirty || tab.Recovery is not null || tab.Deferred?.DraftRef is not null || tab.Path is null && tab.Editor is not null)
                     && !savedIds.Contains(tab.Id)))
-                    throw new IOException("Черновик вынесенной вкладки ещё не сохранён. Повторите закрытие окна.");
+                    throw new IOException(Ui.Text("Черновик вынесенной вкладки ещё не сохранён. Повторите закрытие окна."));
                 if (recoverableDrafts.Length > 0) await MergeDetachedDraftsAsync(source, recovery, recoverableDrafts, token);
 
                 if (complete is not null || pending.Count != savedIds.Count)
@@ -453,16 +453,16 @@ public partial class MainWindow
         var primary = recovery.PrimaryStorage;
         var cacheKey = StorageCacheKey(primary);
         if (_workspace.UnavailableSessions.Contains(cacheKey) && SessionViews(primary, null).Any())
-            throw new InvalidDataException("Основное окно не восстановило сеанс. Закройте его перед повторным закрытием этого окна.");
+            throw new InvalidDataException(Ui.Text("Основное окно не восстановило сеанс. Закройте его перед повторным закрытием этого окна."));
         var checkpoint = await primary.LoadSessionAsync(token);
         if (primary.CheckpointReadBlocked || checkpoint is null && primary.HasSessionCheckpoint)
-            throw new InvalidDataException("Не удалось прочитать основной сеанс рабочего пространства для восстановления черновика.");
+            throw new InvalidDataException(Ui.Text("Не удалось прочитать основной сеанс рабочего пространства для восстановления черновика."));
         checkpoint ??= new SessionState([]);
 
         var liveViews = SessionViews(primary, null).ToList();
         if (liveViews.Count > 0 && (_workspace.UnavailableSessions.Contains(cacheKey)
             || liveViews.Any(view => view.Owner._validatingStartupSession)))
-            throw new InvalidDataException("Основное окно ещё не восстановило сеанс.");
+            throw new InvalidDataException(Ui.Text("Основное окно ещё не восстановило сеанс."));
         var liveHistory = liveViews.Count > 0 ? _workspace.GetClosedTabs(primary) : null;
         var existing = liveHistory ?? checkpoint.ClosedTabs ?? [];
         _workspace.NextId = Math.Max(_workspace.NextId, checkpoint.Tabs.Concat(checkpoint.ClosedTabs ?? []).Concat(existing)
@@ -523,12 +523,12 @@ public partial class MainWindow
                 if (_workspace.UnavailableSessions.Contains(StorageCacheKey(storage)))
                 {
                     if (isActive && forgetClosedTab is not null)
-                        throw new IOException("Сеанс недоступен. История оставлена без изменений.");
+                        throw new IOException(Ui.Text("Сеанс недоступен. История оставлена без изменений."));
                     if (_closing && SessionViews(storage, null).Where(view => ReferenceEquals(view.Owner, this))
                         .SelectMany(view => view.View.Tabs.Values).Any(tab =>
                             (tab.Dirty || tab.Recovery is not null || tab.Deferred?.DraftRef is not null)
                             && (tab.Revision != 0 || !storage.HasFallbackDraft(tab.Id, (tab.Recovery ?? tab.Deferred)?.DraftRef))))
-                        throw new IOException("Сеанс недоступен. Сохраните новые правки в отдельные файлы перед закрытием окна.");
+                        throw new IOException(Ui.Text("Сеанс недоступен. Сохраните новые правки в отдельные файлы перед закрытием окна."));
                     continue;
                 }
                 var empty = isActive && _startEmpty && _tabs.Count == 0;
@@ -705,8 +705,8 @@ public partial class MainWindow
     }
 
     private Control DeferredContent(WorkTab tab) => tab.CheckingSession
-        ? new TextBlock { Text = "Проверка сохранённой вкладки…", Margin = new Thickness(18) }
-        : FocusButton(Button("Загрузить вкладку", () => Run(() => OpenDeferredTabAsync(tab))), primary: true);
+        ? new TextBlock { Text = Ui.Text("Проверка сохранённой вкладки…"), Margin = new Thickness(18) }
+        : FocusButton(Button(Ui.Text("Загрузить вкладку"), () => Run(() => OpenDeferredTabAsync(tab))), primary: true);
 
     private Task ActivateDeferredAsync(WorkTab tab) =>
         ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: false, focusEditor: false);
@@ -742,7 +742,7 @@ public partial class MainWindow
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         tab.Loading = true;
         tab.LoadCancellation = source;
-        tab.Item.Content = LoadingSurface(source, "Восстановление вкладки…");
+        tab.Item.Content = LoadingSurface(source, Ui.Text("Восстановление вкладки…"));
         try
         {
             var token = source.Token;
@@ -799,7 +799,7 @@ public partial class MainWindow
                         }
 
                         tab.DiskStatus = tab.Stamp is null
-                            ? "Проверьте исходник и сохраните черновик через «Сохранить как»." : null;
+                            ? Ui.Text("Проверьте исходник и сохраните черновик через «Сохранить как».") : null;
                     }
                 }
             }
@@ -834,10 +834,10 @@ public partial class MainWindow
         {
             if (IsCurrentTab())
             {
-                var retry = FocusButton(Button("Повторить загрузку", () => Run(() => OpenDeferredTabAsync(tab))), primary: true);
+                var retry = FocusButton(Button(Ui.Text("Повторить загрузку"), () => Run(() => OpenDeferredTabAsync(tab))), primary: true);
                 if (saved.Path is { } missing && error is FileNotFoundException or DirectoryNotFoundException)
                 {
-                    tab.DiskStatus = $"Файл не найден. {missing}";
+                    tab.DiskStatus = Ui.Format($"Файл не найден. {missing}");
                     tab.Item.Content = DialogPanel(new TextBlock { Text = tab.DiskStatus, TextWrapping = Avalonia.Media.TextWrapping.Wrap }, retry);
                 }
                 else tab.Item.Content = retry;
@@ -924,7 +924,7 @@ public partial class MainWindow
         var state = new LogTabState(TextEncodingKind.Utf8, saved.DraftOffset ?? 0, WordWrap: _wordWrap,
             EditPages: saved.DraftLogMode != true);
         var lineCount = saved.DraftOffset.HasValue ? saved.LineCount : null;
-        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? "Черновик", lineCount, savedPage: savedPage);
+        AttachLog(tab, draftPath, TextEncodingKind.Utf8, state, name ?? Ui.Text("Черновик"), lineCount, savedPage: savedPage);
         tab.Recovery = saved;
         UpdateTab(tab);
         var editor = tab.Log!;
@@ -935,8 +935,8 @@ public partial class MainWindow
             try
             {
                 if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey))
-                    throw new IOException("Сеанс недоступен. Сохраните правки в отдельный файл.");
-                var current = tab.Recovery ?? throw new IOException("Черновик недоступен.");
+                    throw new IOException(Ui.Text("Сеанс недоступен. Сохраните правки в отдельный файл."));
+                var current = tab.Recovery ?? throw new IOException(Ui.Text("Черновик недоступен."));
                 var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = page.Offset, LineCount = null };
                 AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, focusEditor, page);
             }
@@ -945,7 +945,7 @@ public partial class MainWindow
             {
                 if (tab.Log is { } reloaded) await reloaded.InitialPageLoad;
                 await SaveSessionAsync();
-                if (ReferenceEquals(tab, ActiveTab)) SetStatus("Страница черновика сохранена.");
+                if (ReferenceEquals(tab, ActiveTab)) SetStatus(Ui.Text("Страница черновика сохранена."));
             });
         };
     }
@@ -961,7 +961,7 @@ public partial class MainWindow
 
     private async Task SaveCurrentDraftCopyAsync(WorkTab tab)
     {
-        if (tab.Log?.HasPendingEdit == true) throw new IOException("Сохраните страницу перед созданием копии.");
+        if (tab.Log?.HasPendingEdit == true) throw new IOException(Ui.Text("Сохраните страницу перед созданием копии."));
         if (tab.Recovery is not { } recovery) return;
         var current = await SessionStorage.ResolveCurrentDraftAsync(recovery, _lifetime.Token);
         if (ReferenceEquals(tab.Recovery, recovery)) tab.Recovery = current;
@@ -983,7 +983,7 @@ public partial class MainWindow
                 : IsKnownEmptyUntitledDraft(saved, SessionStorage));
             if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
                 && (saved.DraftRef is not null || !isEmptyUntitled && tab.Path is null || preserveUnsavedText && tab.Dirty))
-                throw new IOException("Сеанс недоступен. Сохраните черновик в отдельный файл перед закрытием вкладки.");
+                throw new IOException(Ui.Text("Сеанс недоступен. Сохраните черновик в отдельный файл перед закрытием вкладки."));
 
             if (!isEmptyUntitled && tab.Editor is { } editor && (tab.Path is null || (preserveUnsavedText && tab.Dirty)))
             {
@@ -1158,7 +1158,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (IsUserError(error))
         {
-            return $"Не удалось обновить список недавних файлов. {error.Message}";
+            return Ui.Format($"Не удалось обновить список недавних файлов. {error.Message}");
         }
         RefreshHistoryMenus();
         return null;
@@ -1229,7 +1229,7 @@ public partial class MainWindow
                     () => Run(() => OpenRecentAsync(item)), token => ReadRecentPreviewAsync(item, token)));
             }
 
-            recent.Items.Add(Command("Вся история", () => Run(ShowHomeAsync)));
+            recent.Items.Add(Command(Ui.Text("Вся история"), () => Run(ShowHomeAsync)));
         }
 
         if (_closedFilesMenu is { } closedFiles)
@@ -1267,7 +1267,7 @@ public partial class MainWindow
     private void ResetClosedDraftsMenu(MenuItem menu)
     {
         menu.Items.Clear();
-        menu.Items.Add(Command("Вся история", () => Run(ShowHomeAsync)));
+        menu.Items.Add(Command(Ui.Text("Вся история"), () => Run(ShowHomeAsync)));
     }
 
     private string ClosedTabDisplayName(SessionTab tab, StorageService? storage = null)
@@ -1300,7 +1300,7 @@ public partial class MainWindow
     {
         if (string.IsNullOrWhiteSpace(line))
         {
-            return "Без имени";
+            return Ui.Text("Без имени");
         }
 
         var builder = new StringBuilder();
@@ -1309,21 +1309,21 @@ public partial class MainWindow
             builder.Append(rune);
         }
 
-        return builder.Length == 0 ? "Без имени" : builder.ToString();
+        return builder.Length == 0 ? Ui.Text("Без имени") : builder.ToString();
     }
 
     private static string DescribeWork(long? lines, long? stamp)
     {
-        var summary = lines is { } count ? $" · {LineNumbers.Format(count)} строк" : "";
+        var summary = lines is { } count ? Ui.Format($" · {LineNumbers.Format(count)} строк") : "";
         if (stamp is { } milliseconds)
         {
             var worked = DateTimeOffset.FromUnixTimeMilliseconds(milliseconds);
             var ago = DateTimeOffset.UtcNow - worked;
             summary += ago switch
             {
-                { TotalMinutes: < 1 } => " · только что",
-                { TotalHours: < 1 } => $" · {(int)ago.TotalMinutes} мин назад",
-                { TotalDays: < 1 } => $" · {(int)ago.TotalHours} ч назад",
+                { TotalMinutes: < 1 } => Ui.Text(" · только что"),
+                { TotalHours: < 1 } => Ui.Format($" · {(int)ago.TotalMinutes} мин назад"),
+                { TotalDays: < 1 } => Ui.Format($" · {(int)ago.TotalHours} ч назад"),
                 _ => $" · {worked.LocalDateTime:g}"
             };
         }

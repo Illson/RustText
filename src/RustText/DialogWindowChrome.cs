@@ -48,7 +48,7 @@ internal static class DialogWindowChrome
             Height = 12,
             Children = { maximizeGlyph, restoreGlyph }
         };
-        var maximize = CaptionButton("DialogChromeMaximize", "Развернуть", "Развернуть", () =>
+        var maximize = CaptionButton("DialogChromeMaximize", Ui.Text("Развернуть"), Ui.Text("Развернуть"), () =>
         {
             if (window.CanMaximize)
                 window.WindowState = window.WindowState == WindowState.Maximized
@@ -58,7 +58,7 @@ internal static class DialogWindowChrome
         maximize.IsVisible = window.CanMaximize;
         WindowDecorationProperties.SetElementRole(maximize, WindowDecorationsElementRole.MaximizeButton);
 
-        var close = CaptionButton("DialogChromeClose", "Закрыть диалог", "Закрыть", window.Close, new Path
+        var close = CaptionButton("DialogChromeClose", Ui.Text("Закрыть диалог"), Ui.Text("Закрыть"), window.Close, new Path
         {
             Width = 12,
             Height = 12,
@@ -77,7 +77,7 @@ internal static class DialogWindowChrome
             var maximized = window.WindowState == WindowState.Maximized;
             maximizeGlyph.IsVisible = !maximized;
             restoreGlyph.IsVisible = maximized;
-            var name = maximized ? "Восстановить размер окна" : "Развернуть";
+            var name = maximized ? Ui.Text("Восстановить размер окна") : Ui.Text("Развернуть");
             AutomationProperties.SetName(maximize, name);
             ToolTip.SetTip(maximize, name);
         };

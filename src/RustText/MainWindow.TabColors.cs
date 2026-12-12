@@ -7,7 +7,7 @@ public partial class MainWindow
 {
     private void SetTabContextMenu(WorkTab tab, ContextMenu context)
     {
-        var colors = new MenuItem { Header = "Применить цвет к вкладке" };
+        var colors = new MenuItem { Header = Ui.Text("Применить цвет к вкладке") };
         context.Items.Insert(0, colors);
         context.Opening += (_, _) =>
         {
@@ -35,7 +35,7 @@ public partial class MainWindow
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        var reset = Command("Сбросить цвет", () => Run(() => ChangeTabColorAsync(tab, null)));
+        var reset = Command(Ui.Text("Сбросить цвет"), () => Run(() => ChangeTabColorAsync(tab, null)));
         reset.ToggleType = MenuItemToggleType.Radio;
         menu.Items.Add(reset);
     }

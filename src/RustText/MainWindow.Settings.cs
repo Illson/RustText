@@ -15,56 +15,66 @@ public partial class MainWindow
     private async Task ShowSettingsAsync()
     {
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
+        if (_workspace.SettingsDialog is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
         var initial = Settings with { WordWrap = _wordWrap, FontSize = _fontSize };
+        var language = SettingsControl(new ComboBox
+        {
+            ItemsSource = Ui.Languages.Select(item => item.Name).Prepend(Ui.Text("Как в Windows")).ToArray(),
+            SelectedIndex = 1 + Array.FindIndex(Ui.Languages, item => item.Code == initial.Language)
+        }, "SettingsLanguage");
         var limit = SettingsInput(initial.UntitledTabLimit, "SettingsDraftTitleLimit");
         var perFile = SettingsInput(initial.VersionFileLimitBytes / (1024 * 1024), "SettingsVersionFileLimit");
         var total = SettingsInput(initial.VersionTotalLimitBytes / (1024 * 1024), "SettingsVersionTotalLimit");
         var draftLines = SettingsControl(new CheckBox
         {
-            Content = "Показывать число строк у вкладок без имени",
+            Content = Ui.Text("Показывать число строк у вкладок без имени"),
             IsChecked = initial.ShowDraftLineCount
         }, "SettingsShowDraftLines");
         var autoUpdate = SettingsControl(new CheckBox
         {
             Content = UpdateService.IsWindowsServer
-                ? "Устанавливать обновления автоматически"
-                : "Проверять обновления при запуске и каждый час",
+                ? Ui.Text("Устанавливать обновления автоматически")
+                : Ui.Text("Проверять обновления при запуске и каждый час"),
             IsChecked = initial.AutoCheckUpdates
         }, "SettingsAutoUpdates");
         var wordWrap = SettingsControl(new CheckBox
         {
-            Content = "Переносить длинные строки",
+            Content = Ui.Text("Переносить длинные строки"),
             IsChecked = _wordWrap
         }, "SettingsWordWrap");
         var showToolbar = SettingsControl(new CheckBox
         {
-            Content = "Показывать панель инструментов",
+            Content = Ui.Text("Показывать панель инструментов"),
             IsChecked = initial.ShowToolbar
         }, "SettingsShowToolbar");
         var fontSize = SettingsInput(_fontSize, "SettingsFontSize");
         var maxTabRows = SettingsInput(Math.Max(UserSettings.MinimumTabRows, initial.MaxTabRows), "SettingsMaxTabRows");
         var unlimitedTabRows = SettingsControl(new CheckBox
         {
-            Content = "Безлимит",
+            Content = Ui.Text("Безлимит"),
             VerticalAlignment = VerticalAlignment.Center,
             IsChecked = initial.MaxTabRows == 0
         }, "SettingsUnlimitedTabRows");
-        AutomationProperties.SetName(unlimitedTabRows, "Без ограничения числа рядов вкладок");
+        AutomationProperties.SetName(unlimitedTabRows, Ui.Text("Без ограничения числа рядов вкладок"));
         maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
         unlimitedTabRows.IsCheckedChanged += (_, _) => maxTabRows.IsEnabled = unlimitedTabRows.IsChecked != true;
         var closeTabOnDoubleClick = SettingsControl(new CheckBox
         {
-            Content = "Закрывать вкладку двойным щелчком",
+            Content = Ui.Text("Закрывать вкладку двойным щелчком"),
             IsChecked = initial.CloseTabOnDoubleClick
         }, "SettingsCloseTabOnDoubleClick");
         var showTabSplitButtons = SettingsControl(new CheckBox
         {
-            Content = "Показывать кнопки разделения рядом с вкладками",
+            Content = Ui.Text("Показывать кнопки разделения рядом с вкладками"),
             IsChecked = initial.ShowTabSplitButtons
         }, "SettingsShowTabSplitButtons");
         var startupMode = SettingsControl(new ComboBox
         {
-            ItemsSource = new[] { "Последнее пространство", "Выбранное пространство", "Пустое окно" },
+            ItemsSource = new[] { Ui.Text("Последнее пространство"), Ui.Text("Выбранное пространство"), Ui.Text("Пустое окно") },
             SelectedIndex = initial.WorkspaceStartupMode switch
             {
                 WorkspaceStartupMode.Specific => 1,
@@ -76,7 +86,7 @@ public partial class MainWindow
         var startupWorkspace = SettingsControl(new ComboBox
         {
             ItemsSource = workspaces,
-            ItemTemplate = new FuncDataTemplate<WorkspaceEntry>((entry, _) => new TextBlock { Text = entry?.Name }),
+            ItemTemplate = new FuncDataTemplate<WorkspaceEntry>((entry, _) => new TextBlock { Text = entry?.DisplayName }),
             SelectedItem = workspaces.FirstOrDefault(item => item.Id == initial.StartupWorkspaceId)
                 ?? workspaces.FirstOrDefault(item => item.Id == _workspaceId)
                 ?? workspaces.FirstOrDefault(),
@@ -88,72 +98,73 @@ public partial class MainWindow
             ? UserSettings.DefaultWorkspaceHistoryLimit : initial.WorkspaceHistoryLimit, "SettingsWorkspaceHistoryLimit");
         var unlimitedWorkspaceHistory = SettingsControl(new CheckBox
         {
-            Content = "Безлимит",
+            Content = Ui.Text("Безлимит"),
             VerticalAlignment = VerticalAlignment.Center,
             IsChecked = initial.WorkspaceHistoryLimit < 0
         }, "SettingsUnlimitedWorkspaceHistory");
-        AutomationProperties.SetName(unlimitedWorkspaceHistory, "Хранить удалённые пространства без ограничения");
+        AutomationProperties.SetName(unlimitedWorkspaceHistory, Ui.Text("Хранить удалённые пространства без ограничения"));
         workspaceHistory.IsEnabled = unlimitedWorkspaceHistory.IsChecked != true;
         unlimitedWorkspaceHistory.IsCheckedChanged += (_, _) => workspaceHistory.IsEnabled = unlimitedWorkspaceHistory.IsChecked != true;
         var largeFiles = SettingsControl(new ComboBox
         {
-            ItemsSource = new[] { "Спрашивать", "Открывать как лог", "Открывать в редакторе" },
+            ItemsSource = new[] { Ui.Text("Спрашивать"), Ui.Text("Открывать как лог"), Ui.Text("Открывать в редакторе") },
             SelectedIndex = initial.OpenLargeFilesAsLog switch { true => 1, false => 2, null => 0 }
         }, "SettingsLargeFiles");
 
-        var archiveAfter = new DurationSetting("Архивировать закрытые черновики через", "DraftArchiveAfter",
+        var archiveAfter = new DurationSetting(Ui.Text("Архивировать закрытые черновики через"), "DraftArchiveAfter",
             initial.ArchiveClosedDraftAfterMinutes,
-            [("1 час", 60, 1, 1), ("5 часов", 300, 5, 1), ("1 день", 1440, 1, 2),
-                ("7 дней", 10_080, 7, 2), ("Никогда", 0, 0, 0)],
-            ["минут", "часов", "дней"], [1, 60, 1440], 525_600);
-        var archiveRetention = new DurationSetting("Хранить архивные черновики", "DraftArchiveRetention",
+            [(Ui.Text("1 час"), 60, 1, 1), (Ui.Text("5 часов"), 300, 5, 1), (Ui.Text("1 день"), 1440, 1, 2),
+                (Ui.Text("7 дней"), 10_080, 7, 2), (Ui.Text("Никогда"), 0, 0, 0)],
+            [Ui.Text("минут"), Ui.Text("часов"), Ui.Text("дней")], [1, 60, 1440], 525_600);
+        var archiveRetention = new DurationSetting(Ui.Text("Хранить архивные черновики"), "DraftArchiveRetention",
             initial.ArchivedDraftRetentionDays,
-            [("1 день", 1, 1, 0), ("7 дней", 7, 7, 0), ("30 дней", 30, 30, 0),
-                ("1 год", 365, 1, 3), ("Безлимит", 0, 0, 0)],
-            ["дней", "недель", "месяцев", "лет"], [1, 7, 30, 365], 3650);
+            [(Ui.Text("1 день"), 1, 1, 0), (Ui.Text("7 дней"), 7, 7, 0), (Ui.Text("30 дней"), 30, 30, 0),
+                (Ui.Text("1 год"), 365, 1, 3), (Ui.Text("Безлимит"), 0, 0, 0)],
+            [Ui.Text("дней"), Ui.Text("недель"), Ui.Text("месяцев"), Ui.Text("лет")], [1, 7, 30, 365], 3650);
 
-        var editor = SettingsPage("Редактор", showToolbar, wordWrap, SettingsRow("Размер текста (8–48 px)", fontSize));
-        var rowLimitFields = SettingsRow("Максимум рядов вкладок", maxTabRows);
+        var editor = SettingsPage(Ui.Text("Редактор"), SettingsRow(Ui.Text("Язык интерфейса"), language),
+            showToolbar, wordWrap, SettingsRow(Ui.Text("Размер текста (8–48 px)"), fontSize));
+        var rowLimitFields = SettingsRow(Ui.Text("Максимум рядов вкладок"), maxTabRows);
         rowLimitFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
         Grid.SetColumn(unlimitedTabRows, 2);
         rowLimitFields.Children.Add(unlimitedTabRows);
-        var tabs = SettingsPage("Вкладки", rowLimitFields, closeTabOnDoubleClick, showTabSplitButtons);
-        var files = SettingsPage("Файлы и версии", SettingsRow("Файлы больше 100 МиБ", largeFiles),
-            SettingsRow("Лимит снимка файла, МиБ", perFile), SettingsRow("Общий лимит снимков, МиБ", total));
-        var workspaceHistoryFields = SettingsRow("Сколько удалённых пространств хранить", workspaceHistory);
+        var tabs = SettingsPage(Ui.Text("Вкладки"), rowLimitFields, closeTabOnDoubleClick, showTabSplitButtons);
+        var files = SettingsPage(Ui.Text("Файлы и версии"), SettingsRow(Ui.Text("Файлы больше 100 МиБ"), largeFiles),
+            SettingsRow(Ui.Text("Лимит снимка файла, МиБ"), perFile), SettingsRow(Ui.Text("Общий лимит снимков, МиБ"), total));
+        var workspaceHistoryFields = SettingsRow(Ui.Text("Сколько удалённых пространств хранить"), workspaceHistory);
         workspaceHistoryFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
         Grid.SetColumn(unlimitedWorkspaceHistory, 2);
         workspaceHistoryFields.Children.Add(unlimitedWorkspaceHistory);
-        var workspace = SettingsPage("Рабочие пространства", SettingsRow("Открывать при запуске", startupMode),
-            SettingsRow("Стартовое пространство", startupWorkspace),
+        var workspace = SettingsPage(Ui.Text("Рабочие пространства"), SettingsRow(Ui.Text("Открывать при запуске"), startupMode),
+            SettingsRow(Ui.Text("Стартовое пространство"), startupWorkspace),
             workspaceHistoryFields, new TextBlock
             {
-                Text = "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. "
-                    + $"0 — при следующем удалении очистится вся история. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}.",
+                Text = Ui.Combine(Ui.Text("Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. "),
+                    Ui.Format($"0 — при следующем удалении очистится вся история. Максимальный лимит — {UserSettings.MaximumWorkspaceHistoryLimit}.")),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var drafts = SettingsPage("Черновики и архив", draftLines,
-            SettingsRow("Символов в заголовке пустой вкладки (1–200)", limit),
+        var drafts = SettingsPage(Ui.Text("Черновики и архив"), draftLines,
+            SettingsRow(Ui.Text("Символов в заголовке пустой вкладки (1–200)"), limit),
             archiveAfter.Fields, archiveRetention.Fields,
             new TextBlock
             {
-                Text = "Открытые вкладки не архивируются. Для старых записей срок начинается после первого сохранения новой версии.",
+                Text = Ui.Text("Открытые вкладки не архивируются. Для старых записей срок начинается после первого сохранения новой версии."),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var updates = SettingsPage("Обновления", autoUpdate);
+        var updates = SettingsPage(Ui.Text("Обновления"), autoUpdate);
 
         var sections = new ListBox { SelectionMode = SelectionMode.AlwaysSelected, Background = Brushes.Transparent };
-        AutomationProperties.SetName(sections, "Разделы настроек");
+        AutomationProperties.SetName(sections, Ui.Text("Разделы настроек"));
         var sectionPages = new (string Title, string Id, Control Page)[]
         {
-            ("Редактор", "SettingsSectionEditor", editor),
-            ("Вкладки", "SettingsSectionTabs", tabs),
-            ("Файлы и версии", "SettingsSectionFilesVersions", files),
-            ("Рабочие пространства", "SettingsSectionWorkspaces", workspace),
-            ("Черновики и архив", "SettingsSectionDraftArchive", drafts),
-            ("Обновления", "SettingsSectionUpdates", updates)
+            (Ui.Text("Редактор"), "SettingsSectionEditor", editor),
+            (Ui.Text("Вкладки"), "SettingsSectionTabs", tabs),
+            (Ui.Text("Файлы и версии"), "SettingsSectionFilesVersions", files),
+            (Ui.Text("Рабочие пространства"), "SettingsSectionWorkspaces", workspace),
+            (Ui.Text("Черновики и архив"), "SettingsSectionDraftArchive", drafts),
+            (Ui.Text("Обновления"), "SettingsSectionUpdates", updates)
         };
         foreach (var (title, id, _) in sectionPages)
         {
@@ -211,14 +222,14 @@ public partial class MainWindow
         Grid.SetRow(footerBar, 1);
         layout.Children.Add(footerBar);
 
-        var dialog = SettingsControl(Dialog("Настройки", layout, 690, scrollContent: false), "SettingsDialog");
+        var dialog = SettingsControl(Dialog(Ui.Text("Настройки"), layout, 690, scrollContent: false), "SettingsDialog");
         dialog.SizeToContent = SizeToContent.Manual;
         dialog.MinWidth = 570;
         dialog.MinHeight = 340;
         dialog.Height = 454;
-        var save = SettingsControl(FocusButton(Button("Сохранить", Save), primary: true), "SettingsSave");
+        var save = SettingsControl(FocusButton(Button(Ui.Text("Сохранить"), Save), primary: true), "SettingsSave");
         save.IsDefault = true;
-        var cancel = SettingsControl(Button("Отмена", () => dialog.Close()), "SettingsCancel");
+        var cancel = SettingsControl(Button(Ui.Text("Отмена"), () => dialog.Close()), "SettingsCancel");
         cancel.Classes.Add("focus-outline");
         cancel.IsCancel = true;
         var actions = Row(cancel, save);
@@ -226,13 +237,46 @@ public partial class MainWindow
         footer.Children.Add(actions);
         dialog.Opened += (_, _) => sections.Focus();
 
-        if (await dialog.ShowDialog<UserSettings?>(this) is not { } edited) return;
+        string? SelectedLanguage() => language.SelectedIndex > 0 ? Ui.Languages[language.SelectedIndex - 1].Code : null;
+
+        void PreviewLanguage(object? sender, SelectionChangedEventArgs args)
+        {
+            if (language.SelectedIndex < 0 || !ApplyLanguage(SelectedLanguage())) return;
+            language.SelectionChanged -= PreviewLanguage;
+            TranslateOptions(language);
+            language.SelectionChanged += PreviewLanguage;
+            TranslateOptions(startupMode);
+            TranslateOptions(largeFiles);
+            archiveAfter.TranslateOptions();
+            archiveRetention.TranslateOptions();
+        }
+
+        var originalLanguage = Ui.Language;
+        var saved = false;
         var previous = Settings;
-        await SaveWorkspaceSettingsAsync(current =>
+        _workspace.SettingsDialog = dialog;
+        language.SelectionChanged += PreviewLanguage;
+        try
+        {
+            if (await dialog.ShowDialog<UserSettings?>(this) is not { } edited) return;
+            await SaveWorkspaceSettingsAsync(current => Merge(current, edited));
+            saved = true;
+        }
+        finally
+        {
+            _workspace.SettingsDialog = null;
+            if (!saved) ApplyLanguage(originalLanguage);
+        }
+
+        if (originalLanguage != Ui.Language)
+            FileAssociations.TryRegisterOnStartup(Environment.ProcessPath, Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR"));
+
+        UserSettings Merge(UserSettings current, UserSettings edited)
         {
             previous = current;
             return current with
             {
+                Language = Changed(initial.Language, edited.Language, current.Language),
                 UntitledTabLimit = Changed(initial.UntitledTabLimit, edited.UntitledTabLimit, current.UntitledTabLimit),
                 VersionFileLimitBytes = Changed(initial.VersionFileLimitBytes, edited.VersionFileLimitBytes, current.VersionFileLimitBytes),
                 VersionTotalLimitBytes = Changed(initial.VersionTotalLimitBytes, edited.VersionTotalLimitBytes, current.VersionTotalLimitBytes),
@@ -254,7 +298,7 @@ public partial class MainWindow
                 ArchivedDraftRetentionDays = Changed(initial.ArchivedDraftRetentionDays, edited.ArchivedDraftRetentionDays,
                     current.ArchivedDraftRetentionDays)
             };
-        });
+        }
 
         var turnedOn = !previous.AutoCheckUpdates && Settings.AutoCheckUpdates;
         SynchronizeAutomaticUpdateTimer(runImmediately: turnedOn, forceImmediateCheck: turnedOn);
@@ -272,24 +316,24 @@ public partial class MainWindow
         {
             if (!double.TryParse(fontSize.Text, CultureInfo.CurrentCulture, out var parsedFontSize) || parsedFontSize is not (>= 8 and <= 48))
             {
-                ShowInvalid(editor, fontSize, "Введите размер текста от 8 до 48 px.");
+                ShowInvalid(editor, fontSize, Ui.Text("Введите размер текста от 8 до 48 px."));
                 return;
             }
             var tabRowLimit = 0;
             if (unlimitedTabRows.IsChecked != true
                 && (!int.TryParse(maxTabRows.Text, out tabRowLimit) || tabRowLimit < UserSettings.MinimumTabRows))
             {
-                ShowInvalid(tabs, maxTabRows, $"Введите целое число рядов от {UserSettings.MinimumTabRows}.");
+                ShowInvalid(tabs, maxTabRows, Ui.Format($"Введите целое число рядов от {UserSettings.MinimumTabRows}."));
                 return;
             }
             if (!int.TryParse(perFile.Text, out var fileLimit) || fileLimit is not (>= 0 and <= 64))
             {
-                ShowInvalid(files, perFile, "Введите целый лимит снимка от 0 до 64 МиБ.");
+                ShowInvalid(files, perFile, Ui.Text("Введите целый лимит снимка от 0 до 64 МиБ."));
                 return;
             }
             if (!long.TryParse(total.Text, out var totalLimit) || totalLimit is not (>= 0 and <= 1024))
             {
-                ShowInvalid(files, total, "Введите целый общий лимит от 0 до 1024 МиБ.");
+                ShowInvalid(files, total, Ui.Text("Введите целый общий лимит от 0 до 1024 МиБ."));
                 return;
             }
 
@@ -299,22 +343,22 @@ public partial class MainWindow
                     || historyLimit is not (>= 0 and <= UserSettings.MaximumWorkspaceHistoryLimit)))
             {
                 ShowInvalid(workspace, workspaceHistory,
-                    $"Укажите число пространств от 0 до {UserSettings.MaximumWorkspaceHistoryLimit} или включите «Безлимит».");
+                    Ui.Format($"Укажите число пространств от 0 до {UserSettings.MaximumWorkspaceHistoryLimit} или включите «Безлимит»."));
                 return;
             }
             if (!int.TryParse(limit.Text, out var length) || length is not (>= 1 and <= 200))
             {
-                ShowInvalid(drafts, limit, "Введите число символов от 1 до 200.");
+                ShowInvalid(drafts, limit, Ui.Text("Введите число символов от 1 до 200."));
                 return;
             }
             if (!archiveAfter.TryRead(out var archiveMinutes))
             {
-                ShowInvalid(drafts, archiveAfter.Count, "Укажите срок до архивации от 0 до 365 дней.");
+                ShowInvalid(drafts, archiveAfter.Count, Ui.Text("Укажите срок до архивации от 0 до 365 дней."));
                 return;
             }
             if (!archiveRetention.TryRead(out var retentionDays))
             {
-                ShowInvalid(drafts, archiveRetention.Count, "Укажите срок хранения от 0 до 3650 дней.");
+                ShowInvalid(drafts, archiveRetention.Count, Ui.Text("Укажите срок хранения от 0 до 3650 дней."));
                 return;
             }
 
@@ -329,6 +373,7 @@ public partial class MainWindow
                 ? selectedWorkspace?.Id : initial.StartupWorkspaceId;
             dialog.Close(initial with
             {
+                Language = SelectedLanguage(),
                 UntitledTabLimit = length,
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
@@ -360,6 +405,34 @@ public partial class MainWindow
 
         static T Changed<T>(T before, T after, T current) =>
             EqualityComparer<T>.Default.Equals(before, after) ? current : after;
+    }
+
+    private bool ApplyLanguage(string? language)
+    {
+        if (!Ui.Initialize(language)) return false;
+        ((App)Application.Current!).RefreshLabels();
+        foreach (var window in _workspace.Windows)
+        {
+            if (window._workspaceLoadWarning is { } warning) window._workspaceLoadWarning = Ui.TranslateLabel(warning);
+            foreach (var tab in window.LoadedWorkspaceTabs())
+            {
+                if (tab.CustomTitle is { } title && tab.IsTool) tab.CustomTitle = Ui.TranslateLabel(title);
+                if (tab.DiskStatus is { } status) tab.DiskStatus = Ui.TranslateLabel(status);
+                window.UpdateTabHeader(tab);
+            }
+            if (window.ActiveTab is { } active) window.SetCaption(active.Label.Text);
+            window.RefreshWorkspaceButton();
+            window.RefreshHistoryMenusLocal();
+            if (window._home) window._refreshHome?.Invoke();
+        }
+        return true;
+    }
+
+    private static void TranslateOptions(ComboBox box)
+    {
+        var selected = box.SelectedIndex;
+        box.ItemsSource = box.Items.Cast<string>().Select(Ui.TranslateLabel).ToArray();
+        box.SelectedIndex = selected;
     }
 
     private static T SettingsControl<T>(T control, string id) where T : Control
@@ -405,7 +478,7 @@ public partial class MainWindow
             var selected = Array.FindIndex(presets, preset => preset.Value == value);
             _preset = SettingsControl(new ComboBox
             {
-                ItemsSource = presets.Select(preset => preset.Label).Append("Вручную").ToArray(),
+                ItemsSource = presets.Select(preset => preset.Label).Append(Ui.Text("Вручную")).ToArray(),
                 SelectedIndex = selected >= 0 ? selected : presets.Length
             }, id + "Preset");
             Count = SettingsInput(selected >= 0 ? presets[selected].Count : value, id + "Count");
@@ -416,8 +489,8 @@ public partial class MainWindow
                 SelectedIndex = selected >= 0 ? presets[selected].Unit : 0,
                 Width = 100
             }, id + "Unit");
-            AutomationProperties.SetName(Count, label + " — число");
-            AutomationProperties.SetName(_unit, label + " — единица времени");
+            AutomationProperties.SetName(Count, Ui.Combine(label, Ui.Text(" — число")));
+            AutomationProperties.SetName(_unit, Ui.Combine(label, Ui.Text(" — единица времени")));
 
             var manual = Row(Count, _unit);
             manual.HorizontalAlignment = HorizontalAlignment.Right;
@@ -428,6 +501,12 @@ public partial class MainWindow
 
         public TextBox Count { get; }
         public Control Fields { get; }
+
+        public void TranslateOptions()
+        {
+            MainWindow.TranslateOptions(_preset);
+            MainWindow.TranslateOptions(_unit);
+        }
 
         public bool TryRead(out int value)
         {

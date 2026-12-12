@@ -32,6 +32,8 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     internal const int DefaultWorkspaceHistoryLimit = 10;
     internal const int MaximumWorkspaceHistoryLimit = 200;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Language { get; init; }
     public string Theme { get; init; } = "focus";
     public string EditorFont { get; init; } = "default";
     public bool SmoothCaret { get; init; } = true;

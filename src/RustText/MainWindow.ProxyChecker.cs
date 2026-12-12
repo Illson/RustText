@@ -7,7 +7,7 @@ public partial class MainWindow
         if (_closing || _closed || _workspaceSwitchPending) return;
         if (!_restoreFinished)
         {
-            SetStatus("Дождитесь открытия рабочего пространства.");
+            SetStatus(Ui.Text("Дождитесь открытия рабочего пространства."));
             return;
         }
 
@@ -20,7 +20,7 @@ public partial class MainWindow
         var view = new ProxyCheckerView();
         var tab = AddTab(select: false);
         tab.IsTransient = true;
-        tab.CustomTitle = "Прокси-чекер";
+        tab.CustomTitle = Ui.Text("Прокси-чекер");
         tab.Item.Content = view;
         SetTabContextMenu(tab, CreateTabCloseMenu(tab));
         UpdateTab(tab);

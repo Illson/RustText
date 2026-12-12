@@ -39,34 +39,34 @@ public partial class MainWindow
 
     private void BuildSearchPanel()
     {
-        _searchInput = new TextBox { PlaceholderText = "Найти в тексте" };
-        _replacement = new TextBox { PlaceholderText = "Заменить на" };
+        _searchInput = new TextBox { PlaceholderText = Ui.Text("Найти в тексте") };
+        _replacement = new TextBox { PlaceholderText = Ui.Text("Заменить на") };
         SearchBar.StyleInput(_searchInput);
         SearchBar.StyleInput(_replacement);
-        _regexOption = SearchBar.Option(".*", "Регулярное выражение");
-        _caseOption = SearchBar.Option("Aa", "Учитывать регистр");
-        _wordOption = SearchBar.Option("«»", "Целое слово");
-        _allTabs = SearchBar.Option("Все вкладки", "Искать во всех вкладках");
-        _onlyCurrent = SearchBar.Option("Только текущее", "Подсвечивать только текущее совпадение");
+        _regexOption = SearchBar.Option(".*", Ui.Text("Регулярное выражение"));
+        _caseOption = SearchBar.Option("Aa", Ui.Text("Учитывать регистр"));
+        _wordOption = SearchBar.Option("«»", Ui.Text("Целое слово"));
+        _allTabs = SearchBar.Option(Ui.Text("Все вкладки"), Ui.Text("Искать во всех вкладках"));
+        _onlyCurrent = SearchBar.Option(Ui.Text("Только текущее"), Ui.Text("Подсвечивать только текущее совпадение"));
         _searchResults = new ListBox { MaxHeight = 112 };
         _searchStatus = SearchBar.Status();
 
         var rows = SearchBar.MakeRows();
-        var find = SearchBar.Command("Найти", () =>
+        var find = SearchBar.Command(Ui.Text("Найти"), () =>
         {
             _searchInput.Focus();
             Run(FindAsync);
         }, primary: true);
-        _findAll = SearchBar.Command("Найти все", () => Run(() => FindMatchesAsync(selectAll: true)),
-            description: "Выделить все совпадения в текущем документе");
+        _findAll = SearchBar.Command(Ui.Text("Найти все"), () => Run(() => FindMatchesAsync(selectAll: true)),
+            description: Ui.Text("Выделить все совпадения в текущем документе"));
         SearchBar.AddRow(rows, 0, SearchBar.Options(_regexOption, _caseOption, _wordOption),
-            _searchInput, find, _findAll, SearchBar.Icon("×", "Закрыть поиск (Esc)", CloseSearchPanel));
+            _searchInput, find, _findAll, SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), CloseSearchPanel));
 
-        var replace = SearchBar.Command("Заменить", () => Run(() => ReplaceAsync(false)));
-        var replaceAll = SearchBar.Command("Заменить все", () => Run(() => ReplaceAsync(true)));
+        var replace = SearchBar.Command(Ui.Text("Заменить"), () => Run(() => ReplaceAsync(false)));
+        var replaceAll = SearchBar.Command(Ui.Text("Заменить все"), () => Run(() => ReplaceAsync(true)));
         var replaceLabel = new TextBlock
         {
-            Text = "Замена",
+            Text = Ui.Text("Замена"),
             Foreground = FocusTheme.Muted,
             FontSize = 12,
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -74,16 +74,16 @@ public partial class MainWindow
             Margin = new Thickness(0, 0, 4, 0),
         };
         SearchBar.AddRow(rows, 1, replaceLabel, _replacement, replace, replaceAll);
-        _replaceMode = SearchBar.Option("Замена", "Показать или скрыть поля замены (Ctrl+H)");
+        _replaceMode = SearchBar.Option(Ui.Text("Замена"), Ui.Text("Показать или скрыть поля замены (Ctrl+H)"));
         _replaceMode.IsCheckedChanged += (_, _) => SetReplacementVisible();
         SetReplacementVisible();
 
-        _cancelSearch = SearchBar.Icon("■", "Остановить поиск", CancelSearch);
+        _cancelSearch = SearchBar.Icon("■", Ui.Text("Остановить поиск"), CancelSearch);
         _cancelSearch.IsVisible = false;
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
-            SearchBar.Icon("↑", "Предыдущее совпадение (Shift+F3)", () => Run(() => NavigateSearchFromAsync(true, null))),
-            SearchBar.Icon("↓", "Следующее совпадение (F3)", () => Run(() => NavigateSearchFromAsync(false, null))),
+            SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
+            SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
             SearchBar.ResultsToggle(_searchResults));
         PanelHost.Child = new StackPanel { Spacing = 2, Children = { rows, footer, _searchResults } };
 
@@ -124,7 +124,7 @@ public partial class MainWindow
             if (fromEditor.Tab.Revision != fromEditor.Revision || fromEditor.Tab.SearchEditor is not { } editor
                 || !ReferenceEquals(editor.Document, fromEditor.Document))
             {
-                _searchStatus.Text = "Текст изменился. Повторите поиск.";
+                _searchStatus.Text = Ui.Text("Текст изменился. Повторите поиск.");
                 return;
             }
 
@@ -231,7 +231,7 @@ public partial class MainWindow
                 }
             }
             if (!navigation.IsCancellationRequested && PanelHost.IsVisible && ReferenceEquals(_searchResults.SelectedItem, item))
-                _searchStatus.Text = "Лог изменился или недоступен. Повторите поиск.";
+                _searchStatus.Text = Ui.Text("Лог изменился или недоступен. Повторите поиск.");
         }
         finally
         {
@@ -265,7 +265,7 @@ public partial class MainWindow
         _searchCancellation = null;
         search?.Cancel();
         _cancelSearch.IsVisible = false;
-        if (search is not null && PanelHost.IsVisible) _searchStatus.Text = "Поиск остановлен";
+        if (search is not null && PanelHost.IsVisible) _searchStatus.Text = Ui.Text("Поиск остановлен");
     }
 
     private void ScheduleSearch()
@@ -316,7 +316,7 @@ public partial class MainWindow
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
         {
-            if (!automatic) _searchStatus.Text = "Введите текст для поиска";
+            if (!automatic) _searchStatus.Text = Ui.Text("Введите текст для поиска");
             return;
         }
         Regex query;
@@ -337,7 +337,7 @@ public partial class MainWindow
         var preserveResults = allTabs && selectAll;
         if (!preserveResults) _searchResults.Items.Clear();
         _highlightPattern = query;
-        _searchStatus.Text = "Поиск…";
+        _searchStatus.Text = Ui.Text("Поиск…");
         var incomplete = false;
         var results = new List<SearchResult>(100);
         var total = 0L;
@@ -462,9 +462,9 @@ public partial class MainWindow
                 }
             }
 
-            _searchStatus.Text = incomplete ? $"Найдено {total:N0} · результаты неполные" : $"Найдено {total:N0}";
+            _searchStatus.Text = incomplete ? Ui.Format($"Найдено {total:N0} · результаты неполные") : Ui.Format($"Найдено {total:N0}");
             if (!preserveResults && total > results.Count)
-                ToolTip.SetTip(_searchStatus, $"В списке первые {results.Count:N0} совпадений");
+                ToolTip.SetTip(_searchStatus, Ui.Format($"В списке первые {results.Count:N0} совпадений"));
             if (!selectAll)
             {
                 if (_searchInput.IsFocused && firstMatch is { } first && ReferenceEquals(first.Tab, ActiveTab)
@@ -481,12 +481,12 @@ public partial class MainWindow
                 || selection is null) return;
             if (selection.TimedOut)
             {
-                _searchStatus.Text = "Истекло время поиска. Уточните запрос.";
+                _searchStatus.Text = Ui.Text("Истекло время поиска. Уточните запрос.");
                 return;
             }
             if (selection.Count > MultiCaretEditing.MaxCarets)
             {
-                _searchStatus.Text = $"Найдено {selection.Count:N0} · максимум {MultiCaretEditing.MaxCarets:N0} курсоров";
+                _searchStatus.Text = Ui.Format($"Найдено {selection.Count:N0} · максимум {MultiCaretEditing.MaxCarets:N0} курсоров");
                 ToolTip.SetTip(_searchStatus, _searchStatus.Text);
                 return;
             }
@@ -494,7 +494,7 @@ public partial class MainWindow
             {
                 multiCaret.SelectMatches(ranges, focusEditor: !focusMoved
                     && ReferenceEquals(initialFocus, FocusManager?.GetFocusedElement()));
-                _searchStatus.Text = $"Выделено {MultiCaretEditing.Count(selectionEditor.TextArea):N0}";
+                _searchStatus.Text = Ui.Format($"Выделено {MultiCaretEditing.Count(selectionEditor.TextArea):N0}");
             }
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
@@ -549,7 +549,7 @@ public partial class MainWindow
 
         if (result is not { } match)
         {
-            _searchStatus.Text = "Совпадений нет";
+            _searchStatus.Text = Ui.Text("Совпадений нет");
             return;
         }
 
@@ -598,7 +598,7 @@ public partial class MainWindow
             _lifetime.Token, format.MixedEndings), _lifetime.Token);
         if (tab.Revision != revision || !_tabs.ContainsKey(tab.Id))
         {
-            throw new InvalidOperationException("Текст изменился во время замены.");
+            throw new InvalidOperationException(Ui.Text("Текст изменился во время замены."));
         }
 
         if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
@@ -616,7 +616,7 @@ public partial class MainWindow
             }
         }
 
-        _searchStatus.Text = $"Заменено {result.Count:N0}";
+        _searchStatus.Text = Ui.Format($"Заменено {result.Count:N0}");
     }
 
     private void RefreshSearchHighlights()

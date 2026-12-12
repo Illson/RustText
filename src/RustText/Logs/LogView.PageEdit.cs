@@ -26,9 +26,9 @@ internal sealed partial class LogView
         Foreground = FocusTheme.Muted,
         VerticalAlignment = VerticalAlignment.Center,
     };
-    private readonly Button _editPageButton = new() { Content = "Редактировать" };
-    private readonly Button _savePageButton = new() { Content = "Сохранить страницу" };
-    private readonly Button _cancelPageButton = new() { Content = "Отменить" };
+    private readonly Button _editPageButton = new() { Content = Ui.Text("Редактировать") };
+    private readonly Button _savePageButton = new() { Content = Ui.Text("Сохранить страницу") };
+    private readonly Button _cancelPageButton = new() { Content = Ui.Text("Отменить") };
     private PageEdit? _pageEdit;
     private CancellationTokenSource? _pageWrite;
     private bool? _pageEditorEnabledBeforeWindowClose;
@@ -88,7 +88,7 @@ internal sealed partial class LogView
         SetButtonStyle(_editPageButton, "focus-quiet");
         SetButtonStyle(_savePageButton, "focus-primary");
         SetButtonStyle(_cancelPageButton, "focus-quiet");
-        ToolTip.SetTip(_editPageButton, "Открыть текущую страницу для правок");
+        ToolTip.SetTip(_editPageButton, Ui.Text("Открыть текущую страницу для правок"));
         _editPageButton.Click += async (_, _) => await TogglePageEditAsync();
         _savePageButton.Click += async (_, _) => await SavePageEditAsync();
         _cancelPageButton.Click += async (_, _) =>
@@ -113,7 +113,7 @@ internal sealed partial class LogView
         if (_closed || _windowCloseInputBlocked || _busy || IsConsole || EditsPagesByDefault || _page is not { } page) return;
         if (_pageEdit is not null)
         {
-            if (HasPendingEdit) SetStatus("Сохраните или отмените правки страницы.");
+            if (HasPendingEdit) SetStatus(Ui.Text("Сохраните или отмените правки страницы."));
             else await EndPageEditAsync();
             return;
         }
@@ -139,7 +139,7 @@ internal sealed partial class LogView
         catch (OperationCanceledException) when (_closed) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            if (!_closed) SetStatus($"Не удалось открыть страницу для правок. {error.Message}");
+            if (!_closed) SetStatus(Ui.Format($"Не удалось открыть страницу для правок. {error.Message}"));
         }
         finally
         {
@@ -148,7 +148,7 @@ internal sealed partial class LogView
         }
     }
 
-    private const string PageEditHint = "Ctrl+S сохраняет изменения страницы. Перед переходом сохраните или отмените правки.";
+    private static string PageEditHint => Ui.Text("Ctrl+S сохраняет изменения страницы. Перед переходом сохраните или отмените правки.");
 
     private static LogPage ReadSavedPage(LogDataReader reader, long offset, SavedPage saved, CancellationToken token)
     {
@@ -270,7 +270,7 @@ internal sealed partial class LogView
         try { await action(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            if (!_closed) SetStatus($"Буфер обмена недоступен. {error.Message}");
+            if (!_closed) SetStatus(Ui.Format($"Буфер обмена недоступен. {error.Message}"));
         }
     }
 
@@ -296,7 +296,7 @@ internal sealed partial class LogView
         _pageWrite = write;
         editor.IsReadOnly = true;
         RefreshButtons();
-        SetStatus("Сохранение страницы…");
+        SetStatus(Ui.Text("Сохранение страницы…"));
         var temporary = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_path)!, $".rusttext-page-{Guid.NewGuid():N}.pending");
         SavedPage? committedInPlace = null;
         try
@@ -305,7 +305,7 @@ internal sealed partial class LogView
             if (_isDraft)
             {
                 write.Token.ThrowIfCancellationRequested();
-                var publish = CommitDraftPage ?? throw new IOException("Черновик недоступен для сохранения.");
+                var publish = CommitDraftPage ?? throw new IOException(Ui.Text("Черновик недоступен для сохранения."));
                 await publish(temporary, hash!, saved, hadFocus, write.Token);
             }
             else
@@ -316,11 +316,11 @@ internal sealed partial class LogView
         }
         catch (OperationCanceledException) when (write.IsCancellationRequested)
         {
-            if (!_closed) SetStatus("Сохранение страницы отменено.");
+            if (!_closed) SetStatus(Ui.Text("Сохранение страницы отменено."));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
-            if (!_closed) SetStatus($"Не удалось сохранить страницу. {error.Message}");
+            if (!_closed) SetStatus(Ui.Format($"Не удалось сохранить страницу. {error.Message}"));
         }
         finally
         {
@@ -339,7 +339,7 @@ internal sealed partial class LogView
             if (EditsPagesByDefault && hadFocus && IsKeyboardFocusWithin) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
-            SetStatus("Страница сохранена.");
+            SetStatus(Ui.Text("Страница сохранена."));
         }
     }
 
@@ -436,22 +436,22 @@ internal sealed partial class LogView
     {
         var editing = _pageEdit is not null;
         var saving = _pageWrite is not null;
-        _readModeLabel.Text = _isDraft && EditLoadedPages ? "РЕДАКТИРОВАНИЕ ЧЕРНОВИКА"
-            : EditLoadedPages ? "РЕДАКТИРОВАНИЕ" : "ТОЛЬКО ЧТЕНИЕ";
-        var endLabel = EditLoadedPages ? "В конец файла" : "Конец — следить за новыми строками";
+        _readModeLabel.Text = _isDraft && EditLoadedPages ? Ui.Text("РЕДАКТИРОВАНИЕ ЧЕРНОВИКА")
+            : EditLoadedPages ? Ui.Text("РЕДАКТИРОВАНИЕ") : Ui.Text("ТОЛЬКО ЧТЕНИЕ");
+        var endLabel = EditLoadedPages ? Ui.Text("В конец файла") : Ui.Text("Конец — следить за новыми строками");
         AutomationProperties.SetName(_endButton, endLabel);
         ToolTip.SetTip(_endButton, endLabel);
         _editPageButton.IsVisible = !EditsPagesByDefault && !IsConsole;
-        _editPageButton.Content = editing ? "Только чтение" : "Редактировать";
+        _editPageButton.Content = editing ? Ui.Text("Только чтение") : Ui.Text("Редактировать");
         _editPageButton.IsEnabled = !_closed && !_busy && !saving && _page is not null;
         _savePageButton.IsVisible = editing && !saving;
         _savePageButton.IsEnabled = !_busy && HasPendingEdit;
         _cancelPageButton.IsVisible = editing;
         _cancelPageButton.IsEnabled = saving || !_busy && (!EditsPagesByDefault || HasPendingEdit);
-        _cancelPageButton.Content = saving ? "Остановить сохранение" : "Отменить";
+        _cancelPageButton.Content = saving ? Ui.Text("Остановить сохранение") : Ui.Text("Отменить");
     }
 
-    private static IOException ChangedSincePageRead() => new("Файл изменился на диске. Обновите страницу перед сохранением.");
+    private static IOException ChangedSincePageRead() => new(Ui.Text("Файл изменился на диске. Обновите страницу перед сохранением."));
 
     private sealed record PageEdit(long From, long To, string Original, Encoding Encoding, FileStamp Stamp, int Caret);
 }

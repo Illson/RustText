@@ -10,7 +10,10 @@ internal sealed record LogSearchCursor(long Offset, int MatchIndex, bool SkipLin
     long LineOffset = -1, string PendingText = "", int? RegexStart = null);
 internal sealed record LogSearchHit(long Offset, long? LineNumber, string Preview, int MatchIndex, int MatchLength,
     int LineLengthBytes, string LineDigest, bool WasIncomplete);
-internal sealed record LogSearchPage(IReadOnlyList<LogSearchHit> Hits, LogSearchCursor? NextCursor, bool HasMore, string? Message);
+internal sealed record LogSearchPage(IReadOnlyList<LogSearchHit> Hits, LogSearchCursor? NextCursor, bool HasMore, string? Message)
+{
+    public bool FileChanged { get; init; }
+}
 
 internal sealed partial class LogDataReader
 {
@@ -99,7 +102,7 @@ internal sealed partial class LogDataReader
                     {
                         skipLine = true;
                         pending?.Clear();
-                        notice = $"Пропущена строка длиннее лимита поиска в {MaximumSearchLineBytes:N0} байт.";
+                        notice = Ui.Format($"Пропущена строка длиннее лимита поиска в {MaximumSearchLineBytes:N0} байт.");
                     }
                     if (frame.Truncated)
                     {

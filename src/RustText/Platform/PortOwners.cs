@@ -28,9 +28,9 @@ internal static class PortOwners
         var current = await ReadAsync(selected.Local.Port, token).ConfigureAwait(false);
         if (selected.Pid != match.Owner.Id || !current.Any(row =>
                 row.Pid == selected.Pid && row.Protocol == selected.Protocol && row.Local.Equals(selected.Local)))
-            throw new InvalidOperationException("Процесс больше не использует этот порт. Повторите поиск.");
+            throw new InvalidOperationException(Ui.Text("Процесс больше не использует этот порт. Повторите поиск."));
         if (!LocalProcesses.TryForceClose(match.Owner, token, waitForExit: true))
-            throw new InvalidOperationException("Процесс изменился, уже завершился или недоступен для завершения.");
+            throw new InvalidOperationException(Ui.Text("Процесс изменился, уже завершился или недоступен для завершения."));
     }
 
     private static async Task<Binding[]> ReadAsync(int port, CancellationToken token)
@@ -42,7 +42,7 @@ internal static class PortOwners
         using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netstat.exe"), "-qno")
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
-        }) ?? throw new InvalidOperationException("Не удалось запустить netstat.");
+        }) ?? throw new InvalidOperationException(Ui.Text("Не удалось запустить netstat."));
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(8));
@@ -51,12 +51,12 @@ internal static class PortOwners
             var output = await process.StandardOutput.ReadToEndAsync(limit.Token).ConfigureAwait(false);
             await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
             if (process.ExitCode != 0)
-                throw new InvalidOperationException($"Не удалось получить список портов: код netstat {process.ExitCode}.");
+                throw new InvalidOperationException(Ui.Format($"Не удалось получить список портов: код netstat {process.ExitCode}."));
             return Parse(output, port);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new TimeoutException("Истекло время ожидания списка портов.");
+            throw new TimeoutException(Ui.Text("Истекло время ожидания списка портов."));
         }
         finally
         {
