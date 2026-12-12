@@ -25,6 +25,18 @@ public sealed class ThemeMenuTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task LastStarStaysVisibleUntilTheEdgeReachesIt() => HeadlessTests.RunAsync(_ =>
+    {
+        var sky = new TitleSky();
+        // The seeded tenth star is at x ≈ 368.66 DIP in the interval [360, 400).
+        Assert.Equal(10, sky.VisibleStarCount(400));
+        Assert.Equal(10, sky.VisibleStarCount(399));
+        Assert.Equal(9, sky.VisibleStarCount(368));
+        Assert.Equal(10, sky.VisibleStarCount(369));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task MeteorsWaitAtLeastAMinuteEvenOnStartup() => HeadlessTests.RunAsync(_ =>
     {
         var sky = new TitleSky();

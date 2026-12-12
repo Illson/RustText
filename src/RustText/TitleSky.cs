@@ -100,13 +100,19 @@ internal sealed class TitleSky : Control
         if (meteor is { } progress) DrawMeteor(context, progress);
     }
 
-    private void DrawStars(DrawingContext context, double seconds)
+    internal int VisibleStarCount(double width)
     {
-        // Keep existing stars in place when the title bar grows or shrinks.
-        var count = (int)(Bounds.Width / StarSpacing);
+        // A star in the last partial interval can still be well inside the right edge.
+        var count = (int)Math.Ceiling(width / StarSpacing);
         while (_stars.Count < count)
             _stars.Add(((_stars.Count + _random.NextDouble()) * StarSpacing, _random.NextDouble(),
                 _random.NextDouble() * Math.Tau, Math.Tau / (10 + _random.NextDouble() * 15)));
+        return count > 0 && _stars[count - 1].X >= width ? count - 1 : count;
+    }
+
+    private void DrawStars(DrawingContext context, double seconds)
+    {
+        var count = VisibleStarCount(Bounds.Width);
         for (var i = 0; i < count; i++)
         {
             var (x, y, phase, speed) = _stars[i];
