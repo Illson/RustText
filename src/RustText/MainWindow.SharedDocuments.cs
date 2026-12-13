@@ -27,7 +27,7 @@ public partial class MainWindow
     {
         if (tab.Path is not { } path) return null;
         WorkTab? compatible = null;
-        (bool Current, bool Edited, bool SameMode) best = default;
+        (bool Current, bool Edited, bool ExactStamp, bool SameMode) best = default;
         foreach (var (_, candidate) in FileViews(path))
         {
             // Only a reload of the shared document must exclude its other views.
@@ -38,7 +38,10 @@ public partial class MainWindow
             // the document based on the bytes just read, including its edits and undo stack.
             var current = stamp is not null && candidate.Stamp is { } saved
                 && saved.Length == stamp.Length && saved.Sha256 == stamp.Sha256;
-            var match = (current, current && candidate.Dirty, candidate.ReadEncoding == tab.ReadEncoding);
+            // Saving the original bytes again can leave only the timestamp to distinguish
+            // the editor that saved them from a stale view with the same decoder.
+            var match = (current, current && candidate.Dirty, current && candidate.Stamp == stamp,
+                candidate.ReadEncoding == tab.ReadEncoding);
             if (compatible is not null && match.CompareTo(best) <= 0) continue;
             compatible = candidate;
             best = match;

@@ -219,6 +219,7 @@ public sealed class EditorRefreshTests
         const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
         typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
         await File.WriteAllTextAsync(path, "original", Encoding.Unicode);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-1));
         await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
         var two = AddDeferredEditor(second, path, forced);
         await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
@@ -305,11 +306,13 @@ public sealed class EditorRefreshTests
         });
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public Task ThirdWindowSharesTheCurrentDocumentAfterBomChanges(bool restoreBom, bool dirty) =>
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData("changed", true)]
+    [InlineData("changed", false)]
+    [InlineData("original", true)]
+    [InlineData("original", false)]
+    public Task ThirdWindowSharesTheCurrentDocumentAfterBomChanges(string? savedWithBom, bool dirty) =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
         {
             const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
@@ -317,14 +320,14 @@ public sealed class EditorRefreshTests
             await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(second, [two, forced])!;
             var document = Editor(two).Document;
             Assert.NotSame(Editor(one).Document, document);
-            var saved = Encoding.Unicode.GetString("ABCD"u8);
-            if (restoreBom)
+            var saved = savedWithBom ?? Encoding.Unicode.GetString("ABCD"u8);
+            if (savedWithBom is not null)
             {
-                document.Insert(0, "A");
-                saved = "A" + saved;
+                document.Replace(0, document.TextLength, saved);
                 await (Task)typeof(MainWindow).GetMethod("SaveAsync", Hidden)!.Invoke(second, [false])!;
                 Assert.Equal(Encoding.Unicode.GetBytes("\uFEFF" + saved), await File.ReadAllBytesAsync(path));
                 Assert.Equal("original", Editor(one).Text);
+                Assert.NotEqual(Property(one, "Stamp"), Property(two, "Stamp"));
             }
             document.Insert(0, "!");
             if (!dirty) document.UndoStack.Undo();
@@ -336,7 +339,7 @@ public sealed class EditorRefreshTests
             try
             {
                 await HeadlessTests.WaitForAsync(() => Flag(third, "_restoreFinished"));
-                TextEncodingKind? mode = restoreBom ? null : forced;
+                TextEncodingKind? mode = savedWithBom is null ? forced : null;
                 await (Task)typeof(MainWindow).GetMethod("OpenPathAsync", Hidden)!.Invoke(third, [path, false, mode])!;
                 var three = Property(third, "ActiveTab");
 
