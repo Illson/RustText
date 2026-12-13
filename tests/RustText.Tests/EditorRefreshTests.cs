@@ -482,6 +482,44 @@ public sealed class EditorRefreshTests
             Assert.Equal(Encoding.UTF8.GetBytes("original" + delimiter + "next"), await File.ReadAllBytesAsync(path));
         });
 
+    [Theory]
+    [InlineData("a\r\nb\nc", 3, "a\r\nbc")]
+    [InlineData("a\rb\nc", 3, "a\rbc")]
+    [InlineData("a\nb\r\nc", 3, "a\nbc")]
+    [InlineData("a\rb\nc", 2, "a\r\r\nc")]
+    public Task TimestampOnlyChangeKeepsUndoWhenSavingChangesTheDetectedLineEndings(
+        string original, int removeAt, string saved) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            await File.WriteAllTextAsync(path, original);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+            var document = Editor(one).Document;
+            document.Remove(removeAt, 1);
+            var save = typeof(MainWindow).GetMethod("SaveAsync", Hidden)!;
+            await (Task)save.Invoke(first, [false])!;
+            Assert.Equal(saved, await File.ReadAllTextAsync(path));
+            Assert.False((bool)Property(one, "Dirty"));
+            Assert.True(document.UndoStack.CanUndo);
+
+            var previous = (FileStamp)Property(one, "Stamp");
+            File.SetLastWriteTimeUtc(path, previous.LastWriteUtc.AddMinutes(1));
+            var stamp = await DocumentFiles.GetStampAsync(path);
+            Assert.NotEqual(previous.LastWriteUtc, stamp.LastWriteUtc);
+            Assert.Equal(previous.Sha256, stamp.Sha256);
+            var two = AddDeferredEditor(second, path, forceUtf8: true);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+
+            Assert.Same(document, Editor(one).Document);
+            Assert.Same(document, Editor(two).Document);
+            Assert.Equal(stamp, Property(one, "Stamp"));
+            Assert.Equal(stamp, Property(two, "Stamp"));
+            Editor(two).Undo();
+            Assert.Equal("a\nb\nc", Editor(one).Text);
+            await (Task)save.Invoke(second, [false])!;
+            Assert.Equal(Encoding.UTF8.GetBytes(original), await File.ReadAllBytesAsync(path));
+        });
+
     [Fact]
     public Task LateSmallOpenCannotRollBackARefreshedPeer() =>
         WithTwoWindowsAsync(async (first, second, path, one) =>

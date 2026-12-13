@@ -327,7 +327,7 @@ public partial class MainWindow
 
         bool TryShareCurrentEditor()
         {
-            if (FindPeer() is not { } shared || !CanReuseEditor(shared, loaded.Format, loaded.Stamp, readEncoding)) return false;
+            if (FindPeer() is not { } shared || !CanReuseEditor(shared, loaded.Stamp, readEncoding)) return false;
             ShareFileEditor(tab, shared);
             if (tab.Stamp == loaded.Stamp) tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
             return true;
@@ -354,24 +354,20 @@ public partial class MainWindow
     private bool HasPendingFileWork(WorkTab tab) =>
         DocumentViews(tab).Any(view => view.Tab.Dirty || view.Tab.Saving || view.Tab.Loading);
 
-    private bool CanReuseEditor(WorkTab other, EditorFileFormat format, FileStamp stamp, TextEncodingKind? readEncoding)
+    private bool CanReuseEditor(WorkTab other, FileStamp stamp, TextEncodingKind? readEncoding)
     {
         if (other.Stamp == stamp || HasPendingFileWork(other)) return true;
-        if (other.Stamp?.Sha256 != stamp.Sha256) return false;
-        // Without a delimiter the reader defaults to LF. Keep the editor's choice for the next newline.
-        if (other.Editor?.Document.LineCount != 1)
-        {
-            if (other.Format.Ending != format.Ending) return false;
-            if (other.Format.MixedEndings is { } map && (format.MixedEndings is null || !map.SequenceEqual(format.MixedEndings)))
-                return false;
-        }
+        // FindSharedFileEditor already matched the decoder. Identical bytes can read back with
+        // different line endings after saving a single line, a uniform map or adjacent CR and LF.
+        if (other.Stamp is not { } previous || previous.Length != stamp.Length || previous.Sha256 != stamp.Sha256)
+            return false;
 
         // A timestamp-only change must not discard undo/redo. Each view retains its own decoding mode.
         foreach (var (_, peer) in DocumentViews(other))
         {
             var decoded = peer.DecodedSnapshot;
             peer.Stamp = stamp;
-            if (peer.ReadEncoding == readEncoding || peer.ReadEncoding == format.Encoding ||
+            if (peer.ReadEncoding == readEncoding || peer.ReadEncoding == other.Encoding ||
                 decoded is { } prior && prior.Stamp.Sha256 == stamp.Sha256 && prior.Encoding == peer.ReadEncoding)
                 peer.DecodedSnapshot = (stamp, peer.ReadEncoding);
         }
@@ -948,7 +944,7 @@ public partial class MainWindow
         // Views can split after a BOM change even when their effective encoding stays the same.
         if (FindSharedFileEditor(tab, format.Encoding, matchesAutoDetection, replacing: editor.Document) is { } other)
         {
-            if (CanReuseEditor(other, format, stamp, readEncoding))
+            if (CanReuseEditor(other, stamp, readEncoding))
             {
                 foreach (var (owner, peer) in views)
                 {
