@@ -2493,8 +2493,9 @@ internal sealed partial class LogView : UserControl, IDisposable
                     follow = true;
                     return;
                 }
-                // The refresh timer only compares metadata. It cannot certify the scanned prefix.
-                if (start.Offset > 0 && check != ResumeCheck.Verified)
+                // Even before the first checkpoint, a bounded scan or a filter can have
+                // supplied line numbers from a prefix that has since been rewritten.
+                if (check != ResumeCheck.Verified)
                 {
                     ResetLineIndex(keepPage: true);
                     start = default;

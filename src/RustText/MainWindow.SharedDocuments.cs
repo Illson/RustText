@@ -22,27 +22,34 @@ public partial class MainWindow
         return FileViews(path).Where(view => ReferenceEquals(view.Tab.Editor?.Document, document)).ToArray();
     }
 
-    private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding, bool allowAutoDetected = true,
-        TextDocument? replacing = null)
+    private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding, bool allowAutoDetected,
+        FileStamp? stamp = null, TextDocument? replacing = null)
     {
         if (tab.Path is not { } path) return null;
         WorkTab? compatible = null;
+        (bool Current, bool Edited, bool SameMode) best = default;
         foreach (var (_, candidate) in FileViews(path))
         {
             // Only a reload of the shared document must exclude its other views.
             if (ReferenceEquals(candidate, tab) || candidate.Encoding != encoding || candidate.Editor is not { } editor
                 || ReferenceEquals(editor.Document, replacing) || !allowAutoDetected && candidate.ReadEncoding != encoding)
                 continue;
-            if (candidate.ReadEncoding == tab.ReadEncoding) return candidate;
-            compatible ??= candidate;
+            // A BOM change can split the views. When their decoders agree again, prefer
+            // the document based on the bytes just read, including its edits and undo stack.
+            var current = stamp is not null && candidate.Stamp is { } saved
+                && saved.Length == stamp.Length && saved.Sha256 == stamp.Sha256;
+            var match = (current, current && candidate.Dirty, candidate.ReadEncoding == tab.ReadEncoding);
+            if (compatible is not null && match.CompareTo(best) <= 0) continue;
+            compatible = candidate;
+            best = match;
         }
         return compatible;
     }
 
     private bool TryShareFileEditor(WorkTab tab, TextEncodingKind encoding, string? recoveredText = null,
-        bool allowAutoDetected = true)
+        bool allowAutoDetected = true, FileStamp? stamp = null)
     {
-        if (FindSharedFileEditor(tab, encoding, allowAutoDetected) is not { } other) return false;
+        if (FindSharedFileEditor(tab, encoding, allowAutoDetected, stamp) is not { } other) return false;
         ShareFileEditor(tab, other, recoveredText);
         return true;
     }

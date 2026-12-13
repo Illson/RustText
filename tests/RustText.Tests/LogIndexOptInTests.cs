@@ -1161,6 +1161,52 @@ public sealed class LogIndexOptInTests
         });
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task FirstIndexAfterPrefixRewriteRefreshesKnownPageAndSearchLineNumbers(bool autoRefresh, bool filtered) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "first-index.log");
+            var prefix = new string('x', 600) + "\n";
+            var tail = "[ERR] needle\n" + new string('y', 300) + "\n";
+            await File.WriteAllTextAsync(path, prefix + tail);
+            var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: autoRefresh));
+            try
+            {
+                await log.InitialPageLoad;
+                await (Task)Invoke(log, "NavigateAsync", (long)prefix.Length, true)!;
+                if (filtered)
+                {
+                    await log.ShowLevelFilterAsync();
+                    Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                    await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage") is { Rows.Count: 1 });
+                }
+                log.FocusSearch();
+                Field<TextBox>(log, "_searchBox").Text = "needle";
+                await (Task)Invoke(log, "SearchAsync", false, false)!;
+                var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
+                var gutter = Field<TextBlock>(log, "_lineGutterText");
+                Assert.Equal(0, Field<long>(log, "_indexedTo"));
+                Assert.StartsWith("2", gutter.Text);
+                Assert.Equal(2, Assert.Single(hits).LineNumber);
+
+                // Keep the visible page, length, timestamp and both bookmark samples unchanged.
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, prefix[..300] + "\n" + prefix[301..] + tail);
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
+                    && !log.TextPosition!.Value.IsPageLine && gutter.Text?.StartsWith('+') == false);
+                Assert.Equal(4, log.KnownLineCount);
+                Assert.Equal(3, Assert.Single(hits).LineNumber);
+                Assert.StartsWith("3", gutter.Text);
+                Assert.Equal(3, log.TextPosition!.Value.Line);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task ResumingAfterRewriteRechecksAnIncompletePrefix(bool autoRefresh) =>

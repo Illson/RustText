@@ -323,7 +323,7 @@ public partial class MainWindow
         }
         AttachDiskSnapshot(tab, snapshot, loaded.Stamp, loaded.Format, readEncoding);
 
-        WorkTab? FindPeer() => FindSharedFileEditor(tab, loaded.Format.Encoding, loaded.MatchesAutoDetection);
+        WorkTab? FindPeer() => FindSharedFileEditor(tab, loaded.Format.Encoding, loaded.MatchesAutoDetection, loaded.Stamp);
 
         bool TryShareCurrentEditor()
         {
@@ -378,7 +378,7 @@ public partial class MainWindow
     {
         // Mode switches and closed-tab restores have no final path check. Prefer the
         // compatible live editor so a late read cannot roll back a newer shared document.
-        if (TryShareFileEditor(tab, loaded.Encoding, allowAutoDetected: loaded.MatchesAutoDetection)) return;
+        if (TryShareFileEditor(tab, loaded.Encoding, allowAutoDetected: loaded.MatchesAutoDetection, stamp: loaded.Stamp)) return;
         AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp,
             EditorFileFormat.From(loaded.Encoding, loaded.LineEnding, loaded.OriginalLineEndings), readEncoding);
     }
@@ -942,7 +942,7 @@ public partial class MainWindow
             diskStatus = ExternalDraftStatus;
         }
         // Views can split after a BOM change even when their effective encoding stays the same.
-        if (FindSharedFileEditor(tab, format.Encoding, matchesAutoDetection, replacing: editor.Document) is { } other)
+        if (FindSharedFileEditor(tab, format.Encoding, matchesAutoDetection, stamp, replacing: editor.Document) is { } other)
         {
             if (CanReuseEditor(other, stamp, readEncoding))
             {

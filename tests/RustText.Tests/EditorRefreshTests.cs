@@ -305,9 +305,11 @@ public sealed class EditorRefreshTests
         });
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task ThirdWindowFindsTheMatchingExplicitViewAfterBomRemoval(bool dirty) =>
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public Task ThirdWindowSharesTheCurrentDocumentAfterBomChanges(bool restoreBom, bool dirty) =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
         {
             const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
@@ -315,6 +317,15 @@ public sealed class EditorRefreshTests
             await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(second, [two, forced])!;
             var document = Editor(two).Document;
             Assert.NotSame(Editor(one).Document, document);
+            var saved = Encoding.Unicode.GetString("ABCD"u8);
+            if (restoreBom)
+            {
+                document.Insert(0, "A");
+                saved = "A" + saved;
+                await (Task)typeof(MainWindow).GetMethod("SaveAsync", Hidden)!.Invoke(second, [false])!;
+                Assert.Equal(Encoding.Unicode.GetBytes("\uFEFF" + saved), await File.ReadAllBytesAsync(path));
+                Assert.Equal("original", Editor(one).Text);
+            }
             document.Insert(0, "!");
             if (!dirty) document.UndoStack.Undo();
 
@@ -325,16 +336,18 @@ public sealed class EditorRefreshTests
             try
             {
                 await HeadlessTests.WaitForAsync(() => Flag(third, "_restoreFinished"));
-                await (Task)typeof(MainWindow).GetMethod("OpenPathAsync", Hidden)!.Invoke(third, [path, false, forced])!;
+                TextEncodingKind? mode = restoreBom ? null : forced;
+                await (Task)typeof(MainWindow).GetMethod("OpenPathAsync", Hidden)!.Invoke(third, [path, false, mode])!;
                 var three = Property(third, "ActiveTab");
 
                 Assert.Same(document, Editor(three).Document);
-                Assert.Equal(forced, Property(three, "ReadEncoding"));
+                Assert.Equal(mode, Property(three, "ReadEncoding"));
+                Assert.Equal(forced, Property(two, "ReadEncoding"));
                 Assert.Equal(dirty, Property(three, "Dirty"));
                 if (!dirty) Editor(three).Redo();
-                Assert.Equal("!" + Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+                Assert.Equal("!" + saved, Editor(two).Text);
                 Editor(three).Undo();
-                Assert.Equal(Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+                Assert.Equal(saved, Editor(two).Text);
                 Assert.False((bool)Property(two, "Dirty"));
                 Assert.Null(Property(one, "ReadEncoding"));
                 Assert.Equal("original", Editor(one).Text);
