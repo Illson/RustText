@@ -163,7 +163,12 @@ public partial class MainWindow
             try { entries = await archive.GetEntriesAsync(_lifetime.Token); }
             catch (Exception error) when (IsUserError(error))
             {
-                rows.Children.Add(new TextBlock { Text = error.Message, Foreground = FocusTheme.Danger, TextWrapping = TextWrapping.Wrap });
+                rows.Children.Add(new TextBlock
+                {
+                    Text = Ui.TranslateLabel(error.Message),
+                    Foreground = FocusTheme.Danger,
+                    TextWrapping = TextWrapping.Wrap
+                });
                 return;
             }
             if (entries.Count == 0)

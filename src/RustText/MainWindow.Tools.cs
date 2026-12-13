@@ -502,7 +502,7 @@ public partial class MainWindow
             }
             catch (Exception error) when (IsUserError(error))
             {
-                status.Text = error.Message;
+                status.Text = Ui.TranslateLabel(error.Message);
             }
             finally
             {

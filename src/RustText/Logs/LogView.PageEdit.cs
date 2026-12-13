@@ -320,7 +320,7 @@ internal sealed partial class LogView
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
-            if (!_closed) SetStatus(Ui.Format($"Не удалось сохранить страницу. {error.Message}"));
+            if (!_closed) SetStatus(Ui.Format($"Не удалось сохранить страницу. {Ui.TranslateLabel(error.Message)}"));
         }
         finally
         {

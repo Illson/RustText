@@ -34,6 +34,27 @@ public sealed class PortOwnersTests
     }
 
     [Fact]
+    public Task LatePortTimeoutUsesCurrentLanguage() => HeadlessTests.RunAsync(async _ =>
+    {
+        using var tool = new PortOwnersView();
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var error = new TimeoutException(Ui.Text("Истекло время ожидания списка портов."));
+            var pending = new TaskCompletionSource();
+            Func<CancellationToken, Task> action = _ => pending.Task;
+            var run = (Task)typeof(PortOwnersView).GetMethod("RunAsync", Private)!.Invoke(tool, ["", action])!;
+            Ui.Initialize("en");
+            pending.SetException(error);
+            await run;
+            var status = (TextBlock)typeof(PortOwnersView).GetField("_status", Private)!.GetValue(tool)!;
+            Assert.Equal("Timed out waiting for the port list.", status.Text);
+        }
+        finally { Ui.Initialize(original); }
+    });
+
+    [Fact]
     public Task PortResultTranslatesRestrictionWithoutReplacingSelection() => HeadlessTests.RunAsync(async _ =>
     {
         var window = new MainWindow();

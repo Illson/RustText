@@ -285,6 +285,66 @@ public sealed class LocalizationTests
         Assert.Contains("檔案總管無法完成刪除", deletion);
     }
 
+    [Theory]
+    [InlineData("ar", "اسم المستخدم", "كلمة المرور")]
+    [InlineData("ko", "사용자 이름", "비밀번호")]
+    [InlineData("uk", "ім’ям користувача", "паролем")]
+    [InlineData("th", "ชื่อผู้ใช้", "รหัสผ่าน")]
+    [InlineData("vi", "tên đăng nhập", "mật khẩu")]
+    [InlineData("fa", "نام کاربری", "گذرواژه")]
+    public void CopyProxyTooltipMentionsBothCredentials(string code, string username, string password)
+    {
+        var text = Ui.Load(code)["Копирует адреса со схемой и введёнными данными авторизации"];
+        Assert.Contains(username, text, StringComparison.Ordinal);
+        Assert.Contains(password, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UkrainianHintWarningNamesThePublicField()
+    {
+        var messages = Ui.Load("uk");
+        Assert.Contains("Підказку видно без пароля", messages["Подсказку видно без пароля: не помещайте в неё секреты."]);
+        Assert.Equal("Підказку не збережено.", messages["Подсказка не сохранена."]);
+        Assert.Contains("підказки", messages["Подсказка не должна превышать 1024 байта в UTF-8."]);
+    }
+
+    [Fact]
+    public void JapaneseTrimIdentifiesTheDeletedPartAndRetainedFiles()
+    {
+        var messages = Ui.Load("ja");
+        Assert.Equal("ファイルの先頭を削除", messages["Удалить начало"]);
+        Assert.Equal(messages["Удалить начало"] + "…", messages["Удалить начало…"]);
+        var failure = messages["Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена."];
+        Assert.Contains("元のファイルには変更を加えず", failure);
+        Assert.Contains("バックアップを保持", failure);
+    }
+
+    [Fact]
+    public void ThaiDecryptionCommandMatchesTheDialog()
+    {
+        var messages = Ui.Load("th");
+        Assert.Equal("ถอดรหัสไฟล์", messages["Расшифровать файл"]);
+        Assert.Equal(messages["Расшифровать файл"] + "…", messages["Расшифровать файл…"]);
+        Assert.Equal(messages["Расшифровать файл"] + " RustText", messages["Расшифровать файл RustText"]);
+    }
+
+    [Fact]
+    public void KoreanProxyOptionsExplainTheDefaultAndUpperBound()
+    {
+        var messages = Ui.Load("ko");
+        Assert.Contains("지정되지 않은", messages["Протокол для строк без http://, https:// или socks5://"]);
+        Assert.Contains("주소 수를 초과할 수 없습니다", messages["Не больше числа адресов. Высокая параллельность увеличивает нагрузку на сеть."]);
+    }
+
+    [Fact]
+    public void TraditionalChineseLimitCountsCaretsSeparatelyFromMatches()
+    {
+        var messages = Ui.Load("zh-Hant");
+        var summary = messages["Найдено {0:N0} · максимум {1:N0} курсоров"];
+        Assert.Contains("100,000 個游標", string.Format(CultureInfo.InvariantCulture, summary, 130000, 100000));
+        Assert.Contains("{0} 個游標", messages["Слишком много курсоров. Допустимо до {0}."]);
+    }
+
     [Fact]
     public void EmbeddedLanguagesCoverTheSameMessagesAndPreserveFormatArguments()
     {

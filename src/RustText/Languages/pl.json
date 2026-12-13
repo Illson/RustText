@@ -22,7 +22,7 @@
   "В {int_from_N} укажите целое начальное число.": "Wprowadź całkowitą wartość początkową w {int_from_N}.",
   "В {rand_string_N} укажите неотрицательную целую длину.": "Wprowadź długość całkowitej liczby w {rand_string_N}.",
   "Слишком много курсоров. Допустимо до {0}.": "Zbyt dużo kursorów. Maksymalny: {0}.",
-  "Операция с несколькими курсорами превышает лимит редактора.": "Operacja wielokulturowa przekracza limit edytora.",
+  "Операция с несколькими курсорами превышает лимит редактора.": "Operacja z wieloma kursorami przekracza limit edytora.",
   "Файл содержит нулевые символы.": "Plik zawiera zerowe znaki.",
   "Файл не соответствует {0}.": "Plik nie pasuje {0}.",
   "Поиск": "Szukaj",

@@ -302,6 +302,36 @@ public sealed class SettingsSidebarTests
     });
 
     [Fact]
+    public Task PasswordRetryUsesCurrentLanguageAndPreservesTheLiteralHint() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            const string original = "Неверный пароль или зашифрованный файл повреждён.";
+            var error = Ui.Text(original);
+            var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
+            apply.Invoke(window, ["en"]);
+            var retry = CallAsync(window, "AskEncryptionPasswordAsync", false, original, error);
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            var labels = dialog.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            var warning = Assert.Single(labels, block => block.Text == "Wrong password or damaged encrypted file.");
+            Assert.Contains(labels, block => block.Text?.EndsWith("\n" + original, StringComparison.Ordinal) == true);
+            apply.Invoke(window, ["ru"]);
+            Assert.Equal(original, warning.Text);
+            dialog.Close();
+            await retry;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
     public Task LanguagePreviewKeepsDocumentsSearchAndPendingSettingsAcrossWindows() => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);

@@ -290,7 +290,12 @@ public partial class MainWindow
         var password = new TextBox { PasswordChar = '●', PlaceholderText = Ui.Text("Пароль"), IsUndoEnabled = false };
         var confirmation = new TextBox { PasswordChar = '●', PlaceholderText = Ui.Text("Повторите пароль"), IsUndoEnabled = false };
         var hintInput = new TextBox { PlaceholderText = Ui.Text("Подсказка (необязательно)"), MaxLength = EncryptedTabFile.MaxHintBytes };
-        var status = new TextBlock { Text = error, Foreground = FocusTheme.Danger, TextWrapping = TextWrapping.Wrap };
+        var status = new TextBlock
+        {
+            Text = error is null ? null : Ui.TranslateLabel(error),
+            Foreground = FocusTheme.Danger,
+            TextWrapping = TextWrapping.Wrap
+        };
         var body = DialogPanel(new TextBlock
         {
             Text = creating

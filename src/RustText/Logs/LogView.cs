@@ -1870,7 +1870,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SetStatus(Ui.Format($"Не удалось обрезать файл. {error.Message}"));
+            SetStatus(Ui.Format($"Не удалось обрезать файл. {Ui.TranslateLabel(error.Message)}"));
         }
         finally
         {

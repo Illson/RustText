@@ -162,7 +162,7 @@ internal sealed class PortOwnersView : UserControl, IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidOperationException or TimeoutException or Win32Exception)
         {
-            _status.Text = error.Message;
+            _status.Text = Ui.TranslateLabel(error.Message);
         }
         finally
         {

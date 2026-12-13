@@ -795,7 +795,7 @@
   "Задержка ↕": "Latency ↕",
   "Список прокси": "Danh sách Proxy",
   "Протокол для строк без http://, https:// или socks5://": "Giao thức cho các dòng không có http://, https:// hoặc socks5://",
-  "Копирует адреса со схемой и введёнными данными авторизации": "Bản sao địa chỉ với chương trình và thông tin nhập",
+  "Копирует адреса со схемой и введёнными данными авторизации": "Sao chép địa chỉ kèm giao thức, tên đăng nhập và mật khẩu đã nhập",
   "Не больше числа адресов. Высокая параллельность увеличивает нагрузку на сеть.": "Không quá số địa chỉ. Đồng thời cao làm tăng tải lưới.",
   "После проверки определяет регион выходного IP через ipwho.is. Запрос идёт через проверяемый прокси.": "Kiểm tra vùng IP xuất phát thông qua ipwho.is sau khi thử nghiệm. Yêu cầu sử dụng proxy đang được thử nghiệm.",
   "Без схемы": "Không có sơ đồ",
