@@ -655,7 +655,7 @@ public partial class MainWindow
 
     private async Task ReplaceAsync(bool all)
     {
-        if (ActiveTab is not { Editor: { IsReadOnly: false } editor } tab)
+        if (ActiveTab is not { Editor: { } editor } tab || !CanEdit())
         {
             return;
         }
@@ -723,10 +723,13 @@ public partial class MainWindow
 
         _searchStatus.Text = $"Заменено {result.Count:N0}";
 
+        bool CanEdit() => !_closing && !_closed && !_workspaceSwitchPending && !tab.Closing && !tab.Loading
+            && IsOpenTab(tab) && ReferenceEquals(tab.Editor, editor) && editor.IsEnabled && !editor.IsReadOnly;
+
         bool CanApply()
         {
-            if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return false;
-            if (tab.Revision != revision || tab.Format != format || !_tabs.ContainsKey(tab.Id)
+            if (!CanEdit()) return false;
+            if (tab.Revision != revision || tab.Format != format
                 || !ReferenceEquals(editor.Document.Version, source.Version))
                 throw new InvalidOperationException("Текст или формат документа изменился во время замены.");
             return true;

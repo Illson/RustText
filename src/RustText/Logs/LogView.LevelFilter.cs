@@ -34,6 +34,7 @@ internal sealed partial class LogView
     private FilterCursor? _filterNext;
     private bool _levelFilterOpen;
     private long _filterGeneration;
+    private long _filterPageGeneration;
     private long _filterSnapshotLength;
     private int _sourceSelectionStart;
     private int _sourceSelectionEnd;
@@ -241,6 +242,9 @@ internal sealed partial class LogView
         _filterReading = reading;
         var token = reading.Token;
         var generation = ++_filterGeneration;
+        // With refresh off, the displayed page stays frozen across an index rebuild.
+        // Check its cursor on the first forward read, including a retry after cancelled scrolling.
+        var recheckCursor = recheck || (scroll is { Forward: true } && _filterPageGeneration <= _recheckHistoryThrough);
         // A page reached via Next or Back inherits the previous header and line number.
         // A fresh version stamp would certify stale data if the header changed on pause.
         var inheritedVersion = _filterVersion;
@@ -301,7 +305,7 @@ internal sealed partial class LogView
                     && originalDigest.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length))))
                     throw new IOException("Файл изменился. Закройте фильтр и повторите попытку.");
                 if (captureVersion) version = reuseCursor ? inheritedVersion : LogIndexCache.Open(file, reader, stamp.Length);
-                if (recheck)
+                if (recheckCursor)
                 {
                     var offset = cursor.Offset;
                     if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
@@ -344,7 +348,7 @@ internal sealed partial class LogView
             {
                 if (!IsSearchSnapshotCurrent(search)) return;
                 if (_filteredPage is { Rows.Count: > 0 } && _filterCurrent.Offset != cursor.Offset)
-                    _filterHistory.Push((_filterCurrent, _filterGeneration));
+                    _filterHistory.Push((_filterCurrent, _filterPageGeneration));
                 _filterCurrent = cursor;
             }
             ScrollSelection? selection = null;
@@ -391,6 +395,7 @@ internal sealed partial class LogView
             _recheckFilteredOffsets = index != _lineIndex
                 || (_recheckFilteredOffsets && !recheck && (previous is not null || scroll is not null));
             _filteredPage = page;
+            if (scroll is not { Forward: false }) _filterPageGeneration = generation;
             UpdateFilteredLineGutter(page);
             UpdateFilteredMinimap(page);
             _ = RefreshFilteredLineNumbersAsync();
@@ -484,8 +489,9 @@ internal sealed partial class LogView
         if (forward)
         {
             if (_filterNext is not { } next) return;
-            _filterHistory.Push((_filterCurrent, _filterGeneration));
-            await LoadFilteredPageAsync(next, reuseCursor: true);
+            _filterHistory.Push((_filterCurrent, _filterPageGeneration));
+            var recheck = _filterPageGeneration <= _recheckHistoryThrough;
+            await LoadFilteredPageAsync(next, recheck: recheck, reuseCursor: !recheck);
         }
         else if (_filterHistory.TryPop(out var previous))
         {

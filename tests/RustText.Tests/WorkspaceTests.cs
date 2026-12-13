@@ -1634,6 +1634,37 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PendingReplacementCannotModifyATabLockedForEncryption(bool all) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "replace-locked.txt");
+        var text = new string('a', 40_000);
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = @"\Ga";
+            ((TextBox)Field(window, "_replacement")).Text = "b";
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            editor.Select(text.Length - 1, 1);
+            var replacing = CallAsync(window, "ReplaceAsync", all);
+            await window.EncryptActiveTabAsync(async () =>
+            {
+                Assert.False(editor.IsEnabled);
+                await replacing;
+                return null;
+            });
+            Assert.Equal(text, editor.Text);
+            Assert.False(Read<bool>(tab, "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task SingleLiteralReplaceUsesSelectionAndFindsNextOnNewSnapshot() => HeadlessTests.RunAsync(async profile =>
     {

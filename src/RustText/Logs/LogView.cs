@@ -1715,6 +1715,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (levels == 0) return new([], null, false, null);
         var reader = snapshot.Reader;
         var searchOffset = Math.Max(Math.Max(cursor.Offset, snapshot.HiddenOffset), reader.PreambleLength);
+        // A rewrite can leave the same hit text but move the resume point inside CRLF.
+        // A split long line, in contrast, deliberately resumes inside a record.
+        if (cursor.Offset > snapshot.HiddenOffset && cursor.LineOffset < 0 && !cursor.SkipLine
+            && !reader.IsLineStart(searchOffset))
+            return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
         return reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
             FindLineNumber(reader, searchOffset, token), maxResults, maxScanBytes, token,
             levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0);
