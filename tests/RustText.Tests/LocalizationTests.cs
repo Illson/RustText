@@ -22,6 +22,18 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Ui.Resolve(preference, CultureInfo.GetCultureInfo(system)));
 
     [Fact]
+    public void TurkishElevationNoticeReportsCancellation() =>
+        Assert.Contains("iptal edildi", Ui.Load("tr")["Запуск от имени администратора отменён."]);
+
+    [Fact]
+    public void HindiPaletteDistinguishesPurpleFromYellow()
+    {
+        var messages = Ui.Load("hi");
+        Assert.Equal("बैंगनी", messages["Фиолетовый"]);
+        Assert.NotEqual(messages["Жёлтый"], messages["Фиолетовый"]);
+    }
+
+    [Fact]
     public void TurkishTrimCommandAndConfirmationIdentifyThePartBeingDeleted()
     {
         var messages = Ui.Load("tr");

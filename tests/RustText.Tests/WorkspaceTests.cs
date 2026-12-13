@@ -986,6 +986,40 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task UpdateHistoryShowsLateTimeoutInCurrentLanguage() => HeadlessTests.RunAsync(async _ =>
+    {
+        var originalLanguage = Ui.Language;
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var history = new TaskCompletionSource<IReadOnlyList<ReleaseNotes>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Func<CancellationToken, Task<IReadOnlyList<ReleaseNotes>>> fetch = _ => history.Task;
+            var pending = (Task<bool>)Invoke(window, "ShowUpdateDialogAsync", null, fetch)!;
+            var dialog = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+            try
+            {
+                var error = new TimeoutException(Ui.Text("Истекло время ожидания ответа сервера обновлений."));
+                Invoke(window, "ApplyLanguage", "en");
+                history.SetException(error);
+                await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<Button>()
+                    .Any(button => Equals(button.Content, "Retry")));
+                var message = dialog.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(block => block.Text?.StartsWith("Could not load release history.") == true);
+                Assert.Equal("Could not load release history. Update server response timed out.", message.Text);
+                Invoke(window, "ApplyLanguage", "ru");
+                Assert.Equal("Не удалось загрузить историю выпусков. " + error.Message, message.Text);
+            }
+            finally { dialog.Close(false); }
+            Assert.False(await pending);
+        }
+        finally
+        {
+            Ui.Initialize(originalLanguage);
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
     public Task UpdateHistoryOpensWithoutAvailableUpdateAndRetriesGitHubFailure() => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();

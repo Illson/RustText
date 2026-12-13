@@ -835,7 +835,7 @@
   "Не удалось отправить оставшийся ввод.": "Geriye kalan giriş gönderilmedi.",
   "{0}[Администратор] {1}{2}": "{0}[Yöneticisi] {1}{2}",
   "Команда от администратора завершена · код {0}": "Yönetim komutu tamamlandı · çıkış kodu {0}",
-  "Запуск от имени администратора отменён.": "Yönetici olarak çalıştır.",
+  "Запуск от имени администратора отменён.": "Yönetici olarak çalıştırma iptal edildi.",
   "Ошибка запуска от имени администратора. {0}": "Yöneticisi olarak çalıştırılamadı. {0}",
   "Сеанс завершён · код {0}": "Oturum sona erdi · çıkış kodu {0}",
   "Ошибка сеанса. {0}": "Oturum hatası. {0}",

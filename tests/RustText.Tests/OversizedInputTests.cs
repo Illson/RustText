@@ -123,6 +123,37 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public Task GeneratorValidationFollowsLanguageChanges() => HeadlessTests.RunAsync(async _ =>
+    {
+        var originalLanguage = Ui.Language;
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "ShowGenerator");
+            var dialog = Assert.Single(window.OwnedWindows);
+            try
+            {
+                dialog.UpdateLayout();
+                var controls = dialog.GetVisualDescendants().ToArray();
+                controls.OfType<TextBox>().Single(box => Equals(box.PlaceholderText, "Количество строк")).Text = "0";
+                controls.OfType<Button>().Single(button => Equals(button.Content, "В новую вкладку"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var status = controls.OfType<TextBlock>().Single(box => box.Text?.StartsWith("Укажите количество строк") == true);
+                Invoke(window, "ApplyLanguage", "en");
+                Assert.Equal("Enter a positive line count.", status.Text);
+                Invoke(window, "ApplyLanguage", "ru");
+                Assert.Equal("Укажите количество строк больше нуля.", status.Text);
+            }
+            finally { dialog.Close(); }
+        }
+        finally
+        {
+            Ui.Initialize(originalLanguage);
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
     public Task ClosingOwnerCancelsGenerationBeforeTheToolCloses() => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();

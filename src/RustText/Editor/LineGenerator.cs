@@ -123,7 +123,8 @@ internal sealed class LineGenerator(string template, long rows)
     {
         if (count < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(count), Ui.Text("Укажите количество строк больше нуля."));
+            // A parameter suffix would replace the tracked label shown in the open dialog.
+            throw new ArgumentOutOfRangeException(paramName: null, Ui.Text("Укажите количество строк больше нуля."));
         }
 
         var parts = new List<Part>();

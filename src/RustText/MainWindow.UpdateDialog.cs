@@ -133,7 +133,7 @@ public partial class MainWindow
                 historyPanel.Children.Clear();
                 historyPanel.Children.Add(new TextBlock
                 {
-                    Text = Ui.Combine(Ui.Text("Не удалось загрузить историю выпусков. "), exception.Message),
+                    Text = Ui.Combine(Ui.Text("Не удалось загрузить историю выпусков. "), Ui.TranslateLabel(exception.Message)),
                     Foreground = FocusTheme.Warning,
                     TextWrapping = TextWrapping.Wrap
                 });
