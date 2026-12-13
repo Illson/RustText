@@ -572,14 +572,25 @@ internal sealed class WorkspaceCatalogStore
             throw new InvalidOperationException(Ui.Text("Рабочее пространство с таким именем уже существует."));
     }
 
+    internal static string SuggestCopyName(WorkspaceCatalog catalog, WorkspaceEntry source)
+    {
+        var suffix = Ui.Text(" (копия)");
+        return UniqueNameWithSuffix(catalog, source.DisplayName, index => index == 1 ? suffix : $"{suffix} {index}");
+    }
+
     private static string CreateUniqueRestoredName(WorkspaceCatalog catalog, string originalName,
         IReadOnlyDictionary<string, string>? messages)
     {
         string Translate(string source) => messages?.GetValueOrDefault(source) ?? source;
-        for (var suffixIndex = 1; ; suffixIndex++)
+        return UniqueNameWithSuffix(catalog, originalName, index => index == 1 ? Translate(" (восстановлено)")
+            : string.Format(CultureInfo.CurrentCulture, Translate(" (восстановлено {0})"), index));
+    }
+
+    private static string UniqueNameWithSuffix(WorkspaceCatalog catalog, string originalName, Func<int, string> suffixFor)
+    {
+        for (var index = 1; ; index++)
         {
-            var suffix = suffixIndex == 1 ? Translate(" (восстановлено)")
-                : string.Format(CultureInfo.CurrentCulture, Translate(" (восстановлено {0})"), suffixIndex);
+            var suffix = suffixFor(index);
             var prefixLength = Math.Min(originalName.Length, MaximumNameLength - suffix.Length);
             if (prefixLength > 0 && char.IsHighSurrogate(originalName[prefixLength - 1])) prefixLength--;
             var candidate = originalName[..prefixLength].TrimEnd() + suffix;

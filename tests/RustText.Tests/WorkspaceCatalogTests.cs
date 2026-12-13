@@ -283,6 +283,32 @@ public sealed class WorkspaceCatalogTests
 public sealed class WorkspaceCatalogLanguageTests
 {
     [Theory]
+    [InlineData("hi")]
+    [InlineData("vi")]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("ru")]
+    public async Task SuggestedCopyNamesFitTheCatalogAndKeepWholeSurrogatePairs(string language)
+    {
+        using var folder = new TempDirectory();
+        var store = new WorkspaceCatalogStore(folder.Path);
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize(language);
+            var suffix = Ui.Text(" (копия)");
+            var prefix = new string('A', 80 - suffix.Length - 1);
+            var source = await store.CreateAsync(prefix + "📚abc");
+            var copy = await store.CreateAsync(WorkspaceCatalogStore.SuggestCopyName(await store.LoadAsync(), source));
+            Assert.Equal(prefix + suffix, copy.Name);
+            var next = await store.CreateAsync(WorkspaceCatalogStore.SuggestCopyName(await store.LoadAsync(), source));
+            Assert.Equal(prefix[..^1] + suffix + " 2", next.Name);
+            Assert.Equal(prefix + "📚abc", source.Name);
+        }
+        finally { Ui.Initialize(original); }
+    }
+
+    [Theory]
     [InlineData("ru", "en-US", null, "Logs (восстановлено)")]
     [InlineData("en", "ru-RU", "Logs (restored)", "Logs (restored 2)")]
     [InlineData(null, "en-US", null, "Logs (restored)")]

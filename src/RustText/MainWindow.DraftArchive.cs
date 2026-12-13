@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls;
@@ -189,7 +188,7 @@ public partial class MainWindow
                     TextTrimming = TextTrimming.CharacterEllipsis };
                 var description = new TextBlock
                 {
-                    Text = Ui.Format($"{FormatArchiveSize(entry.Bytes)} · закрыт {DateTimeOffset.FromUnixTimeMilliseconds(entry.ClosedAtMs).ToLocalTime():g}"),
+                    Text = Ui.Format($"{FormatHistorySize(entry.Bytes)} · закрыт {DateTimeOffset.FromUnixTimeMilliseconds(entry.ClosedAtMs).ToLocalTime():g}"),
                     Foreground = FocusTheme.Muted
                 };
                 rows.Children.Add(new Border
@@ -258,14 +257,5 @@ public partial class MainWindow
             RefreshHistoryMenus();
         }
         finally { _workspace.WorkspaceSwitchGate.Release(); }
-    }
-
-    private static string FormatArchiveSize(long bytes)
-    {
-        var size = (double)bytes;
-        var units = new[] { Ui.Text("Б"), Ui.Text("КиБ"), Ui.Text("МиБ"), Ui.Text("ГиБ"), Ui.Text("ТиБ") };
-        var index = 0;
-        while (size >= 1024 && index < units.Length - 1) { size /= 1024; index++; }
-        return Ui.Combine(size.ToString("0.#", CultureInfo.GetCultureInfo("ru-RU")), " ", units[index]);
     }
 }

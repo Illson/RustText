@@ -245,7 +245,7 @@ public partial class MainWindow
         return size;
     }
 
-    private static string FormatHistorySize(long bytes)
+    internal static string FormatHistorySize(long bytes)
     {
         string[] units = [Ui.Text("Б"), Ui.Text("КиБ"), Ui.Text("МиБ"), Ui.Text("ГиБ"), Ui.Text("ТиБ"), Ui.Text("ПиБ")];
         var value = (double)bytes;
@@ -255,7 +255,7 @@ public partial class MainWindow
             value /= 1024;
             unit++;
         }
-        return $"{value.ToString("0.#", CultureInfo.GetCultureInfo("ru-RU"))} {units[unit]}";
+        return Ui.Combine(value.ToString("0.#", CultureInfo.CurrentCulture), " ", units[unit]);
     }
 
     private async Task ForgetRecentFileAsync(string path)

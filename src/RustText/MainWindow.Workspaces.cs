@@ -392,7 +392,9 @@ public partial class MainWindow
 
     private async Task DuplicateWorkspaceAsync(WorkspaceEntry source, Window dialog)
     {
-        var name = await PromptAsync(Ui.Text("Дублировать рабочее пространство"), Ui.Text("Имя копии"), source.DisplayName + Ui.Text(" (копия)"));
+        var catalogForName = _workspace.Catalog ?? await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
+        var name = await PromptAsync(Ui.Text("Дублировать рабочее пространство"), Ui.Text("Имя копии"),
+            WorkspaceCatalogStore.SuggestCopyName(catalogForName, source));
         if (name is null) return;
         if (source.Id == _workspaceId) await SaveWorkspaceSessionAsync(excludeWindow: null);
         var sourceStorage = _workspace.GetStorage(source.Id, _windowId, _shareDefaultSession);

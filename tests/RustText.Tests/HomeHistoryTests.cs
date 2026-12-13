@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -553,6 +554,29 @@ public sealed class HomeHistoryTests
         Assert.DoesNotContain(restored, tab => tab.Id == 100);
         Assert.Equal("keep the old note", await storage.LoadDraftAsync(Assert.Single(restored, tab => tab.Id == draft.Id)));
     });
+
+    [Theory]
+    [InlineData("en-US", "1.5")]
+    [InlineData("de-DE", "1,5")]
+    public void HistoryAndArchiveSizesKeepRegionalDecimalsAcrossLanguageChanges(string region, string value)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        var language = Ui.Language;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(region);
+            Ui.Initialize("en");
+            var size = MainWindow.FormatHistorySize(1536);
+            Assert.Equal(value + " KiB", size);
+            Ui.Initialize("ru");
+            Assert.Equal(value + " КиБ", Ui.TranslateLabel(size));
+        }
+        finally
+        {
+            Ui.Initialize(language);
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
 
     [Fact]
     public Task OpenArchiveSizeFollowsLanguagePreviewAndCancel() => HeadlessTests.RunAsync(async _ =>
