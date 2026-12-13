@@ -192,6 +192,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private bool _firstFrameReported;
     private bool _searchHasMore;
     private bool _indexBuilding;
+    private bool _indexStartPending;
     private bool _minimapLoading;
     private bool _minimapRefreshPending;
     private bool _minimapDragging;
@@ -2134,7 +2135,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_workspaceSearch?.TryGetTarget(out var workspace) == true && !workspace.Invalidated && workspace.Levels == SearchLevels
             && workspace.HiddenOffset == _hiddenOffset)
         {
-            var numbers = await Task.Run(() => CheckSearchLines(reader, workspace.WorkspaceHits, token), token);
+            var numbers = await Task.Run(() => CheckSearchLines(reader, workspace.WorkspaceHits, token,
+                fillMissingNumbers: false), token);
             // All Tabs holds its own rendered descriptions. Reject a stale snapshot independently
             // of any local search the user may have started since the rewrite.
             if (!Current()) return;
@@ -2168,7 +2170,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private Dictionary<long, long>? CheckSearchLines(LogDataReader reader, IEnumerable<LogSearchHit> results,
-        CancellationToken token)
+        CancellationToken token, bool fillMissingNumbers = true)
     {
         var numbers = new Dictionary<long, long>();
         LogLineCheckpoint? previous = null;
@@ -2176,9 +2178,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             token.ThrowIfCancellationRequested();
             if (!reader.IsLineStart(hit.Offset)) return null;
-            if (hit.LineNumber is { } expected && FindLineNumber(reader, hit.Offset, token, previous) is { } line)
+            if ((fillMissingNumbers || hit.LineNumber.HasValue)
+                && FindLineNumber(reader, hit.Offset, token, previous) is { } line)
             {
-                if (expected != line) numbers[hit.Offset] = line;
+                if (hit.LineNumber != line) numbers[hit.Offset] = line;
                 previous = new(hit.Offset, line - 1);
             }
             var text = hit.WasIncomplete
@@ -2383,7 +2386,13 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void StartIndexIfNeeded()
     {
-        if (_closed || _indexPaused || _indexBuilding) return;
+        if (_closed || _indexPaused) return;
+        if (_indexBuilding)
+        {
+            // A refresh can observe an append after the last length check, while hits are rechecked.
+            _indexStartPending = true;
+            return;
+        }
         var length = _file.Length;
         if (length >= LargeLogIndexOptInBytes && !_indexOptIn)
         {
@@ -2618,6 +2627,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             timer.Stop();
             _indexCancellation = null;
             _indexBuilding = false;
+            follow |= _indexStartPending;
+            _indexStartPending = false;
             if (!_closed)
             {
                 // The user can resume while the old worker is draining cancelled reads.

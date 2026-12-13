@@ -1201,6 +1201,73 @@ public sealed class LogIndexOptInTests
             finally { Close(window, log); }
         });
 
+    [Fact]
+    public Task AppendWhilePublishingIndexIsStillIndexedAfterSearchRecheck() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "late-append.log");
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("needle\n", 100)));
+            var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: true));
+            try
+            {
+                await log.InitialPageLoad;
+                Assert.True(Field<LogPage>(log, "_page").HasMore);
+                log.FocusSearch();
+                Field<TextBox>(log, "_searchBox").Text = "needle";
+                await (Task)Invoke(log, "SearchAsync", false, false)!;
+                var appended = false;
+                Field<TextBlock>(log, "_positionLabel").PropertyChanged += (_, _) =>
+                {
+                    if (appended || log.KnownLineCount != 100) return;
+                    appended = true;
+                    File.AppendAllText(path, "extra\n");
+                    Invoke(log, "OnRefreshTimerTick", null, EventArgs.Empty);
+                };
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.True(appended);
+                Invoke(log, "OnRefreshTimerTick", null, EventArgs.Empty);
+                Assert.Equal(101, log.KnownLineCount);
+                Assert.Equal(new FileInfo(path).Length, Field<long>(log, "_indexedTo"));
+            }
+            finally { Close(window, log); }
+        });
+
+    [Fact]
+    public Task FirstIndexFillsMissingLineNumbersOnLaterSearchPages() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "continued-search.log");
+            var row = new string('x', 5000) + "needle\n";
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(row, 33)));
+            var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                log.FocusSearch();
+                Field<TextBox>(log, "_searchBox").Text = "needle";
+                await (Task)Invoke(log, "SearchAsync", false, false)!;
+                await (Task)Invoke(log, "SearchAsync", true, false)!;
+                var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
+                Assert.Equal(33, hits.Count);
+                Assert.Null(hits[^1].LineNumber);
+
+                var workspace = log.CaptureSearchSnapshot();
+                var result = await log.SearchSnapshotAsync(workspace, new SearchOptions("needle", false, true, false),
+                    new LogSearchCursor(32L * row.Length, 0), 32, CancellationToken.None);
+                Assert.Null(Assert.Single(result.Hits).LineNumber);
+
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                Assert.True(log.IsSearchSnapshotCurrent(workspace));
+                Assert.Equal(33, log.KnownLineCount);
+                Assert.Equal(33, hits[^1].LineNumber);
+                var button = Assert.IsType<Button>(Field<StackPanel>(log, "_searchResultButtons").Children[^1]);
+                Assert.StartsWith("33 · ", Assert.IsType<TextBlock>(button.Content).Text);
+            }
+            finally { Close(window, log); }
+        });
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
