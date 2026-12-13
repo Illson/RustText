@@ -187,6 +187,55 @@ public sealed class ThemeMenuTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData("focus")]
+    [InlineData("saturn")]
+    public Task AutomationToggleAppliesAndSavesAstraFromEitherRowState(string initial) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { Theme = initial });
+        var window = await ShowWindowAsync();
+        try
+        {
+            var menu = await OpenThemeMenuAsync(window);
+            var row = Options(window).Single(item => Equals(item.Tag, AppTheme.Astra));
+            var toggle = Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(row));
+            Assert.Equal(initial == "saturn" ? ToggleState.On : ToggleState.Off, toggle.ToggleState);
+
+            toggle.Toggle();
+
+            await HeadlessTests.WaitForAsync(() => FocusTheme.Current == AppTheme.Astra);
+            Assert.False(menu.IsSubMenuOpen);
+            Assert.Equal("astra", (await storage.LoadSettingsAsync()).Theme);
+            Assert.Equal(ToggleState.On, toggle.ToggleState);
+            Assert.Equal("Astra", AutomationProperties.GetName(row));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task AutomationToggleAppliesTheSelectedEditorFont() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var window = await ShowWindowAsync();
+        try
+        {
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["Text"]);
+            await OpenThemeMenuAsync(window);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            var fonts = Options(window).Single(item => Equals(item.Header, "Шрифт"));
+            fonts.IsSubMenuOpen = true;
+            var row = FontChoices(window).Single(item => Equals(item.Header, "Monocraft"));
+            var toggle = Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(row));
+            toggle.Toggle();
+
+            await HeadlessTests.WaitForAsync(() => new Typeface(editor.FontFamily).GlyphTypeface.FamilyName == "Monocraft");
+            Assert.Equal("monocraft", (await storage.LoadSettingsAsync()).EditorFont);
+            Assert.Same(row, CheckedFont(window));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task SaturnCanBeChosenFromAstraWithTheKeyboard() => HeadlessTests.RunAsync(async profile =>
     {

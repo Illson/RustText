@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -54,15 +56,35 @@ public partial class MainWindow
             ?? ThemeOptions[0].Key;
     }
 
+    private sealed class AppearanceChoice : MenuItem
+    {
+        public AppearanceChoice(string label, Action choose)
+        {
+            Header = label;
+            ToggleType = MenuItemToggleType.Radio;
+            Click += (_, _) => choose();
+        }
+
+        protected override Type StyleKeyOverride => typeof(MenuItem);
+        protected override AutomationPeer OnCreateAutomationPeer() => new AppearanceChoicePeer(this);
+    }
+
+    private sealed class AppearanceChoicePeer(MenuItem owner) : MenuItemAutomationPeer(owner), IToggleProvider
+    {
+        ToggleState IToggleProvider.ToggleState => Owner.IsChecked ? ToggleState.On : ToggleState.Off;
+
+        // Setting the radio mark alone skips persistence and cannot switch Saturn back to Astra.
+        void IToggleProvider.Toggle() => Invoke();
+    }
+
     private MenuItem BuildThemeMenu()
     {
         _themeMenu = new MenuItem { Header = "_Тема" };
         foreach (var option in ThemeOptions)
         {
             if (option.Theme == AppTheme.Saturn) continue;
-            var item = Command(option.Label, () => Run(() => SelectThemeAsync(option.Key)));
-            item.Tag = option.Theme;
-            item.ToggleType = MenuItemToggleType.Radio;
+            var item = new AppearanceChoice(option.Label, () => Run(() => SelectThemeAsync(option.Key)))
+                { Tag = option.Theme };
             if (option.Theme == AppTheme.Astra) AddSaturnButton(item, option.Label);
             _themeMenu.Items.Add(item);
         }
@@ -70,12 +92,11 @@ public partial class MainWindow
         _fontMenu = new MenuItem { Header = "Шрифт" };
         foreach (var option in FontOptions)
         {
-            var item = Command(option.Label, () => Run(async () =>
+            var item = new AppearanceChoice(option.Label, () => Run(async () =>
             {
                 try { await SaveWorkspaceSettingsAsync(settings => settings with { EditorFont = option.Key }); }
                 finally { RefreshFontMenu(); }
             }));
-            item.ToggleType = MenuItemToggleType.Radio;
             _fontMenu.Items.Add(item);
         }
         _fontMenu.Items.Add(new Separator());
