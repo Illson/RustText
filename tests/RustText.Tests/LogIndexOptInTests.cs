@@ -1233,13 +1233,16 @@ public sealed class LogIndexOptInTests
             finally { Close(window, log); }
         });
 
-    [Fact]
-    public Task FirstIndexFillsMissingLineNumbersOnLaterSearchPages() =>
+    [Theory]
+    [InlineData(false, 33)]
+    [InlineData(true, 32)]
+    public Task FirstIndexFillsMissingLineNumbersOnLaterSearchPages(bool sharedRow, int expectedLine) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "continued-search.log");
             var row = new string('x', 5000) + "needle\n";
-            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(row, 33)));
+            var prefix = string.Concat(Enumerable.Repeat(row, 31));
+            await File.WriteAllTextAsync(path, prefix + (sharedRow ? "needle needle\n" : row + row));
             var (window, log) = ShowLog(path, new LogTabState(IndexPaused: true, AutoRefresh: false));
             try
             {
@@ -1250,20 +1253,21 @@ public sealed class LogIndexOptInTests
                 await (Task)Invoke(log, "SearchAsync", true, false)!;
                 var hits = Field<IReadOnlyList<LogSearchHit>>(log, "_searchResults");
                 Assert.Equal(33, hits.Count);
+                Assert.Equal(32, hits[^2].LineNumber);
                 Assert.Null(hits[^1].LineNumber);
 
                 var workspace = log.CaptureSearchSnapshot();
                 var result = await log.SearchSnapshotAsync(workspace, new SearchOptions("needle", false, true, false),
-                    new LogSearchCursor(32L * row.Length, 0), 32, CancellationToken.None);
+                    new LogSearchCursor(prefix.Length, 0), 1, CancellationToken.None);
                 Assert.Null(Assert.Single(result.Hits).LineNumber);
 
                 Invoke(log, "ToggleIndexing");
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
                 Assert.True(log.IsSearchSnapshotCurrent(workspace));
-                Assert.Equal(33, log.KnownLineCount);
-                Assert.Equal(33, hits[^1].LineNumber);
+                Assert.Equal(expectedLine, log.KnownLineCount);
+                Assert.Equal(expectedLine, hits[^1].LineNumber);
                 var button = Assert.IsType<Button>(Field<StackPanel>(log, "_searchResultButtons").Children[^1]);
-                Assert.StartsWith("33 · ", Assert.IsType<TextBlock>(button.Content).Text);
+                Assert.StartsWith($"{expectedLine} · ", Assert.IsType<TextBlock>(button.Content).Text);
             }
             finally { Close(window, log); }
         });

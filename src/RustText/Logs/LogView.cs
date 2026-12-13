@@ -2174,21 +2174,26 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         var numbers = new Dictionary<long, long>();
         LogLineCheckpoint? previous = null;
-        foreach (var hit in results.DistinctBy(hit => hit.Offset))
+        long? verifiedOffset = null;
+        long? line = null;
+        foreach (var hit in results)
         {
             token.ThrowIfCancellationRequested();
-            if (!reader.IsLineStart(hit.Offset)) return null;
-            if ((fillMissingNumbers || hit.LineNumber.HasValue)
-                && FindLineNumber(reader, hit.Offset, token, previous) is { } line)
+            // Matches on one line are consecutive, but a page break can leave only some numbered.
+            if (hit.Offset != verifiedOffset)
             {
-                if (hit.LineNumber != line) numbers[hit.Offset] = line;
-                previous = new(hit.Offset, line - 1);
+                if (!reader.IsLineStart(hit.Offset)) return null;
+                var text = hit.WasIncomplete
+                    ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
+                        cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+                    : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
+                if (text is null || LogDataReader.SearchLineDigest(text) != hit.LineDigest) return null;
+                verifiedOffset = hit.Offset;
+                line = FindLineNumber(reader, hit.Offset, token, previous);
+                if (line is { } current) previous = new(hit.Offset, current - 1);
             }
-            var text = hit.WasIncomplete
-                ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
-                    cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
-                : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
-            if (text is null || LogDataReader.SearchLineDigest(text) != hit.LineDigest) return null;
+            if ((fillMissingNumbers || hit.LineNumber.HasValue) && line is { } number && hit.LineNumber != number)
+                numbers[hit.Offset] = number;
         }
         return numbers;
     }
