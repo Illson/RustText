@@ -235,6 +235,33 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void FrenchTrimCommandAndConfirmationIdentifyThePartBeingDeleted()
+    {
+        var messages = Ui.Load("fr");
+        var action = messages["Удалить начало"];
+        Assert.Equal("Supprimer le début du fichier", action);
+        Assert.Equal(action + "…", messages["Удалить начало…"]);
+        Assert.Contains("suppression du début du fichier", messages["Подтверждение обрезки"]);
+    }
+
+    [Fact]
+    public void FrenchDraftMessagesIdentifyTheOpenedAndRetainedDraft()
+    {
+        var messages = Ui.Load("fr");
+        Assert.Contains("Brouillon ouvert", messages["Черновик открыт. Архивная копия сохранена до подтверждения записи сессии."]);
+        Assert.Contains("fichier du brouillon", messages["Запись удалена. Файл черновика пока остаётся в профиле."]);
+    }
+
+    [Fact]
+    public void UkrainianLogMessagesReportTheResetAndRetainedBackup()
+    {
+        var messages = Ui.Load("uk");
+        Assert.Contains("Позицію та індекс скинуто", messages["Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены."]);
+        Assert.Contains("резервну копію збережено",
+            messages["Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена."]);
+    }
+
+    [Fact]
     public void TraditionalChineseWarningsReportTheOutcomeOfTrimmingAndDeletion()
     {
         var messages = Ui.Load("zh-Hant");

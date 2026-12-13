@@ -22,7 +22,8 @@ public partial class MainWindow
         WorkspaceBadgeSymbol.Foreground = workspace?.Symbol is null ? FocusTheme.AppIconForeground : FocusTheme.Text;
         WorkspaceBadge.BorderBrush = WorkspaceOutline(workspace?.Color);
         WorkspaceMenuButton.IsEnabled = _restoreFinished;
-        var name = _startEmpty ? Ui.Text("Пустое окно") : workspace?.DisplayName ?? Ui.Text("По умолчанию");
+        var name = _startEmpty ? Ui.Text("Пустое окно")
+            : workspace is null ? Ui.Text("По умолчанию") : WorkspaceChoiceLabel(workspace);
         var label = Ui.Format($"Рабочие пространства · {name}");
         AutomationProperties.SetName(WorkspaceMenuButton, label);
         ToolTip.SetTip(WorkspaceMenuButton, label);
