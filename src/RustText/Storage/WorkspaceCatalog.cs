@@ -100,22 +100,29 @@ internal sealed class WorkspaceCatalogStore
         }
     }
 
+    // ArgumentException.Message appends the parameter name and loses the tracked label reference.
+    private static ArgumentException InvalidField(string label, string parameter) =>
+        new(label, parameter) { Data = { [typeof(WorkspaceCatalogStore)] = label } };
+
+    internal static string ErrorMessage(Exception error) =>
+        Ui.TranslateLabel(error.Data[typeof(WorkspaceCatalogStore)] as string ?? error.Message);
+
     public static string? ValidateSymbol(string? symbol)
     {
         if (symbol is null) return null;
         if (symbol.Length == 0 || string.IsNullOrWhiteSpace(symbol)
             || StringInfo.ParseCombiningCharacters(symbol).Length != 1)
-            throw new ArgumentException(Ui.Text("Укажите один видимый символ или эмодзи."), nameof(symbol));
+            throw InvalidField(Ui.Text("Укажите один видимый символ или эмодзи."), nameof(symbol));
 
         var runes = new List<Rune>();
         var remaining = symbol.AsSpan();
         while (!remaining.IsEmpty)
         {
             if (Rune.DecodeFromUtf16(remaining, out var rune, out var consumed) != OperationStatus.Done)
-                throw new ArgumentException(Ui.Text("Символ содержит некорректную последовательность Unicode."), nameof(symbol));
+                throw InvalidField(Ui.Text("Символ содержит некорректную последовательность Unicode."), nameof(symbol));
             runes.Add(rune);
             if (runes.Count > 32)
-                throw new ArgumentException(Ui.Text("Символ слишком длинный."), nameof(symbol));
+                throw InvalidField(Ui.Text("Символ слишком длинный."), nameof(symbol));
             remaining = remaining[consumed..];
         }
 
@@ -127,22 +134,22 @@ internal sealed class WorkspaceCatalogStore
             if (Rune.IsWhiteSpace(rune) || category is UnicodeCategory.Control or UnicodeCategory.LineSeparator
                 or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Surrogate or UnicodeCategory.OtherNotAssigned
                 or UnicodeCategory.PrivateUse)
-                throw new ArgumentException(Ui.Text("Символ должен быть видимым и не содержать управляющих знаков."), nameof(symbol));
+                throw InvalidField(Ui.Text("Символ должен быть видимым и не содержать управляющих знаков."), nameof(symbol));
 
             if (category == UnicodeCategory.Format && rune.Value != 0x200D
                 && rune.Value is not (>= 0xE0020 and <= 0xE007F))
-                throw new ArgumentException(Ui.Text("Символ содержит невидимый управляющий знак."), nameof(symbol));
+                throw InvalidField(Ui.Text("Символ содержит невидимый управляющий знак."), nameof(symbol));
 
             if (rune.Value == 0x200D
                 && (!runes.Take(index).Any(previous => !IsNonVisibleRune(previous))
                     || !runes.Skip(index + 1).Any(next => !IsNonVisibleRune(next))))
-                throw new ArgumentException(Ui.Text("Соединитель эмодзи должен находиться между видимыми символами."), nameof(symbol));
+                throw InvalidField(Ui.Text("Соединитель эмодзи должен находиться между видимыми символами."), nameof(symbol));
 
             if (!IsNonVisibleRune(rune)) hasVisibleRune = true;
         }
 
         if (!hasVisibleRune)
-            throw new ArgumentException(Ui.Text("Укажите один видимый символ или эмодзи."), nameof(symbol));
+            throw InvalidField(Ui.Text("Укажите один видимый символ или эмодзи."), nameof(symbol));
         return symbol;
     }
 
@@ -150,11 +157,11 @@ internal sealed class WorkspaceCatalogStore
     {
         if (color is null) return null;
         if (color.Length != 7 || color[0] != '#')
-            throw new ArgumentException(Ui.Text("Цвет должен быть задан в формате #RRGGBB."), nameof(color));
+            throw InvalidField(Ui.Text("Цвет должен быть задан в формате #RRGGBB."), nameof(color));
         for (var index = 1; index < color.Length; index++)
         {
             if (!char.IsAsciiHexDigit(color[index]))
-                throw new ArgumentException(Ui.Text("Цвет должен быть задан в формате #RRGGBB."), nameof(color));
+                throw InvalidField(Ui.Text("Цвет должен быть задан в формате #RRGGBB."), nameof(color));
         }
         return color.ToUpperInvariant();
     }
@@ -549,7 +556,7 @@ internal sealed class WorkspaceCatalogStore
     {
         var value = name?.Trim() ?? "";
         if (value.Length is < 1 or > MaximumNameLength || value.Any(char.IsControl))
-            throw new ArgumentException(Ui.Text("Имя рабочего пространства должно содержать от 1 до 80 печатных символов."), nameof(name));
+            throw InvalidField(Ui.Text("Имя рабочего пространства должно содержать от 1 до 80 печатных символов."), nameof(name));
         return value;
     }
 

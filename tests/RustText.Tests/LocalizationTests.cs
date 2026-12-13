@@ -56,6 +56,7 @@ public sealed class LocalizationTests
     }
 
     [Theory]
+    [InlineData("ar", "استعادة علامات التبويب والمسودات", "سجل مساحات العمل المحذوفة")]
     [InlineData("th", "กู้คืนแท็บและฉบับร่าง", "ประวัติพื้นที่ทำงานที่ถูกลบ")]
     [InlineData("uk", "вкладки й чернетки", "з історії видалених робочих просторів")]
     public void UnlimitedWorkspaceHistoryExplainsWhereDraftsCanBeRecovered(string code, string drafts, string history)
@@ -65,13 +66,15 @@ public sealed class LocalizationTests
         Assert.Contains(history, notice);
     }
 
-    [Fact]
-    public void ThaiZeroHistoryWarningCoversEarlierWorkspaceCopies()
+    [Theory]
+    [InlineData("ar", "لن تتمكن من استعادة علامات التبويب والمسودات", "جميع النسخ السابقة من مساحات العمل المحذوفة", "نهائيًا")]
+    [InlineData("th", "ไม่สามารถกู้คืนแท็บและฉบับร่าง", "สำเนาทั้งหมดของพื้นที่ทำงานที่เคยลบ", "จะถูกลบอย่างถาวร")]
+    public void ZeroHistoryWarningCoversDraftsAndEarlierWorkspaceCopies(string code, string drafts, string copies, string permanent)
     {
-        var warning = Ui.Load("th")["Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления."];
-        Assert.Contains("ไม่สามารถกู้คืนแท็บและฉบับร่าง", warning);
-        Assert.Contains("สำเนาทั้งหมดของพื้นที่ทำงานที่เคยลบ", warning);
-        Assert.Contains("จะถูกลบอย่างถาวร", warning);
+        var warning = Ui.Load(code)["Вкладки и черновики этого пространства нельзя будет восстановить. Все прежние копии удалённых пространств тоже будут удалены без возможности восстановления."];
+        Assert.Contains(drafts, warning);
+        Assert.Contains(copies, warning);
+        Assert.Contains(permanent, warning);
     }
 
     [Fact]
@@ -84,15 +87,17 @@ public sealed class LocalizationTests
         Assert.Contains("পুরোনো কপিগুলি স্থায়ীভাবে মুছে ফেলা হবে", warning);
     }
 
-    [Fact]
-    public void VietnameseHistoryRemovalDistinguishesTheEntryFromTheDraftFile()
+    [Theory]
+    [InlineData("th", "ลบรายการออกจากประวัติแล้ว", "ไฟล์ฉบับร่างยังคงอยู่ในโปรไฟล์")]
+    [InlineData("vi", "Đã xóa mục khỏi lịch sử", "Tệp bản nháp vẫn còn trong hồ sơ")]
+    public void HistoryRemovalDistinguishesTheEntryFromTheDraftFile(string code, string entry, string draft)
     {
-        var messages = Ui.Load("vi");
+        var messages = Ui.Load(code);
         var removed = messages["Запись удалена."];
         var retained = messages["Запись удалена. Файл черновика пока остаётся в профиле."];
-        Assert.Contains("Đã xóa mục khỏi lịch sử", removed);
+        Assert.Contains(entry, removed);
         Assert.StartsWith(removed, retained);
-        Assert.Contains("Tệp bản nháp vẫn còn trong hồ sơ", retained);
+        Assert.Contains(draft, retained);
     }
 
     [Fact]
@@ -160,10 +165,20 @@ public sealed class LocalizationTests
     }
 
     [Theory]
+    [InlineData("ar", "فرض إنهاء التطبيقات")]
+    [InlineData("bn", "জোর করে অ্যাপ্লিকেশন বন্ধ করা")]
     [InlineData("nl", "Toepassingen geforceerd afsluiten")]
     [InlineData("pl", "Wymuszenie zamknięcia aplikacji")]
     public void ForceCloseTitleNamesTheAction(string code, string action) =>
         Assert.Equal(action, Ui.Load(code)["Принудительное завершение"]);
+
+    [Fact]
+    public void CzechEncryptionWarningExplainsThatSessionRecoveryIsRequired()
+    {
+        var warning = Ui.Load("cs")["Шифрование недоступно до восстановления сеанса. Вкладка и история оставлены без изменений."];
+        Assert.Contains("dokud nebude obnovena relace", warning);
+        Assert.Contains("Karta a její historie zůstaly beze změny", warning);
+    }
 
     [Fact]
     public void CzechPasswordHintIsMarkedAsUnverifiedBeforeDecryption()

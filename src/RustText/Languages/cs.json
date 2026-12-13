@@ -290,7 +290,7 @@
   "Зашифрованный файл RustText": "Zakódovaný soubor RustText",
   "Для шифрования откройте обычную текстовую вкладку.": "Pro šifrování otevřete tabulku s běžným textem.",
   "Дождитесь завершения операции с вкладкой перед шифрованием.": "Počkejte, až operace tab skončí, než začnete šifrovat.",
-  "Шифрование недоступно до восстановления сеанса. Вкладка и история оставлены без изменений.": "Šifrování není k dispozici, dokud nebude relaxace obnovena. Karta a historie jsou nezměněny.",
+  "Шифрование недоступно до восстановления сеанса. Вкладка и история оставлены без изменений.": "Šifrování není k dispozici, dokud nebude obnovena relace. Karta a její historie zůstaly beze změny.",
   "Максимальный размер текста для шифрования — 32 МиБ в UTF-8.": "Maximální velikost textu pro šifrování je 32 MiB v UTF-8.",
   "Файл уже существует. Выберите новое имя; шифрование не перезаписывает файлы.": "Soubor už existuje. Vyberte si nové jméno. Šifrování nepřepisuje soubory.",
   "Для зашифрованной копии укажите имя с расширением .rte.": "Použijte .rte rozšíření pro šifrovanou kopii.",

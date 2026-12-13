@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
@@ -229,6 +230,31 @@ public sealed class LogModeSwitchTests
             Assert.Equal(original + "after switch\n", await File.ReadAllTextAsync(path));
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task OpenLogLineNumberHelpFollowsLanguagePreviewAndRollback() => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "line-numbers.log");
+        await File.WriteAllTextAsync(path, "first\nsecond\n");
+        var (window, _, log) = await OpenLogAsync(path);
+        try
+        {
+            var gutter = (ScrollViewer)Field(log, "_lineGutterScrollViewer");
+            var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
+            const string hint = "Номера с «+» — в пределах страницы";
+            Assert.Equal(hint, AutomationProperties.GetHelpText(gutter));
+            apply.Invoke(window, ["en"]);
+            Assert.Equal("Numbers marked with + are relative to the page", AutomationProperties.GetHelpText(gutter));
+            apply.Invoke(window, ["ru"]);
+            Assert.Equal(hint, AutomationProperties.GetHelpText(gutter));
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            await CloseMainWindowAsync(window);
+        }
     });
 
     [Fact]

@@ -108,6 +108,60 @@ public sealed class SettingsSidebarTests
         }
     });
 
+    [Theory]
+    [InlineData(false, "Имя рабочего пространства должно содержать от 1 до 80 печатных символов.",
+        "Workspace names must contain 1 to 80 printable characters.")]
+    [InlineData(true, "Укажите один видимый символ или эмодзи.", "Enter one visible character or emoji.")]
+    public Task WorkspaceValidationFollowsLanguagePreviewAndCancellation(
+        bool invalidSymbol, string russian, string english) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var space = await new WorkspaceCatalogStore(profile).CreateAsync("Second");
+        var window = await OpenWorkspaceAsync();
+        MainWindow? other = null;
+        try
+        {
+            await CallAsync(window, "OpenWorkspaceWindowAsync", space.Id);
+            other = window.FindOtherWindow()!;
+            await HeadlessTests.WaitForAsync(() => (bool)Field(other, "_restoreFinished"));
+            var create = CallAsync(other, "ShowCreateWorkspaceAsync");
+            await HeadlessTests.WaitForAsync(() => other.OwnedWindows.Any(d => d.IsVisible));
+            var prompt = Assert.Single(other.OwnedWindows);
+            if (invalidSymbol)
+            {
+                FindControl<TextBox>(prompt, "WorkspaceNameInput").Text = "Project";
+                FindControl<TextBox>(prompt, "WorkspaceSymbolInput").Text = "AB";
+            }
+            prompt.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Создать"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var error = Assert.Single(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.IsVisible && label.Text?.StartsWith(russian, StringComparison.Ordinal) == true);
+            Assert.Equal(russian, error.Text);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var settings = Assert.Single(window.OwnedWindows);
+            FindControl<ComboBox>(settings, "SettingsLanguage").SelectedItem = "English";
+            Assert.Equal(english, error.Text);
+            settings.Close();
+            await show;
+            Assert.Equal(russian, error.Text);
+            prompt.Close();
+            await create;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (other is { IsVisible: true })
+            {
+                foreach (var dialog in other.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(other);
+            }
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
     [Fact]
     public Task DefaultWorkspaceRemainsDistinctFromUserNameDuringLanguagePreview() => HeadlessTests.RunAsync(async profile =>
     {

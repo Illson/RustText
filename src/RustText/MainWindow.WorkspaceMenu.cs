@@ -128,7 +128,7 @@ public partial class MainWindow
             }
             catch (Exception exception) when (IsUserError(exception))
             {
-                error.Text = exception.Message;
+                error.Text = WorkspaceCatalogStore.ErrorMessage(exception);
                 error.IsVisible = true;
             }
             finally { create.IsEnabled = cancel.IsEnabled = true; }

@@ -35,7 +35,7 @@ internal sealed class App : Application
         [
             Window.TitleProperty, MenuItem.HeaderProperty, TabItem.HeaderProperty,
             ContentControl.ContentProperty, TextBlock.TextProperty, Run.TextProperty, TextBox.PlaceholderTextProperty,
-            AutomationProperties.NameProperty, ToolTip.TipProperty
+            AutomationProperties.NameProperty, AutomationProperties.HelpTextProperty, ToolTip.TipProperty
         ];
         foreach (var property in captions.Distinct())
             property.Changed.AddClassHandler<AvaloniaObject>(static (control, change) =>
