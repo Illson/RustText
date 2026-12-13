@@ -162,6 +162,44 @@ public sealed class SettingsSidebarTests
         }
     });
 
+    [Theory]
+    [InlineData(null, null, "Имя рабочего пространства должно содержать от 1 до 80 печатных символов.",
+        "Workspace names must contain 1 to 80 printable characters.")]
+    [InlineData("AB", null, "Укажите один видимый символ или эмодзи.", "Enter one visible character or emoji.")]
+    [InlineData(null, "#GG1122", "Цвет должен быть задан в формате #RRGGBB.", "Use the #RRGGBB color format.")]
+    public Task WorkspaceValidationStatusFollowsLanguagePreviewAndCancellation(
+        string? symbol, string? color, string russian, string english) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var catalog = new WorkspaceCatalogStore(profile);
+        var space = await catalog.CreateAsync("Project");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Func<Task> command = symbol is null && color is null
+                ? () => catalog.RenameAsync(space.Id, " ")
+                : () => catalog.CreateAsync("Copy", symbol: symbol, color: color);
+            await CallAsync(window, "GuardAsync", command);
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            Assert.Equal(russian, status.Text);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var settings = Assert.Single(window.OwnedWindows);
+            FindControl<ComboBox>(settings, "SettingsLanguage").SelectedItem = "English";
+            Assert.Equal(english, status.Text);
+            settings.Close();
+            await show;
+            Assert.Equal(russian, status.Text);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
     [Fact]
     public Task DefaultWorkspaceRemainsDistinctFromUserNameDuringLanguagePreview() => HeadlessTests.RunAsync(async profile =>
     {

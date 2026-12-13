@@ -867,7 +867,7 @@ public partial class MainWindow : Window
         {
             if (!_closed)
             {
-                SetStatus(error.Message);
+                SetStatus(WorkspaceCatalogStore.ErrorMessage(error));
             }
         }
     }
