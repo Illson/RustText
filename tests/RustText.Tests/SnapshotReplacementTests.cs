@@ -14,7 +14,8 @@ public sealed class SnapshotReplacementTests
     [InlineData(@"aa(?#\G)")]
     [InlineData(@"(?x)aa # \G")]
     [InlineData("(?x:aa # \\G\n)")]
-    public void CommentedAnchorDoesNotChangeTheSearchStart(string pattern)
+    [InlineData(@"aa|\c\G")]
+    public void InactiveAnchorDoesNotChangeTheSearchOrReplacementStart(string pattern)
     {
         var snapshot = new SearchSnapshot(new StringTextSource("aaa"));
         var options = new SearchOptions(pattern, true, true, false);
@@ -28,7 +29,8 @@ public sealed class SnapshotReplacementTests
     [InlineData(@"(?#\G)\Gaa")]
     [InlineData("(?x)# comment\n(?-x:\\Gaa)")]
     [InlineData(@"[#]|\Gaa")]
-    public void RealAnchorStillReplaysTheChainWhenThePatternContainsHash(string pattern)
+    [InlineData(@"aa|\c\\G")]
+    public void RealAnchorStillReplaysTheChainAfterCommentsOrEscapes(string pattern)
     {
         var options = new SearchOptions(pattern, true, true, false);
         var snapshot = new SearchSnapshot(new StringTextSource("aaa"));

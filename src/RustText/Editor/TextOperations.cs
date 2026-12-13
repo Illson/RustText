@@ -193,7 +193,8 @@ internal static partial class TextOperations
         var pattern = options.Pattern.AsSpan();
         while (pattern.IndexOf('\\') is var slash && slash >= 0 && slash + 1 < pattern.Length)
         {
-            if (pattern[slash + 1] == 'G')
+            var escape = pattern[slash + 1];
+            if (escape == 'G')
             {
                 if (!options.Pattern.Contains('#')) return true;
                 // Let the same parser handle (?#...), scoped (?x) and escaped '#'.
@@ -207,6 +208,8 @@ internal static partial class TextOperations
                 catch (RegexParseException) { return true; }
             }
             pattern = pattern[(slash + 2)..]; // Skip escaped backslashes, including the literal \\G.
+            // \cX consumes X even when it is a backslash (\c\ is U+001C).
+            if (escape == 'c' && !pattern.IsEmpty) pattern = pattern[1..];
         }
         return false;
     }

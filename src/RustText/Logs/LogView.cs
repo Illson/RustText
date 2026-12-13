@@ -200,6 +200,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private string _lastSearchText = string.Empty;
     private long _dataGeneration;
     private long _searchGeneration;
+    private long _searchRecheckGeneration;
     private int[] _displayRowStarts = [];
     private long?[] _displaySourceLineNumbers = [];
 
@@ -1640,16 +1641,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _closing.Token);
         try
         {
-            var result = await Task.Run(() => SearchFile(snapshot, options, start, maxResults, maxScanBytes, linked.Token), linked.Token);
-            linked.Token.ThrowIfCancellationRequested();
-            if (!IsSearchSnapshotCurrent(snapshot))
-                return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
-            if (!ReferenceEquals(snapshot, _searchSnapshot) && result.Hits.Count > 0)
-            {
-                snapshot.WorkspaceHits = result.Hits;
-                _workspaceSearch = new(snapshot);
-            }
-            return result;
+            var search = Task.Run(() => SearchFile(snapshot, options, start, maxResults, maxScanBytes, linked.Token), linked.Token);
+            return await FinishSearchAsync(snapshot, search, linked.Token);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested && !token.IsCancellationRequested)
         {
@@ -1659,6 +1652,36 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             return new LogSearchPage([], null, false, "Вкладка закрыта.");
         }
+    }
+
+    private async Task<LogSearchPage> FinishSearchAsync(LogSearchSnapshot snapshot, Task<LogSearchPage> search,
+        CancellationToken token)
+    {
+        // A recheck only sees hits already published on the UI thread. Check a late page
+        // against the rebuilt index before either search UI builds its labels.
+        var generation = _searchRecheckGeneration;
+        var result = await search;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!IsSearchSnapshotCurrent(snapshot))
+                return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+            if (generation == _searchRecheckGeneration || result.Hits.Count == 0) break;
+
+            generation = _searchRecheckGeneration;
+            var changes = await Task.Run(() => CheckSearchLines(snapshot.Reader, result.Hits, token), token);
+            token.ThrowIfCancellationRequested();
+            if (changes is null)
+                return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+            foreach (var hit in result.Hits)
+                if (changes.TryGetValue(hit.Offset, out var line)) hit.LineNumber = line;
+        }
+        if (!ReferenceEquals(snapshot, _searchSnapshot) && result.Hits.Count > 0)
+        {
+            snapshot.WorkspaceHits = result.Hits;
+            _workspaceSearch = new(snapshot);
+        }
+        return result;
     }
 
     internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit,
@@ -2104,13 +2127,14 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         // The visible page alone cannot certify hits on other pages. Only reread matching lines
         // and the gaps to their nearest checkpoints, after the new index has been published.
+        _searchRecheckGeneration++;
         var index = _lineIndex;
         var local = _searchSnapshot;
         var hits = _searchResults.ToArray();
         if (_workspaceSearch?.TryGetTarget(out var workspace) == true && !workspace.Invalidated && workspace.Levels == SearchLevels
             && workspace.HiddenOffset == _hiddenOffset)
         {
-            var numbers = await Task.Run(() => CheckLines(workspace.WorkspaceHits), token);
+            var numbers = await Task.Run(() => CheckSearchLines(reader, workspace.WorkspaceHits, token), token);
             // All Tabs holds its own rendered descriptions. Reject a stale snapshot independently
             // of any local search the user may have started since the rewrite.
             if (!Current()) return;
@@ -2122,7 +2146,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
         if (local is null || hits.Length == 0 || !ReferenceEquals(local, _searchSnapshot)) return;
-        var changes = await Task.Run(() => CheckLines(hits), token);
+        var changes = await Task.Run(() => CheckSearchLines(reader, hits, token), token);
         if (!Current() || !ReferenceEquals(local, _searchSnapshot)) return;
         if (changes is null)
         {
@@ -2141,28 +2165,29 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
 
         bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
+    }
 
-        Dictionary<long, long>? CheckLines(IEnumerable<LogSearchHit> results)
+    private Dictionary<long, long>? CheckSearchLines(LogDataReader reader, IEnumerable<LogSearchHit> results,
+        CancellationToken token)
+    {
+        var numbers = new Dictionary<long, long>();
+        LogLineCheckpoint? previous = null;
+        foreach (var hit in results.DistinctBy(hit => hit.Offset))
         {
-            var numbers = new Dictionary<long, long>();
-            LogLineCheckpoint? previous = null;
-            foreach (var hit in results.DistinctBy(hit => hit.Offset))
+            token.ThrowIfCancellationRequested();
+            if (!reader.IsLineStart(hit.Offset)) return null;
+            if (hit.LineNumber is { } expected && FindLineNumber(reader, hit.Offset, token, previous) is { } line)
             {
-                token.ThrowIfCancellationRequested();
-                if (!reader.IsLineStart(hit.Offset)) return null;
-                if (hit.LineNumber is { } expected && FindLineNumber(reader, hit.Offset, token, previous) is { } line)
-                {
-                    if (expected != line) numbers[hit.Offset] = line;
-                    previous = new(hit.Offset, line - 1);
-                }
-                var text = hit.WasIncomplete
-                    ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
-                        cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
-                    : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
-                if (text is null || LogDataReader.SearchLineDigest(text) != hit.LineDigest) return null;
+                if (expected != line) numbers[hit.Offset] = line;
+                previous = new(hit.Offset, line - 1);
             }
-            return numbers;
+            var text = hit.WasIncomplete
+                ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
+                    cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+                : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
+            if (text is null || LogDataReader.SearchLineDigest(text) != hit.LineDigest) return null;
         }
+        return numbers;
     }
 
     private void ResetLineIndex(bool keepPage = false)

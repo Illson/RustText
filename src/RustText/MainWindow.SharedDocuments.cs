@@ -23,7 +23,7 @@ public partial class MainWindow
     }
 
     private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding, bool allowAutoDetected,
-        FileStamp? stamp = null, TextDocument? replacing = null)
+        FileStamp? stamp = null, TextDocument? replacing = null, bool restoringDraft = false)
     {
         if (tab.Path is not { } path) return null;
         WorkTab? compatible = null;
@@ -38,10 +38,14 @@ public partial class MainWindow
             // the document based on the bytes just read, including its edits and undo stack.
             var current = stamp is not null && candidate.Stamp is { } saved
                 && saved.Length == stamp.Length && saved.Sha256 == stamp.Sha256;
-            // Saving the original bytes again can leave only the timestamp to distinguish
-            // the editor that saved them from a stale view with the same decoder.
-            var match = (current, current && candidate.Dirty, current && candidate.Stamp == stamp,
-                candidate.ReadEncoding == tab.ReadEncoding);
+            var sameMode = candidate.ReadEncoding == tab.ReadEncoding;
+            // A draft has no fresh auto-detection result. Across decoder modes we can
+            // only reuse an editor based on the same bytes as the saved draft.
+            if (restoringDraft && !sameMode && !current) continue;
+
+            // Prefer edits even if an external write made every candidate stale.
+            // For identical bytes an exact timestamp can still identify the saving editor.
+            var match = (current, candidate.Dirty, current && candidate.Stamp == stamp, sameMode);
             if (compatible is not null && match.CompareTo(best) <= 0) continue;
             compatible = candidate;
             best = match;
@@ -52,7 +56,8 @@ public partial class MainWindow
     private bool TryShareFileEditor(WorkTab tab, TextEncodingKind encoding, string? recoveredText = null,
         bool allowAutoDetected = true, FileStamp? stamp = null)
     {
-        if (FindSharedFileEditor(tab, encoding, allowAutoDetected, stamp) is not { } other) return false;
+        if (FindSharedFileEditor(tab, encoding, allowAutoDetected, stamp,
+            restoringDraft: recoveredText is not null) is not { } other) return false;
         ShareFileEditor(tab, other, recoveredText);
         return true;
     }

@@ -230,6 +230,35 @@ public sealed class EditorRefreshTests
         return two;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task IdleDraftOnlyRejoinsAnAutoDetectedEditorBasedOnTheSameBytes(bool reloadWithoutBom) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            if (reloadWithoutBom)
+                await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(second, [two, forced])!;
+            var expected = reloadWithoutBom ? Encoding.Unicode.GetString("ABCD"u8) : "original";
+            var stamp = Property(two, "Stamp");
+            Editor(two).Document.Insert(0, "!");
+            typeof(MainWindow).GetMethod("NewTab", Hidden)!.Invoke(second, [""]);
+            two.GetType().GetProperty("LastWorked")!.SetValue(two, DateTimeOffset.Now.AddMinutes(-10));
+            await (Task)typeof(MainWindow).GetMethod("UnloadIdleEditorsAsync", Hidden)!.Invoke(second, null)!;
+            Assert.Null(Property(two, "Editor"));
+            Assert.NotNull(Assert.IsType<SessionTab>(Property(two, "Deferred")).DraftRef);
+
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+
+            Assert.Equal("!" + expected, Editor(two).Text);
+            Assert.Equal(stamp, Property(two, "Stamp"));
+            Assert.Equal(forced, Property(two, "ReadEncoding"));
+            Assert.True((bool)Property(two, "Dirty"));
+            Editor(two).Document.Insert(0, "?");
+            Assert.Equal(reloadWithoutBom ? "original" : "?!original", Editor(one).Text);
+        });
+
     [Fact]
     public Task ReturningFromLogModeKeepsAnExplicitDecoderSeparateAfterBomRemoval() =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
@@ -312,7 +341,9 @@ public sealed class EditorRefreshTests
     [InlineData("changed", false)]
     [InlineData("original", true)]
     [InlineData("original", false)]
-    public Task ThirdWindowSharesTheCurrentDocumentAfterBomChanges(string? savedWithBom, bool dirty) =>
+    [InlineData("changed", true, true)]
+    public Task ThirdWindowSharesTheCurrentDocumentAfterBomChanges(string? savedWithBom, bool dirty,
+        bool rewriteExternally = false) =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
         {
             const TextEncodingKind forced = TextEncodingKind.Utf16LittleEndian;
@@ -331,6 +362,7 @@ public sealed class EditorRefreshTests
             }
             document.Insert(0, "!");
             if (!dirty) document.UndoStack.Undo();
+            if (rewriteExternally) await File.WriteAllTextAsync(path, "external", Encoding.Unicode);
 
             var workspace = typeof(MainWindow).GetField("_workspaceId", Hidden)!.GetValue(second);
             await (Task)typeof(MainWindow).GetMethod("OpenWorkspaceWindowAsync", Hidden)!.Invoke(first, [workspace])!;

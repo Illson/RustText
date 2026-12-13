@@ -782,7 +782,7 @@ public partial class MainWindow
                 {
                     var draft = await storage.LoadDraftAsync(saved, token, fullEditor: saved.DraftLogMode == false) ?? "";
                     if (!IsCurrentTab()) return;
-                    if (!TryShareFileEditor(tab, saved.Encoding, draft))
+                    if (!TryShareFileEditor(tab, saved.Encoding, draft, stamp: saved.Stamp))
                     {
                         AttachEditor(tab, draft);
                         tab.Dirty = draft.Length != 0 || tab.Path is not null;

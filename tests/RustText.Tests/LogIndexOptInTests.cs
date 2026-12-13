@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -1156,6 +1157,46 @@ public sealed class LogIndexOptInTests
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
                 Assert.Equal(2, log.KnownLineCount);
                 Assert.Equal(0, Field<LogDataReader>(log, "_reader").PreambleLength);
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task LateSearchPageUsesTheRebuiltIndexBeforePublication(bool splitLine) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "late-search.log");
+            var prefix = new string('x', LogIndexCache.Step - 1) + "\n";
+            const string tail = "needle needle\n";
+            await File.WriteAllTextAsync(path, prefix + tail);
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false));
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 2 && !Field<bool>(log, "_indexBuilding"));
+                Invoke(log, "ToggleIndexing");
+                if (splitLine) File.WriteAllText(path, prefix[..300] + "\n" + prefix[301..] + tail);
+
+                // The snapshot sees the new file but the cursor still uses the paused checkpoint.
+                var snapshot = log.CaptureSearchSnapshot();
+                var worker = new TaskCompletionSource<LogSearchPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var pending = (Task<LogSearchPage>)Invoke(log, "FinishSearchAsync", snapshot, worker.Task, CancellationToken.None)!;
+                var page = (LogSearchPage)Invoke(log, "SearchFile", snapshot, new SearchOptions("needle", false, true, false),
+                    new LogSearchCursor(prefix.Length, 0), 32, long.MaxValue, CancellationToken.None)!;
+                Assert.Equal(2, page.Hits.Count);
+                Assert.All(page.Hits, hit => Assert.Equal(2, hit.LineNumber));
+
+                // Hold delivery until the recheck has run with no published hits.
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding"));
+                worker.SetResult(page);
+                var result = await pending;
+                Assert.True(log.IsSearchSnapshotCurrent(snapshot));
+                Assert.Same(result.Hits, snapshot.WorkspaceHits);
+                Assert.Equal(2, result.Hits.Count);
+                Assert.All(result.Hits, hit => Assert.Equal(splitLine ? 3 : 2, hit.LineNumber));
             }
             finally { Close(window, log); }
         });
