@@ -400,6 +400,43 @@ public sealed class LocalizationTests
         Assert.Equal(name, Ui.Load(code)[key]);
 
     [Fact]
+    public void PolishPageStatusIdentifiesTheSavedDocument()
+    {
+        var messages = Ui.Load("pl");
+        Assert.Contains("pliku", messages["Страница сохранена."]);
+        Assert.Contains("wersji roboczej", messages["Страница черновика сохранена."]);
+        Assert.Equal("Edycja wersji roboczej", messages["Редактирование черновика"]);
+        Assert.Equal("EDYCJA WERSJI ROBOCZEJ", messages["РЕДАКТИРОВАНИЕ ЧЕРНОВИКА"]);
+    }
+
+    [Theory]
+    [InlineData("ja", "文字コード")]
+    [InlineData("ar", "ترميز")]
+    [InlineData("ko", "문자 인코딩")]
+    public void FileMenuAndVersionsReferToCharacterEncoding(string code, string encoding)
+    {
+        var messages = Ui.Load(code);
+        Assert.Contains(encoding, messages["Перечитать в кодировке"]);
+        Assert.Contains(encoding, messages[" · кодировка неизвестна"]);
+        Assert.Contains(encoding, messages["Кодировка снимка неизвестна. Первые байты в HEX:\n\n"]);
+        Assert.Contains(encoding, messages["Кодировка старой версии неизвестна. Выберите другую версию."]);
+    }
+
+    [Theory]
+    [InlineData("ja", "元のファイルを再読み込み")]
+    [InlineData("th", "อ่านไฟล์ต้นฉบับจากดิสก์อีกครั้ง")]
+    public void RestoreRequiresReloadingTheLocalFile(string code, string reload) =>
+        Assert.Contains(reload, Ui.Load(code)["Перечитайте исходный файл перед восстановлением."]);
+
+    [Fact]
+    public void KoreanVersionLegendIdentifiesBothSides()
+    {
+        var legend = Ui.Load("ko")["«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста."];
+        Assert.Contains("‘+’는 현재 텍스트", legend);
+        Assert.Contains("‘−’는 저장된 버전", legend);
+    }
+
+    [Fact]
     public void EmbeddedLanguagesCoverTheSameMessagesAndPreserveFormatArguments()
     {
         var english = Ui.Load("en");
@@ -411,9 +448,13 @@ public sealed class LocalizationTests
             if (code != "en")
             {
                 foreach (var key in new[] { "Закрыть группу", "По одному адресу на строку", "Добавьте хотя бы один адрес",
-                    "Выполнить одну команду в отдельном процессе с подтверждением UAC" })
+                    "Выполнить одну команду в отдельном процессе с подтверждением UAC", "Переключить",
+                    "Главный экран RustText", "Интенсивность Liquid Glass", "РЕДАКТИРОВАНИЕ ЧЕРНОВИКА" })
                     Assert.NotEqual(english[key], messages[key]);
             }
+            var saveAs = messages["Сохранить как…   Ctrl+Shift+S"].Split('…')[0];
+            Assert.Contains(saveAs, messages["Проверьте исходник и сохраните черновик через «Сохранить как»."],
+                StringComparison.OrdinalIgnoreCase);
             Assert.Equal(english.Count, messages.Count);
             foreach (var key in english.Keys)
             {

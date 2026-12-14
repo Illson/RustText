@@ -284,7 +284,7 @@ internal sealed partial class LogView
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
             if (!reading.IsCancellationRequested && generation == _filterGeneration)
-                _filterStatus.Text = Ui.Format($"Не удалось прочитать лог. {error.Message}");
+                _filterStatus.Text = FormatFilterReadError(error);
         }
         finally
         {
@@ -307,6 +307,9 @@ internal sealed partial class LogView
             }
         }
     }
+
+    internal static string FormatFilterReadError(Exception error) =>
+        Ui.Format($"Не удалось прочитать лог. {Ui.TranslateLabel(error.Message)}");
 
     private static FilterCursor CursorAt(FilterRow row) => new(row.StartOffset, row.Level, row.SourceLine, row.RelativeLine);
 
@@ -402,7 +405,7 @@ internal sealed partial class LogView
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             if (!_closed && generation == _filterGeneration && ReferenceEquals(reader, _reader))
-                _filterStatus.Text = Ui.Format($"Не удалось уточнить номера строк. {error.Message}");
+                _filterStatus.Text = Ui.Format($"Не удалось уточнить номера строк. {Ui.TranslateLabel(error.Message)}");
         }
     }
 
@@ -480,7 +483,8 @@ internal sealed partial class LogView
         catch (ObjectDisposedException) when (_closed || !ReferenceEquals(reader, _reader)) { }
         catch (IOException error)
         {
-            if (!_closed && request == _minimapRequest) SetStatus(Ui.Format($"Переход по миникарте остановлен. {error.Message}"));
+            if (!_closed && request == _minimapRequest)
+                SetStatus(Ui.Format($"Переход по миникарте остановлен. {Ui.TranslateLabel(error.Message)}"));
         }
     }
 

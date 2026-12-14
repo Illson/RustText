@@ -95,15 +95,10 @@ public partial class MainWindow
             if (dirty) Run(SaveSessionAsync);
         }
         catch (OperationCanceledException) when (watch.Token.IsCancellationRequested) { }
-        catch (IOException error) when (IsCurrent())
+        catch (Exception error) when (IsCurrent() && error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            if (attempt < 3) return true;
-            ReportDiskState(error is FileNotFoundException or DirectoryNotFoundException
-                ? Ui.Text("Файл отсутствует на диске.") : Ui.Format($"Не удалось обновить файл. {error.Message}"));
-        }
-        catch (Exception error) when (IsCurrent() && error is UnauthorizedAccessException or InvalidDataException)
-        {
-            ReportDiskState(Ui.Format($"Не удалось обновить файл. {error.Message}"));
+            if (error is IOException && attempt < 3) return true;
+            ReportDiskState(FormatAutoRefreshError(error));
         }
         catch (Exception error) when (IsUserError(error) && !IsCurrent()) { }
         return false;
@@ -119,6 +114,11 @@ public partial class MainWindow
             }
         }
     }
+
+    internal static string FormatAutoRefreshError(Exception error) =>
+        error is FileNotFoundException or DirectoryNotFoundException
+            ? Ui.Text("Файл отсутствует на диске.")
+            : Ui.Format($"Не удалось обновить файл. {Ui.TranslateLabel(error.Message)}");
 
     internal static string ExternalDraftStatus => Ui.Text("Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.");
 

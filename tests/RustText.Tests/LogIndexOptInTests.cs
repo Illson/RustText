@@ -13,6 +13,25 @@ public sealed class LogIndexOptInTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public void FilterReadErrorTranslatesOnlyApplicationMessagesAtDisplayTime()
+    {
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            const string reason = "Файл изменился. Закройте фильтр и повторите попытку.";
+            var error = new IOException(Ui.Text(reason));
+            var literal = new IOException(reason);
+
+            Ui.Initialize("en");
+            const string prefix = "Could not read the log. ";
+            Assert.Equal(prefix + "The file changed. Close the filter and try again.", LogView.FormatFilterReadError(error));
+            Assert.Equal(prefix + reason, LogView.FormatFilterReadError(literal));
+        }
+        finally { Ui.Initialize(original); }
+    }
+
+    [Fact]
     public Task SmallLogKeepsAutomaticIndexingByDefault() =>
         HeadlessTests.RunAsync(async profile =>
         {
