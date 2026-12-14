@@ -208,21 +208,26 @@ internal sealed partial class LogView
 
     private static long ReadAfterBoundary(LogDataReader reader, FilterBoundary boundary, long length, CancellationToken token)
     {
-        var offset = boundary.StartOffset;
-        while (true)
+        // A new line elsewhere in the window need not move this boundary. A search jump
+        // only needs its own line start; a page also needs its last record to remain whole.
+        if (!boundary.Continues && boundary.EndOffset <= length && reader.IsLineStart(boundary.EndOffset)
+            && (boundary.LastRecord is not { } last || last.Matches(reader, boundary.EndOffset, token)))
+            return boundary.EndOffset;
+
+        var remaining = boundary.LinesBeforeLast;
+        foreach (var row in LogLevelFilter.FileRows(reader, boundary.AnchorOffset, length, token))
         {
-            var frame = reader.ReadPage(offset, 1, LogDataReader.DefaultFrameBytes,
-                LogDataReader.DefaultFrameBytes, token, length);
-            if (frame.Rows is not [var row]) return frame.NextOffset;
             // A continuation may now start a record, or ReadPage may skip an empty continuation.
-            if (!row.StartsWithinLine && (boundary.StartsWithinLine || row.StartOffset > boundary.StartOffset))
-                return row.StartOffset;
-            // A standalone frame can be longer than one cut short by the filter's scan window.
+            if (!row.StartsWithinLine && (boundary.StartsWithinLine || row.StartOffset > boundary.AnchorOffset))
+            {
+                if (remaining == 0) return row.StartOffset;
+                remaining--;
+            }
             // Keep the exact split inside an unchanged record, but stop at any earlier line break.
             if (boundary.Continues && row.EndOffset > boundary.EndOffset) return boundary.EndOffset;
-            if (!row.IsTruncated || row.EndOffset >= boundary.EndOffset) return row.EndOffset;
-            offset = row.EndOffset;
+            if (row.EndOffset >= boundary.EndOffset || (remaining == 0 && !row.IsTruncated)) return row.EndOffset;
         }
+        return length;
     }
 
     private static LogLevel ReadContinuedLevel(LogDataReader reader, long lower, long offset, long length, CancellationToken token)
@@ -324,6 +329,17 @@ internal sealed partial class LogView
                     && originalDigest.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length))))
                     throw new IOException("Файл изменился. Закройте фильтр и повторите попытку.");
                 if (captureVersion) version = reuseCursor ? inheritedVersion : LogIndexCache.Open(file, reader, stamp.Length);
+                if (search is not null && cursor.Offset > Math.Max(firstOffset, reader.PreambleLength))
+                {
+                    // A jump to a search hit bypasses FilterCursor.After. Remember the physical
+                    // lines immediately before it so a rewrite can move the start of the hit.
+                    var anchor = Math.Max(Math.Max(firstOffset, reader.PreambleLength),
+                        reader.GetPreviousPageOffset(cursor.Offset, token));
+                    var lines = reader.ScanLineBreaks(new(anchor, 0), cursor.Offset, null, token).Lines;
+                    if (lines > 0)
+                        cursor = cursor with { Previous = new(anchor, cursor.Offset, cursor.RelativeLine - 1,
+                            lines - 1, !reader.IsLineStart(anchor), false) };
+                }
                 if (recheckCursor)
                 {
                     var offset = cursor.Previous is { } boundary

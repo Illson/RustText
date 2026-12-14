@@ -1,7 +1,31 @@
 namespace RustText.Demo.Logs;
 
-internal sealed record FilterBoundary(long StartOffset, long EndOffset, long RelativeLine,
-    bool StartsWithinLine, bool Continues);
+internal readonly record struct FilterRecordStart(long Offset, long? PreviousOffset, int PrefixLength, int PrefixHash)
+{
+    // Keep a bounded hint for distinguishing equal-width records, never the text of the page.
+    public static FilterRecordStart Capture(FilterRow row, long? previousOffset)
+    {
+        var prefix = row.Text.AsSpan(0, Math.Min(row.Text.Length, 256));
+        return new(row.StartOffset, previousOffset, prefix.Length, string.GetHashCode(prefix, StringComparison.Ordinal));
+    }
+
+    public bool Matches(LogDataReader reader, long end, CancellationToken token)
+    {
+        if (!reader.IsLineStart(Offset)) return false;
+        if (PreviousOffset is { } previous && (!reader.IsLineStart(previous)
+            || reader.ScanLineBreaks(new(previous, 0), Offset, null, token).Lines != 1)) return false;
+
+        // The sequential scan can split the first frame early. Compare only the saved
+        // prefix, then check that no new line break appeared anywhere in the record.
+        var page = reader.ReadPage(Offset, 1, 1024, 1024, token, end);
+        if (page.Rows is not [var row] || row.Text.Length < PrefixLength
+            || string.GetHashCode(row.Text.AsSpan(0, PrefixLength), StringComparison.Ordinal) != PrefixHash) return false;
+        return row.EndOffset == end || reader.ScanLineBreaks(new(Offset, 0), end, null, token).Lines == 1;
+    }
+}
+
+internal sealed record FilterBoundary(long AnchorOffset, long EndOffset, long RelativeLine, long LinesBeforeLast,
+    bool StartsWithinLine, bool Continues, FilterRecordStart? LastRecord = null);
 internal readonly record struct FilterCursor(long Offset, LogLevel ContinuedLevel = LogLevel.Other,
     long? SourceLine = null, long RelativeLine = 0, FilterBoundary? Previous = null)
 {
@@ -13,8 +37,17 @@ internal readonly record struct FilterCursor(long Offset, LogLevel ContinuedLeve
         var index = rows.Count - 1;
         while (index > 0 && rows[index].Continuation) index--;
         var first = rows[index];
-        return this with { Previous = new(first.StartOffset, rows[^1].EndOffset, first.RelativeLine,
-            first.Continuation, RelativeLine == first.RelativeLine) };
+        // The last record itself can move if an earlier record shrinks. Keep a bounded
+        // lookbehind even when the filter skips gigabytes between matching rows.
+        var anchor = first;
+        for (var i = index - 1; i >= 0 && first.StartOffset - rows[i].StartOffset <= LogDataReader.DefaultPageBytes; i--)
+            if (!rows[i].Continuation) anchor = rows[i];
+        var continues = RelativeLine == first.RelativeLine;
+        long? previousStart = index > 0 && !rows[index - 1].Continuation && rows[index - 1].EndOffset == first.StartOffset
+            ? rows[index - 1].StartOffset : null;
+        return this with { Previous = new(anchor.StartOffset, rows[^1].EndOffset, first.RelativeLine,
+            first.RelativeLine - anchor.RelativeLine, anchor.Continuation, continues,
+            continues ? null : FilterRecordStart.Capture(first, previousStart)) };
     }
 }
 internal readonly record struct FilterRow(string Text, LogLevel Level, bool Continuation, long? SourceLine,

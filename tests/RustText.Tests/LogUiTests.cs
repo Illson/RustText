@@ -2708,6 +2708,56 @@ public sealed class LogUiTests
         });
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public Task ResumingIndexRechecksAllTabsHitsAgainstTheDisplayedRewrite(bool filtered, bool searchAfterRewrite) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "workspace-rewrite.log");
+            var rows = filtered ? 100 : 40;
+            var prefix = string.Concat(Enumerable.Repeat("[INF] keep\n", rows));
+            var suffix = string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
+            await File.WriteAllTextAsync(path, prefix + "[ERR] before\n" + suffix);
+            var (window, log) = await ShowLogAsync(path, null);
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == rows + 41 && !(bool)Field(log, "_indexBuilding"));
+                if (filtered)
+                {
+                    await log.ShowLevelFilterAsync();
+                    ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+                    await HeadlessTests.WaitForAsync(() => Field(log, "_filterReading") is null);
+                }
+                Assert.Contains("before", log.VisibleLogText.Text);
+                var button = (Button)Field(log, "_indexButton");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                void Rewrite()
+                {
+                    var modified = File.GetLastWriteTimeUtc(path);
+                    File.WriteAllText(path, prefix + "[ERR] after!\n" + suffix);
+                    File.SetLastWriteTimeUtc(path, modified);
+                }
+
+                if (searchAfterRewrite) Rewrite();
+                var snapshot = log.CaptureSearchSnapshot();
+                var options = new SearchOptions(searchAfterRewrite ? "after!" : "before", false, true, false);
+                var page = await log.SearchSnapshotAsync(snapshot, options, null, 100, default);
+                var hit = Assert.Single(page.Hits);
+                Assert.Equal(rows + 1, hit.LineNumber);
+                if (!searchAfterRewrite) Rewrite();
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_indexBuilding") && Field(log, "_filterReading") is null);
+                Assert.Contains("after!", log.VisibleLogText.Text);
+                Assert.Equal(searchAfterRewrite, log.IsSearchSnapshotCurrent(snapshot));
+                Assert.Equal(searchAfterRewrite, await log.NavigateToSearchHitAsync(snapshot, hit));
+                if (searchAfterRewrite) Assert.Equal("after!", log.VisibleLogText.SelectedText);
+            }
+            finally { await CloseLogAsync(window, log); }
+        });
+
     [Fact]
     public Task SequentialSearchHonorsSnapshotAndResumesAtTheByteBudget() => HeadlessTests.RunAsync(async profile =>
     {

@@ -305,6 +305,36 @@ public sealed class EditorRefreshTests
             Assert.Equal(Encoding.UTF8.GetBytes(original), await File.ReadAllBytesAsync(path));
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ReturningFromLogModeRechecksACleanPeerAndKeepsUnsavedEdits(bool dirty) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            var two = AddDeferredEditor(second, path, forceUtf8: false);
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+            var previous = (FileStamp)Property(one, "Stamp");
+            Assert.Same(Editor(one).Document, Editor(two).Document);
+            await File.WriteAllTextAsync(path, "updated!");
+            File.SetLastWriteTimeUtc(path, previous.LastWriteUtc);
+
+            var toggle = typeof(MainWindow).GetMethod("ToggleLogModeAsync", Hidden)!;
+            await (Task)toggle.Invoke(second, [two])!;
+            var log = Assert.IsType<LogView>(Property(two, "Log"));
+            await log.InitialPageLoad;
+            Assert.Equal("updated!", log.VisibleLogText.Text);
+            if (dirty) Editor(one).Document.Insert(0, "local ");
+            await (Task)toggle.Invoke(second, [two])!;
+
+            Assert.Same(Editor(one).Document, Editor(two).Document);
+            Assert.Equal(dirty ? "local original" : "updated!", Editor(two).Text);
+            Assert.Equal(dirty, Property(two, "Dirty"));
+            Assert.Equal(dirty ? previous : await DocumentFiles.GetStampAsync(path), Property(two, "Stamp"));
+            Assert.Equal(Property(one, "Stamp"), Property(two, "Stamp"));
+            Assert.Equal("updated!", await File.ReadAllTextAsync(path));
+        });
+
     [Fact]
     public Task ReturningFromLogModeKeepsAnExplicitDecoderSeparateAfterBomRemoval() =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
@@ -473,6 +503,40 @@ public sealed class EditorRefreshTests
             Editor(draft).Document.Insert(0, "draft ");
             Assert.Equal(forceUtf8 ? "local original" : "external", Editor(two).Text);
             Assert.Equal("external", Editor(one).Text);
+        });
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    public Task SplitDecodersPreserveEachSharedRevisionOnce(bool automaticFirst, bool editSource, bool editDraft) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            Editor(one).Document.Insert(0, "!");
+            var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!;
+            var (owner, initial, other, remaining) = automaticFirst ? (first, one, second, two) : (second, two, first, one);
+            refresh.Invoke(owner, [initial, true]);
+            await HeadlessTests.WaitForAsync(() => !(bool)Property(initial, "Dirty"));
+            var draft = Assert.Single(Drafts());
+            Assert.Equal("!original", Editor(draft).Text);
+            Assert.NotSame(Editor(draft).Document, Editor(remaining).Document);
+            if (editSource) Editor(remaining).Document.Insert(0, "?");
+            if (editDraft) Editor(draft).Document.Insert(0, "draft ");
+
+            refresh.Invoke(other, [remaining, true]);
+            await HeadlessTests.WaitForAsync(() => !(bool)Property(remaining, "Dirty"));
+            Assert.Equal("ABCD", Editor(one).Text);
+            Assert.Equal(Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+            Assert.Equal(editDraft ? "draft !original" : "!original", Editor(draft).Text);
+            var additional = Drafts().Where(tab => !ReferenceEquals(tab, draft));
+            if (editSource || editDraft)
+                Assert.Equal(editSource ? "?!original" : "!original", Editor(Assert.Single(additional)).Text);
+            else Assert.Empty(additional);
+
+            IEnumerable<object> Drafts() => Tabs(first).Concat(Tabs(second)).Where(tab => Property(tab, "Path") is null);
         });
 
     private static IEnumerable<object> Tabs(MainWindow window) =>

@@ -293,6 +293,7 @@ public partial class MainWindow
     {
         token.ThrowIfCancellationRequested();
         var path = tab.Path!;
+        var previousLog = tab.Log;
         var other = FindPeer();
         if (prepared is null && (loaded.Length >= BackgroundDocumentLength ||
             loaded.Stamp.Length >= OpenedFileText.StreamingThresholdBytes))
@@ -302,6 +303,7 @@ public partial class MainWindow
             {
                 if (loaded.Stamp.Length >= OpenedFileText.StreamingThresholdBytes || other.Stamp != loaded.Stamp)
                     await VerifyAsync();
+                if (!ReferenceEquals(tab.Log, previousLog)) return;
                 if (TryShareCurrentEditor()) return;
             }
             prepared = await loaded.BuildDocumentAsync(Thread.CurrentThread, token);
@@ -313,6 +315,7 @@ public partial class MainWindow
             await VerifyAsync();
         }
         // A peer may have changed or become dirty while the model was being built.
+        if (!ReferenceEquals(tab.Log, previousLog)) return;
         if (TryShareCurrentEditor()) return;
         var snapshot = prepared ?? new TextDocument(loaded.Text);
         if (FindPeer() is { } peer)
@@ -376,7 +379,7 @@ public partial class MainWindow
 
     private void AttachLoadedEditor(WorkTab tab, LoadedDocument loaded, TextEncodingKind? readEncoding)
     {
-        // Mode switches and closed-tab restores have no final path check. Prefer the
+        // Closed-tab restores have no final path check. Prefer the
         // compatible live editor so a late read cannot roll back a newer shared document.
         if (TryShareFileEditor(tab, loaded.Encoding, allowAutoDetected: loaded.MatchesAutoDetection, stamp: loaded.Stamp)) return;
         AttachDiskSnapshot(tab, new TextDocument(loaded.Text), loaded.Stamp,
@@ -413,7 +416,7 @@ public partial class MainWindow
     {
         EnsureIdleUnloadTimer();
         // Keep listening across a replacement. WatchEditorFile below reconciles path and settings.
-        var replacedEditor = DetachEditor(tab, keepFileWatch: true) is not null;
+        var replacedView = DetachEditor(tab, keepFileWatch: true) is not null || tab.Log is not null;
         tab.Log?.Close();
         tab.Log = null;
         tab.Recovery = null;
@@ -541,6 +544,7 @@ public partial class MainWindow
         EventHandler textChangedHandler = (_, _) =>
         {
             tab.Revision++;
+            tab.ExternalDraftSource = null;
             tab.LastWorked = DateTimeOffset.Now;
             if (tab.Path is null)
             {
@@ -616,7 +620,7 @@ public partial class MainWindow
         WatchEditorFile(tab);
         UpdateTab(tab);
         ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
-        RefreshSearchAfterAttach(tab, replacedEditor);
+        RefreshSearchAfterAttach(tab, replacedView);
     }
 
     private void ShowEditorLevelFilter(WorkTab tab)
@@ -743,6 +747,7 @@ public partial class MainWindow
             tab.FileWatch = null;
         }
         tab.DecodedSnapshot = null;
+        tab.ExternalDraftSource = null;
         CloseEditorLevelFilter(tab);
         if (tab.Editor is not { } editor)
         {
@@ -935,10 +940,20 @@ public partial class MainWindow
         string? diskStatus = null;
         if (autoRefresh && tab.Dirty)
         {
-            // An explicitly encoded view left behind must never share edits with the draft.
-            var document = views.Length == original.Length ? editor.Document : new TextDocument(editor.Document.CreateSnapshot());
-            var draft = AddExternalDraft(tab, document);
-            RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
+            // Incompatible decoders refresh independently. Reuse a draft only while
+            // both it and the exact shared revision it preserved are still unchanged.
+            var version = editor.Document.Version;
+            if (!_workspace.Windows.Where(window => !window._closed).SelectMany(window => window.LoadedWorkspaceTabs())
+                .Any(candidate => !candidate.Closing && candidate.Path is null
+                    && candidate.ExternalDraftSource?.TryGetTarget(out var source) == true
+                    && ReferenceEquals(source, version) && candidate.Format.Matches(tab.Format)))
+            {
+                var split = views.Length != original.Length;
+                var document = split ? new TextDocument(editor.Document.CreateSnapshot()) : editor.Document;
+                var draft = AddExternalDraft(tab, document);
+                if (split) draft.ExternalDraftSource = new(version);
+                RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
+            }
             diskStatus = ExternalDraftStatus;
         }
         // Views can split after a BOM change even when their effective encoding stays the same.
@@ -1205,9 +1220,9 @@ public partial class MainWindow
                         try
                         {
                             var encoding = tab.ReadEncoding;
-                            var loaded = await DocumentFiles.ReadAsync(path, encoding, source.Token);
+                            var loaded = await OpenedFileText.ReadForPreparationAsync(path, encoding, source.Token);
                             if (!IsCurrent() || !ReferenceEquals(tab.Log, log)) return;
-                            AttachLoadedEditor(tab, loaded, encoding);
+                            await AttachOpenedEditorAsync(tab, loaded, encoding, source.Token, prepared: null);
                         }
                         finally
                         {
@@ -1714,6 +1729,7 @@ public partial class MainWindow
             }
         }
         public (FileStamp Stamp, TextEncodingKind? Encoding)? DecodedSnapshot { get; set; }
+        public WeakReference<ITextSourceVersion>? ExternalDraftSource { get; set; }
         public string? DiskStatus { get; set; }
         public bool Dirty { get; set; }
         public bool RestoredDirty { get; set; }

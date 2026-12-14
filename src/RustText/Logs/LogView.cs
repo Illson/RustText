@@ -1588,14 +1588,18 @@ internal sealed partial class LogView : UserControl, IDisposable
             length, _hiddenOffset, witness, _reader, SearchLevels);
     }
 
+    private bool IsActiveWorkspaceSearch(LogSearchSnapshot snapshot) =>
+        _workspaceSearch?.TryGetTarget(out var active) == true && ReferenceEquals(active, snapshot);
+
     internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot)
     {
         if (_closed || snapshot.Invalidated || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
             if (!ReferenceEquals(snapshot.Reader, _reader)) return false;
-            // Only the active local results participate in the index's per-hit recheck.
-            if (snapshot.Generation != _searchGeneration && !ReferenceEquals(snapshot, _searchSnapshot)) return false;
+            // Only the two active result sets participate in the index's per-hit recheck.
+            if (snapshot.Generation != _searchGeneration && !ReferenceEquals(snapshot, _searchSnapshot)
+                && !IsActiveWorkspaceSearch(snapshot)) return false;
             if (snapshot.PrefixWitness.Length != SHA256.HashSizeInBytes) return false;
             var current = FileStamp.Read(_path, _file);
             if (current.Identity != snapshot.Stamp.Identity || current.Length < snapshot.Length) return false;
@@ -2117,14 +2121,18 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void InvalidateRewrittenSearch()
     {
-        // A search started during the pause may already describe the new bytes. Keep its
-        // buttons and snapshot together. RecheckSearchHitsAsync validates the actual lines
-        // after indexing, and navigation checks the selected hit even before that finishes.
+        // A search started during the pause may already describe the new bytes.
+        // RecheckSearchHitsAsync validates both sets of hits after indexing, and
+        // navigation checks the selected hit even before that finishes.
         if (_searchResults.Count == 0 || _searchSnapshot is not { } local || !IsSearchSnapshotCurrent(local))
             ClearRewrittenSearch();
+        if (_workspaceSearch is null || !_workspaceSearch.TryGetTarget(out var workspace)
+            || !IsSearchSnapshotCurrent(workspace))
+        {
+            _workspaceSearch = null;
+            if (_workspaceSearchMatch is not null) SetWorkspaceSearchMatch(null);
+        }
         _searchGeneration++;
-        _workspaceSearch = null;
-        _workspaceSearchMatch = null;
     }
 
     private void ClearRewrittenSearch()
@@ -2154,8 +2162,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (numbers is null || numbers.Count > 0)
             {
                 workspace.Invalidated = true;
-                if (_workspaceSearch?.TryGetTarget(out var active) == true && ReferenceEquals(active, workspace))
-                    SetWorkspaceSearchMatch(null);
+                if (IsActiveWorkspaceSearch(workspace)) SetWorkspaceSearchMatch(null);
             }
         }
         if (local is null || hits.Length == 0 || !ReferenceEquals(local, _searchSnapshot)) return;

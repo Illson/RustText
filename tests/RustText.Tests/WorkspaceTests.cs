@@ -1190,6 +1190,43 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task AllTabsSearchFollowsAnInactiveLogBackToTheEditor() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "messages.log");
+        var other = Path.Combine(profile, "notes.txt");
+        await File.WriteAllTextAsync(path, "unrelated\nlog marker\n");
+        await File.WriteAllTextAsync(other, "text marker");
+        var window = await OpenWorkspaceAsync(path, other);
+        try
+        {
+            var tab = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
+            await Read<LogView>(tab, "Log").InitialPageLoad;
+            var active = ActiveTab(window);
+            Assert.NotSame(tab, active);
+            Invoke(window, "OpenSearchPanel", false);
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = "marker";
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            Assert.Equal(2, results.ItemCount);
+            var previous = LogMatch();
+
+            await CallAsync(window, "ToggleLogModeAsync", tab);
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 2);
+            Assert.Same(active, ActiveTab(window));
+            var current = LogMatch();
+            Assert.NotSame(previous, current);
+            results.SelectedItem = current;
+            Assert.Same(tab, ActiveTab(window));
+            Assert.Equal("marker", Read<TextEditor>(tab, "Editor").SelectedText);
+
+            ListBoxItem LogMatch() => Assert.Single(results.Items.OfType<ListBoxItem>(),
+                item => item.Content!.ToString()!.Contains("log marker", StringComparison.Ordinal));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task AllTabsSearchReleasesTheEditorSnapshotWhenRefreshSwitchesToPages() =>
         HeadlessTests.RunAsync(async profile =>
         {
