@@ -1593,7 +1593,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_closed || snapshot.Invalidated || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
-            if (snapshot.Generation != _searchGeneration || !ReferenceEquals(snapshot.Reader, _reader)) return false;
+            if (!ReferenceEquals(snapshot.Reader, _reader)) return false;
+            // Only the active local results participate in the index's per-hit recheck.
+            if (snapshot.Generation != _searchGeneration && !ReferenceEquals(snapshot, _searchSnapshot)) return false;
             if (snapshot.PrefixWitness.Length != SHA256.HashSizeInBytes) return false;
             var current = FileStamp.Read(_path, _file);
             if (current.Identity != snapshot.Stamp.Identity || current.Length < snapshot.Length) return false;
@@ -1611,7 +1613,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             var currentStamp = FileStamp.Read(_path, _file);
-            if (currentStamp == snapshot.Stamp) return true;
+            if (currentStamp == snapshot.Stamp)
+                return snapshot.Generation == _searchGeneration || SearchLineMatches(snapshot.Reader, hit, default);
             if (hit.WasIncomplete || currentStamp.Identity != snapshot.Stamp.Identity
                 || currentStamp.Length <= snapshot.Length) return false;
             if (hit.Offset != snapshot.HiddenOffset && hit.Offset != snapshot.Reader.PreambleLength
@@ -2114,11 +2117,14 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void InvalidateRewrittenSearch()
     {
-        // In-place rewrites invalidate workspace hits without discarding in-flight filter navigation.
+        // A search started during the pause may already describe the new bytes. Keep its
+        // buttons and snapshot together. RecheckSearchHitsAsync validates the actual lines
+        // after indexing, and navigation checks the selected hit even before that finishes.
+        if (_searchResults.Count == 0 || _searchSnapshot is not { } local || !IsSearchSnapshotCurrent(local))
+            ClearRewrittenSearch();
         _searchGeneration++;
         _workspaceSearch = null;
         _workspaceSearchMatch = null;
-        ClearRewrittenSearch();
     }
 
     private void ClearRewrittenSearch()
@@ -2174,6 +2180,16 @@ internal sealed partial class LogView : UserControl, IDisposable
         bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
     }
 
+    private static bool SearchLineMatches(LogDataReader reader, LogSearchHit hit, CancellationToken token)
+    {
+        if (!reader.IsLineStart(hit.Offset)) return false;
+        var text = hit.WasIncomplete
+            ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
+                cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+            : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
+        return text is not null && LogDataReader.SearchLineDigest(text) == hit.LineDigest;
+    }
+
     private Dictionary<long, long>? CheckSearchLines(LogDataReader reader, IEnumerable<LogSearchHit> results,
         CancellationToken token, bool fillMissingNumbers = true)
     {
@@ -2187,12 +2203,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             // Matches on one line are consecutive, but a page break can leave only some numbered.
             if (hit.Offset != verifiedOffset)
             {
-                if (!reader.IsLineStart(hit.Offset)) return null;
-                var text = hit.WasIncomplete
-                    ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
-                        cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
-                    : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
-                if (text is null || LogDataReader.SearchLineDigest(text) != hit.LineDigest) return null;
+                if (!SearchLineMatches(reader, hit, token)) return null;
                 verifiedOffset = hit.Offset;
                 line = FindLineNumber(reader, hit.Offset, token, previous);
                 if (line is { } current) previous = new(hit.Offset, current - 1);

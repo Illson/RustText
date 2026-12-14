@@ -206,6 +206,25 @@ internal sealed partial class LogView
         return j < page.Rows.Count && page.Rows[j].StartOffset < end && page.Rows[j].EndOffset <= _filterSnapshotLength;
     }
 
+    private static long ReadAfterBoundary(LogDataReader reader, FilterBoundary boundary, long length, CancellationToken token)
+    {
+        var offset = boundary.StartOffset;
+        while (true)
+        {
+            var frame = reader.ReadPage(offset, 1, LogDataReader.DefaultFrameBytes,
+                LogDataReader.DefaultFrameBytes, token, length);
+            if (frame.Rows is not [var row]) return frame.NextOffset;
+            // A continuation may now start a record, or ReadPage may skip an empty continuation.
+            if (!row.StartsWithinLine && (boundary.StartsWithinLine || row.StartOffset > boundary.StartOffset))
+                return row.StartOffset;
+            // A standalone frame can be longer than one cut short by the filter's scan window.
+            // Keep the exact split inside an unchanged record, but stop at any earlier line break.
+            if (boundary.Continues && row.EndOffset > boundary.EndOffset) return boundary.EndOffset;
+            if (!row.IsTruncated || row.EndOffset >= boundary.EndOffset) return row.EndOffset;
+            offset = row.EndOffset;
+        }
+    }
+
     private static LogLevel ReadContinuedLevel(LogDataReader reader, long lower, long offset, long length, CancellationToken token)
     {
         // A page can begin partway through a long record whose header was rewritten.
@@ -307,24 +326,16 @@ internal sealed partial class LogView
                 if (captureVersion) version = reuseCursor ? inheritedVersion : LogIndexCache.Open(file, reader, stamp.Length);
                 if (recheckCursor)
                 {
-                    var offset = cursor.Offset;
-                    if (cursor.Previous is { } boundary)
-                    {
-                        // The last visible frame may have split into two records even if its old end
-                        // is still a line start. Read it again before scanning the gap to the old match.
-                        var frame = reader.ReadPage(boundary.StartOffset, 1, LogDataReader.DefaultFrameBytes,
-                            LogDataReader.DefaultFrameBytes, token, stamp.Length);
-                        // ReadPage skips an empty continuation and can already return the next record.
-                        offset = frame.Rows is [{ StartsWithinLine: false } row] && row.StartOffset > boundary.StartOffset
-                            ? row.StartOffset : frame.NextOffset;
-                        cursor = cursor with { RelativeLine = boundary.RelativeLine + (reader.IsLineStart(offset) ? 1 : 0) };
-                    }
-                    else if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
+                    var offset = cursor.Previous is { } boundary
+                        ? ReadAfterBoundary(reader, boundary, stamp.Length, token) : cursor.Offset;
+                    if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
                     {
                         // The saved byte may now be a line ending. ReadPage skips that empty continuation.
                         var first = reader.ReadPage(offset, 1, 16, 16, token, stamp.Length);
                         if (first.Rows.Count != 0) offset = first.Rows[0].StartOffset;
                     }
+                    if (cursor.Previous is { } prior)
+                        cursor = cursor with { RelativeLine = prior.RelativeLine + (reader.IsLineStart(offset) ? 1 : 0) };
                     cursor = cursor with { Offset = offset, SourceLine = null,
                         ContinuedLevel = ReadContinuedLevel(reader, firstOffset, offset, stamp.Length, token) };
                 }
@@ -332,7 +343,10 @@ internal sealed partial class LogView
                     ? 1 : FindLineNumber(reader, cursor.Offset, token));
                 var start = cursor with { SourceLine = sourceLine };
                 if (readBefore)
-                    return (new FilterPage(LogLevelFilter.ReadBefore(reader, firstOffset, start, levels, token), start), 0);
+                {
+                    var earlier = LogLevelFilter.ReadBefore(reader, firstOffset, start, levels, token);
+                    return (new FilterPage(earlier, start.After(earlier)), 0);
+                }
                 if (scroll is { Forward: false } backward)
                     return PrependFilteredRows(backward, LogLevelFilter.ReadBefore(reader, firstOffset, start, levels, token));
                 // The last frame may not be a complete line yet. Keep earlier results and reread that frame.
@@ -470,7 +484,7 @@ internal sealed partial class LogView
         if (scroll.Keep.Index < page.Rows.Count)
         {
             var row = page.Rows[scroll.Keep.Index];
-            next = row.Continuation ? CursorAt(row) : CursorAt(row).After(earlier[^1]);
+            next = CursorAt(row).After(earlier);
         }
         return (page with { Rows = earlier, Next = next }, prefixLength + scroll.Text.First);
     }
