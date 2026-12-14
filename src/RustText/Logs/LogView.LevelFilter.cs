@@ -310,13 +310,14 @@ internal sealed partial class LogView
                     var offset = cursor.Offset;
                     if (cursor.Previous is { } boundary)
                     {
-                        // Next points at the old match. Recheck skipped records too, starting just
-                        // after the last visible frame. Its terminator may have moved either way.
-                        offset = boundary.EndOffset;
-                        if (!reader.IsLineStart(offset))
-                            offset = reader.ReadPage(boundary.StartOffset, 1, LogDataReader.DefaultFrameBytes,
-                                LogDataReader.DefaultFrameBytes, token, stamp.Length).NextOffset;
-                        cursor = cursor with { RelativeLine = boundary.RelativeLine + 1 };
+                        // The last visible frame may have split into two records even if its old end
+                        // is still a line start. Read it again before scanning the gap to the old match.
+                        var frame = reader.ReadPage(boundary.StartOffset, 1, LogDataReader.DefaultFrameBytes,
+                            LogDataReader.DefaultFrameBytes, token, stamp.Length);
+                        // ReadPage skips an empty continuation and can already return the next record.
+                        offset = frame.Rows is [{ StartsWithinLine: false } row] && row.StartOffset > boundary.StartOffset
+                            ? row.StartOffset : frame.NextOffset;
+                        cursor = cursor with { RelativeLine = boundary.RelativeLine + (reader.IsLineStart(offset) ? 1 : 0) };
                     }
                     else if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
                     {

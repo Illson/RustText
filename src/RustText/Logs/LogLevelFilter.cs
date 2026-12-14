@@ -1,12 +1,12 @@
 namespace RustText.Demo.Logs;
 
-internal sealed record FilterBoundary(long StartOffset, long EndOffset, long RelativeLine);
+internal sealed record FilterBoundary(long StartOffset, long RelativeLine);
 internal readonly record struct FilterCursor(long Offset, LogLevel ContinuedLevel = LogLevel.Other,
     long? SourceLine = null, long RelativeLine = 0, FilterBoundary? Previous = null)
 {
     // Keep only offsets in the navigation history, never the text of the previous page.
     public FilterCursor After(FilterRow row) =>
-        this with { Previous = new(row.StartOffset, row.EndOffset, row.RelativeLine) };
+        this with { Previous = new(row.StartOffset, row.RelativeLine) };
 }
 internal readonly record struct FilterRow(string Text, LogLevel Level, bool Continuation, long? SourceLine,
     long RelativeLine, long StartOffset, long EndOffset);
