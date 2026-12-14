@@ -498,7 +498,7 @@
   "Сколько удалённых пространств хранить": "Deleted workspaces to keep",
   "Открывать при запуске": "Open at startup",
   "Стартовое пространство": "Startup workspace",
-  "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. ": "Restore deleted workspaces via Manage. The limit applies on deletion. ",
+  "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. ": "Restore deleted workspaces via “Manage…”. The limit applies on deletion. ",
   "0 — при следующем удалении очистится вся история. Максимальный лимит — {0}.": "With 0, the next deletion clears all history. Maximum: {0}.",
   "Черновики и архив": "Drafts and archive",
   "Символов в заголовке пустой вкладки (1–200)": "Characters in empty tab titles (1–200)",

@@ -448,6 +448,37 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void GermanFileRewriteNoticeReportsReset()
+    {
+        var notice = Ui.Load("de")["Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены."];
+        Assert.Contains("Position und Index wurden zurückgesetzt", notice);
+    }
+
+    [Fact]
+    public void ThaiTrimResultConfirmsRemovalAndIdentifiesBackup()
+    {
+        var message = Ui.Load("th")["Начало удалено. Резервная копия: {0}"];
+        Assert.Contains("ลบส่วนต้นของไฟล์แล้ว", message);
+        Assert.Contains("สำเนาสำรอง: {0}", message);
+    }
+
+    [Fact]
+    public void UkrainianAssociationNoticeNamesTheCheckboxAndOpenWithMenu()
+    {
+        var message = Ui.Load("uk")["Снятие галочки не меняет уже назначенное приложение; RustText остаётся в меню «Открыть с помощью»."];
+        Assert.Contains("зняти прапорець", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Відкрити за допомогою", message);
+    }
+
+    [Fact]
+    public void JapaneseRecoveryNoticeIdentifiesTheOpenedSnapshot()
+    {
+        var message = Ui.Load("ja")["Последний снимок не удалось прочитать полностью. Открыт предыдущий, файлы оставлены без изменений. Сохраните нужные черновики в отдельные файлы."];
+        Assert.Contains("前のスナップショットを開きました", message);
+        Assert.Contains("ファイルは変更されていません", message);
+    }
+
+    [Fact]
     public void ThaiSnapshotAndHistoryLimitsAreUpperBounds()
     {
         var messages = Ui.Load("th");
@@ -525,6 +556,7 @@ public sealed class LocalizationTests
             CheckCommand("В файл…", "Недостаточно памяти для открытия результата во вкладке. Выберите «В файл…».");
             CheckCommand("Найти", "Нажмите «Найти» для поиска по большому файлу");
             CheckCommand("Ещё", " · нажмите «Ещё»");
+            CheckCommand("Управление…", "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. ");
             var encryption = messages["_Инструменты"].TrimStart('_') + " → " + messages["Шифрование"];
             Assert.Contains(encryption, messages["Расширение .rte предназначено для шифрования. Выберите другое имя или используйте «Инструменты → Шифрование»."],
                 StringComparison.OrdinalIgnoreCase);
