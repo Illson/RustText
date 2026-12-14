@@ -140,6 +140,14 @@ public partial class MainWindow
             Run(() => SelectThemeAsync(saturn.Key));
         }
         _saturnButton.Click += (_, _) => SelectSaturn();
+        // The menu releases capture between rows, but Astra and Saturn share one row.
+        _saturnButton.PointerMoved += (_, e) =>
+        {
+            if (!_saturnButton.IsPressed) return;
+            var point = e.GetCurrentPoint(_saturnButton);
+            if (point.Properties.IsLeftButtonPressed && !new Rect(_saturnButton.Bounds.Size).Contains(point.Position))
+                e.Pointer.Capture(null);
+        };
         // A drag started outside the button leaves the release unhandled for the Astra row.
         item.PointerReleased += (_, e) =>
         {

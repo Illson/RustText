@@ -192,6 +192,8 @@ public sealed class ThemeMenuTests
     [InlineData("Неон", true)]
     [InlineData("Vice City", true)]
     [InlineData("Astra", true)]
+    [InlineData("Сатурн", false)]
+    [InlineData("Сатурн", true)]
     public Task DraggingToAstraRowSelectsThemeUnderPointer(string from, bool releaseOnPlanet) =>
         HeadlessTests.RunAsync(async profile =>
         {
@@ -206,10 +208,17 @@ public sealed class ThemeMenuTests
                 var label = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Astra");
                 Point Center(Control control) =>
                     control.TranslatePoint(control.Bounds.Center - control.Bounds.Position, popup)!.Value;
-                var start = Center(from == "Astra" ? label : Options(window).Single(item => Equals(item.Header, from)));
+                var start = Center(from switch
+                {
+                    "Astra" => label,
+                    "Сатурн" => planet,
+                    _ => Options(window).Single(item => Equals(item.Header, from))
+                });
                 var end = Center(releaseOnPlanet ? planet : label);
                 popup.MouseMove(start);
                 popup.MouseDown(start, MouseButton.Left);
+                if (from == "Сатурн" && releaseOnPlanet)
+                    popup.MouseMove(Center(label), RawInputModifiers.LeftMouseButton);
                 popup.MouseMove(end - new Vector(1, 0), RawInputModifiers.LeftMouseButton);
                 popup.MouseMove(end, RawInputModifiers.LeftMouseButton);
                 popup.MouseUp(end, MouseButton.Left);
