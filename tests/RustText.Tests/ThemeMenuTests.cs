@@ -188,6 +188,43 @@ public sealed class ThemeMenuTests
     });
 
     [Theory]
+    [InlineData("Неон", false)]
+    [InlineData("Неон", true)]
+    [InlineData("Vice City", true)]
+    [InlineData("Astra", true)]
+    public Task DraggingToAstraRowSelectsThemeUnderPointer(string from, bool releaseOnPlanet) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var storage = StorageService.OpenForTesting(profile);
+            var window = await ShowWindowAsync();
+            try
+            {
+                var menu = await OpenThemeMenuAsync(window);
+                var row = Options(window).Single(item => Equals(item.Tag, AppTheme.Astra));
+                var popup = TopLevel.GetTopLevel(row)!;
+                var planet = Assert.Single(row.GetVisualDescendants().OfType<ToggleButton>());
+                var label = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Astra");
+                Point Center(Control control) =>
+                    control.TranslatePoint(control.Bounds.Center - control.Bounds.Position, popup)!.Value;
+                var start = Center(from == "Astra" ? label : Options(window).Single(item => Equals(item.Header, from)));
+                var end = Center(releaseOnPlanet ? planet : label);
+                popup.MouseMove(start);
+                popup.MouseDown(start, MouseButton.Left);
+                popup.MouseMove(end - new Vector(1, 0), RawInputModifiers.LeftMouseButton);
+                popup.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                popup.MouseUp(end, MouseButton.Left);
+
+                Assert.False(menu.IsSubMenuOpen);
+                await HeadlessTests.WaitForAsync(() => FocusTheme.Current != AppTheme.Focus);
+                Assert.Equal(releaseOnPlanet ? "saturn" : "astra", (await storage.LoadSettingsAsync()).Theme);
+                Assert.Equal(releaseOnPlanet ? AppTheme.Saturn : AppTheme.Astra, FocusTheme.Current);
+                Assert.Equal(releaseOnPlanet, planet.IsChecked);
+                Assert.True(row.IsChecked);
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    [Theory]
     [InlineData("focus")]
     [InlineData("saturn")]
     public Task AutomationToggleAppliesAndSavesAstraFromEitherRowState(string initial) => HeadlessTests.RunAsync(async profile =>

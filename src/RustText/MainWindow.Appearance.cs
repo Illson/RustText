@@ -134,10 +134,19 @@ public partial class MainWindow
         };
         AutomationProperties.SetName(_saturnButton, saturn.Label);
         ToolTip.SetTip(_saturnButton, saturn.Label);
-        _saturnButton.Click += (_, _) =>
+        void SelectSaturn()
         {
             TopMenu.Close();
             Run(() => SelectThemeAsync(saturn.Key));
+        }
+        _saturnButton.Click += (_, _) => SelectSaturn();
+        // A drag started outside the button leaves the release unhandled for the Astra row.
+        item.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left
+                || !new Rect(_saturnButton.Bounds.Size).Contains(e.GetPosition(_saturnButton))) return;
+            e.Handled = true;
+            SelectSaturn();
         };
         item.KeyDown += (_, e) =>
         {
