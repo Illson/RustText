@@ -33,10 +33,7 @@ internal sealed class DocumentSavePoint(ITextSource savedText, EditorFileFormat 
         if (!ReferenceEquals(_checkedFormat, currentFormat))
         {
             _checkedFormat = currentFormat;
-            _sameFormat = currentFormat == savedFormat
-                || currentFormat.Encoding == savedFormat.Encoding && currentFormat.Ending == savedFormat.Ending
-                && currentFormat.MixedEndings is { } current && savedFormat.MixedEndings is { } saved
-                && current.Count == saved.Count && current.SequenceEqual(saved);
+            _sameFormat = currentFormat.Matches(savedFormat);
         }
         return _sameFormat;
     }

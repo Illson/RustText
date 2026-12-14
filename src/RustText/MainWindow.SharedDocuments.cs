@@ -66,7 +66,8 @@ public partial class MainWindow
     {
         var editor = other.Editor!;
         var status = other.DiskStatus;
-        if (recoveredText is not null && !string.Equals(editor.Text, recoveredText, StringComparison.Ordinal))
+        if (recoveredText is not null && (!tab.Format.Matches(other.Format)
+            || !string.Equals(editor.Text, recoveredText, StringComparison.Ordinal)))
         {
             // A checkpoint can predate the live file in another workspace. Retain both versions.
             AddExternalDraft(tab, new TextDocument(recoveredText));

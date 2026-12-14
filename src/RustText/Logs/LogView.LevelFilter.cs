@@ -308,7 +308,17 @@ internal sealed partial class LogView
                 if (recheckCursor)
                 {
                     var offset = cursor.Offset;
-                    if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
+                    if (cursor.Previous is { } boundary)
+                    {
+                        // Next points at the old match. Recheck skipped records too, starting just
+                        // after the last visible frame. Its terminator may have moved either way.
+                        offset = boundary.EndOffset;
+                        if (!reader.IsLineStart(offset))
+                            offset = reader.ReadPage(boundary.StartOffset, 1, LogDataReader.DefaultFrameBytes,
+                                LogDataReader.DefaultFrameBytes, token, stamp.Length).NextOffset;
+                        cursor = cursor with { RelativeLine = boundary.RelativeLine + 1 };
+                    }
+                    else if (offset > Math.Max(firstOffset, reader.PreambleLength) && !reader.IsNewlineBefore(offset))
                     {
                         // The saved byte may now be a line ending. ReadPage skips that empty continuation.
                         var first = reader.ReadPage(offset, 1, 16, 16, token, stamp.Length);
@@ -455,7 +465,12 @@ internal sealed partial class LogView
         var prefixLength = earlier.Sum(row => row.Text.Length)
             + (earlier.Skip(1).Count(row => !row.Continuation) + (page.Rows[0].Continuation ? 0 : 1)) * Environment.NewLine.Length;
         earlier.AddRange(page.Rows.Take(scroll.Keep.Index));
-        var next = scroll.Keep.Index < page.Rows.Count ? CursorAt(page.Rows[scroll.Keep.Index]) : page.Next;
+        var next = page.Next;
+        if (scroll.Keep.Index < page.Rows.Count)
+        {
+            var row = page.Rows[scroll.Keep.Index];
+            next = row.Continuation ? CursorAt(row) : CursorAt(row).After(earlier[^1]);
+        }
         return (page with { Rows = earlier, Next = next }, prefixLength + scroll.Text.First);
     }
 

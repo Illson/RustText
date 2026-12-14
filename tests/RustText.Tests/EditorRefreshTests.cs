@@ -259,6 +259,52 @@ public sealed class EditorRefreshTests
             Assert.Equal(reloadWithoutBom ? "original" : "?!original", Editor(one).Text);
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task RestoringSharedTextPreservesOnlyDistinctLineEndingMaps(bool swapped) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            const string text = "one\none\nlast";
+            const string original = "one\r\none\nlast";
+            typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, false]);
+            await File.WriteAllTextAsync(path, original);
+            await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
+            var two = typeof(MainWindow).GetMethod("AddTab", Hidden)!.Invoke(second, [null, null, true])!;
+            var storage = (StorageService)Property(second, "SessionStorage");
+            // Swapping the two identical lines changes only the original separators.
+            byte[] map = [(byte)LineEndingKind.CrLf, (byte)LineEndingKind.Lf];
+            if (swapped) Array.Reverse(map);
+            var saved = new SessionTab((long)Property(two, "Id"), path, TextEncodingKind.Utf8,
+                LineEnding: LineEndingKind.Mixed, LineEndingMap: map, Stamp: await DocumentFiles.GetStampAsync(path))
+                { AutoDetectEncoding = true, AutoRefresh = false, DraftLogMode = false };
+            saved = await storage.SaveClosedDraftAsync(saved, text);
+            typeof(MainWindow).GetMethod("SetDeferred", Hidden)!.Invoke(second, [two, saved]);
+
+            await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(second, [two])!;
+
+            Assert.Same(Editor(one).Document, Editor(two).Document);
+            Assert.Equal(text, Editor(two).Text);
+            Assert.False((bool)Property(one, "Dirty"));
+            Assert.False((bool)Property(two, "Dirty"));
+            var drafts = Tabs(second).Where(tab => Property(tab, "Path") is null);
+            if (!swapped)
+            {
+                Assert.Empty(drafts);
+                return;
+            }
+
+            var draft = Assert.Single(drafts);
+            Assert.True((bool)Property(draft, "Dirty"));
+            Assert.NotSame(Editor(one).Document, Editor(draft).Document);
+            var format = (EditorFileFormat)Property(draft, "Format");
+            Assert.Equal("one\none\r\nlast"u8.ToArray(), DocumentFiles.Encode(Editor(draft).Text,
+                format.Encoding, format.Ending, [.. format.MixedEndings!]));
+            Editor(draft).Document.Insert(0, "!");
+            Assert.Equal(text, Editor(one).Text);
+            Assert.Equal(Encoding.UTF8.GetBytes(original), await File.ReadAllBytesAsync(path));
+        });
+
     [Fact]
     public Task ReturningFromLogModeKeepsAnExplicitDecoderSeparateAfterBomRemoval() =>
         WithTwoWindowsAsync(async (first, second, path, one) =>
@@ -427,10 +473,10 @@ public sealed class EditorRefreshTests
             Editor(draft).Document.Insert(0, "draft ");
             Assert.Equal(forceUtf8 ? "local original" : "external", Editor(two).Text);
             Assert.Equal("external", Editor(one).Text);
-
-            static IEnumerable<object> Tabs(MainWindow window) =>
-                ((System.Collections.IDictionary)typeof(MainWindow).GetField("_tabs", Hidden)!.GetValue(window)!).Values.Cast<object>();
         });
+
+    private static IEnumerable<object> Tabs(MainWindow window) =>
+        ((System.Collections.IDictionary)typeof(MainWindow).GetField("_tabs", Hidden)!.GetValue(window)!).Values.Cast<object>();
 
     [Theory]
     [InlineData(false, false)]

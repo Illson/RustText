@@ -1,7 +1,13 @@
 namespace RustText.Demo.Logs;
 
+internal sealed record FilterBoundary(long StartOffset, long EndOffset, long RelativeLine);
 internal readonly record struct FilterCursor(long Offset, LogLevel ContinuedLevel = LogLevel.Other,
-    long? SourceLine = null, long RelativeLine = 0);
+    long? SourceLine = null, long RelativeLine = 0, FilterBoundary? Previous = null)
+{
+    // Keep only offsets in the navigation history, never the text of the previous page.
+    public FilterCursor After(FilterRow row) =>
+        this with { Previous = new(row.StartOffset, row.EndOffset, row.RelativeLine) };
+}
 internal readonly record struct FilterRow(string Text, LogLevel Level, bool Continuation, long? SourceLine,
     long RelativeLine, long StartOffset, long EndOffset);
 internal sealed record FilterPage(List<FilterRow> Rows, FilterCursor? Next, FilterCursor Tail = default);
@@ -34,7 +40,7 @@ internal static class LogLevelFilter
             tail = new FilterCursor(row.StartOffset, current, sourceLine, relativeLine);
             if ((levels & current) == 0) continue;
             if (rows.Count >= maxRows || characters >= maxCharacters)
-                return new(rows, tail);
+                return new(rows, row.StartsWithinLine || rows.Count == 0 ? tail : tail.After(rows[^1]));
             rows.Add(new FilterRow(row.Text, current, row.StartsWithinLine, sourceLine, relativeLine,
                 row.StartOffset, row.EndOffset));
             characters += row.Text.Length;

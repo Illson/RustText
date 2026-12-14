@@ -963,10 +963,13 @@ public sealed class LogIndexOptInTests
         });
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    public Task ResumingWithAFilterCursorOnTheMovedNewlineCountsTheNextRow(bool autoRefresh, bool wheel) =>
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public Task ResumingWithAFilterCursorOnTheMovedNewlineCountsTheNextRow(bool autoRefresh, bool wheel, bool shiftLeft) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "moved-separator.log");
@@ -989,7 +992,10 @@ public sealed class LogIndexOptInTests
                 }
                 Invoke(log, "ToggleIndexing");
                 var modified = File.GetLastWriteTimeUtc(path);
-                File.WriteAllText(path, prefix + "[ERR] prefixx\n[ERR] after\n" + suffix);
+                // The old cursor now points either to the LF or to the E after the opening bracket.
+                var previous = shiftLeft ? "[ERR] prefi" : "[ERR] prefixx";
+                var current = shiftLeft ? "[ERR] after!!" : "[ERR] after";
+                File.WriteAllText(path, prefix + previous + "\n" + current + "\n" + suffix);
                 File.SetLastWriteTimeUtc(path, modified);
                 Invoke(log, "ToggleIndexing");
                 await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
@@ -997,25 +1003,114 @@ public sealed class LogIndexOptInTests
                 if (!autoRefresh)
                 {
                     Assert.EndsWith("[ERR] prefix", log.VisibleLogText.Text);
-                    if (wheel)
-                    {
-                        await HeadlessTests.WaitForAsync(() => Field<ScrollViewer?>(log, "_filteredLogScrollViewer")
-                            is { ScrollBarMaximum.Y: > 0 });
-                        var viewer = Field<ScrollViewer>(log, "_filteredLogScrollViewer");
-                        viewer.Offset = new Avalonia.Vector(0, viewer.ScrollBarMaximum.Y);
-                        window.UpdateLayout();
-                        Assert.True((bool)Invoke(log, "TryContinueFilteredScroll", -1d, null)!);
-                        await HeadlessTests.WaitForAsync(() => Field<CancellationTokenSource?>(log, "_filterReading") is null);
-                    }
-                    else await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                    await AdvanceFilteredPageAsync(window, log, wheel);
                 }
                 var rows = Field<FilterPage>(log, "_filteredPage").Rows;
                 if (!wheel) Assert.Single(rows);
-                Assert.EndsWith("[ERR] after", log.VisibleLogText.Text);
+                Assert.EndsWith(wheel ? Environment.NewLine + current : current, log.VisibleLogText.Text);
+                Assert.False(rows[^1].Continuation);
+                Assert.Equal(prefix.Length + previous.Length + 1, rows[^1].StartOffset);
                 Assert.Equal(201, rows[^1].SourceLine);
+                Assert.Equal(201, Field<long?[]>(log, "_filteredSourceLineNumbers")[^1]);
+
+                await (Task)Invoke(log, "NavigateFilteredAsync", false)!;
+                Assert.Equal(101, Field<FilterPage>(log, "_filteredPage").Rows[0].SourceLine);
+                await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                Assert.EndsWith(current, log.VisibleLogText.Text);
+                Assert.Equal(201, Field<FilterPage>(log, "_filteredPage").Rows[^1].SourceLine);
             }
             finally { Close(window, log); }
         });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PausedFilterFindsANewMatchBeforeTheOldNextPage(bool wheel) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "new-match-between-pages.log");
+            var prefix = string.Concat(Enumerable.Repeat("[ERR] keep\n", 100));
+            const string skipped = "[INF] new!\n";
+            var suffix = "[ERR] last\n" + string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
+            await File.WriteAllTextAsync(path, prefix + skipped + suffix);
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false, IndexPaused: true));
+            try
+            {
+                await log.InitialPageLoad;
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                var page = Field<FilterPage>(log, "_filteredPage");
+                Assert.Equal(prefix.Length + skipped.Length, page.Next?.Offset);
+                var frozen = log.VisibleLogText.Text;
+
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, prefix + "[ERR] new!\n" + suffix);
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 142 && !Field<bool>(log, "_indexBuilding"));
+                Assert.Equal(frozen, log.VisibleLogText.Text);
+
+                await AdvanceFilteredPageAsync(window, log, wheel);
+                CheckMatches();
+                await (Task)Invoke(log, "NavigateFilteredAsync", false)!;
+                Assert.Equal(1, Field<FilterPage>(log, "_filteredPage").Rows[0].SourceLine);
+                await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                CheckMatches();
+
+                void CheckMatches()
+                {
+                    Assert.EndsWith("[ERR] new!" + Environment.NewLine + "[ERR] last", log.VisibleLogText.Text);
+                    var rows = Field<FilterPage>(log, "_filteredPage").Rows;
+                    Assert.Equal(101, rows[^2].SourceLine);
+                    Assert.Equal(102, rows[^1].SourceLine);
+                    Assert.Single(rows, row => row.Text == "[ERR] new!");
+                }
+            }
+            finally { Close(window, log); }
+        });
+
+    [Fact]
+    public Task PausedFilterResumesInsideAnUnchangedLongRecordWithoutRepeatingItsHeader() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "continued-record.log");
+            await File.WriteAllTextAsync(path, "[ERR] header " + new string('x', 2 * LogDataReader.DefaultPageBytes) + "\n");
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: false, IndexPaused: true));
+            try
+            {
+                await log.InitialPageLoad;
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                var end = Field<FilterPage>(log, "_filteredPage").Rows[^1].EndOffset;
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 1 && !Field<bool>(log, "_indexBuilding"));
+                await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                var first = Field<FilterPage>(log, "_filteredPage").Rows[0];
+                Assert.True(first.Continuation);
+                Assert.Equal(end, first.StartOffset);
+                Assert.Equal(1, first.SourceLine);
+                Assert.DoesNotContain("header", log.VisibleLogText.Text);
+            }
+            finally { Close(window, log); }
+        });
+
+    private static async Task AdvanceFilteredPageAsync(Window window, LogView log, bool wheel)
+    {
+        if (!wheel)
+        {
+            await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+            return;
+        }
+        await HeadlessTests.WaitForAsync(() => Field<ScrollViewer?>(log, "_filteredLogScrollViewer")
+            is { ScrollBarMaximum.Y: > 0 });
+        var viewer = Field<ScrollViewer>(log, "_filteredLogScrollViewer");
+        viewer.Offset = new Avalonia.Vector(0, viewer.ScrollBarMaximum.Y);
+        window.UpdateLayout();
+        Assert.True((bool)Invoke(log, "TryContinueFilteredScroll", -1d, null)!);
+        await HeadlessTests.WaitForAsync(() => Field<CancellationTokenSource?>(log, "_filterReading") is null);
+    }
 
     [Theory]
     [InlineData(30)]

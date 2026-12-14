@@ -12,6 +12,12 @@ internal sealed record EditorFileFormat(TextEncodingKind Encoding, LineEndingKin
             : null);
 
     public byte[]? CaptureLineEndings() => MixedEndings?.Capture();
+
+    // Restoring a checkpoint creates a new map even when every delimiter is unchanged.
+    public bool Matches(EditorFileFormat other) => this == other
+        || Encoding == other.Encoding && Ending == other.Ending
+        && MixedEndings is { } current && other.MixedEndings is { } saved
+        && current.Count == saved.Count && current.SequenceEqual(saved);
 }
 
 // The format and saved state belong to the document, including when several tabs share it.
