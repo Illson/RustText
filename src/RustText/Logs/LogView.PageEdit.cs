@@ -139,7 +139,7 @@ internal sealed partial class LogView
         catch (OperationCanceledException) when (_closed) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            if (!_closed) SetStatus(Ui.Format($"Не удалось открыть страницу для правок. {error.Message}"));
+            if (!_closed) SetStatus(FormatPageEditOpenError(error));
         }
         finally
         {
@@ -147,6 +147,9 @@ internal sealed partial class LogView
             if (!_closed) RefreshButtons();
         }
     }
+
+    internal static string FormatPageEditOpenError(Exception error) =>
+        Ui.Format($"Не удалось открыть страницу для правок. {Ui.TranslateLabel(error.Message)}");
 
     private static string PageEditHint => Ui.Text("Ctrl+S сохраняет изменения страницы. Перед переходом сохраните или отмените правки.");
 

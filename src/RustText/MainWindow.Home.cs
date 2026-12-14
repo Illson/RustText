@@ -12,6 +12,9 @@ public partial class MainWindow
     private const int HistoryPageSize = 8;
     private readonly HashSet<HistoryKind> _collapsedHistory = [];
 
+    internal static string FormatRecentReadError(Exception error) =>
+        Ui.Format($"Не удалось прочитать список недавних файлов. {Ui.TranslateLabel(error.Message)}");
+
     private async Task ShowHomeAsync()
     {
         _home = true;
@@ -23,7 +26,7 @@ public partial class MainWindow
         try { _recent = await _storage.GetRecentFilesAsync(_lifetime.Token); }
         catch (Exception error) when (IsUserError(error))
         {
-            recentWarning = Ui.Format($"Не удалось прочитать список недавних файлов. {error.Message}");
+            recentWarning = FormatRecentReadError(error);
         }
         if (!_home || _closed) return;
 

@@ -1245,7 +1245,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            SetStatus(Ui.Format($"Не удалось загрузить страницу. {error.Message}"));
+            SetStatus(FormatPageLoadError(error));
         }
         finally
         {
@@ -1264,6 +1264,9 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
     }
+
+    internal static string FormatPageLoadError(Exception error) =>
+        Ui.Format($"Не удалось загрузить страницу. {Ui.TranslateLabel(error.Message)}");
 
     private async Task NavigateMinimapToRatioAsync(double ratio)
     {

@@ -20,6 +20,33 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class HomeHistoryTests
 {
+    [Fact]
+    public async Task RecentFileErrorsUseTheLanguageAtDisplayTime()
+    {
+        using var profile = new TempDirectory();
+        var storage = StorageService.OpenForTesting(profile.Path);
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "recent-files.json"), """[{"path":""}]""");
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => storage.GetRecentFilesAsync());
+            Assert.Equal("В списке недавних файлов есть запись без пути.", error.Message);
+
+            Ui.Initialize("en");
+            const string reason = "The recent file list contains an entry without a path.";
+            var read = MainWindow.FormatRecentReadError(error);
+            var update = MainWindow.FormatRecentUpdateError(error);
+            Assert.Equal("Could not read recent files. " + reason, read);
+            Assert.Equal("Could not update recent files. " + reason, update);
+
+            Ui.Initialize("ru");
+            Assert.Equal("Не удалось прочитать список недавних файлов. " + error.Message, Ui.TranslateLabel(read));
+            Assert.Equal("Не удалось обновить список недавних файлов. " + error.Message, Ui.TranslateLabel(update));
+        }
+        finally { Ui.Initialize(original); }
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]

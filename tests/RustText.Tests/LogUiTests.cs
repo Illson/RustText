@@ -36,6 +36,27 @@ public sealed class LogUiTests
     private static TextEditor PageEditor(LogView log) => (TextEditor)Field(log, "_pageEditor");
 
     [Fact]
+    public void PageErrorsTranslateOnlyApplicationMessagesAtDisplayTime()
+    {
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            const string reason = "Файл изменился на диске. Обновите страницу перед сохранением.";
+            var error = new IOException(Ui.Text(reason));
+            var literal = new IOException(reason);
+
+            Ui.Initialize("en");
+            const string translated = "The file changed on disk. Refresh the page before saving.";
+            Assert.Equal("Could not open the page for editing. " + translated, LogView.FormatPageEditOpenError(error));
+            Assert.Equal("Could not load the page. " + translated, LogView.FormatPageLoadError(error));
+            Assert.Equal("Could not open the page for editing. " + reason, LogView.FormatPageEditOpenError(literal));
+            Assert.Equal("Could not load the page. " + reason, LogView.FormatPageLoadError(literal));
+        }
+        finally { Ui.Initialize(original); }
+    }
+
+    [Fact]
     public Task NewPageEditorUsesTheWindowsCaretPreference() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "caret.log");

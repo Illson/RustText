@@ -1162,11 +1162,14 @@ public partial class MainWindow
         }
         catch (Exception error) when (IsUserError(error))
         {
-            return Ui.Format($"Не удалось обновить список недавних файлов. {error.Message}");
+            return FormatRecentUpdateError(error);
         }
         RefreshHistoryMenus();
         return null;
     }
+
+    internal static string FormatRecentUpdateError(Exception error) =>
+        Ui.Format($"Не удалось обновить список недавних файлов. {Ui.TranslateLabel(error.Message)}");
 
     private async Task OpenRecentAsync(RecentFileEntry entry)
     {

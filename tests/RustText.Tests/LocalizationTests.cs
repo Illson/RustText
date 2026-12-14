@@ -100,8 +100,10 @@ public sealed class LocalizationTests
     }
 
     [Theory]
+    [InlineData("ar", "إزالة الإدخال من السجل", "ملف المسودة محفوظًا في مجلد ملف تعريف المستخدم")]
     [InlineData("th", "ลบรายการออกจากประวัติแล้ว", "ไฟล์ฉบับร่างยังคงอยู่ในโปรไฟล์")]
     [InlineData("vi", "Đã xóa mục khỏi lịch sử", "Tệp bản nháp vẫn còn trong hồ sơ")]
+    [InlineData("zh-Hant", "已從歷史記錄中移除該筆記錄", "草稿檔仍保留在 RustText 使用者設定檔資料夾中")]
     public void HistoryRemovalDistinguishesTheEntryFromTheDraftFile(string code, string entry, string draft)
     {
         var messages = Ui.Load(code);
@@ -437,6 +439,68 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void TraditionalChineseAssociationNoticeExplainsWhichCopyWillOpenFiles()
+    {
+        var messages = Ui.Load("zh-Hant");
+        var notice = messages["Эта команда регистрирует запущенную копию RustText. Если RustText уже назначен, Windows будет открывать файлы в этой копии. "];
+        Assert.Contains("Windows 將使用目前執行的這份 RustText 開啟檔案", notice);
+        Assert.Contains("開啟檔案的程式", messages["Снятие галочки не меняет уже назначенное приложение; RustText остаётся в меню «Открыть с помощью»."]);
+    }
+
+    [Fact]
+    public void ThaiSnapshotAndHistoryLimitsAreUpperBounds()
+    {
+        var messages = Ui.Load("th");
+        foreach (var key in new[] { "Лимит снимка файла, МиБ", "Общий лимит снимков, МиБ",
+            "Введите целый общий лимит от 0 до 1024 МиБ.", "Лимит истории изменился. Подтвердите удаление заново.",
+            "Удалённые пространства можно восстановить через «Управление…». Лимит применяется при удалении. " })
+            Assert.Contains("สูงสุด", messages[key]);
+    }
+
+    [Fact]
+    public void ThaiPageAndArchiveMessagesIdentifyDrafts()
+    {
+        var messages = Ui.Load("th");
+        Assert.Contains("ไฟล์", messages["Страница сохранена."]);
+        foreach (var key in new[] { "Редактирование черновика", "Страница черновика сохранена.",
+            "Черновик «{0}» перенесён в архив.", "Архивные закрытые черновики" })
+            Assert.Contains("ฉบับร่าง", messages[key]);
+    }
+
+    [Theory]
+    [InlineData("zh-Hans", "不小于 1", "行数")]
+    [InlineData("zh-Hant", "不小於 1", "列數")]
+    public void TabRowValidationIdentifiesMinimumAndField(string code, string minimum, string rows)
+    {
+        var template = Ui.Load(code)["Введите целое число рядов от {0}."];
+        var message = string.Format(CultureInfo.InvariantCulture, template, UserSettings.MinimumTabRows);
+        Assert.Contains(minimum, message);
+        Assert.Contains(rows, message);
+    }
+
+    [Theory]
+    [InlineData("bn", "পূর্ণসংখ্যা")]
+    [InlineData("ja", "整数")]
+    [InlineData("tr", "tam sayı")]
+    [InlineData("zh-Hant", "整數")]
+    public void SnapshotValidationRequestsAnIntegerInTheSelectedLanguage(string code, string integer)
+    {
+        var messages = Ui.Load(code);
+        Assert.Contains(integer, messages["Введите целый лимит снимка от 0 до 64 МиБ."]);
+        Assert.Contains(integer, messages["Введите целый общий лимит от 0 до 1024 МиБ."]);
+    }
+
+    [Fact]
+    public void UkrainianRecycleMessagesReferToTheObjectAndExplorer()
+    {
+        var messages = Ui.Load("uk");
+        Assert.Contains("Провідник", messages["Удаление отменено или Проводник не смог его выполнить."]);
+        foreach (var key in new[] { "Объект удалён с исходного пути.", "Объект больше не находится по исходному пути.",
+            "Объект остаётся занят" })
+            Assert.Contains("об’єкт", messages[key], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void EmbeddedLanguagesCoverTheSameMessagesAndPreserveFormatArguments()
     {
         var english = Ui.Load("en");
@@ -452,8 +516,17 @@ public sealed class LocalizationTests
                     "Главный экран RustText", "Интенсивность Liquid Glass", "РЕДАКТИРОВАНИЕ ЧЕРНОВИКА" })
                     Assert.NotEqual(english[key], messages[key]);
             }
-            var saveAs = messages["Сохранить как…   Ctrl+Shift+S"].Split('…')[0];
-            Assert.Contains(saveAs, messages["Проверьте исходник и сохраните черновик через «Сохранить как»."],
+            void CheckCommand(string command, string hint) =>
+                Assert.Contains(messages[command].Split('…')[0], messages[hint], StringComparison.OrdinalIgnoreCase);
+
+            CheckCommand("Сохранить как…   Ctrl+Shift+S", "Проверьте исходник и сохраните черновик через «Сохранить как».");
+            CheckCommand("Сохранить копию…", "Для переноса постраничного черновика в другой сеанс используйте «Сохранить копию…».");
+            CheckCommand("В файл…", "Результат не помещается в одну строку .NET. Выберите «В файл…».");
+            CheckCommand("В файл…", "Недостаточно памяти для открытия результата во вкладке. Выберите «В файл…».");
+            CheckCommand("Найти", "Нажмите «Найти» для поиска по большому файлу");
+            CheckCommand("Ещё", " · нажмите «Ещё»");
+            var encryption = messages["_Инструменты"].TrimStart('_') + " → " + messages["Шифрование"];
+            Assert.Contains(encryption, messages["Расширение .rte предназначено для шифрования. Выберите другое имя или используйте «Инструменты → Шифрование»."],
                 StringComparison.OrdinalIgnoreCase);
             Assert.Equal(english.Count, messages.Count);
             foreach (var key in english.Keys)
