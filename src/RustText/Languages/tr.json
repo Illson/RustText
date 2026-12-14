@@ -319,7 +319,7 @@
   "Введите пароль для расшифровки.": "Şifre çözme için şifreyi girin.",
   "Пароли не совпадают.": "Parolalar eşleşmiyor.",
   "Подсказка не должна превышать 1024 байта в UTF-8.": "The hint must not exceed 1024 bytes in UTF-8.",
-  "Расшифрованный текст": "Şifrelenmiş metin",
+  "Расшифрованный текст": "Şifresi çözülmüş metin",
   "Только чтение. RustText не сохраняет этот текст в сессии или черновиках.": "Salt okunur. RustText bu metni oturum veya taslaklarda kaydetmez.",
   "Файл зашифрован.": "Dosya şifreli.",
   "Загрузка…": "Dosya yükleniyor…",

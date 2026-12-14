@@ -102,7 +102,7 @@
   "Нельзя скрыть начало посреди длинной строки. Перейдите к следующей строке.": "No se puede ocultar el comienzo en medio de una larga fila. Ve a la siguiente línea.",
   "Просмотр и поиск начинаются с выбранной строки.": "Visualización y búsqueda comienzan en la línea seleccionada.",
   "Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?": "Las líneas anteriores al límite oculto se borrarán del archivo. Se creará una copia de seguridad en la misma carpeta. Continúa?",
-  "Начало удалено. Резервная копия: {0}": "Se eliminó el principio. Refuerzo: {0}",
+  "Начало удалено. Резервная копия: {0}": "Se eliminó el inicio del archivo. Copia de seguridad: {0}",
   "Обрезка отменена. Исходный файл не изменён.": "Se cancela el recorte. El archivo original no ha cambiado.",
   "Не удалось обрезать файл. {0}": "No se puede recortar el archivo. {0}",
   "Подтверждение обрезки": "Confirmar el recorte del archivo",

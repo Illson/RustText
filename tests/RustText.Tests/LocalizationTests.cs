@@ -346,6 +346,60 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void ChineseArchiveSettingsDistinguishDelayFromRetention()
+    {
+        var messages = Ui.Load("zh-Hans");
+        Assert.Contains("自动归档的等待时间", messages["Архивировать закрытые черновики через"]);
+        Assert.Contains("已归档草稿的保留期限", messages["Хранить архивные черновики"]);
+        Assert.Equal("个月", messages["месяцев"]);
+        Assert.Equal("小時", Ui.Load("zh-Hant")["часов"]);
+    }
+
+    [Theory]
+    [InlineData("tr", "Şifresi çözülmüş metin")]
+    [InlineData("nl", "Ontsleutelde tekst")]
+    [InlineData("ar", "النص بعد فك التشفير")]
+    public void DecryptedTextTitleIdentifiesPlaintext(string code, string title) =>
+        Assert.Equal(title, Ui.Load(code)["Расшифрованный текст"]);
+
+    [Theory]
+    [InlineData("zh-Hans", "已删除文件开头的内容。备份路径：")]
+    [InlineData("zh-Hant", "已刪除檔案開頭的內容。備份路徑：")]
+    [InlineData("es", "Copia de seguridad: ")]
+    [InlineData("id", "Cadangan: ")]
+    [InlineData("nl", "Back-up: ")]
+    [InlineData("pl", "Kopia zapasowa: ")]
+    [InlineData("pt", "Cópia de segurança: ")]
+    [InlineData("vi", "Bản sao lưu: ")]
+    public void CompletedTrimIdentifiesBackupPath(string code, string label)
+    {
+        var template = Ui.Load(code)["Начало удалено. Резервная копия: {0}"];
+        Assert.Contains(label + "test.log.backup", string.Format(CultureInfo.InvariantCulture, template, "test.log.backup"));
+    }
+
+    [Fact]
+    public void JapaneseRetryButtonNamesLoading() =>
+        Assert.Equal("読み込みを再試行", Ui.Load("ja")["Повторить загрузку"]);
+
+    [Theory]
+    [InlineData("zh-Hans", "前 100 个匹配项")]
+    [InlineData("zh-Hant", "前 100 個相符項目")]
+    public void ChineseResultLimitDescribesFirstMatches(string code, string firstMatches)
+    {
+        var template = Ui.Load(code)["В списке первые {0:N0} совпадений"];
+        Assert.Contains(firstMatches, string.Format(CultureInfo.InvariantCulture, template, 100));
+    }
+
+    [Theory]
+    [InlineData("zh-Hant", "Бирюзовый", "青綠色")]
+    [InlineData("zh-Hans", "Бирюзовый", "青绿色")]
+    [InlineData("pl", "Голубой", "Jasnoniebieski")]
+    [InlineData("cs", "Мятный", "Mátová")]
+    [InlineData("cs", "Салатовый", "Limetkově zelená")]
+    public void PaletteNamesIdentifySwatchColors(string code, string key, string name) =>
+        Assert.Equal(name, Ui.Load(code)[key]);
+
+    [Fact]
     public void EmbeddedLanguagesCoverTheSameMessagesAndPreserveFormatArguments()
     {
         var english = Ui.Load("en");

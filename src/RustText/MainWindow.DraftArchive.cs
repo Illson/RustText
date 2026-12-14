@@ -19,7 +19,10 @@ public partial class MainWindow
     private async Task LoadArchivedHistoryAsync()
     {
         try { await SessionStorage.DraftArchive.GetEntriesAsync(_lifetime.Token); }
-        catch (Exception error) when (IsUserError(error)) { SetStatus(Ui.Format($"Не удалось прочитать архив. {error.Message}")); }
+        catch (Exception error) when (IsUserError(error))
+        {
+            SetStatus(Ui.Format($"Не удалось прочитать архив. {Ui.TranslateLabel(error.Message)}"));
+        }
     }
 
     private IEnumerable<DraftHistoryItem> DraftHistory(StorageService storage)
@@ -118,7 +121,7 @@ public partial class MainWindow
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) when (IsUserError(error))
             {
-                SetStatus(Ui.Format($"Не удалось архивировать черновик. {error.Message}"));
+                SetStatus(Ui.Format($"Не удалось архивировать черновик. {Ui.TranslateLabel(error.Message)}"));
             }
             finally { _workspace.ClosedTabOperations.Remove(saved.Id); }
         }
@@ -241,7 +244,7 @@ public partial class MainWindow
             catch (Exception error) when (IsUserError(error))
             {
                 if (restored is not null) _closedTabs.RemoveAll(tab => tab.Id == restored.Id);
-                SetStatus(Ui.Format($"Не удалось восстановить черновик. {error.Message}"));
+                SetStatus(Ui.Format($"Не удалось восстановить черновик. {Ui.TranslateLabel(error.Message)}"));
             }
             finally
             {

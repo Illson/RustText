@@ -614,6 +614,42 @@ public sealed class HomeHistoryTests
     });
 
     [Fact]
+    public Task LateArchiveRestoreErrorUsesTheCurrentLanguage() => HeadlessTests.RunAsync(async _ =>
+    {
+        var original = Ui.Language;
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "ApplyLanguage", "ru");
+            var storage = (StorageService)Property(window, "SessionStorage")!;
+            var draft = await storage.SaveClosedDraftAsync(new SessionTab(25, null, TextEncodingKind.Utf8), "archived note");
+            var entry = await storage.DraftArchive.ArchiveAsync(draft, storage.GetDraftPath(draft)!);
+            var damaged = entry with { Sha256 = new string('0', 64) };
+
+            // Force verification onto a worker and keep the UI on this turn until the error is created.
+            var gate = (SemaphoreSlim)typeof(DraftArchiveService).GetField("_gate",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(storage.DraftArchive)!;
+            await gate.WaitAsync();
+            Task restore;
+            try { restore = CallAsync(window, "RestoreArchivedDraftAsync", storage, damaged); }
+            finally { gate.Release(); }
+            Assert.True(gate.Wait(TimeSpan.FromSeconds(2)));
+            gate.Release();
+
+            Assert.False(restore.IsCompleted);
+            Invoke(window, "ApplyLanguage", "en");
+            await restore;
+            Assert.Equal("Could not restore the draft. Archive damaged or checksum mismatch. Other drafts are unaffected.",
+                window.FindControl<TextBlock>("StatusText")!.Text);
+        }
+        finally
+        {
+            Ui.Initialize(original);
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
     public Task ArchiveDialogRequiresConfirmationBeforeDeletingDraft() => HeadlessTests.RunAsync(async _ =>
     {
         var storage = StorageService.OpenDefault();

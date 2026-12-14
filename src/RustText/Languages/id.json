@@ -102,7 +102,7 @@
   "Нельзя скрыть начало посреди длинной строки. Перейдите к следующей строке.": "Tidak bisa menyembunyikan awal di tengah garis panjang. Pergi ke baris berikutnya.",
   "Просмотр и поиск начинаются с выбранной строки.": "Menampilkan dan mencari mulai pada baris yang dipilih.",
   "Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?": "Baris sebelum batas tersembunyi akan dihapus dari file. Cadangan akan dibuat di folder yang sama. Lanjutkan?",
-  "Начало удалено. Резервная копия: {0}": "Dimulai dihapus. Bantuan: {0}",
+  "Начало удалено. Резервная копия: {0}": "Bagian awal file telah dihapus. Cadangan: {0}",
   "Обрезка отменена. Исходный файл не изменён.": "Pemangkasan dibatalkan. File asli tidak berubah.",
   "Не удалось обрезать файл. {0}": "Tidak dapat memotong file. {0}",
   "Подтверждение обрезки": "Konfirmasi pemotongan file",
