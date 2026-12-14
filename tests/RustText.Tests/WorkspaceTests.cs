@@ -1189,8 +1189,10 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task AllTabsSearchFollowsAnInactiveLogBackToTheEditor() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AllTabsSearchFollowsAnInactiveLogBackToTheEditor(bool holdCheckpoint) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "messages.log");
         var other = Path.Combine(profile, "notes.txt");
@@ -1211,8 +1213,22 @@ public sealed class WorkspaceTests
             Assert.Equal(2, results.ItemCount);
             var previous = LogMatch();
 
-            await CallAsync(window, "ToggleLogModeAsync", tab);
-            await HeadlessTests.WaitForAsync(() => results.ItemCount == 2);
+            var gate = (SemaphoreSlim)Property(Field(window, "_workspace"), "SaveGate",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            if (holdCheckpoint) await gate.WaitAsync();
+            var switching = CallAsync(window, "ToggleLogModeAsync", tab);
+            try
+            {
+                if (!holdCheckpoint) await switching;
+                // The editor is already attached while the session checkpoint is still pending.
+                await HeadlessTests.WaitForAsync(() => Property(tab, "Editor") is TextEditor && results.ItemCount > 0);
+                Assert.Equal(2, results.ItemCount);
+            }
+            finally
+            {
+                if (holdCheckpoint) gate.Release();
+                await switching;
+            }
             Assert.Same(active, ActiveTab(window));
             var current = LogMatch();
             Assert.NotSame(previous, current);

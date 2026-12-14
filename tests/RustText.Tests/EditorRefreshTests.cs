@@ -539,6 +539,74 @@ public sealed class EditorRefreshTests
             IEnumerable<object> Drafts() => Tabs(first).Concat(Tabs(second)).Where(tab => Property(tab, "Path") is null);
         });
 
+    [Theory]
+    [InlineData("idle")]
+    [InlineData("restore")]
+    [InlineData("log")]
+    [InlineData("page edit")]
+    [InlineData("corrupt")]
+    public Task SplitRefreshOnlyReusesAnIntactDraftAfterDetachingItsEditor(string mode) =>
+        WithTwoWindowsAsync(async (first, second, path, one) =>
+        {
+            var two = await OpenSharedUtf16ViewsAndRemoveBomAsync(first, second, path, one);
+            Editor(one).Document.Insert(0, "!");
+            var refresh = typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!;
+            refresh.Invoke(first, [one, true]);
+            await HeadlessTests.WaitForAsync(() => !(bool)Property(one, "Dirty"));
+            var draft = Assert.Single(Drafts());
+            Assert.Equal("!original", Editor(draft).Text);
+
+            string? corruptedCopy = null;
+            if (mode is "log" or "page edit")
+            {
+                await (Task)typeof(MainWindow).GetMethod("ToggleLogModeAsync", Hidden)!.Invoke(first, [draft])!;
+                var log = Assert.IsType<LogView>(Property(draft, "Log"));
+                await log.InitialPageLoad;
+                if (mode == "page edit")
+                {
+                    await (Task)typeof(LogView).GetMethod("TogglePageEditAsync", Hidden)!.Invoke(log, null)!;
+                    ((TextEditor)typeof(LogView).GetField("_pageEditor", Hidden)!.GetValue(log)!).Text = "edited";
+                    await log.SavePageEditAsync();
+                    Assert.Equal("edited", ((LogView)Property(draft, "Log")).VisibleLogText.Text);
+                }
+            }
+            else
+            {
+                draft.GetType().GetProperty("LastWorked")!.SetValue(draft, DateTimeOffset.Now.AddMinutes(-10));
+                await (Task)typeof(MainWindow).GetMethod("UnloadIdleEditorsAsync", Hidden)!.Invoke(first, null)!;
+                Assert.Null(Property(draft, "Editor"));
+                var saved = Assert.IsType<SessionTab>(Property(draft, "Deferred"));
+                if (mode == "restore")
+                {
+                    await (Task)typeof(MainWindow).GetMethod("OpenDeferredTabAsync", Hidden)!.Invoke(first, [draft])!;
+                    Assert.Equal("!original", Editor(draft).Text);
+                }
+                if (mode == "corrupt")
+                {
+                    corruptedCopy = ((StorageService)Property(first, "SessionStorage")).GetDraftPath(saved)!;
+                    await File.WriteAllTextAsync(corruptedCopy, "?original");
+                }
+            }
+
+            try
+            {
+                refresh.Invoke(second, [two, true]);
+                await HeadlessTests.WaitForAsync(() => !(bool)Property(two, "Dirty"));
+            }
+            finally
+            {
+                // Leave a readable checkpoint for the ordinary window close at teardown.
+                if (corruptedCopy is not null) await File.WriteAllTextAsync(corruptedCopy, "!original");
+            }
+            Assert.Equal("ABCD", Editor(one).Text);
+            Assert.Equal(Encoding.Unicode.GetString("ABCD"u8), Editor(two).Text);
+            var additional = Drafts().Where(tab => !ReferenceEquals(tab, draft));
+            if (mode is "page edit" or "corrupt") Assert.Equal("!original", Editor(Assert.Single(additional)).Text);
+            else Assert.Empty(additional);
+
+            IEnumerable<object> Drafts() => Tabs(first).Concat(Tabs(second)).Where(tab => Property(tab, "Path") is null);
+        });
+
     private static IEnumerable<object> Tabs(MainWindow window) =>
         ((System.Collections.IDictionary)typeof(MainWindow).GetField("_tabs", Hidden)!.GetValue(window)!).Values.Cast<object>();
 

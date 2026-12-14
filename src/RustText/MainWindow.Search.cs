@@ -413,7 +413,10 @@ public partial class MainWindow
             foreach (var tab in candidates)
             {
                 source.Token.ThrowIfCancellationRequested();
-                if (automatic && (tab.Deferred is not null || tab.Loading || !IsAutomaticSearchSize(tab)))
+                // A mode switch keeps Loading set until its session checkpoint completes.
+                // The attached view can already be searched, even if the save is slow.
+                if (automatic && (tab.Deferred is not null || !IsAutomaticSearchSize(tab)
+                    || tab is { Loading: true, Editor: null, Log: null }))
                 {
                     incomplete = true;
                     continue;

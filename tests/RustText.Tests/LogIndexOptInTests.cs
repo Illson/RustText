@@ -1158,6 +1158,69 @@ public sealed class LogIndexOptInTests
         });
 
     [Theory]
+    [InlineData(true, 270, 98, "end", "end", true)]
+    [InlineData(false, 270, 98, "end", "end", true)]
+    [InlineData(true, 270, 97, "end", "hit")]
+    [InlineData(false, 270, 97, "end", "hit")]
+    [InlineData(true, 270, 97, "pen", "end")]
+    [InlineData(false, 270, 97, "pen", "end")]
+    [InlineData(true, 270, 97, "end", "end")]
+    [InlineData(false, 270, 97, "end", "end")]
+    [InlineData(true, 17000, 94, "end", "hit")]
+    [InlineData(false, 17000, 94, "end", "hit")]
+    [InlineData(true, 17000, 94, "end", "end")]
+    [InlineData(false, 17000, 94, "end", "end")]
+    public Task ResumingDoesNotSkipANearDuplicateAtTheFilteredPageBoundary(
+        bool autoRefresh, int padding, int shortRows, string priorSuffix, string targetSuffix, bool hidden = false) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "near-duplicate.log");
+            var prefix = string.Concat(Enumerable.Repeat("[ERR] keep\n", shortRows));
+            string Row(string suffix) => "[ERR] " + new string('a', padding) + suffix + "\n";
+            var size = Row("end").Length;
+            var target = Row(targetSuffix);
+            // Move the target into the exact byte range of the last record on page one.
+            // At 17,000 characters the last three records on page one each take two frames.
+            string Content(bool moved) => prefix + (hidden ? "[INF] " : "[ERR] ") + new string('b', moved ? 0 : size)
+                + "cut\n" + Row(priorSuffix) + Row("end") + target
+                + "[INF] " + new string('c', moved ? size + 300 : 300) + "\n";
+            await File.WriteAllTextAsync(path, Content(false));
+            var (window, log) = ShowLog(path, new LogTabState(AutoRefresh: autoRefresh));
+            try
+            {
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == shortRows + 5);
+                await log.ShowLevelFilterAsync();
+                Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => Field<FilterPage?>(log, "_filteredPage")?.Next is not null);
+                Assert.EndsWith("end", Field<FilterPage>(log, "_filteredPage").Rows[^1].Text);
+                if (autoRefresh)
+                {
+                    await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                    CheckTarget();
+                }
+                Invoke(log, "ToggleIndexing");
+                var modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, Content(true));
+                File.SetLastWriteTimeUtc(path, modified);
+                Invoke(log, "ToggleIndexing");
+                await HeadlessTests.WaitForAsync(() => !Field<bool>(log, "_indexBuilding")
+                    && Field<CancellationTokenSource?>(log, "_filterReading") is null);
+                if (!autoRefresh) await (Task)Invoke(log, "NavigateFilteredAsync", true)!;
+                CheckTarget();
+
+                void CheckTarget()
+                {
+                    var rows = Field<FilterPage>(log, "_filteredPage").Rows;
+                    Assert.Equal(target[..^1], string.Concat(rows.Select(row => row.Text)));
+                    Assert.All(rows, row => Assert.Equal(shortRows + 4, row.SourceLine));
+                    Assert.False(rows[0].Continuation);
+                }
+            }
+            finally { Close(window, log); }
+        });
+
+    [Theory]
     [InlineData(98, 0, "[ERR] after!!")]
     [InlineData(98, 1, "[ERR] after!!!")]
     [InlineData(99, 2, "[ERR] after!!!!")]

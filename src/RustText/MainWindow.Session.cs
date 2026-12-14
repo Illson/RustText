@@ -950,6 +950,7 @@ public partial class MainWindow
                     throw new IOException("Сеанс недоступен. Сохраните правки в отдельный файл.");
                 var current = tab.Recovery ?? throw new IOException("Черновик недоступен.");
                 var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = page.Offset, LineCount = null };
+                tab.ExternalDraftSource = null;
                 AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, focusEditor, page);
             }
             finally { _workspace.SaveGate.Release(); }

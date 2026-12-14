@@ -51,6 +51,7 @@ public partial class MainWindow
             if (!file.Exists) throw new FileNotFoundException("Файл отсутствует на диске.", watch.Path);
             var readEncoding = tab.ReadEncoding;
             EditorRefresh loaded = default;
+            var draftPreserved = false;
             if (file.Length <= DocumentFiles.MaximumDocumentBytes)
             {
                 // Shared views have separate watchers, but only need one validation and document.
@@ -65,6 +66,8 @@ public partial class MainWindow
                 // The view that started the shared read may have closed.
                 catch (OperationCanceledException) when (!watch.Token.IsCancellationRequested) { return true; }
                 finally { watch.Pending = null; }
+                if (loaded.Document is not null && tab.Dirty && IsCurrent())
+                    draftPreserved = await HasPreservedDraftAsync(tab, editor.Document, watch.Token);
                 if (!IsCurrent()) return false;
                 if (tab.Loading || tab.ReadEncoding != readEncoding || DocumentViews(tab).Any(view => view.Tab.Saving)) return true;
                 if (loaded.Stamp.Sha256 == stamp.Sha256)
@@ -97,7 +100,7 @@ public partial class MainWindow
             else
             {
                 ReplaceEditorFromDisk(tab, editor, document, loaded.Stamp, loaded.Format!, readEncoding,
-                    loaded.MatchesAutoDetection, autoRefresh: true);
+                    loaded.MatchesAutoDetection, autoRefresh: true, draftPreserved: draftPreserved);
             }
 
             if (dirty) Run(SaveSessionAsync);
@@ -130,6 +133,42 @@ public partial class MainWindow
     }
 
     internal const string ExternalDraftStatus = "Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.";
+
+    private async Task<bool> HasPreservedDraftAsync(WorkTab tab, TextDocument document, CancellationToken token)
+    {
+        var version = document.Version;
+        bool Matches(WorkTab candidate) =>
+            candidate is { Closing: false, Saving: false, Path: null } && candidate.Log?.HasPendingEdit != true
+            && candidate.ExternalDraftSource?.TryGetTarget(out var source) == true
+            && ReferenceEquals(source, version) && candidate.Format.Matches(tab.Format);
+
+        foreach (var owner in _workspace.Windows)
+        {
+            if (owner._closed || owner._closing) continue;
+            foreach (var draft in owner.LoadedWorkspaceTabs())
+            {
+                if (!Matches(draft)) continue;
+                if (draft.Editor is not null) return true;
+                // An unloaded editor or a draft opened as a log is backed only by its checkpoint.
+                // Keep the remaining editor's version if that copy is missing or damaged.
+                if ((draft.Deferred ?? draft.Recovery) is not { DraftSha256: { } hash } saved
+                    || owner.FindTabWorkspace(draft) is not { } workspace) return false;
+                try
+                {
+                    if (workspace.Storage.GetDraftPath(saved) is not { } path) return false;
+                    var stamp = await FileStamp.CaptureAsync(path, token);
+                    return stamp.Sha256 == hash && ReferenceEquals(document.Version, version)
+                        && !owner._closed && !owner._closing && owner.FindTabWorkspace(draft) is not null
+                        && Matches(draft);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
 
     private void PreserveEditorDraft(WorkTab source, SessionTab view)
     {

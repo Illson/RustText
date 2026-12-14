@@ -747,7 +747,7 @@ public partial class MainWindow
             tab.FileWatch = null;
         }
         tab.DecodedSnapshot = null;
-        tab.ExternalDraftSource = null;
+        // An idle unload or mode switch preserves the draft. Only an edit invalidates its source.
         CloseEditorLevelFilter(tab);
         if (tab.Editor is not { } editor)
         {
@@ -926,7 +926,8 @@ public partial class MainWindow
         tab.ReadEncoding is { } requested ? requested == format.Encoding : matchesAutoDetection;
 
     private void ReplaceEditorFromDisk(WorkTab tab, TextEditor editor, TextDocument snapshot, FileStamp stamp,
-        EditorFileFormat format, TextEncodingKind? readEncoding, bool matchesAutoDetection, bool autoRefresh = false)
+        EditorFileFormat format, TextEncodingKind? readEncoding, bool matchesAutoDetection, bool autoRefresh = false,
+        bool draftPreserved = false)
     {
         var original = DocumentViews(tab);
         var views = original;
@@ -942,16 +943,12 @@ public partial class MainWindow
         {
             // Incompatible decoders refresh independently. Reuse a draft only while
             // both it and the exact shared revision it preserved are still unchanged.
-            var version = editor.Document.Version;
-            if (!_workspace.Windows.Where(window => !window._closed).SelectMany(window => window.LoadedWorkspaceTabs())
-                .Any(candidate => !candidate.Closing && candidate.Path is null
-                    && candidate.ExternalDraftSource?.TryGetTarget(out var source) == true
-                    && ReferenceEquals(source, version) && candidate.Format.Matches(tab.Format)))
+            if (!draftPreserved)
             {
                 var split = views.Length != original.Length;
                 var document = split ? new TextDocument(editor.Document.CreateSnapshot()) : editor.Document;
                 var draft = AddExternalDraft(tab, document);
-                if (split) draft.ExternalDraftSource = new(version);
+                if (split) draft.ExternalDraftSource = new(editor.Document.Version);
                 RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
             }
             diskStatus = ExternalDraftStatus;
