@@ -116,17 +116,14 @@ internal sealed class ShellTab : Grid, IDisposable
         _output.Document.UndoStack.SizeLimit = 0;
         AutomationProperties.SetName(_output, Ui.Text("Текст консоли"));
         AutomationProperties.SetName(_input, _input.PlaceholderText!);
-        Children.Add(CreateHeader());
+        var header = CreateHeader();
+        Children.Add(header);
         SetRow(_output, 1);
         Children.Add(_output);
-        var composer = CreateComposer();
+        var composer = CreateComposer(header);
         SetRow(composer, 2);
         Children.Add(composer);
-        SizeChanged += (_, e) =>
-        {
-            _input.MaxHeight = Math.Clamp(e.NewSize.Height * 0.4, 48, 260);
-            UpdateShellName();
-        };
+        SizeChanged += (_, _) => UpdateShellName();
 
         _timer.Tick += (_, _) => ShowActivity();
         _activityReader = shell == ShellKind.PowerShell ? new ShellActivityReader() : null;
@@ -238,7 +235,7 @@ internal sealed class ShellTab : Grid, IDisposable
         UpdateShellName();
     }
 
-    private Border CreateComposer()
+    private ScrollViewer CreateComposer(Control header)
     {
         var marker = new TextBlock { Text = "❯  ", Foreground = FocusTheme.Link };
         var expand = new TextBlock { Text = "  ▴", Foreground = FocusTheme.Muted };
@@ -286,15 +283,50 @@ internal sealed class ShellTab : Grid, IDisposable
             Children = { _runElevated, _sendWithoutHistory, _send }
         };
         DockPanel.SetDock(actions, Dock.Right);
-        return new Border
+        var toolbar = new DockPanel { Children = { actions, hints } };
+        var content = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children = { _lastCommand, _input, toolbar }
+        };
+        SetColumnSpan(_input, 2);
+        var frame = new Border
         {
             Background = FocusTheme.Panel, BorderBrush = FocusTheme.Border,
-            BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 8),
-            Child = new StackPanel
-            {
-                Spacing = 6, Children = { _lastCommand, _input, new DockPanel { Children = { actions, hints } } }
-            }
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = content
         };
+        var composer = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = frame
+        };
+
+        void ArrangeComposer()
+        {
+            var compact = Bounds.Height < 200;
+            var useOneToolbar = compact && Bounds.Width >= 600;
+            _input.MaxHeight = compact ? 40 : Math.Clamp(Bounds.Height * 0.4, 48, 260);
+            frame.Padding = compact ? new Thickness(10, 3) : new Thickness(10, 8);
+            content.RowSpacing = compact ? 2 : 6;
+            hints.IsVisible = !useOneToolbar;
+            SetRow(_input, useOneToolbar ? 0 : 1);
+            SetRow(_lastCommand, useOneToolbar ? 1 : 0);
+            SetRow(toolbar, useOneToolbar ? 1 : 2);
+            SetColumnSpan(_lastCommand, useOneToolbar ? 1 : 2);
+            SetColumnSpan(toolbar, useOneToolbar ? 1 : 2);
+            SetColumn(toolbar, useOneToolbar ? 1 : 0);
+            // Reserve a row of output while keeping the composer scrollable in small panes.
+            var view = _output.TextArea.TextView;
+            var reserved = Math.Ceiling(view.DefaultLineHeight) + _output.Margin.Top + _output.Margin.Bottom + 1;
+            composer.MaxHeight = compact ? Math.Max(0, Bounds.Height - header.Bounds.Height - reserved) : double.PositiveInfinity;
+        }
+
+        header.SizeChanged += (_, _) => ArrangeComposer();
+        SizeChanged += (_, _) => ArrangeComposer();
+        return composer;
     }
 
     private static string Truncate(string text, int limit) => text.Length <= limit ? text
@@ -375,10 +407,34 @@ internal sealed class ShellTab : Grid, IDisposable
                 [Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
                 $OutputEncoding = [Console]::OutputEncoding
                 # Keep activity signals in UTF-8 even if a command changes Console.OutputEncoding.
-                $rustTextActivity = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $OutputEncoding)
+                New-Variable -Name rustTextActivity -Option Constant -Value (
+                    [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $OutputEncoding))
                 $rustTextActivity.AutoFlush = $true
                 $ProgressPreference = "SilentlyContinue"
-                # Attribute Write-Error to a named function, not the loop or a private input block.
+                # Show error messages without source excerpts, which can contain private input.
+                # Leave the streams separate so native stderr still works with ErrorActionPreference=Stop.
+                & {
+                    $message = {
+                        if ($_.Exception -is [Management.Automation.ParseException]) {
+                            foreach ($problem in $_.Exception.Errors) {
+                                'PowerShell: {0} ({1}:{2})' -f $problem.ErrorId,
+                                    $problem.Extent.StartLineNumber, $problem.Extent.StartColumnNumber
+                            }
+                        } else { $_.ToString() }
+                    }
+                    $builder = [Management.Automation.CustomControl]::Create($true).StartEntry()
+                    $view = $builder.AddScriptBlockExpressionBinding($message.ToString()).EndEntry().EndControl()
+                    $definition = [Management.Automation.ExtendedTypeDefinition]::new(
+                        [Management.Automation.ErrorRecord].FullName)
+                    $definition.FormatViewDefinition.Add(
+                        [Management.Automation.FormatViewDefinition]::new('RustTextErrorRecord', $view))
+                    $formats = [runspace]::DefaultRunspace.InitialSessionState.Formats
+                    $original = @($formats)
+                    $formats.Clear()
+                    $formats.Add([Management.Automation.Runspaces.SessionStateFormatEntry]::new($definition))
+                    foreach ($entry in $original) { $formats.Add($entry) }
+                    Update-FormatData
+                }
                 function Invoke-RustTextCommand { Invoke-Expression $rustTextCommand }
                 while ($true) {
                     [Console]::Write("PS $($ExecutionContext.SessionState.Path.CurrentLocation)> ")
@@ -390,7 +446,7 @@ internal sealed class ShellTab : Grid, IDisposable
                     if ($rustTextCommand.Trim().Length -eq 0) { continue }
                     $rustTextActivity.Write('{{activityPrefix}}B')
                     try { . Invoke-RustTextCommand | Out-Default }
-                    catch { [Console]::Error.WriteLine($_.ToString()) }
+                    catch { $_ | Out-Default }
                     finally { $rustTextActivity.Write('{{activityPrefix}}E') }
                 }
                 """;
@@ -607,9 +663,9 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         // Start at the left edge even when a long prompt fills the entire viewport.
         var document = _output.Document;
-        if (document.GetLineByNumber(document.LineCount).Length > 0)
-            Append(Environment.NewLine);
-        Append(text);
+        var needsLineBreak = document.GetLineByNumber(document.LineCount).Length > 0;
+        // Trim once for the whole echo while the wrapped rows still describe the document.
+        Append(needsLineBreak ? Environment.NewLine + text : text);
         _commands.Mark(document.TextLength, text);
     }
 

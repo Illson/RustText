@@ -461,6 +461,54 @@ public sealed class ShellTabTests
     });
 
     [Fact]
+    public Task TerminalKeepsOutputAndActionsVisibleInShortPane() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
+        var window = new Window { Content = shell, Width = 800, Height = 155 };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            var buttons = shell.GetLogicalDescendants().OfType<Button>().ToList();
+            var enter = buttons.Single(button => button.Classes.Contains("focus-primary"));
+            var privateSend = buttons.Single(button => button.Classes.Contains("focus-outline"));
+            var elevate = buttons.Single(button => Equals(button.Content, "От администратора"));
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.EndsWith("> "));
+            shell.FocusInput();
+            Send(window, input, "Write-Output 42");
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("\n42") && shell.Output.Text.EndsWith("> "));
+            window.UpdateLayout();
+            AssertOutputVisible();
+            Assert.Contains(shell.Output.TextArea.TextView.VisualLines,
+                line => shell.Output.Document.GetText(line.FirstDocumentLine) == "42");
+
+            input.Text = string.Join('\n', Enumerable.Repeat("# draft", 10));
+            await HeadlessTests.WaitForAsync(() => elevate.IsEnabled);
+            window.UpdateLayout();
+            AssertOutputVisible();
+            foreach (var button in new[] { enter, privateSend, elevate })
+            {
+                var middle = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                var bottom = button.TranslatePoint(new Point(0, button.Bounds.Height), shell)!.Value.Y;
+                Assert.InRange(bottom, 1, shell.Bounds.Height);
+                Assert.True(window.InputHitTest(middle) is Visual hit && (hit == button || button.IsVisualAncestorOf(hit)));
+            }
+
+            Click(window, enter);
+            Assert.Empty(input.Text);
+
+            void AssertOutputVisible()
+            {
+                var view = shell.Output.TextArea.TextView;
+                Assert.True(view.Bounds.Height >= view.DefaultLineHeight,
+                    $"Output view is {view.Bounds.Height} px tall, expected at least {view.DefaultLineHeight} px.");
+                Assert.NotEmpty(view.VisualLines);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task TerminalKeepsReadingPositionUntilEndIsClicked() => HeadlessTests.RunAsync(async profile =>
     {
         using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
@@ -543,6 +591,41 @@ public sealed class ShellTabTests
             Assert.StartsWith("000101", output.Text);
             Assert.Equal(before, FirstRow());
             if (select) Assert.Equal("004500", output.SelectedText);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task EchoAtTheOutputLimitKeepsTheVisibleWrappedRow() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), [], wordWrap: true);
+        var window = new Window { Content = shell, Width = 650, Height = 340 };
+        window.Show();
+        try
+        {
+            var output = shell.Output;
+            var view = output.TextArea.TextView;
+            var scroll = Assert.Single(output.GetVisualDescendants().OfType<ScrollViewer>());
+            var appendCommand = typeof(ShellTab).GetMethod("AppendCommand", Private)!;
+            await HeadlessTests.WaitForAsync(() => output.Text.EndsWith("> "));
+            var first = string.Concat(Enumerable.Range(1, 1000).Select(i => $"{i:D5}"));
+            output.Document.Text = first + "\n" + string.Concat(Enumerable.Repeat(new string('x', 48) + "\n", 4999))
+                + new string('x', 48);
+            Assert.Equal(250_000, output.Document.TextLength);
+            window.UpdateLayout();
+            scroll.Offset = new Vector(0, view.DefaultLineHeight * 20 + 2);
+            window.UpdateLayout();
+            var before = FirstVisibleText();
+            Assert.Contains(before, first);
+            appendCommand.Invoke(shell, [new string('y', 500) + "\r\n"]);
+            window.UpdateLayout();
+            Assert.Equal(before, FirstVisibleText());
+
+            string FirstVisibleText()
+            {
+                var start = view.GetPositionFloor(new Point(0, view.VerticalOffset))!.Value;
+                return output.Document.GetText(output.Document.GetOffset(start.Location), 20);
+            }
         }
         finally { window.Close(); }
     });
@@ -633,8 +716,59 @@ public sealed class ShellTabTests
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData("$token = 'private-test-value'\nWrite-Error ('test-' + 'message')", "test-message")]
+    [InlineData("& {\n  $token = 'private-test-value'\n  Write-Error ('test-' + 'message')\n}", "test-message")]
+    [InlineData("$token = 'private-test-value'; Get-Item 'NoSuchDrive:\\x'", "NoSuchDrive")]
+    [InlineData("$token = 'private-test-value'; if (", "IfStatementMissingCondition")]
+    public Task PowerShellErrorsDoNotEchoPrivateInput(string command, string message) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, storage, []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            shell.FocusInput();
+            Send(window, input, command, RawInputModifiers.Control);
+            Send(window, input, "exit 0", RawInputModifiers.Control);
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.Contains(message, shell.Output.Text);
+            Assert.Empty(await storage.LoadShellHistoryAsync(ShellKind.PowerShell, CancellationToken.None));
+            Assert.False(shell.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "ShellLastCommand").IsVisible);
+            Assert.DoesNotContain("private-test-value", shell.Output.Text);
+            Assert.DoesNotContain("rustTextActivity", shell.Output.Text);
+            Assert.DoesNotContain("CLIXML", shell.Output.Text);
+            Assert.DoesNotContain('\u001b', shell.Output.Text);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
-    public Task PowerShellErrorDoesNotPrintTheSessionLoop() => HeadlessTests.RunAsync(async profile =>
+    public Task PowerShellKeepsActivitySignalsAfterClearingVariables() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            var progress = shell.GetLogicalDescendants().OfType<ProgressBar>().Single();
+            shell.FocusInput();
+            Send(window, input, "Remove-Variable * -ErrorAction SilentlyContinue", RawInputModifiers.Control);
+            Send(window, input, "$null = [Console]::ReadLine(); Write-Output ('probe-' + 'done')", RawInputModifiers.Control);
+            await HeadlessTests.WaitForAsync(() => progress.IsVisible);
+            Send(window, input, "continue", RawInputModifiers.Control);
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("probe-done") && !progress.IsVisible);
+            Assert.DoesNotContain("rustTextActivity", shell.Output.Text);
+            Assert.True(input.IsEnabled);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task PowerShellPreservesNativeStderrUnderStopPreference() => HeadlessTests.RunAsync(async profile =>
     {
         using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
         var window = new Window { Content = shell };
@@ -643,14 +777,16 @@ public sealed class ShellTabTests
         {
             var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
             shell.FocusInput();
-            Send(window, input, "$token = 'private-test-value'\nWrite-Error ('test-' + 'message')", RawInputModifiers.Control);
-            Send(window, input, "exit 0");
+            Send(window, input, """
+                $ErrorActionPreference = 'Stop'
+                & cmd.exe /D /C 'echo native-warning 1>&2 & echo native-output'
+                Write-Host ('after-' + 'native')
+                """, RawInputModifiers.Control);
+            Send(window, input, "exit 0", RawInputModifiers.Control);
             await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
-            Assert.Contains("test-message", shell.Output.Text);
-            Assert.DoesNotContain("private-test-value", shell.Output.Text);
-            Assert.DoesNotContain("rustTextActivity", shell.Output.Text);
-            Assert.DoesNotContain("CLIXML", shell.Output.Text);
-            Assert.DoesNotContain('\u001b', shell.Output.Text);
+            Assert.Contains("native-warning", shell.Output.Text);
+            Assert.Contains("native-output", shell.Output.Text);
+            Assert.Contains("after-native", shell.Output.Text);
         }
         finally { window.Close(); }
     });
