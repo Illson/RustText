@@ -17,6 +17,7 @@ on:
 concurrency:
   group: github-pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
