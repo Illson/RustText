@@ -21,6 +21,48 @@ public sealed class ElevatedShellCommandTests
     }
 
     [Fact]
+    public async Task PowerShellRunsTheWholePipelineAndHonorsExit()
+    {
+        const string script = "using namespace System.IO\r\n$items = 1..3 |\r\n  ForEach-Object {\r\n    $_ * 2\r\n  }\r\n" +
+            "Write-Host ([Path]::GetFileName('dir/Привет ') + ($items -join ',')) -ForegroundColor Red\r\n" +
+            "exit 23\r\nWrite-Output 'unexpected'\r\n";
+        var result = await RunWorkerAsync(Environment.ProcessId, "powershell", script);
+
+        Assert.Equal(23, result.ExitCode);
+        Assert.Equal("Привет 2,4,6", result.Output.Trim());
+    }
+
+    [Fact]
+    public async Task CmdRunsLinesInOneProcessAndHonorsExit()
+    {
+        const string commands = "set \"RUSTTEXT_TEST=Привет\"\r\n\r\necho %RUSTTEXT_TEST%\r\n" +
+            "echo ошибка 1>&2\r\nexit /b 17\r\necho unexpected\r\n";
+        var result = await RunWorkerAsync(Environment.ProcessId, "cmd", commands);
+
+        Assert.Equal(17, result.ExitCode);
+        Assert.Contains("Привет", result.Output);
+        Assert.Contains("ошибка", result.Output);
+        Assert.DoesNotContain("unexpected", result.Output);
+        Assert.DoesNotContain("RUSTTEXT_TEST", result.Output);
+    }
+
+    [Fact]
+    public async Task CmdBatchKeepsInputClosedAndDeletesScriptAfterExit()
+    {
+        const string script = "set /p RUSTTEXT_PROBE=\n" +
+            "echo %~f0\nfor %%i in (Привет мир) do (\n  echo %%i\n)\rexit /b 31";
+        var result = await RunWorkerAsync(Environment.ProcessId, "cmd", script);
+
+        Assert.Equal(31, result.ExitCode);
+        var lines = result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, lines.Length);
+        Assert.EndsWith(".cmd", lines[0]);
+        Assert.False(File.Exists(lines[0]));
+        Assert.Equal("Привет", lines[1]);
+        Assert.Equal("мир", lines[2]);
+    }
+
+    [Fact]
     public async Task WorkerRejectsPipeOwnedByUnexpectedProcess()
     {
         var result = await RunWorkerAsync(Environment.ProcessId + 1, "cmd", "echo unexpected");

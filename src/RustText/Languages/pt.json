@@ -828,7 +828,7 @@
   "Без истории": "Sem histórico",
   "Введите команды и нажмите Enter": "Digite comandos e pressione Enter",
   "Отправить ответ или команду без записи в историю (Ctrl+Enter)": "Enviar uma resposta ou comando sem salvar o histórico (Ctrl+Enter)",
-  "Выполнить одну команду в отдельном процессе с подтверждением UAC": "Executar um comando em um processo separado com confirmação UAC",
+  "Выполнить весь ввод в отдельном процессе с подтверждением UAC": "Executar todos os comandos inseridos em um processo separado após a confirmação do UAC",
   "Не удалось сохранить историю терминала. {0}": "Não foi possível salvar o histórico do terminal. {0}",
   "Сеанс завершился до отправки ввода.": "A sessão terminou antes da entrada ser enviada.",
   "Не удалось отправить команду. {0}": "Não foi possível enviar o comando. {0}",

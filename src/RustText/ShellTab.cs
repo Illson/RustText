@@ -16,6 +16,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
 using RustText.Demo.Editor;
 using RustText.Demo.Platform;
@@ -40,6 +41,18 @@ internal sealed class ShellTab : Grid, IDisposable
         FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 3)
     };
     private readonly TextBlock _lineCount = new() { Foreground = FocusTheme.Muted, FontSize = 12 };
+    private readonly Button _lastCommand = new()
+    {
+        Name = "ShellLastCommand", Classes = { "focus-quiet" }, IsVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        Padding = new Thickness(4, 1), MinHeight = 0
+    };
+    private readonly TextBlock _preview = new()
+    {
+        Name = "ShellCommandPreview", Foreground = FocusTheme.Link, TextTrimming = TextTrimming.CharacterEllipsis
+    };
+    private readonly SelectableTextBlock _commandText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly CommandColorizer _commands;
     private readonly TextBlock _shellName = new() { FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _elapsed = new()
     {
@@ -95,6 +108,8 @@ internal sealed class ShellTab : Grid, IDisposable
         RowDefinitions = new RowDefinitions("Auto,*,Auto");
         Background = FocusTheme.Editor;
         SetAppearance(fontSize, wordWrap, font);
+        _commands = new CommandColorizer(_output.Document);
+        _output.TextArea.TextView.LineTransformers.Add(_commands);
         SelectionAutoScroll.Attach(_output.TextArea);
         _output.AddHandler(ScrollViewer.ScrollChangedEvent, OnOutputScrollChanged);
         _output.Options.AllowScrollBelowDocument = false;
@@ -136,8 +151,8 @@ internal sealed class ShellTab : Grid, IDisposable
 
     internal void SetAppearance(double fontSize, bool wrap, FontFamily? font)
     {
-        _output.FontFamily = _input.FontFamily = font ?? FocusTheme.DefaultLogFont;
-        _output.FontSize = _input.FontSize = fontSize;
+        _preview.FontFamily = _commandText.FontFamily = _output.FontFamily = _input.FontFamily = font ?? FocusTheme.DefaultLogFont;
+        _preview.FontSize = _commandText.FontSize = _output.FontSize = _input.FontSize = fontSize;
         if (wrap == _globalWrap) return;
         _globalWrap = wrap;
         SetWrap(wrap);
@@ -225,6 +240,22 @@ internal sealed class ShellTab : Grid, IDisposable
 
     private Border CreateComposer()
     {
+        var marker = new TextBlock { Text = "❯  ", Foreground = FocusTheme.Link };
+        var expand = new TextBlock { Text = "  ▴", Foreground = FocusTheme.Muted };
+        DockPanel.SetDock(expand, Dock.Right);
+        _lastCommand.Content = new DockPanel { Children = { marker, expand, _preview } };
+        var viewer = new ScrollViewer
+        {
+            Content = _commandText, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        var flyout = new Flyout { Content = viewer, Placement = PlacementMode.Top };
+        flyout.Opening += (_, _) =>
+        {
+            viewer.MaxWidth = Math.Clamp(Bounds.Width - 48, 180, 900);
+            viewer.MaxHeight = Math.Clamp(Bounds.Height * 0.6, 100, 500);
+            viewer.Offset = default;
+        };
+        _lastCommand.Flyout = flyout;
         _input.InnerLeftContent = new TextBlock
         {
             Text = "❯", Foreground = FocusTheme.Accent, Margin = new Thickness(10, 7, 0, 0),
@@ -233,7 +264,7 @@ internal sealed class ShellTab : Grid, IDisposable
         AutomationProperties.SetName(_send, _input.PlaceholderText!);
         ToolTip.SetTip(_send, _input.PlaceholderText);
         ToolTip.SetTip(_sendWithoutHistory, Ui.Text("Отправить ответ или команду без записи в историю (Ctrl+Enter)"));
-        ToolTip.SetTip(_runElevated, Ui.Text("Выполнить одну команду в отдельном процессе с подтверждением UAC"));
+        ToolTip.SetTip(_runElevated, Ui.Text("Выполнить весь ввод в отдельном процессе с подтверждением UAC"));
         _sendWithoutHistory.ContentTemplate = new FuncDataTemplate<string>((text, _) => new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, Children =
@@ -261,9 +292,22 @@ internal sealed class ShellTab : Grid, IDisposable
             BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 8),
             Child = new StackPanel
             {
-                Spacing = 6, Children = { _input, new DockPanel { Children = { actions, hints } } }
+                Spacing = 6, Children = { _lastCommand, _input, new DockPanel { Children = { actions, hints } } }
             }
         };
+    }
+
+    private static string Truncate(string text, int limit) => text.Length <= limit ? text
+        : text[..(char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit)] + "…";
+
+    private static string Preview(string command) => Truncate(command.Trim(), 160).ReplaceLineEndings(" ↵ ");
+
+    private void ShowLastCommand(string command, string? label = null)
+    {
+        _preview.Text = Preview(label ?? command);
+        _commandText.Text = Truncate(command, StorageService.MaxShellHistoryEntryLength);
+        AutomationProperties.SetName(_lastCommand, _preview.Text);
+        _lastCommand.IsVisible = true;
     }
 
     private void PopulateHistory(MenuFlyout menu)
@@ -273,14 +317,11 @@ internal sealed class ShellTab : Grid, IDisposable
         {
             var index = i;
             var command = _history[i];
-            const int limit = 160;
-            var preview = command.Length <= limit ? command
-                : command[..(char.IsHighSurrogate(command[limit - 1]) ? limit - 1 : limit)] + "…";
             var item = new MenuItem
             {
                 Header = new TextBlock
                 {
-                    Text = preview.Trim().ReplaceLineEndings(" ↵ "), TextTrimming = TextTrimming.CharacterEllipsis,
+                    Text = Preview(command), TextTrimming = TextTrimming.CharacterEllipsis,
                     FontFamily = _input.FontFamily, MaxWidth = Math.Min(540, Bounds.Width * 0.75)
                 }
             };
@@ -351,8 +392,8 @@ internal sealed class ShellTab : Grid, IDisposable
                     finally { $rustTextActivity.Write('{{activityPrefix}}E') }
                 }
                 """;
-            string[] args = ["-NoLogo", "-NoProfile", "-OutputFormat", "Text", "-EncodedCommand",
-                Convert.ToBase64String(Encoding.Unicode.GetBytes(script))];
+            // Windows PowerShell serializes Write-Host and errors as CLIXML with -EncodedCommand.
+            string[] args = ["-NoLogo", "-NoProfile", "-OutputFormat", "Text", "-Command", script];
             foreach (var arg in args) info.ArgumentList.Add(arg);
         }
         return Process.Start(info) ?? throw new InvalidOperationException(Ui.Text("Не удалось запустить оболочку."));
@@ -364,7 +405,8 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         if (e.Key is Key.Up or Key.Down
             && (e.KeyModifiers == KeyModifiers.Control
-                || e.KeyModifiers == KeyModifiers.None && IsSingleLine(_input.Text) && _input.GetLineCount() <= 1))
+                || e.KeyModifiers == KeyModifiers.None
+                    && (IsHistoryPreview || IsSingleLine(_input.Text) && _input.GetLineCount() <= 1)))
         {
             if (_sending || _history.Count == 0) return;
             e.Handled = true;
@@ -388,6 +430,7 @@ internal sealed class ShellTab : Grid, IDisposable
         if (_elevating || _disposed || _sessionEnded) return;
         var text = (_input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _pendingInput.Enqueue((text, record));
+        if (record && !string.IsNullOrWhiteSpace(text)) ShowLastCommand(text);
         _input.Text = "";
         _historyIndex = -1;
         _historyDraft = null;
@@ -420,7 +463,8 @@ internal sealed class ShellTab : Grid, IDisposable
                     return;
                 }
                 var payload = input.Text.EndsWith('\n') ? input.Text : input.Text + Environment.NewLine;
-                Append(input.Record ? payload : Environment.NewLine);
+                if (input.Record && !string.IsNullOrWhiteSpace(input.Text)) AppendCommand(payload);
+                else Append(Environment.NewLine);
                 // PowerShell reads one line per script. Leave single-line answers to stdin readers unchanged.
                 if (_shell == ShellKind.PowerShell && (payload[0] == '\0' || payload.AsSpan(..^1).Contains('\n')))
                     payload = "\0" + Convert.ToBase64String(Encoding.UTF8.GetBytes(input.Text)) + Environment.NewLine;
@@ -458,7 +502,7 @@ internal sealed class ShellTab : Grid, IDisposable
     internal async Task RunElevatedAsync(Func<ShellKind, string, Func<string, Task>, CancellationToken, Task<int?>> run)
     {
         if (_disposed || _sending || _elevating || _sessionEnded
-            || _input.Text is not { } command || string.IsNullOrWhiteSpace(command) || !IsSingleLine(command)) return;
+            || _input.Text is not { } command || string.IsNullOrWhiteSpace(command)) return;
 
         _elevating = true;
         UpdateActivity();
@@ -467,7 +511,9 @@ internal sealed class ShellTab : Grid, IDisposable
         var token = _lifetime.Token;
         try
         {
-            Append(Ui.Format($"{Environment.NewLine}[Администратор] {command}{Environment.NewLine}"));
+            var display = Ui.Format($"{Environment.NewLine}[Администратор] {command}{Environment.NewLine}").Trim('\r', '\n');
+            ShowLastCommand(command, display);
+            AppendCommand(display + Environment.NewLine);
             var exitCode = await run(_shell, command, text => AppendOnUiThreadAsync(text, token), token);
             if (_disposed) return;
 
@@ -505,7 +551,7 @@ internal sealed class ShellTab : Grid, IDisposable
         _send.IsEnabled = _sendWithoutHistory.IsEnabled = !_sessionEnded && !_elevating;
         _historyButton.IsEnabled = _send.IsEnabled && !_sending && _history.Count > 0;
         _runElevated.IsEnabled = _sendWithoutHistory.IsEnabled && !_sending
-            && !string.IsNullOrWhiteSpace(_input.Text) && IsSingleLine(_input.Text);
+            && !string.IsNullOrWhiteSpace(_input.Text);
         _runElevated.Opacity = _runElevated.IsEnabled ? 1 : 0.6;
     }
 
@@ -553,6 +599,42 @@ internal sealed class ShellTab : Grid, IDisposable
             if (activity != null) text = activity.Read(text, SetRunning);
             if (text.Length != 0) Append(text);
         }, DispatcherPriority.Background, token);
+    }
+
+    private void AppendCommand(string text)
+    {
+        // Start at the left edge even when a long prompt fills the entire viewport.
+        var document = _output.Document;
+        if (document.GetLineByNumber(document.LineCount).Length > 0)
+            Append(Environment.NewLine);
+        Append(text);
+        _commands.Mark(document.TextLength, text);
+    }
+
+    private sealed class CommandColorizer(TextDocument document) : DocumentColorizingTransformer
+    {
+        // Track the actual echo, never infer a command from a prompt in arbitrary program output.
+        private readonly TextSegmentCollection<TextSegment> _ranges = new(document);
+
+        public void Mark(int end, string text)
+        {
+            while (_ranges.FirstSegment is { Length: 0 } removed) _ranges.Remove(removed);
+            var visible = text.AsSpan(Math.Max(0, text.Length - end));
+            var length = visible.TrimEnd("\r\n").Length;
+            if (length > 0) _ranges.Add(new TextSegment { StartOffset = end - visible.Length, Length = length });
+        }
+
+        protected override void ColorizeLine(DocumentLine line)
+        {
+            if (line.Length == 0) return;
+            foreach (var range in _ranges.FindOverlappingSegments(line.Offset, line.Length))
+            {
+                var start = Math.Max(line.Offset, range.StartOffset);
+                var end = Math.Min(line.EndOffset, range.EndOffset);
+                if (start < end)
+                    ChangeLinePart(start, end, element => element.TextRunProperties.SetForegroundBrush(FocusTheme.Link));
+            }
+        }
     }
 
     private void AppendNotice(string message)
