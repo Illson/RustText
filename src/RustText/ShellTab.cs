@@ -124,6 +124,9 @@ internal sealed class ShellTab : Grid, IDisposable
                     [Console]::Write("PS $($ExecutionContext.SessionState.Path.CurrentLocation)> ")
                     $rustTextCommand = [Console]::ReadLine()
                     if ($null -eq $rustTextCommand) { break }
+                    if ($rustTextCommand.Length -gt 0 -and $rustTextCommand[0] -eq [char]0) {
+                        $rustTextCommand = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($rustTextCommand.Substring(1)))
+                    }
                     if ($rustTextCommand.Trim().Length -eq 0) { continue }
                     try { Invoke-Expression $rustTextCommand | Out-Default }
                     catch { [Console]::Error.WriteLine($_.ToString()) }
@@ -191,6 +194,9 @@ internal sealed class ShellTab : Grid, IDisposable
                 }
                 var payload = input.Text.EndsWith('\n') ? input.Text : input.Text + Environment.NewLine;
                 Append(input.Record ? payload : Environment.NewLine);
+                // PowerShell reads one line per script. Leave single-line answers to stdin readers unchanged.
+                if (_shell == ShellKind.PowerShell && (payload[0] == '\0' || payload.AsSpan(..^1).Contains('\n')))
+                    payload = "\0" + Convert.ToBase64String(Encoding.UTF8.GetBytes(input.Text)) + Environment.NewLine;
                 await _process.StandardInput.WriteAsync(payload.AsMemory(), token);
             }
         }

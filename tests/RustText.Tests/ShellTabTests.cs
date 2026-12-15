@@ -167,6 +167,78 @@ public sealed class ShellTabTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task PowerShellRunsPastedPipelineAsOneScript(bool withoutHistory) => HeadlessTests.RunAsync(async profile =>
+    {
+        const string script = """
+            $items = 1..3 |
+                ForEach-Object {
+                    # rusttext-pipeline
+                    "Привет-$($_)" |
+                        ForEach-Object { "[$_]" }
+                }
+            """;
+        const string readResult = "Write-Output ($items -join ',')";
+        var storage = StorageService.OpenForTesting(profile);
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, storage, []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            var output = Assert.Single(shell.GetLogicalDescendants().OfType<TextEditor>());
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            shell.FocusInput();
+            var expected = script.ReplaceLineEndings("\n") + "\n";
+            await window.Clipboard!.SetTextAsync(expected.ReplaceLineEndings("\r\n"));
+            window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+            await HeadlessTests.WaitForAsync(() => input.Text?.ReplaceLineEndings("\n") == expected);
+            window.KeyPress(Key.Enter, withoutHistory ? RawInputModifiers.Control : RawInputModifiers.None, PhysicalKey.Enter, "");
+            Send(window, input, readResult);
+            Send(window, input, "exit 0");
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+
+            Assert.Contains("[Привет-1],[Привет-2],[Привет-3]", output.Text);
+            var history = await storage.LoadShellHistoryAsync(ShellKind.PowerShell, CancellationToken.None);
+            if (withoutHistory)
+            {
+                Assert.DoesNotContain("rusttext-pipeline", output.Text);
+                Assert.Equal(["exit 0", readResult], history);
+            }
+            else
+            {
+                Assert.Contains(expected, output.Text.ReplaceLineEndings("\n"));
+                Assert.Equal(["exit 0", readResult, expected], history);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task PowerShellReceivesPlainAnswersAfterMultilineCommand() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            var output = Assert.Single(shell.GetLogicalDescendants().OfType<TextEditor>());
+            shell.FocusInput();
+            Send(window, input, "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'");
+            Send(window, input, "");
+            Send(window, input, "$a = [Console]::ReadLine()\n$b = [Console]::ReadLine()\nWrite-Output \"<$a><$b>\"");
+            Send(window, input, "ответ\r\n", RawInputModifiers.Control);
+            Send(window, input, "", RawInputModifiers.Control);
+            Send(window, input, "exit 0");
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.Contains("<ответ><>", output.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task CmdReceivesPrivateAnswerWithoutSavingIt(bool useButton) => HeadlessTests.RunAsync(async profile =>
     {
         const string answer = "synthetic-private-answer";
