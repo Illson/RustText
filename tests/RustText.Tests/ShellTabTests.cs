@@ -643,10 +643,11 @@ public sealed class ShellTabTests
         {
             var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
             shell.FocusInput();
-            Send(window, input, "Write-Error ('test-' + 'message')");
+            Send(window, input, "$token = 'private-test-value'\nWrite-Error ('test-' + 'message')", RawInputModifiers.Control);
             Send(window, input, "exit 0");
             await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
             Assert.Contains("test-message", shell.Output.Text);
+            Assert.DoesNotContain("private-test-value", shell.Output.Text);
             Assert.DoesNotContain("rustTextActivity", shell.Output.Text);
             Assert.DoesNotContain("CLIXML", shell.Output.Text);
             Assert.DoesNotContain('\u001b', shell.Output.Text);

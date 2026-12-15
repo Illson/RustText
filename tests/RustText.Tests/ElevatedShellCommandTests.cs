@@ -38,7 +38,7 @@ public sealed class ElevatedShellCommandTests
         var result = await RunWorkerAsync(Environment.ProcessId, "powershell", "Write-Error ('test-' + 'message')\nexit 19");
         Assert.Equal(19, result.ExitCode);
         Assert.Contains("test-message", result.Output);
-        Assert.DoesNotContain("FromBase64String", result.Output);
+        Assert.DoesNotContain("[Convert]::", result.Output);
         Assert.DoesNotContain("CLIXML", result.Output);
     }
 

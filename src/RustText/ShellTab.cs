@@ -378,6 +378,8 @@ internal sealed class ShellTab : Grid, IDisposable
                 $rustTextActivity = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $OutputEncoding)
                 $rustTextActivity.AutoFlush = $true
                 $ProgressPreference = "SilentlyContinue"
+                # Attribute Write-Error to a named function, not the loop or a private input block.
+                function Invoke-RustTextCommand { Invoke-Expression $rustTextCommand }
                 while ($true) {
                     [Console]::Write("PS $($ExecutionContext.SessionState.Path.CurrentLocation)> ")
                     $rustTextCommand = [Console]::ReadLine()
@@ -387,8 +389,7 @@ internal sealed class ShellTab : Grid, IDisposable
                     }
                     if ($rustTextCommand.Trim().Length -eq 0) { continue }
                     $rustTextActivity.Write('{{activityPrefix}}B')
-                    # Run in this scope without attaching the entire session loop to Write-Error.
-                    try { . ([ScriptBlock]::Create($rustTextCommand)) | Out-Default }
+                    try { . Invoke-RustTextCommand | Out-Default }
                     catch { [Console]::Error.WriteLine($_.ToString()) }
                     finally { $rustTextActivity.Write('{{activityPrefix}}E') }
                 }
