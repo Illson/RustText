@@ -14,7 +14,9 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Rendering;
 using RustText.Demo.Editor;
 using RustText.Demo.Platform;
 
@@ -95,6 +97,7 @@ internal sealed class ShellTab : Grid, IDisposable
         SetAppearance(fontSize, wordWrap, font);
         SelectionAutoScroll.Attach(_output.TextArea);
         _output.AddHandler(ScrollViewer.ScrollChangedEvent, OnOutputScrollChanged);
+        _output.Options.AllowScrollBelowDocument = false;
         _output.Document.UndoStack.SizeLimit = 0;
         AutomationProperties.SetName(_output, Ui.Text("Текст консоли"));
         AutomationProperties.SetName(_input, _input.PlaceholderText!);
@@ -330,6 +333,9 @@ internal sealed class ShellTab : Grid, IDisposable
             var script = $$"""
                 [Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
                 $OutputEncoding = [Console]::OutputEncoding
+                # Keep activity signals in UTF-8 even if a command changes Console.OutputEncoding.
+                $rustTextActivity = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $OutputEncoding)
+                $rustTextActivity.AutoFlush = $true
                 $ProgressPreference = "SilentlyContinue"
                 while ($true) {
                     [Console]::Write("PS $($ExecutionContext.SessionState.Path.CurrentLocation)> ")
@@ -339,10 +345,10 @@ internal sealed class ShellTab : Grid, IDisposable
                         $rustTextCommand = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($rustTextCommand.Substring(1)))
                     }
                     if ($rustTextCommand.Trim().Length -eq 0) { continue }
-                    [Console]::Write('{{activityPrefix}}B')
+                    $rustTextActivity.Write('{{activityPrefix}}B')
                     try { Invoke-Expression $rustTextCommand | Out-Default }
                     catch { [Console]::Error.WriteLine($_.ToString()) }
-                    finally { [Console]::Write('{{activityPrefix}}E') }
+                    finally { $rustTextActivity.Write('{{activityPrefix}}E') }
                 }
                 """;
             string[] args = ["-NoLogo", "-NoProfile", "-OutputFormat", "Text", "-EncodedCommand",
@@ -366,8 +372,7 @@ internal sealed class ShellTab : Grid, IDisposable
             if (index != _historyIndex) RecallCommand(index);
             return;
         }
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _historyIndex >= 0
-            && _input.Text == _history[_historyIndex])
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsHistoryPreview)
         {
             e.Handled = true;
             RecallCommand(-1);
@@ -435,9 +440,11 @@ internal sealed class ShellTab : Grid, IDisposable
         }
     }
 
+    private bool IsHistoryPreview => _historyIndex >= 0 && _input.Text == _history[_historyIndex];
+
     private void RecallCommand(int index)
     {
-        if (_historyIndex == -1) _historyDraft = _input.Text;
+        if (!IsHistoryPreview) _historyDraft = _input.Text;
         _historyIndex = index;
         _input.Text = index == -1 ? _historyDraft : _history[index];
         _input.CaretIndex = _input.Text?.Length ?? 0;
@@ -445,7 +452,10 @@ internal sealed class ShellTab : Grid, IDisposable
 
     private static bool IsSingleLine(string? text) => text.AsSpan().IndexOfAny('\r', '\n') < 0;
 
-    private async void RunElevated(object? sender, RoutedEventArgs e)
+    private async void RunElevated(object? sender, RoutedEventArgs e) =>
+        await RunElevatedAsync(ElevatedShellCommand.RunAsync);
+
+    internal async Task RunElevatedAsync(Func<ShellKind, string, Func<string, Task>, CancellationToken, Task<int?>> run)
     {
         if (_disposed || _sending || _elevating || _sessionEnded
             || _input.Text is not { } command || string.IsNullOrWhiteSpace(command) || !IsSingleLine(command)) return;
@@ -458,7 +468,7 @@ internal sealed class ShellTab : Grid, IDisposable
         try
         {
             Append(Ui.Format($"{Environment.NewLine}[Администратор] {command}{Environment.NewLine}"));
-            var exitCode = await ElevatedShellCommand.RunAsync(_shell, command, text => AppendOnUiThreadAsync(text, token), token);
+            var exitCode = await run(_shell, command, text => AppendOnUiThreadAsync(text, token), token);
             if (_disposed) return;
 
             if (exitCode is { } code)
@@ -486,7 +496,6 @@ internal sealed class ShellTab : Grid, IDisposable
                 UpdateActivity();
                 _input.IsEnabled = !_sessionEnded;
                 UpdateInputButtons();
-                if (!_sessionEnded) _input.Focus();
             }
         }
     }
@@ -568,14 +577,33 @@ internal sealed class ShellTab : Grid, IDisposable
     private void Append(string text)
     {
         var document = _output.Document;
-        document.Insert(document.TextLength, text);
-        var excess = document.TextLength - OutputLimit;
-        if (excess > 0)
+        var excess = document.TextLength + text.Length - OutputLimit;
+        var view = _output.TextArea.TextView;
+        var scroll = excess > 0 && !IsFollowingOutput ? view.FindAncestorOfType<ScrollViewer>() : null;
+        // For a partial first line, trim whole wrapped rows from the existing layout.
+        // Otherwise many short writes shift the text without ever moving the scrollbar.
+        if (scroll is { Offset.Y: > 0 } && _output.WordWrap && view.VisualLinesValid
+            && view.GetVisualLine(1) is { } line && excess < line.FirstDocumentLine.Length)
         {
-            var remove = document.GetLineByOffset(excess).Offset;
-            if (remove == 0) remove = excess;
-            document.Remove(0, remove);
+            var row = line.GetTextLine(line.GetVisualColumn(excess - 1), false);
+            var end = line.GetTextLineVisualStartColumn(row) + row.Length;
+            var height = line.GetTextLineVisualYPosition(row, VisualYPosition.LineBottom);
+            scroll.Offset = new Vector(scroll.Offset.X, Math.Max(0, scroll.Offset.Y - height));
+            document.Remove(0, line.GetRelativeOffset(end));
+            document.Insert(document.TextLength, text);
+            return;
         }
+
+        document.Insert(document.TextLength, text);
+        if (excess <= 0) return;
+        var firstKept = document.GetLineByOffset(excess);
+        var remove = firstKept.Offset == 0 ? excess : firstKept.Offset;
+        if (scroll is { Offset.Y: > 0 })
+        {
+            var height = view.GetVisualTopByDocumentLine(firstKept.LineNumber);
+            scroll.Offset = new Vector(scroll.Offset.X, Math.Max(0, scroll.Offset.Y - height));
+        }
+        document.Remove(0, remove);
     }
 
     public void Dispose()
