@@ -12,6 +12,33 @@ public sealed class EmptyUntitledHistoryTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
+    [InlineData("\nsecond", "Untitled")]
+    [InlineData("Без имени\nsecond", "Без имени")]
+    public Task LanguageChangesOnlyThePlaceholderInDraftHistory(string text, string expected) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var window = await OpenWorkspaceAsync();
+            try
+            {
+                Invoke(window, "NewTab", text);
+                await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+                var saved = Assert.Single(ClosedTabs(window));
+                var storage = Assert.IsType<StorageService>(Read(window, "SessionStorage", Private));
+                var archive = await storage.DraftArchive.ArchiveAsync(saved, storage.GetDraftPath(saved)!);
+
+                Invoke(window, "ApplyLanguage", "en");
+                Assert.Equal(expected, Invoke(window, "ClosedTabDisplayName", saved, null));
+                Assert.Equal(expected, Invoke(window, "ArchivedDraftDisplayName", archive));
+                Assert.Equal(text, await storage.LoadDraftAsync(saved));
+            }
+            finally
+            {
+                if (window.IsVisible) await CloseAsync(window);
+                Ui.Initialize("ru");
+            }
+        });
+
+    [Theory]
     [InlineData(WorkspaceStartupMode.LastUsed)]
     [InlineData(WorkspaceStartupMode.Empty)]
     public Task ClosingAndRestartingDoesNotPromoteEmptyUntitledTabsToHistory(WorkspaceStartupMode startupMode) =>

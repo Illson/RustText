@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls;
@@ -14,13 +13,16 @@ public partial class MainWindow
 
     private sealed record DraftHistoryItem(SessionTab Tab, string Name, DraftArchiveEntry? Archive)
     {
-        public string Label => Archive is null ? Name : $"📦 {Name} · архив";
+        public string Label => Archive is null ? Name : Ui.Format($"📦 {Name} · архив");
     }
 
     private async Task LoadArchivedHistoryAsync()
     {
         try { await SessionStorage.DraftArchive.GetEntriesAsync(_lifetime.Token); }
-        catch (Exception error) when (IsUserError(error)) { SetStatus($"Не удалось прочитать архив. {error.Message}"); }
+        catch (Exception error) when (IsUserError(error))
+        {
+            SetStatus(Ui.Format($"Не удалось прочитать архив. {Ui.TranslateLabel(error.Message)}"));
+        }
     }
 
     private IEnumerable<DraftHistoryItem> DraftHistory(StorageService storage)
@@ -41,8 +43,8 @@ public partial class MainWindow
         var saved = entry.Tab.UntitledName?.Trim();
         var preview = entry.DisplayName?.Trim();
         // Older archives contain a 40-character preview. Either field may hold the longer title.
-        return LimitUntitledHistoryName(string.IsNullOrEmpty(saved) || preview?.StartsWith(saved, StringComparison.Ordinal) == true
-            ? preview : saved);
+        var name = string.IsNullOrEmpty(saved) || preview?.StartsWith(saved, StringComparison.Ordinal) == true ? preview : saved;
+        return DisplayUntitledName(LimitUntitledName(name));
     }
 
     private static SessionTab ArchiveHistoryTab(SessionTab tab)
@@ -106,20 +108,20 @@ public partial class MainWindow
                 var verified = await storage.ResolveCurrentDraftAsync(saved, token);
                 if (verified.DraftSha256 is null || storage.GetDraftPath(verified) is not { } draftPath || !File.Exists(draftPath))
                     continue;
-                var archiveTab = string.IsNullOrWhiteSpace(verified.UntitledName) && string.IsNullOrEmpty(verified.CustomTitle)
-                    ? verified with { UntitledName = ClosedTabDisplayName(verified, storage) } : verified;
+                var archiveTab = verified.UntitledName is null && string.IsNullOrEmpty(verified.CustomTitle)
+                    ? verified with { UntitledName = ClosedDraftTitle(verified, storage) } : verified;
                 await storage.DraftArchive.ArchiveAsync(archiveTab, draftPath, token);
                 await SaveHistoryAsync(verified);
                 if (active)
                 {
-                    SetStatus($"Черновик «{ClosedTabDisplayName(verified)}» перенесён в архив.");
+                    SetStatus(Ui.Format($"Черновик «{ClosedTabDisplayName(verified)}» перенесён в архив."));
                     RefreshHistoryMenus();
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) when (IsUserError(error))
             {
-                SetStatus($"Не удалось архивировать черновик. {error.Message}");
+                SetStatus(Ui.Format($"Не удалось архивировать черновик. {Ui.TranslateLabel(error.Message)}"));
             }
             finally { _workspace.ClosedTabOperations.Remove(saved.Id); }
         }
@@ -154,9 +156,9 @@ public partial class MainWindow
         var storage = SessionStorage;
         var archive = storage.DraftArchive;
         var rows = new StackPanel { Spacing = 8 };
-        var body = DialogPanel(new TextBlock { Text = "Архивные закрытые черновики" },
+        var body = DialogPanel(new TextBlock { Text = Ui.Text("Архивные закрытые черновики") },
             new ScrollViewer { Content = rows, MaxHeight = 440, MinHeight = 100 });
-        var dialog = Dialog("Архив черновиков", body, 620);
+        var dialog = Dialog(Ui.Text("Архив черновиков"), body, 620);
         async Task RefreshAsync()
         {
             rows.Children.Clear();
@@ -164,22 +166,27 @@ public partial class MainWindow
             try { entries = await archive.GetEntriesAsync(_lifetime.Token); }
             catch (Exception error) when (IsUserError(error))
             {
-                rows.Children.Add(new TextBlock { Text = error.Message, Foreground = FocusTheme.Danger, TextWrapping = TextWrapping.Wrap });
+                rows.Children.Add(new TextBlock
+                {
+                    Text = Ui.TranslateLabel(error.Message),
+                    Foreground = FocusTheme.Danger,
+                    TextWrapping = TextWrapping.Wrap
+                });
                 return;
             }
             if (entries.Count == 0)
             {
-                rows.Children.Add(new TextBlock { Text = "Архив пуст.", Foreground = FocusTheme.Muted });
+                rows.Children.Add(new TextBlock { Text = Ui.Text("Архив пуст."), Foreground = FocusTheme.Muted });
                 return;
             }
             foreach (var entry in entries)
             {
-                var restore = FocusButton(Button("Восстановить", () => Run(async () =>
+                var restore = FocusButton(Button(Ui.Text("Восстановить"), () => Run(async () =>
                 {
                     await RestoreArchivedDraftAsync(storage, entry);
                     await RefreshAsync();
                 })), primary: true);
-                var remove = FocusButton(Button("Удалить", () => Run(async () =>
+                var remove = FocusButton(Button(Ui.Text("Удалить"), () => Run(async () =>
                 {
                     if (!await ConfirmForgetDraftAsync(ArchivedDraftDisplayName(entry), dialog)) return;
                     await RemoveArchivedDraftAsync(storage, entry);
@@ -189,7 +196,7 @@ public partial class MainWindow
                     TextTrimming = TextTrimming.CharacterEllipsis };
                 var description = new TextBlock
                 {
-                    Text = $"{FormatArchiveSize(entry.Bytes)} · закрыт {DateTimeOffset.FromUnixTimeMilliseconds(entry.ClosedAtMs).ToLocalTime():g}",
+                    Text = Ui.Format($"{FormatHistorySize(entry.Bytes)} · закрыт {DateTimeOffset.FromUnixTimeMilliseconds(entry.ClosedAtMs).ToLocalTime():g}"),
                     Foreground = FocusTheme.Muted
                 };
                 rows.Children.Add(new Border
@@ -229,7 +236,7 @@ public partial class MainWindow
                 await SaveSessionAsync();
                 if (!storage.HasCommittedDraft(restored.Id, entry.Sha256))
                 {
-                    SetStatus("Черновик открыт. Архивная копия сохранена до подтверждения записи сессии.");
+                    SetStatus(Ui.Text("Черновик открыт. Архивная копия сохранена до подтверждения записи сессии."));
                     return;
                 }
                 await storage.DraftArchive.RemoveAsync(entry, _lifetime.Token);
@@ -237,7 +244,7 @@ public partial class MainWindow
             catch (Exception error) when (IsUserError(error))
             {
                 if (restored is not null) _closedTabs.RemoveAll(tab => tab.Id == restored.Id);
-                SetStatus($"Не удалось восстановить черновик. {error.Message}");
+                SetStatus(Ui.Format($"Не удалось восстановить черновик. {Ui.TranslateLabel(error.Message)}"));
             }
             finally
             {
@@ -258,14 +265,5 @@ public partial class MainWindow
             RefreshHistoryMenus();
         }
         finally { _workspace.WorkspaceSwitchGate.Release(); }
-    }
-
-    private static string FormatArchiveSize(long bytes)
-    {
-        var size = (double)bytes;
-        var units = new[] { "Б", "КиБ", "МиБ", "ГиБ", "ТиБ" };
-        var index = 0;
-        while (size >= 1024 && index < units.Length - 1) { size /= 1024; index++; }
-        return $"{size.ToString("0.#", CultureInfo.GetCultureInfo("ru-RU"))} {units[index]}";
     }
 }

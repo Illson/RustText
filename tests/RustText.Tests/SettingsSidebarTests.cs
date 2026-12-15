@@ -23,6 +23,386 @@ public sealed class SettingsSidebarTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task RetriedSettingsReadAppliesSavedLanguageToTheOpenWindow() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { Language = "en" });
+        var culture = CultureInfo.CurrentUICulture;
+        var language = Ui.Language;
+        MainWindow? window = null;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ru-RU");
+            using (File.Open(Path.Combine(storage.RootDirectory, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var startup = typeof(Program).GetMethod("InitializeLanguage", BindingFlags.Static | BindingFlags.NonPublic)!;
+                Assert.Null(startup.Invoke(null, [storage]));
+                Assert.Equal("ru", Ui.Language);
+            }
+
+            window = await OpenWorkspaceAsync();
+            Assert.Equal("en", Ui.Language);
+            Assert.Contains(window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
+            Assert.Equal("Find in text", ((TextBox)Field(window, "_searchInput")).PlaceholderText);
+        }
+        finally
+        {
+            if (window is { IsVisible: true }) await CloseAsync(window);
+            CultureInfo.CurrentUICulture = culture;
+            Ui.Initialize(language);
+        }
+    });
+
+    [Theory]
+    [InlineData(false, false, "Untitled")]
+    [InlineData(true, false, "Без имени")]
+    [InlineData(false, true, "Без имени")]
+    public Task LanguagePreviewUpdatesSearchTitlesWithoutReplacingResults(
+        bool confirmBeforeSearch, bool confirmAfterSearch, string expectedTitle) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["\nneedle Без имени"]);
+            var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+            var label = (TextBlock)tab.GetType().GetProperty("Label")!.GetValue(tab)!;
+            async Task ConfirmTitleAsync()
+            {
+                var rename = CallAsync(window, "RenameTabAsync", tab);
+                var prompt = Assert.Single(window.OwnedWindows);
+                await HeadlessTests.WaitForAsync(() => prompt.GetVisualDescendants().OfType<TextBox>().Any());
+                Assert.Equal("Без имени", Assert.Single(prompt.GetVisualDescendants().OfType<TextBox>()).Text);
+                prompt.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await rename;
+            }
+
+            if (confirmBeforeSearch) await ConfirmTitleAsync();
+            typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+            ((TextBox)Field(window, "_searchInput")).Text = "needle";
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            var item = Assert.Single(results.Items.OfType<ListBoxItem>());
+            results.SelectedItem = item;
+            Assert.Equal("Без имени · 2: needle Без имени", item.Content);
+            if (confirmAfterSearch) await ConfirmTitleAsync();
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            FindControl<ComboBox>(dialog, "SettingsLanguage").SelectedItem = "English";
+            Assert.Same(item, results.SelectedItem);
+            Assert.Equal(expectedTitle, label.Text);
+            Assert.Equal($"{expectedTitle} · 2: needle Без имени", item.Content);
+            dialog.Close();
+            await show;
+            Assert.Same(item, results.SelectedItem);
+            Assert.Equal("Без имени · 2: needle Без имени", item.Content);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Theory]
+    [InlineData(false, "Имя рабочего пространства должно содержать от 1 до 80 печатных символов.",
+        "Workspace names must contain 1 to 80 printable characters.")]
+    [InlineData(true, "Укажите один видимый символ или эмодзи.", "Enter one visible character or emoji.")]
+    public Task WorkspaceValidationFollowsLanguagePreviewAndCancellation(
+        bool invalidSymbol, string russian, string english) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var space = await new WorkspaceCatalogStore(profile).CreateAsync("Second");
+        var window = await OpenWorkspaceAsync();
+        MainWindow? other = null;
+        try
+        {
+            await CallAsync(window, "OpenWorkspaceWindowAsync", space.Id);
+            other = window.FindOtherWindow()!;
+            await HeadlessTests.WaitForAsync(() => (bool)Field(other, "_restoreFinished"));
+            var create = CallAsync(other, "ShowCreateWorkspaceAsync");
+            await HeadlessTests.WaitForAsync(() => other.OwnedWindows.Any(d => d.IsVisible));
+            var prompt = Assert.Single(other.OwnedWindows);
+            if (invalidSymbol)
+            {
+                FindControl<TextBox>(prompt, "WorkspaceNameInput").Text = "Project";
+                FindControl<TextBox>(prompt, "WorkspaceSymbolInput").Text = "AB";
+            }
+            prompt.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Создать"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var error = Assert.Single(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.IsVisible && label.Text?.StartsWith(russian, StringComparison.Ordinal) == true);
+            Assert.Equal(russian, error.Text);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var settings = Assert.Single(window.OwnedWindows);
+            FindControl<ComboBox>(settings, "SettingsLanguage").SelectedItem = "English";
+            Assert.Equal(english, error.Text);
+            settings.Close();
+            await show;
+            Assert.Equal(russian, error.Text);
+            prompt.Close();
+            await create;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (other is { IsVisible: true })
+            {
+                foreach (var dialog in other.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(other);
+            }
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Theory]
+    [InlineData(null, null, "Имя рабочего пространства должно содержать от 1 до 80 печатных символов.",
+        "Workspace names must contain 1 to 80 printable characters.")]
+    [InlineData("AB", null, "Укажите один видимый символ или эмодзи.", "Enter one visible character or emoji.")]
+    [InlineData(null, "#GG1122", "Цвет должен быть задан в формате #RRGGBB.", "Use the #RRGGBB color format.")]
+    public Task WorkspaceValidationStatusFollowsLanguagePreviewAndCancellation(
+        string? symbol, string? color, string russian, string english) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var catalog = new WorkspaceCatalogStore(profile);
+        var space = await catalog.CreateAsync("Project");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Func<Task> command = symbol is null && color is null
+                ? () => catalog.RenameAsync(space.Id, " ")
+                : () => catalog.CreateAsync("Copy", symbol: symbol, color: color);
+            await CallAsync(window, "GuardAsync", command);
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            Assert.Equal(russian, status.Text);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var settings = Assert.Single(window.OwnedWindows);
+            FindControl<ComboBox>(settings, "SettingsLanguage").SelectedItem = "English";
+            Assert.Equal(english, status.Text);
+            settings.Close();
+            await show;
+            Assert.Equal(russian, status.Text);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
+    public Task DefaultWorkspaceRemainsDistinctFromUserNameDuringLanguagePreview() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var user = await new WorkspaceCatalogStore(profile).CreateAsync("Default");
+        await storage.SaveSettingsAsync(new UserSettings
+        {
+            Language = "ru", WorkspaceStartupMode = WorkspaceStartupMode.Specific, StartupWorkspaceId = user.Id
+        });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            SelectSection(dialog, "SettingsSectionWorkspaces");
+            var spaces = FindControl<ComboBox>(dialog, "SettingsStartupWorkspace");
+            var selected = Assert.IsType<WorkspaceEntry>(spaces.SelectedItem);
+            Assert.Equal(user.Id, selected.Id);
+            SelectSection(dialog, "SettingsSectionEditor");
+            FindControl<ComboBox>(dialog, "SettingsLanguage").SelectedItem = "English";
+            SelectSection(dialog, "SettingsSectionWorkspaces");
+            Assert.Same(selected, spaces.SelectedItem);
+            await WaitForCaptionAsync("Default");
+            spaces.SelectedItem = spaces.Items.OfType<WorkspaceEntry>()
+                .Single(item => item.Id == WorkspaceCatalogStore.DefaultWorkspaceId);
+            await WaitForCaptionAsync("Default · RustText");
+            dialog.Close();
+            await show;
+            Assert.Equal("ru", Ui.Language);
+            Assert.Equal(user.Id, (await storage.LoadSettingsAsync()).StartupWorkspaceId);
+            Assert.Equal("Default", selected.Name);
+
+            Task WaitForCaptionAsync(string caption) => HeadlessTests.WaitForAsync(() =>
+                spaces.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == caption));
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
+    public Task LanguageChangesImmediatelyAndCanBeSavedCancelledOrReset() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await ChooseLanguageAsync("Как в Windows", "English", "SettingsSave");
+            var saved = await storage.LoadSettingsAsync();
+            Assert.Equal("en", saved.Language);
+            var menu = window.FindControl<Menu>("TopMenu")!;
+            Assert.Contains(menu.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
+            Assert.Equal("Close window", AutomationProperties.GetName(window.FindControl<Button>("CaptionClose")!));
+            Assert.Equal("Line 42", Ui.Format($"Строка {42}"));
+            Assert.Equal("Default", WorkspaceCatalog.CreateDefault().Workspaces.Single().DisplayName);
+            Assert.Equal("По умолчанию", WorkspaceCatalog.CreateDefault().Workspaces.Single().Name);
+            await ChooseLanguageAsync("English", "Русский", "SettingsCancel");
+            Assert.Contains(menu.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
+            Assert.Equal("en", (await storage.LoadSettingsAsync()).Language);
+            await ChooseLanguageAsync("English", "Same as Windows", "SettingsSave");
+            Assert.Equal(Ui.Resolve(null, CultureInfo.CurrentUICulture), Ui.Language);
+            Assert.Null((await storage.LoadSettingsAsync()).Language);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+
+        async Task ChooseLanguageAsync(string before, string after, string button)
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>().Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            var language = FindControl<ComboBox>(dialog, "SettingsLanguage");
+            Assert.Equal(before, language.SelectedItem);
+            Assert.Equal([Ui.Text("Как в Windows"), "Русский", "English"], language.Items.Cast<string>().Take(3));
+            language.SelectedItem = after;
+            if (after != "Same as Windows")
+            {
+                var english = after == "English";
+                Assert.Equal(english ? "Settings" : "Настройки", dialog.Title);
+                Assert.Equal(dialog.Title, FindControl<TextBlock>(dialog, "DialogChromeTitle").Text);
+                Assert.Equal(english ? "Save" : "Сохранить", FindControl<Button>(dialog, "SettingsSave").Content);
+                Assert.Equal(english ? "Show toolbar" : "Показывать панель инструментов",
+                    FindControl<CheckBox>(dialog, "SettingsShowToolbar").Content);
+                Assert.Equal(english ? "File history" : "История файлов", window.FindControl<TextBlock>("StatusText")!.Text);
+                Assert.Equal(english ? "Find in text" : "Найти в тексте", ((TextBox)Field(window, "_searchInput")).PlaceholderText);
+                SelectSection(dialog, "SettingsSectionDraftArchive");
+                Assert.Equal(english ? "5 hours" : "5 часов", FindControl<ComboBox>(dialog, "DraftArchiveAfterPreset").SelectedItem);
+            }
+            FindControl<Button>(dialog, button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showSettings;
+        }
+    });
+
+    [Fact]
+    public Task PasswordRetryUsesCurrentLanguageAndPreservesTheLiteralHint() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { Language = "ru" });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            const string original = "Неверный пароль или зашифрованный файл повреждён.";
+            var error = Ui.Text(original);
+            var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
+            apply.Invoke(window, ["en"]);
+            var retry = CallAsync(window, "AskEncryptionPasswordAsync", false, original, error);
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            var labels = dialog.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            var warning = Assert.Single(labels, block => block.Text == "Wrong password or damaged encrypted file.");
+            Assert.Contains(labels, block => block.Text?.EndsWith("\n" + original, StringComparison.Ordinal) == true);
+            apply.Invoke(window, ["ru"]);
+            Assert.Equal(original, warning.Text);
+            dialog.Close();
+            await retry;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
+    public Task LanguagePreviewKeepsDocumentsSearchAndPendingSettingsAcrossWindows() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { Language = "ru", ShowToolbar = true });
+        var space = await new WorkspaceCatalogStore(profile).CreateAsync("Сохранить");
+        var path = Path.Combine(profile, "Сохранить");
+        await File.WriteAllTextAsync(path, "Сохранить");
+        var window = await OpenWorkspaceAsync(path);
+        MainWindow? other = null;
+        try
+        {
+            await CallAsync(window, "OpenWorkspaceWindowAsync", space.Id);
+            other = window.FindOtherWindow()!;
+            await HeadlessTests.WaitForAsync(() => (bool)Field(other, "_restoreFinished"));
+            var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+            editor.Document.Insert(editor.Document.TextLength, "!");
+            editor.Select(0, 9);
+            ClickToolbar(window, FindControl<Button>(window, "ToolbarFind"));
+            var search = (TextBox)Field(window, "_searchInput");
+            Assert.Equal("Сохранить", search.Text);
+
+            var ask = CallAsync(other, "AskEncryptionPasswordAsync", true, "", null);
+            await HeadlessTests.WaitForAsync(() => other.OwnedWindows.Any(d => d.IsVisible));
+            var confirm = other.OwnedWindows.OfType<Window>().Single();
+            var warning = Assert.Single(confirm.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.Text?.Contains("черновики будут удалены", StringComparison.Ordinal) == true);
+            var originalWarning = warning.Text;
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            var size = FindControl<TextBox>(dialog, "SettingsFontSize");
+            size.Text = "23";
+            var language = FindControl<ComboBox>(dialog, "SettingsLanguage");
+            language.SelectedItem = "Deutsch";
+            language.SelectedItem = "English";
+            Assert.Contains("drafts will be removed from history", warning.Text);
+            Assert.EndsWith("Do not include secrets.", warning.Text);
+            Assert.Equal("23", size.Text);
+            Assert.Equal("Save (Ctrl+S)", ToolTip.GetTip(FindControl<Button>(window, "ToolbarSave")));
+            Assert.Contains(other.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>(), item => Header(item) == "_Tools");
+            Assert.Equal("Workspaces · Сохранить", AutomationProperties.GetName(other.FindControl<MenuItem>("WorkspaceMenuButton")!));
+            Assert.Equal("Сохранить — RustText", window.Title);
+            Assert.Equal("ru", (await storage.LoadSettingsAsync()).Language);
+            dialog.Close();
+            await show;
+
+            Assert.Equal(originalWarning, warning.Text);
+            confirm.Close();
+            await ask;
+            AssertToolsMenuEntries(other);
+            Assert.Equal("Сохранить (Ctrl+S)", ToolTip.GetTip(FindControl<Button>(window, "ToolbarSave")));
+            Assert.Equal("Сохранить", search.Text);
+            Assert.Same(editor, window.GetVisualDescendants().OfType<TextEditor>().Single());
+            Assert.Equal("Сохранить!", editor.Text);
+            editor.Undo();
+            Assert.Equal("Сохранить", editor.Text);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (other is { IsVisible: true })
+            {
+                foreach (var dialog in other.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(other);
+            }
+            if (window.IsVisible) await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
     public Task SettingsSidebarKeepsDraftEditsAcrossSectionsAndSavesOnce() => HeadlessTests.RunAsync(async profile =>
     {
         var namedWorkspace = await new WorkspaceCatalogStore(profile).CreateAsync("Project logs");

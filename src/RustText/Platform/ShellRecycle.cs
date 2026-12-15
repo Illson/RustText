@@ -62,7 +62,7 @@ internal static class ShellRecycle
     private static void Check(int status)
     {
         if (status < 0)
-            throw new IOException("Проводник не смог переместить объект в корзину.", status);
+            throw new IOException(Ui.Text("Проводник не смог переместить объект в корзину."), status);
     }
 
     [DllImport("ole32.dll")]

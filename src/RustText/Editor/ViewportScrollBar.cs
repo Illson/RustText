@@ -19,7 +19,7 @@ internal sealed class ViewportScrollBar : ScrollBar
         Visibility = ScrollBarVisibility.Auto;
         Maximum = 0;
         ViewportSize = 0;
-        AutomationProperties.SetName(this, "Вертикальная прокрутка");
+        AutomationProperties.SetName(this, Ui.Text("Вертикальная прокрутка"));
     }
 
     internal void SetOwner(ScrollViewer? owner)

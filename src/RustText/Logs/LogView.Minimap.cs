@@ -83,7 +83,7 @@ internal sealed partial class LogView
         public LogMinimap()
         {
             Cursor = new Cursor(StandardCursorType.Hand);
-            ToolTip.SetTip(this, "Щёлкните или перетащите для перехода по файлу");
+            ToolTip.SetTip(this, Ui.Text("Щёлкните или перетащите для перехода по файлу"));
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

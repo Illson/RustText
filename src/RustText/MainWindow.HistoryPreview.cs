@@ -40,7 +40,7 @@ public partial class MainWindow
     private static async Task<string> ReadHistoryFilePreviewAsync(string path, TextEncodingKind? encoding,
         CancellationToken token, bool isPaged = false, bool isDraft = false)
     {
-        if (EncryptedTabFile.HasExtension(path)) throw new InvalidDataException("Файл зашифрован.");
+        if (EncryptedTabFile.HasExtension(path)) throw new InvalidDataException(Ui.Text("Файл зашифрован."));
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
             1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var strict = isDraft || (!isPaged && stream.Length <= DocumentFiles.MaximumDocumentBytes);
@@ -64,7 +64,7 @@ public partial class MainWindow
         ToolTip.AddToolTipOpeningHandler(control, (_, _) =>
         {
             body ??= CreateCard();
-            body.Text = "Загрузка…";
+            body.Text = Ui.Text("Загрузка…");
             _ = LoadAsync(body);
         });
         control.PropertyChanged += (_, change) =>
@@ -98,10 +98,10 @@ public partial class MainWindow
             string text;
             try { text = await readPreview(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-            catch (Exception error) when (IsUserError(error) || error is NotSupportedException) { text = "Содержимое недоступно."; }
+            catch (Exception error) when (IsUserError(error) || error is NotSupportedException) { text = Ui.Text("Содержимое недоступно."); }
             finally { if (ReferenceEquals(pending, request)) pending = null; }
 
-            if (!token.IsCancellationRequested) target.Text = text.Length == 0 ? "Пустой документ." : text;
+            if (!token.IsCancellationRequested) target.Text = text.Length == 0 ? Ui.Text("Пустой документ.") : text;
         }
     }
 }

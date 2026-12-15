@@ -25,7 +25,7 @@ internal static class LockedFileInspection
         public void EnsureUnchanged()
         {
             if (Select(Path) != this)
-                throw new IOException("Файл или папка были заменены. Выберите объект заново.");
+                throw new IOException(Ui.Text("Файл или папка были заменены. Выберите объект заново."));
         }
     }
 
@@ -35,17 +35,17 @@ internal static class LockedFileInspection
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (!Path.IsPathFullyQualified(path) || path.Length < 3 || path[1] != ':' || path.AsSpan(2).Contains(':'))
-            throw new IOException("Операция доступна только для обычных путей на локальном диске Windows.");
+            throw new IOException(Ui.Text("Операция доступна только для обычных путей на локальном диске Windows."));
         path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var root = Path.GetPathRoot(path)!;
         if (path.Length == root.Length || new DriveInfo(root).DriveType != DriveType.Fixed)
-            throw new IOException("Выберите файл или папку на локальном фиксированном диске, но не корень диска.");
+            throw new IOException(Ui.Text("Выберите файл или папку на локальном фиксированном диске, но не корень диска."));
         for (string? ancestor = path; ancestor is not null; ancestor = Path.GetDirectoryName(ancestor))
         {
             if (ancestor.EndsWith('.') || ancestor.EndsWith(' '))
-                throw new IOException("Имена с завершающей точкой или пробелом не поддерживаются.");
+                throw new IOException(Ui.Text("Имена с завершающей точкой или пробелом не поддерживаются."));
             if ((File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Удаление через ссылки и точки подключения не поддерживается.");
+                throw new IOException(Ui.Text("Удаление через ссылки и точки подключения не поддерживается."));
         }
         var attributes = File.GetAttributes(path);
         using var handle = Open(path, 0);
@@ -74,7 +74,7 @@ internal static class LockedFileInspection
                 token.ThrowIfCancellationRequested();
                 var attributes = File.GetAttributes(item);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException($"Папка содержит ссылку или точку подключения; удаление не начато: {item}");
+                    throw new IOException(Ui.Format($"Папка содержит ссылку или точку подключения; удаление не начато: {item}"));
                 InspectPath(item);
                 if ((attributes & FileAttributes.Directory) != 0) folders.Push(item);
             }
@@ -127,7 +127,7 @@ internal static class LockedFileInspection
     }
 
     private static IOException NativeError(string path, int error) =>
-        new($"Не удалось проверить «{path}»: {new Win32Exception(error).Message}", unchecked((int)0x80070000) | error);
+        new(Ui.Format($"Не удалось проверить «{path}»: {new Win32Exception(error).Message}"), unchecked((int)0x80070000) | error);
 
     private static SafeFileHandle Open(string path, uint access) =>
         CreateFileW(path, access, ShareAll, IntPtr.Zero, OpenExisting, OpenReparsePointAndDirectories, IntPtr.Zero);

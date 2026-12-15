@@ -51,9 +51,9 @@ public sealed class VersionHistory
         await source.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         var stamp = await FileStamp.CaptureAsync(source, cancellationToken).ConfigureAwait(false);
         if (stamp.Length != bytes.LongLength || !string.Equals(stamp.Sha256, Convert.ToHexString(SHA256.HashData(bytes)), StringComparison.Ordinal))
-            throw new IOException("Файл изменился во время создания версии.");
+            throw new IOException(Ui.Text("Файл изменился во время создания версии."));
         if (expectedStamp is not null && stamp != expectedStamp)
-            throw new IOException("Файл изменился с момента последнего сохранения. Версия не записана.");
+            throw new IOException(Ui.Text("Файл изменился с момента последнего сохранения. Версия не записана."));
         var digest = stamp.Sha256;
         var entries = (await ReadManifestAsync(cancellationToken).ConfigureAwait(false)).ToList();
         var same = entries.FirstOrDefault(e => string.Equals(e.Path, fullPath, StringComparison.OrdinalIgnoreCase));
@@ -112,7 +112,7 @@ public sealed class VersionHistory
     {
         var versions = await ListAsync(path, cancellationToken).ConfigureAwait(false);
         var selected = versions.FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.Ordinal))
-            ?? throw new FileNotFoundException("Снимок не найден.");
+            ?? throw new FileNotFoundException(Ui.Text("Снимок не найден."));
         return await ReadAsync(path, selected, cancellationToken).ConfigureAwait(false);
     }
 
@@ -121,15 +121,15 @@ public sealed class VersionHistory
         ArgumentNullException.ThrowIfNull(snapshot);
         var normalized = Path.GetFullPath(path);
         if (!string.Equals(normalized, snapshot.Path, StringComparison.OrdinalIgnoreCase))
-            throw new FileNotFoundException("Снимок не найден.");
+            throw new FileNotFoundException(Ui.Text("Снимок не найден."));
         if (snapshot.IsLegacy)
         {
             if (_legacyDirectory is null || !IsDigest(snapshot.Sha256))
-                throw new InvalidDataException("Некорректная ссылка на старую версию.");
+                throw new InvalidDataException(Ui.Text("Некорректная ссылка на старую версию."));
             var available = await ReadLegacyListAsync(normalized, cancellationToken).ConfigureAwait(false);
             var legacyItem = available.FirstOrDefault(item => item.Id == snapshot.Id
                 && item.Sha256 == snapshot.Sha256 && item.Bytes == snapshot.Bytes && item.CapturedMillis == snapshot.CapturedMillis)
-                ?? throw new FileNotFoundException("Старая версия не найдена.");
+                ?? throw new FileNotFoundException(Ui.Text("Старая версия не найдена."));
             var legacyBlob = Path.Combine(_legacyDirectory, "blobs", legacyItem.Sha256);
             return await ReadVerifiedBlobAsync(legacyBlob, legacyItem.Sha256, legacyItem.Bytes, cancellationToken).ConfigureAwait(false);
         }
@@ -138,7 +138,7 @@ public sealed class VersionHistory
         var item = (await ReadManifestAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(v => v.Id == snapshot.Id
             && string.Equals(v.Path, normalized, StringComparison.OrdinalIgnoreCase)
             && v.Sha256 == snapshot.Sha256 && v.Bytes == snapshot.Bytes)
-            ?? throw new FileNotFoundException("Снимок не найден.");
+            ?? throw new FileNotFoundException(Ui.Text("Снимок не найден."));
         var blob = Path.Combine(_blobs, item.Sha256);
         return await ReadVerifiedBlobAsync(blob, item.Sha256, item.Bytes, cancellationToken).ConfigureAwait(false);
     }
@@ -154,7 +154,7 @@ public sealed class VersionHistory
         if (document.RootElement.ValueKind != JsonValueKind.Object
             || !document.RootElement.TryGetProperty("versions", out var versions)
             || versions.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("Манифест старых версий имеет неверный формат.");
+            throw new InvalidDataException(Ui.Text("Манифест старых версий имеет неверный формат."));
 
         var result = new List<VersionSnapshot>();
         foreach (var item in versions.EnumerateArray())
@@ -196,7 +196,7 @@ public sealed class VersionHistory
         if (!File.Exists(_manifest)) return [];
         await using var stream = File.OpenRead(_manifest);
         try { return await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.ListVersionSnapshot, token).ConfigureAwait(false) ?? []; }
-        catch (JsonException ex) { throw new InvalidDataException("Манифест версий повреждён.", ex); }
+        catch (JsonException ex) { throw new InvalidDataException(Ui.Text("Манифест версий повреждён."), ex); }
     }
 
     private Task WriteManifestAsync(List<VersionSnapshot> items, CancellationToken token) => StorageService.WriteJsonAsync(_manifest, items, StorageJsonContext.Default.ListVersionSnapshot, token);
@@ -234,7 +234,7 @@ public sealed class VersionHistory
             entries.RemoveAt(index);
         }
         if (total > totalBytes)
-            throw new IOException("Общий лимит не вмещает последние версии всех файлов. Увеличьте квоту.");
+            throw new IOException(Ui.Text("Общий лимит не вмещает последние версии всех файлов. Увеличьте квоту."));
     }
 
     private static async Task VerifyBlobAsync(string path, string digest, long expectedBytes, CancellationToken token)
@@ -246,13 +246,13 @@ public sealed class VersionHistory
     private static async Task<byte[]> ReadVerifiedBlobAsync(string path, string digest, long expectedBytes, CancellationToken token)
     {
         if (!IsDigest(digest) || expectedBytes < 0 || expectedBytes > 128L * 1024 * 1024)
-            throw new InvalidDataException("Размер или контрольная сумма снимка неверны.");
+            throw new InvalidDataException(Ui.Text("Размер или контрольная сумма снимка неверны."));
         var info = new FileInfo(path);
         if (!info.Exists || info.Length != expectedBytes)
-            throw new InvalidDataException("Размер снимка не совпадает с манифестом.");
+            throw new InvalidDataException(Ui.Text("Размер снимка не совпадает с манифестом."));
         var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
         if (bytes.LongLength != expectedBytes || !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), digest, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Снимок повреждён.");
+            throw new InvalidDataException(Ui.Text("Снимок повреждён."));
         return bytes;
     }
 

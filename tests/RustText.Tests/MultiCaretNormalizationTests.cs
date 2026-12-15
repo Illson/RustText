@@ -58,6 +58,24 @@ public sealed class MultiCaretNormalizationTests
     }
 
     [Fact]
+    public void AdjacentSelectionsAndIsolatedCaretsDoNotBorrowTheInputArray()
+    {
+        CaretRange[] input = [new(0, 0), new(1, 3), new(6, 3), new(8, 8)];
+        var result = Normalize(input, 2);
+        input[2] = new(0, 0);
+
+        Assert.Equal(new CaretRange[] { new(0, 0), new(1, 3), new(6, 3), new(8, 8) }, result.Ranges);
+        Assert.Equal(2, result.PrimaryIndex);
+    }
+
+    [Fact]
+    public void DuplicateCaretsDoNotHideALaterInversion()
+    {
+        AssertResult([new(1, 1), new(4, 4), new(4, 4), new(8, 9), new(7, 4)], 4,
+            [new(1, 1), new(7, 4), new(8, 9)], 1);
+    }
+
+    [Fact]
     public void RandomAndOrderedInputsMatchThePreviousStableNormalization()
     {
         var random = new Random(157);

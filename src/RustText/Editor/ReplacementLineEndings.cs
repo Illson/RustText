@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -29,14 +28,16 @@ internal sealed partial class ReplacementLineEndings
 
     private readonly string _source;
     private readonly string _template;
-    private readonly ImmutableList<LineEndingKind> _original;
+    private readonly IReadOnlyList<LineEndingKind> _original;
     private readonly Action _checkOperation;
+    private const int BlockSize = 128;
+    private readonly int[]? _breaksBeforeBlock;
     private readonly List<int> _breakEnds = [];
     private readonly IReadOnlyList<Reference> _references;
     private bool _previousWasCr;
-    public ImmutableList<LineEndingKind>.Builder Result { get; } = ImmutableList.CreateBuilder<LineEndingKind>();
+    public MixedLineEndings.Builder Result { get; } = new();
 
-    public ReplacementLineEndings(string source, ImmutableList<LineEndingKind> original, string template,
+    public ReplacementLineEndings(string source, IReadOnlyList<LineEndingKind> original, string template,
         IReadOnlyList<Reference> references, Action checkOperation)
     {
         _source = source;
@@ -44,6 +45,20 @@ internal sealed partial class ReplacementLineEndings
         _template = template;
         _references = references;
         _checkOperation = checkOperation;
+
+        // The editor normally stores only LF. Index fixed-size blocks, so a file
+        // with millions of short lines doesn't need one int per line or a binary search per capture.
+        if (!source.AsSpan().Contains('\r'))
+        {
+            _breaksBeforeBlock = new int[source.Length / BlockSize + 1];
+            for (var i = 1; i < _breaksBeforeBlock.Length; i++)
+            {
+                if ((i & 511) == 0) checkOperation();
+                _breaksBeforeBlock[i] = _breaksBeforeBlock[i - 1]
+                    + source.AsSpan((i - 1) * BlockSize, BlockSize).Count('\n');
+            }
+            return;
+        }
 
         for (var offset = 0; offset < source.Length;)
         {
@@ -104,9 +119,16 @@ internal sealed partial class ReplacementLineEndings
         _previousWasCr = _source[end - 1] == '\r';
         if (_previousWasCr && end < _source.Length && _source[end] == '\n') last++;
         var available = Math.Min(last, _original.Count);
-        if (available > first) Result.AddRange(_original.GetRange(first, available - first));
-        if (last > Math.Max(first, available))
-            Result.AddRange(Enumerable.Repeat(LineEndingKind.Lf, last - Math.Max(first, available)));
+        if (_original is MixedLineEndings mixed && available - first > 1)
+        {
+            Result.AddRange(mixed, first, available - first);
+            first = available;
+        }
+        for (var i = first; i < last; i++)
+        {
+            if ((i & 0x3fff) == 0) _checkOperation();
+            Result.Add(i < available ? _original[i] : LineEndingKind.Lf);
+        }
     }
 
     public void AppendReplacement(Match match, string inserted)
@@ -137,6 +159,11 @@ internal sealed partial class ReplacementLineEndings
 
     private int FirstBreakAt(int offset)
     {
+        if (_breaksBeforeBlock is { } counts)
+        {
+            var block = offset / BlockSize;
+            return counts[block] + _source.AsSpan(block * BlockSize, offset % BlockSize).Count('\n');
+        }
         var index = _breakEnds.BinarySearch(offset);
         return index >= 0 ? index : ~index;
     }

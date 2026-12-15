@@ -29,7 +29,7 @@ internal sealed class LineGenerator(string template, long rows)
             };
         }
         if (length > maxStringLength)
-            throw new InvalidDataException("Результат не помещается в одну строку .NET. Выберите «В файл…».");
+            throw new InvalidDataException(Ui.Text("Результат не помещается в одну строку .NET. Выберите «В файл…»."));
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         await GenerateAsync(writer, progress, token);
         return writer.ToString();
@@ -123,7 +123,8 @@ internal sealed class LineGenerator(string template, long rows)
     {
         if (count < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(count), "Укажите количество строк больше нуля.");
+            // A parameter suffix would replace the tracked label shown in the open dialog.
+            throw new ArgumentOutOfRangeException(paramName: null, Ui.Text("Укажите количество строк больше нуля."));
         }
 
         var parts = new List<Part>();
@@ -140,7 +141,7 @@ internal sealed class LineGenerator(string template, long rows)
             {
                 if (!long.TryParse(token.AsSpan(9), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var start))
                 {
-                    throw new ArgumentException("В {int_from_N} укажите целое начальное число.");
+                    throw new ArgumentException(Ui.Text("В {int_from_N} укажите целое начальное число."));
                 }
 
                 _ = checked(start + (count - 1));
@@ -151,7 +152,7 @@ internal sealed class LineGenerator(string template, long rows)
                 var length = 12L;
                 if (token != "rand_string" && !long.TryParse(token.AsSpan(12), NumberStyles.None, CultureInfo.InvariantCulture, out length))
                 {
-                    throw new ArgumentException("В {rand_string_N} укажите неотрицательную целую длину.");
+                    throw new ArgumentException(Ui.Text("В {rand_string_N} укажите неотрицательную целую длину."));
                 }
 
                 parts.Add(new Part("", PartKind.Random, length));
