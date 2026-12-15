@@ -387,7 +387,8 @@ internal sealed class ShellTab : Grid, IDisposable
                     }
                     if ($rustTextCommand.Trim().Length -eq 0) { continue }
                     $rustTextActivity.Write('{{activityPrefix}}B')
-                    try { Invoke-Expression $rustTextCommand | Out-Default }
+                    # Run in this scope without attaching the entire session loop to Write-Error.
+                    try { . ([ScriptBlock]::Create($rustTextCommand)) | Out-Default }
                     catch { [Console]::Error.WriteLine($_.ToString()) }
                     finally { $rustTextActivity.Write('{{activityPrefix}}E') }
                 }

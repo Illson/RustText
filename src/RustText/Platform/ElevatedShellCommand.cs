@@ -169,7 +169,10 @@ internal static partial class ElevatedShellCommand
         {
             // Parse the input as its own script so directives such as "using namespace" can come first.
             var encoded = Convert.ToBase64String(Utf8.GetBytes(command));
-            var script = $"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'))))";
+            var script = $$"""
+                $rustTextCommand = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{encoded}}'))
+                & ([ScriptBlock]::Create($rustTextCommand))
+                """;
             return await ExecuteShellAsync(script, output).ConfigureAwait(false);
         }
 

@@ -634,6 +634,27 @@ public sealed class ShellTabTests
     });
 
     [Fact]
+    public Task PowerShellErrorDoesNotPrintTheSessionLoop() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            shell.FocusInput();
+            Send(window, input, "Write-Error ('test-' + 'message')");
+            Send(window, input, "exit 0");
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.Contains("test-message", shell.Output.Text);
+            Assert.DoesNotContain("rustTextActivity", shell.Output.Text);
+            Assert.DoesNotContain("CLIXML", shell.Output.Text);
+            Assert.DoesNotContain('\u001b', shell.Output.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task PowerShellKeepsActivitySignalsInUtf8WhenOutputEncodingChanges() => HeadlessTests.RunAsync(async profile =>
     {
         using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);

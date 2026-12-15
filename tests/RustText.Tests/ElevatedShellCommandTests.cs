@@ -33,6 +33,16 @@ public sealed class ElevatedShellCommandTests
     }
 
     [Fact]
+    public async Task PowerShellErrorDoesNotPrintTheWorkerScript()
+    {
+        var result = await RunWorkerAsync(Environment.ProcessId, "powershell", "Write-Error ('test-' + 'message')\nexit 19");
+        Assert.Equal(19, result.ExitCode);
+        Assert.Contains("test-message", result.Output);
+        Assert.DoesNotContain("FromBase64String", result.Output);
+        Assert.DoesNotContain("CLIXML", result.Output);
+    }
+
+    [Fact]
     public async Task CmdRunsLinesInOneProcessAndHonorsExit()
     {
         const string commands = "set \"RUSTTEXT_TEST=Привет\"\r\n\r\necho %RUSTTEXT_TEST%\r\n" +
