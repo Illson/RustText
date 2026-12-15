@@ -12,6 +12,8 @@ public sealed record UpdateRelease(
 
 public sealed record ReleaseNotes(string Version, Uri PageUri, string? Body);
 
+internal sealed record UpdateCheckResult(string? LatestVersion, UpdateRelease? AvailableUpdate);
+
 internal sealed record BundleFile(string Name, long Length, string Sha256);
 
 internal sealed record BundleManifest(string Version, string ArchiveSha256, BundleFile[] Files);

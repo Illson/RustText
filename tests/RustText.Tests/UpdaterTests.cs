@@ -94,35 +94,74 @@ public sealed class UpdaterTests
         "av_libglesv2.dll"
     ];
 
-    [Fact]
-    public async Task CheckLatestIgnoresRustOnlyRelease()
-    {
-        const string json = """
-            {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3","assets":[{"name":"RustText-x64.zip","browser_download_url":"https://github.com/Illson/RustText/releases/download/v1.2.3/RustText-x64.zip","size":123}]}
-            """;
-        using var client = new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(json))
-        }));
+    private static HttpClient ReleaseClient(string json) =>
+        new(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) }));
 
+    [Theory]
+    [InlineData("""{"draft":true,"prerelease":false}""")]
+    [InlineData("""{"draft":false,"prerelease":true}""")]
+    [InlineData("""
+        {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3",
+         "assets":[{"name":"RustText-x64.zip","browser_download_url":"https://github.com/Illson/RustText/releases/download/v1.2.3/RustText-x64.zip","size":123}]}
+        """)]
+    public async Task VersionChecksIgnoreDraftsPrereleasesAndRustOnlyReleases(string json)
+    {
+        using var client = ReleaseClient(json);
+
+        Assert.Equal(new UpdateCheckResult(null, null), await UpdateService.CheckVersionAsync("1.0.0", client));
         Assert.Null(await UpdateService.CheckLatestAsync("1.0.0", client));
     }
 
     [Fact]
-    public async Task CheckLatestReturnsGitHubReleaseDescription()
+    public async Task OlderVersionWithoutAssetsDoesNotIdentifyADotNetRelease()
     {
-        const string json = """
-            {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3","body":"## Исправлено\n\n- Улучшено обновление.","assets":[{"name":"RustText.NET-win-x64.zip","browser_download_url":"https://github.com/Illson/RustText/releases/download/v1.2.3/RustText.NET-win-x64.zip","size":123},{"name":"RustText.NET-win-x64.zip.sha256","browser_download_url":"https://github.com/Illson/RustText/releases/download/v1.2.3/RustText.NET-win-x64.zip.sha256","size":64}]}
-            """;
-        using var client = new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = ReleaseClient("""
+            {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3"}
+            """);
+
+        Assert.Null(await UpdateService.CheckLatestAsync("1.2.4", client));
+        Assert.Equal(new UpdateCheckResult(null, null), await UpdateService.CheckVersionAsync("1.2.4", client));
+    }
+
+    [Theory]
+    [InlineData("1.2.2", true)]
+    [InlineData("1.2.3", false)]
+    [InlineData("1.2.10", false)]
+    public async Task CheckVersionReportsLatestBundleButOnlyOffersANewerVersion(string current, bool newer)
+    {
+        using var client = ReleaseClient($$"""
+            {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3",
+             "body":"## Исправлено\n\n- Улучшено обновление.","assets":[
+                {"name":"RustText.NET-win-x64.zip","browser_download_url":"{{ArchiveUrl}}","size":123},
+                {"name":"RustText.NET-win-x64.zip.sha256","browser_download_url":"{{ChecksumUrl}}","size":64}]}
+            """);
+
+        var result = await UpdateService.CheckVersionAsync(current, client);
+
+        Assert.Equal("1.2.3", result.LatestVersion);
+        Assert.Equal(await UpdateService.CheckLatestAsync(current, client), result.AvailableUpdate);
+        if (newer)
         {
-            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(json))
-        }));
+            var release = Assert.IsType<UpdateRelease>(result.AvailableUpdate);
+            Assert.Equal(result.LatestVersion, release.Version);
+            Assert.Equal("## Исправлено\n\n- Улучшено обновление.", release.Notes);
+        }
+        else
+        {
+            Assert.Null(result.AvailableUpdate);
+        }
+    }
 
-        var release = await UpdateService.CheckLatestAsync("1.0.0", client);
+    [Fact]
+    public async Task CheckVersionValidatesCurrentBundleEvenWhenNoUpdateIsOffered()
+    {
+        using var client = ReleaseClient($$"""
+            {"draft":false,"prerelease":false,"tag_name":"v1.2.3","html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3",
+             "assets":[{"name":"RustText.NET-win-x64.zip","browser_download_url":"{{ArchiveUrl}}","size":123}]}
+            """);
 
-        Assert.NotNull(release);
-        Assert.Equal("## Исправлено\n\n- Улучшено обновление.", release.Notes);
+        Assert.Null(await UpdateService.CheckLatestAsync("1.2.3", client));
+        await Assert.ThrowsAsync<InvalidDataException>(() => UpdateService.CheckVersionAsync("1.2.3", client));
     }
 
     [Theory]

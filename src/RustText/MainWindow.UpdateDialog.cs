@@ -11,7 +11,7 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private async Task<bool> ShowUpdateDialogAsync(UpdateRelease? release,
+    private async Task<bool> ShowUpdateDialogAsync(Window owner, UpdateRelease? release,
         Func<CancellationToken, Task<IReadOnlyList<ReleaseNotes>>>? fetchHistory = null)
     {
         using var historyLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -177,7 +177,7 @@ public partial class MainWindow
 
         dialog.Opened += (_, _) => (release is null ? laterButton : latestButton).Focus();
         dialog.Closed += (_, _) => historyLifetime.Cancel();
-        return await dialog.ShowDialog<bool>(this);
+        return await dialog.ShowDialog<bool>(owner);
     }
 
     private static Control BuildUpdateHeading(UpdateRelease? release)
@@ -200,11 +200,11 @@ public partial class MainWindow
         if (release is not null)
         {
             var route = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
-            route.Children.Add(VersionCell(Ui.Text("Установлена"), CurrentUpdateVersion));
+            route.Children.Add(VersionCell(Ui.Text("Установлена"), VersionNumber(CurrentUpdateVersion)));
             var arrow = new TextBlock { Text = "→", Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
             Grid.SetColumn(arrow, 1);
             route.Children.Add(arrow);
-            var available = VersionCell(Ui.Text("Доступна"), release.Version, true);
+            var available = VersionCell(Ui.Text("Доступна"), VersionNumber(release.Version, FocusTheme.Warning));
             Grid.SetColumn(available, 2);
             route.Children.Add(available);
             stack.Children.Add(route);
@@ -220,17 +220,17 @@ public partial class MainWindow
         };
     }
 
-    private static Control VersionCell(string label, string version, bool accent = false)
+    private static TextBlock VersionNumber(string version, IBrush? color = null) => new()
+    {
+        Text = version, Foreground = color ?? FocusTheme.Text,
+        FontFamily = new FontFamily("Consolas"), FontSize = 18, TextWrapping = TextWrapping.Wrap
+    };
+
+    private static Control VersionCell(string label, TextBlock version)
     {
         var stack = new StackPanel { Spacing = 2, Margin = new Thickness(10, 7) };
-        stack.Children.Add(new TextBlock { Text = label, Foreground = FocusTheme.Muted, FontSize = 12 });
-        stack.Children.Add(new TextBlock
-        {
-            Text = version,
-            Foreground = accent ? FocusTheme.Warning : FocusTheme.Text,
-            FontFamily = new FontFamily("Consolas"),
-            FontSize = 18
-        });
+        stack.Children.Add(new TextBlock { Text = label, Foreground = FocusTheme.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(version);
         return new Border
         {
             Background = FocusTheme.Field,

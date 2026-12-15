@@ -13,8 +13,7 @@ using Microsoft.Win32.SafeHandles;
 namespace RustText.Demo.Platform;
 
 /// <summary>
-/// Handles only the versioned .NET bundle protocol. Nothing contacts the network until
-/// CheckLatestAsync or StageAsync is explicitly called by the application.
+/// Handles the versioned .NET bundle protocol and GitHub release history.
 /// </summary>
 public static partial class UpdateService
 {
@@ -85,13 +84,33 @@ public static partial class UpdateService
         return await CheckLatestAsync(currentVersion, client, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static Task<UpdateRelease?> CheckLatestAsync(
+    internal static async Task<UpdateRelease?> CheckLatestAsync(
+        string currentVersion,
+        HttpClient client,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await WithDeadlineAsync(client, cancellationToken,
+            token => CheckVersionCoreAsync(currentVersion, client, updatesOnly: true, token)).ConfigureAwait(false);
+        return result.AvailableUpdate;
+    }
+
+    internal static async Task<UpdateCheckResult> CheckVersionAsync(
+        string currentVersion,
+        CancellationToken cancellationToken = default)
+    {
+        using var client = CreateClient(TimeSpan.FromSeconds(20));
+        return await CheckVersionAsync(currentVersion, client, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static Task<UpdateCheckResult> CheckVersionAsync(
         string currentVersion,
         HttpClient client,
         CancellationToken cancellationToken = default) =>
-        WithDeadlineAsync(client, cancellationToken, token => CheckLatestCoreAsync(currentVersion, client, token));
+        WithDeadlineAsync(client, cancellationToken,
+            token => CheckVersionCoreAsync(currentVersion, client, updatesOnly: false, token));
 
-    private static async Task<UpdateRelease?> CheckLatestCoreAsync(string currentVersion, HttpClient client, CancellationToken cancellationToken)
+    private static async Task<UpdateCheckResult> CheckVersionCoreAsync(
+        string currentVersion, HttpClient client, bool updatesOnly, CancellationToken cancellationToken)
     {
         var current = ParseVersion(currentVersion, allowTag: false);
         var jsonBytes = await GetLimitedBytesAsync(client, new Uri(ApiUrl), MaximumReleaseJsonBytes, cancellationToken)
@@ -100,7 +119,7 @@ public static partial class UpdateService
         var root = document.RootElement;
         if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean())
         {
-            return null;
+            return new(null, null);
         }
 
         var tag = root.GetProperty("tag_name").GetString() ?? throw new InvalidDataException("The release has no tag.");
@@ -111,9 +130,12 @@ public static partial class UpdateService
             throw new InvalidDataException("The release page points outside the RustText repository.");
         }
 
-        if (CompareVersions(version, current) <= 0)
+        // CheckLatestAsync has always ignored assets for versions that cannot be installed.
+        // A tag alone cannot identify a .NET release for the version display.
+        var newer = CompareVersions(version, current) > 0;
+        if (!newer && (updatesOnly || !root.TryGetProperty("assets", out _)))
         {
-            return null;
+            return new(null, null);
         }
 
         var expectedArchive = new Uri($"{AssetPrefix}{tag}/{ArchiveName}");
@@ -124,7 +146,7 @@ public static partial class UpdateService
         // their payload as an update for this application.
         if (archive is null)
         {
-            return null;
+            return new(null, null);
         }
 
         var archiveInfo = archive.Value;
@@ -144,8 +166,14 @@ public static partial class UpdateService
         {
             throw new InvalidDataException("The update archive has no SHA-256 digest.");
         }
+        if (!newer)
+        {
+            return new(version, null);
+        }
+
         var notes = GetOptionalString(root, "body");
-        return new UpdateRelease(version, tag, pageUri, archiveInfo.Uri, checksum?.Uri, archiveInfo.Size, apiDigest, notes);
+        var update = new UpdateRelease(version, tag, pageUri, archiveInfo.Uri, checksum?.Uri, archiveInfo.Size, apiDigest, notes);
+        return new(version, update);
     }
 
     /// <summary>Loads stable release notes from GitHub, newest first.</summary>

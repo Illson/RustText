@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Logs;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -21,6 +22,132 @@ namespace RustText.Tests;
 public sealed class SettingsSidebarTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public Task UpdateMenuOpensVersionsWithoutNetworkAndManualCheckCanRetry() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings
+        {
+            Language = "ru", AutoCheckUpdates = false, AutoCheckUpdatesChoiceMade = true
+        });
+        var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+        var response = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        var window = new MainWindow([])
+        {
+            FetchUpdateVersion = (current, _) =>
+            {
+                Assert.Equal(version, current);
+                return ++requests == 1 ? response.Task : Task.FromResult(new UpdateCheckResult(current, null));
+            }
+        };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tools = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>().Single(item => Header(item) == "_Инструменты");
+            var group = tools.Items.OfType<MenuItem>().Single(item => Header(item) == "Обновления");
+            group.Items.OfType<MenuItem>().First().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<Window>().Single();
+            Assert.True(FindControl<ListBoxItem>(dialog, "SettingsSectionUpdates").IsSelected);
+            Assert.False(FindControl<CheckBox>(dialog, "SettingsAutoUpdates").IsChecked);
+            Assert.Equal(version, FindControl<TextBlock>(dialog, "SettingsInstalledVersion").Text);
+            var latest = FindControl<TextBlock>(dialog, "SettingsLatestVersion");
+            var status = FindControl<TextBlock>(dialog, "SettingsUpdateStatus");
+            var check = FindControl<Button>(dialog, "SettingsCheckUpdates");
+            Assert.Equal("—", latest.Text);
+            Assert.Equal("Проверка ещё не выполнялась", status.Text);
+            Assert.Equal(0, requests);
+
+            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(check.IsEnabled);
+            Assert.Equal("Проверка обновлений…", status.Text);
+            SelectSection(dialog, "SettingsSectionEditor");
+            FindControl<ComboBox>(dialog, "SettingsLanguage").SelectedItem = "English";
+            SelectSection(dialog, "SettingsSectionUpdates");
+            Assert.Equal("Checking for updates…", status.Text);
+            Assert.Equal(1, requests);
+            response.SetException(new HttpRequestException("offline"));
+            await HeadlessTests.WaitForAsync(() => check.IsEnabled);
+            Assert.Equal("Could not check for updates", status.Text);
+            Assert.Equal("Retry", check.Content);
+            Assert.Equal("—", latest.Text);
+
+            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, requests);
+            Assert.Equal(version, latest.Text);
+            Assert.Equal("You're up to date", status.Text);
+            Assert.StartsWith("Last checked", FindControl<TextBlock>(dialog, "SettingsUpdateTime").Text);
+            Assert.False(window.FindControl<Border>("UpdateNotice")!.IsVisible);
+            dialog.Close();
+            await HeadlessTests.WaitForAsync(() => Ui.Language == "ru");
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            dialog = window.OwnedWindows.OfType<Window>().Single();
+            SelectSection(dialog, "SettingsSectionUpdates");
+            Assert.Equal("Установлена последняя версия", FindControl<TextBlock>(dialog, "SettingsUpdateStatus").Text);
+            Assert.Equal(2, requests);
+            dialog.Close();
+            await show;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
+    public Task UpdateSettingsShowNewReleaseAndRestoreDismissedNoticeOnlyAfterManualCheck() =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var release = new UpdateRelease("99.0.0", "v99.0.0",
+                new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+                new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+                null, 123, new string('a', 64));
+            var window = new MainWindow([])
+            {
+                FetchUpdateVersion = (_, _) => Task.FromResult(new UpdateCheckResult(release.Version, release))
+            };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                var banner = window.FindControl<Border>("UpdateNotice")!;
+                for (var pass = 0; pass < 2; pass++)
+                {
+                    var show = CallAsync(window, "ShowSettingsAsync");
+                    await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+                    var dialog = window.OwnedWindows.OfType<Window>().Single();
+                    SelectSection(dialog, "SettingsSectionUpdates");
+                    Assert.False(banner.IsVisible);
+                    var hint = FindControl<TextBlock>(dialog, "SettingsUpdateHint");
+                    Assert.False(hint.IsVisible);
+                    FindControl<Button>(dialog, "SettingsCheckUpdates").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("Доступна новая версия", FindControl<TextBlock>(dialog, "SettingsUpdateStatus").Text);
+                    Assert.Equal(release.Version, FindControl<TextBlock>(dialog, "SettingsLatestVersion").Text);
+                    Assert.True(hint.IsVisible);
+                    Assert.True(banner.IsVisible);
+                    Assert.Empty(dialog.OwnedWindows);
+                    dialog.Width = dialog.MinWidth;
+                    await HeadlessTests.WaitForAsync(() => dialog.Bounds.Width == dialog.MinWidth);
+                    dialog.UpdateLayout();
+                    var history = FindControl<Button>(dialog, "SettingsUpdateHistory");
+                    var right = history.TranslatePoint(new Point(history.Bounds.Width, 0), dialog)!.Value.X;
+                    Assert.InRange(right, 1, dialog.ClientSize.Width);
+                    dialog.Close();
+                    await show;
+                    window.FindControl<Button>("UpdateNoticeDismiss")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(window);
+            }
+        });
 
     [Fact]
     public Task RetriedSettingsReadAppliesSavedLanguageToTheOpenWindow() => HeadlessTests.RunAsync(async profile =>
@@ -364,6 +491,10 @@ public sealed class SettingsSidebarTests
             var dialog = window.OwnedWindows.OfType<Window>().Single();
             var size = FindControl<TextBox>(dialog, "SettingsFontSize");
             size.Text = "23";
+            await CallAsync(other, "ShowSettingsPageAsync", true);
+            Assert.True(FindControl<ListBoxItem>(dialog, "SettingsSectionUpdates").IsSelected);
+            SelectSection(dialog, "SettingsSectionEditor");
+            Assert.Equal("23", FindControl<TextBox>(dialog, "SettingsFontSize").Text);
             var language = FindControl<ComboBox>(dialog, "SettingsLanguage");
             language.SelectedItem = "Deutsch";
             language.SelectedItem = "English";
