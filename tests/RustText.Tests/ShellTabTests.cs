@@ -10,6 +10,7 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -18,6 +19,21 @@ namespace RustText.Tests;
 public sealed class ShellTabTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public void ShellActivitySurvivesSplitSignalsAndPreservesOrdinaryOutput()
+    {
+        var reader = new ShellActivityReader();
+        var states = new List<bool>();
+        var output = new System.Text.StringBuilder();
+        var text = $"a\u001b[0m{reader.Prefix}Btext{reader.Prefix}E";
+        foreach (var character in text)
+            output.Append(reader.Read(character.ToString(), states.Add));
+        output.Append(reader.Read($"{reader.Prefix}Bmore{reader.Prefix}E!\u001b]", states.Add));
+        output.Append(reader.Finish());
+        Assert.Equal([true, false, true, false], states);
+        Assert.Equal("a\u001b[0mtextmore!\u001b]", output.ToString());
+    }
 
     [Fact]
     public Task EarlyShellDoesNotReplaceSavedDraft() => HeadlessTests.RunAsync(async profile =>
@@ -318,6 +334,66 @@ public sealed class ShellTabTests
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
     }
+
+    [Fact]
+    public Task PowerShellShowsElapsedTimeUntilInteractiveCommandReturns() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, storage, []);
+        var window = new Window { Content = shell, Width = 450, Height = 320 };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            var progress = shell.GetLogicalDescendants().OfType<ProgressBar>().Single();
+            var timer = shell.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Name == "ShellElapsed");
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+            Assert.False(progress.IsVisible);
+            var top = shell.Output.Bounds.Top;
+            shell.FocusInput();
+            const string command = "[Console]::Write('PS fake> ')\n$answer = [Console]::ReadLine()";
+            Send(window, input, command);
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.EndsWith("fake> ", StringComparison.Ordinal)
+                && timer.IsVisible && timer.Text is not (null or "" or "00:00"));
+            window.UpdateLayout();
+            Assert.True(progress.IsVisible && progress.IsIndeterminate);
+            Assert.Equal(top, shell.Output.Bounds.Top);
+            Assert.True(input.IsEnabled);
+            Send(window, input, "private-reply", RawInputModifiers.Control);
+            await HeadlessTests.WaitForAsync(() => !progress.IsVisible);
+            Assert.False(timer.IsVisible);
+            Assert.DoesNotContain("private-reply", shell.Output.Text);
+            Assert.Equal([command], await storage.LoadShellHistoryAsync(ShellKind.PowerShell, CancellationToken.None));
+            Send(window, input, "Start-Sleep -Seconds 1\nthrow ('test-' + 'error')");
+            await HeadlessTests.WaitForAsync(() => progress.IsVisible);
+            await HeadlessTests.WaitForAsync(() => !progress.IsVisible && shell.Output.Text.Contains("test-error"));
+            Assert.DoesNotContain('\u001b', shell.Output.Text);
+            Send(window, input, "exit 0");
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.False(progress.IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task PowerShellStopsActivityOnTabCloseDuringSilentCommand() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
+        var window = new Window { Content = shell };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            var progress = shell.GetLogicalDescendants().OfType<ProgressBar>().Single();
+            shell.FocusInput();
+            Send(window, input, "Start-Sleep -Seconds 30");
+            await HeadlessTests.WaitForAsync(() => progress.IsVisible);
+            shell.Dispose();
+            Assert.False(progress.IsVisible);
+            Assert.False(progress.IsIndeterminate);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public Task PowerShellReceivesPlainAnswersAfterMultilineCommand() => HeadlessTests.RunAsync(async profile =>

@@ -38,6 +38,21 @@ internal sealed class ShellTab : Grid, IDisposable
         FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 3)
     };
     private readonly TextBlock _lineCount = new() { Foreground = FocusTheme.Muted, FontSize = 12 };
+    private readonly TextBlock _shellName = new() { FontWeight = FontWeight.SemiBold };
+    private readonly TextBlock _elapsed = new()
+    {
+        Name = "ShellElapsed", IsVisible = false, FontFamily = FocusTheme.DefaultLogFont,
+        FontSize = 13, VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly ProgressBar _activity = new()
+    {
+        Height = 2, VerticalAlignment = VerticalAlignment.Bottom, IsVisible = false,
+        IsHitTestVisible = false, Foreground = FocusTheme.Accent, Background = Brushes.Transparent
+    };
+    private readonly Stopwatch _duration = new();
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly ShellActivityReader? _activityReader;
+    private bool _running;
     private readonly Border _sessionLight = new()
     {
         Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = FocusTheme.Success
@@ -89,9 +104,15 @@ internal sealed class ShellTab : Grid, IDisposable
         var composer = CreateComposer();
         SetRow(composer, 2);
         Children.Add(composer);
-        SizeChanged += (_, e) => _input.MaxHeight = Math.Clamp(e.NewSize.Height * 0.4, 48, 260);
+        SizeChanged += (_, e) =>
+        {
+            _input.MaxHeight = Math.Clamp(e.NewSize.Height * 0.4, 48, 260);
+            UpdateShellName();
+        };
 
-        _process = Start(shell, workingDirectory);
+        _timer.Tick += (_, _) => ShowActivity();
+        _activityReader = shell == ShellKind.PowerShell ? new ShellActivityReader() : null;
+        _process = Start(shell, workingDirectory, _activityReader?.Prefix);
         _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         _input.TextChanged += (_, _) =>
         {
@@ -126,7 +147,7 @@ internal sealed class ShellTab : Grid, IDisposable
         _output.HorizontalScrollBarVisibility = enabled ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
     }
 
-    private Border CreateHeader()
+    private Grid CreateHeader()
     {
         var history = new MenuFlyout();
         history.Opening += (_, _) => PopulateHistory(history);
@@ -145,23 +166,58 @@ internal sealed class ShellTab : Grid, IDisposable
             ItemSpacing = 6, HorizontalAlignment = HorizontalAlignment.Right,
             Children = { _historyButton, _wrap, end }
         };
+        _shellName.Text = _shell == ShellKind.Cmd ? "CMD" : "PowerShell";
         var title = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(4, 0, 12, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                _sessionLight,
-                new TextBlock { Text = _shell == ShellKind.Cmd ? "CMD" : "PowerShell", FontWeight = FontWeight.SemiBold }
-            }
+            VerticalAlignment = VerticalAlignment.Center, MinWidth = 92,
+            Children = { _sessionLight, _shellName, _elapsed }
         };
         DockPanel.SetDock(title, Dock.Left);
-        return new Border
+        var header = new Border
         {
             Background = FocusTheme.Panel, BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(8, 4),
             Child = new DockPanel { Children = { title, actions } }
         };
+        return new Grid { Children = { header, _activity } };
+    }
+
+    private void UpdateShellName() => _shellName.IsVisible = !_elapsed.IsVisible || Bounds.Width >= 620;
+
+    private void SetRunning(bool running)
+    {
+        _running = running;
+        UpdateActivity();
+    }
+
+    private void UpdateActivity()
+    {
+        if (!_disposed && (_running || _elevating))
+        {
+            if (_duration.IsRunning) return;
+            _duration.Restart();
+            _timer.Start();
+            return;
+        }
+
+        _timer.Stop();
+        _duration.Reset();
+        _elapsed.IsVisible = _activity.IsVisible = _activity.IsIndeterminate = false;
+        _sessionLight.Background = _sessionEnded ? FocusTheme.Muted : FocusTheme.Success;
+        UpdateShellName();
+    }
+
+    private void ShowActivity()
+    {
+        // Delay the first paint so quick commands don't flash the indicator.
+        if (!_duration.IsRunning) return;
+        var elapsed = _duration.Elapsed;
+        _elapsed.Text = elapsed.TotalHours < 1 ? $"{elapsed:mm\\:ss}" : $"{(int)elapsed.TotalHours}:{elapsed:mm\\:ss}";
+        if (_elapsed.IsVisible) return;
+        _sessionLight.Background = FocusTheme.Warning;
+        _elapsed.IsVisible = _activity.IsVisible = _activity.IsIndeterminate = true;
+        UpdateShellName();
     }
 
     private Border CreateComposer()
@@ -238,7 +294,7 @@ internal sealed class ShellTab : Grid, IDisposable
         ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
         : Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
 
-    internal static Process Start(ShellKind shell, string workingDirectory)
+    private static Process Start(ShellKind shell, string workingDirectory, string? activityPrefix)
     {
         var codePage = CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
         var encoding = shell == ShellKind.Cmd && codePage != Encoding.UTF8.CodePage
@@ -271,7 +327,7 @@ internal sealed class ShellTab : Grid, IDisposable
         }
         else
         {
-            const string script = """
+            var script = $$"""
                 [Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
                 $OutputEncoding = [Console]::OutputEncoding
                 $ProgressPreference = "SilentlyContinue"
@@ -283,8 +339,10 @@ internal sealed class ShellTab : Grid, IDisposable
                         $rustTextCommand = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($rustTextCommand.Substring(1)))
                     }
                     if ($rustTextCommand.Trim().Length -eq 0) { continue }
+                    [Console]::Write('{{activityPrefix}}B')
                     try { Invoke-Expression $rustTextCommand | Out-Default }
                     catch { [Console]::Error.WriteLine($_.ToString()) }
+                    finally { [Console]::Write('{{activityPrefix}}E') }
                 }
                 """;
             string[] args = ["-NoLogo", "-NoProfile", "-OutputFormat", "Text", "-EncodedCommand",
@@ -393,6 +451,7 @@ internal sealed class ShellTab : Grid, IDisposable
             || _input.Text is not { } command || string.IsNullOrWhiteSpace(command) || !IsSingleLine(command)) return;
 
         _elevating = true;
+        UpdateActivity();
         _input.IsEnabled = false;
         UpdateInputButtons();
         var token = _lifetime.Token;
@@ -424,6 +483,7 @@ internal sealed class ShellTab : Grid, IDisposable
             _elevating = false;
             if (!_disposed)
             {
+                UpdateActivity();
                 _input.IsEnabled = !_sessionEnded;
                 UpdateInputButtons();
                 if (!_sessionEnded) _input.Focus();
@@ -445,7 +505,7 @@ internal sealed class ShellTab : Grid, IDisposable
         var token = _lifetime.Token;
         try
         {
-            await Task.WhenAll(ReadAsync(_process.StandardOutput, token), ReadAsync(_process.StandardError, token),
+            await Task.WhenAll(ReadAsync(_process.StandardOutput, token, _activityReader), ReadAsync(_process.StandardError, token),
                 _process.WaitForExitAsync(token));
             if (!_disposed) AppendNotice(Ui.Format($"Сеанс завершён · код {_process.ExitCode}"));
         }
@@ -458,28 +518,31 @@ internal sealed class ShellTab : Grid, IDisposable
             _sessionEnded = true;
             if (!_disposed)
             {
-                _sessionLight.Background = FocusTheme.Muted;
+                SetRunning(false);
                 _input.IsEnabled = false;
                 UpdateInputButtons();
             }
         }
     }
 
-    private async Task ReadAsync(StreamReader reader, CancellationToken token)
+    private async Task ReadAsync(StreamReader reader, CancellationToken token, ShellActivityReader? activity = null)
     {
         var buffer = new char[8192];
         int count;
         while ((count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
         {
-            await AppendOnUiThreadAsync(new string(buffer, 0, count), token);
+            await AppendOnUiThreadAsync(new string(buffer, 0, count), token, activity);
         }
+        if (activity?.Finish() is { Length: > 0 } tail) await AppendOnUiThreadAsync(tail, token);
     }
 
-    private async Task AppendOnUiThreadAsync(string text, CancellationToken token)
+    private async Task AppendOnUiThreadAsync(string text, CancellationToken token, ShellActivityReader? activity = null)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (!_disposed) Append(text);
+            if (_disposed) return;
+            if (activity != null) text = activity.Read(text, SetRunning);
+            if (text.Length != 0) Append(text);
         }, DispatcherPriority.Background, token);
     }
 
@@ -519,6 +582,7 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        UpdateActivity();
         _pendingInput.Clear();
         _lifetime.Cancel();
         try
