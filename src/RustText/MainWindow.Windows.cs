@@ -24,11 +24,13 @@ public partial class MainWindow
         public SemaphoreSlim WorkspaceSwitchGate { get; } = new(1, 1);
         public SemaphoreSlim CloseGate { get; } = new(1, 1);
         public SemaphoreSlim SettingsGate { get; } = new(1, 1);
-        public Window? SettingsDialog;
+        public (Window Dialog, Action SelectUpdates)? SettingsDialog;
         public DispatcherTimer? AutomaticUpdateTimer;
         public bool AutomaticUpdateStartupCheckAttempted;
         public bool UpdateCheckInProgress;
         public bool UpdateHandling;
+        public (DateTime Time, UpdateCheckResult? Result)? LastUpdateCheck;
+        public Action? RefreshUpdateSettings;
         public UpdateRelease? KnownUpdate;
         public string? DismissedUpdateVersion;
         public UserSettings Settings { get; set; } = new();

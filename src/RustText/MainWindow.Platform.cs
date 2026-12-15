@@ -16,6 +16,8 @@ namespace RustText.Demo;
 public partial class MainWindow
 {
     private UpdateRelease? _availableUpdate;
+    internal Func<string, CancellationToken, Task<UpdateCheckResult>> FetchUpdateVersion { get; init; } =
+        UpdateService.CheckVersionAsync;
 
     private static string CurrentUpdateVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
     private static string ExecutablePath => Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен."));
@@ -327,20 +329,24 @@ public partial class MainWindow
 
         var checking = Ui.Text("Проверка обновлений…");
         _workspace.UpdateCheckInProgress = true;
+        _workspace.RefreshUpdateSettings?.Invoke();
         if (manual)
         {
             SetStatus(checking);
         }
 
+        UpdateCheckResult? result = null;
         try
         {
-            var release = await UpdateService.CheckLatestAsync(CurrentUpdateVersion, _lifetime.Token);
+            result = await FetchUpdateVersion(CurrentUpdateVersion, _lifetime.Token);
             if (_closed || _closing)
             {
                 return;
             }
 
             if (!manual && !AutomaticUpdateChecksEnabled) return;
+            _workspace.LastUpdateCheck = (DateTime.Now, result);
+            var release = result.AvailableUpdate;
             if (!manual && !ShouldPresentBackgroundUpdate(release, _workspace.DismissedUpdateVersion))
             {
                 if (release is not null) _workspace.KnownUpdate = release;
@@ -353,7 +359,7 @@ public partial class MainWindow
             }
             if (manual && StatusText.Text == Ui.TranslateLabel(checking))
             {
-                SetStatus(release is null ? Ui.Text("Обновление Avalonia-сборки не найдено.") : null);
+                SetStatus(release is null ? UpdateResultLabel(result) : null);
             }
             if (release is not null && ShouldInstallBackgroundUpdate(manual, UpdateService.IsWindowsServer,
                 release.Version, UpdateService.RolledBackUpdateVersion))
@@ -361,13 +367,16 @@ public partial class MainWindow
                 await HandleUpdateAsync(release, automatic: true);
             }
         }
-        catch (Exception error) when (!manual && (error is OperationCanceledException || IsUserError(error)))
+        catch (Exception error) when (error is OperationCanceledException || IsUserError(error))
         {
-            // Keep the hourly timer alive and leave the UI quiet when a background update cannot proceed.
+            if (result is null && !_closed && !_closing && (manual || AutomaticUpdateChecksEnabled))
+                _workspace.LastUpdateCheck = (DateTime.Now, null);
+            if (manual) throw;
         }
         finally
         {
             _workspace.UpdateCheckInProgress = false;
+            _workspace.RefreshUpdateSettings?.Invoke();
         }
     }
 
@@ -393,13 +402,14 @@ public partial class MainWindow
             _workspace.DismissedUpdateVersion = release.Version;
         foreach (var window in _workspace.Windows.Where(window => !window._closed))
             window.UpdateNoticePresent(null);
+        _workspace.RefreshUpdateSettings?.Invoke();
     }
 
     private void UpdateNoticeDismissClicked(object? sender, RoutedEventArgs e) => DismissUpdateNotice();
 
     private void UpdateNoticeDetailsClicked(object? sender, RoutedEventArgs e) => Run(OpenUpdateNoticeAsync);
 
-    private async Task ShowReleaseHistoryAsync() => await ShowUpdateDialogAsync(null);
+    private Task ShowReleaseHistoryAsync() => ShowUpdateDialogAsync(this, null);
 
     private Task OpenUpdateNoticeAsync() => _availableUpdate is { } release
         ? HandleUpdateAsync(release, automatic: false) : Task.CompletedTask;
@@ -413,11 +423,12 @@ public partial class MainWindow
         }
 
         _workspace.UpdateHandling = true;
+        _workspace.RefreshUpdateSettings?.Invoke();
         try
         {
             if (!automatic)
             {
-                if (!await ShowUpdateDialogAsync(release))
+                if (!await ShowUpdateDialogAsync(this, release))
                 {
                     DismissUpdateNotice();
                     return;
@@ -434,6 +445,7 @@ public partial class MainWindow
         finally
         {
             _workspace.UpdateHandling = false;
+            _workspace.RefreshUpdateSettings?.Invoke();
             if (!_closed && !_closing)
             {
                 UpdateNotice.IsVisible = _availableUpdate is not null;

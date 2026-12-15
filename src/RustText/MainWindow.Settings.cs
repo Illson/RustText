@@ -12,12 +12,15 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private async Task ShowSettingsAsync()
+    private Task ShowSettingsAsync() => ShowSettingsPageAsync(openUpdates: false);
+
+    private async Task ShowSettingsPageAsync(bool openUpdates)
     {
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         if (_workspace.SettingsDialog is { } existing)
         {
-            existing.Activate();
+            if (openUpdates) existing.SelectUpdates();
+            existing.Dialog.Activate();
             return;
         }
         var initial = Settings with { WordWrap = _wordWrap, FontSize = _fontSize };
@@ -34,13 +37,15 @@ public partial class MainWindow
             Content = Ui.Text("Показывать число строк у вкладок без имени"),
             IsChecked = initial.ShowDraftLineCount
         }, "SettingsShowDraftLines");
+        var updateLabel = UpdateService.IsWindowsServer
+            ? Ui.Text("Устанавливать обновления автоматически")
+            : Ui.Text("Проверять обновления при запуске и каждый час");
         var autoUpdate = SettingsControl(new CheckBox
         {
-            Content = UpdateService.IsWindowsServer
-                ? Ui.Text("Устанавливать обновления автоматически")
-                : Ui.Text("Проверять обновления при запуске и каждый час"),
+            Content = new TextBlock { Text = updateLabel, TextWrapping = TextWrapping.Wrap },
             IsChecked = initial.AutoCheckUpdates
         }, "SettingsAutoUpdates");
+        AutomationProperties.SetName(autoUpdate, updateLabel);
         var wordWrap = SettingsControl(new CheckBox
         {
             Content = Ui.Text("Переносить длинные строки"),
@@ -157,7 +162,7 @@ public partial class MainWindow
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var updates = SettingsPage(Ui.Text("Обновления"), autoUpdate);
+        var updates = BuildUpdateSettings(autoUpdate);
 
         var sections = new ListBox { SelectionMode = SelectionMode.AlwaysSelected, Background = Brushes.Transparent };
         AutomationProperties.SetName(sections, Ui.Text("Разделы настроек"));
@@ -189,7 +194,8 @@ public partial class MainWindow
             pageScroller.Content = sectionPages[sections.SelectedIndex].Page;
             pageScroller.Offset = default;
         };
-        sections.SelectedIndex = 0;
+        var updatesIndex = Array.FindIndex(sectionPages, section => section.Page == updates);
+        sections.SelectedIndex = openUpdates ? updatesIndex : 0;
 
         var sidebar = new Border
         {
@@ -258,7 +264,7 @@ public partial class MainWindow
         var originalLanguage = Ui.Language;
         var saved = false;
         var previous = Settings;
-        _workspace.SettingsDialog = dialog;
+        _workspace.SettingsDialog = (dialog, () => sections.SelectedIndex = updatesIndex);
         language.SelectionChanged += PreviewLanguage;
         try
         {

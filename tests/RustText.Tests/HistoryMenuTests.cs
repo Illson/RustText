@@ -76,7 +76,9 @@ public sealed class HistoryMenuTests
                 var updatesGroup = toolsGroups.Single(item => MenuHeader(item) == "Обновления");
                 var deletionGroup = toolsGroups.Single(item => MenuHeader(item) == "Удалить с диска");
                 Assert.Equal(new[] { "Выбрать файл…", "Выбрать папку…" }, MenuLabels(deletionGroup));
-                Assert.Equal(new[] { "Проверить обновления…", "История выпусков…" }, MenuLabels(updatesGroup));
+                var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+                Assert.Equal(new[] { $"RustText {version}  ·  Настройки…", "Проверить обновления…", "История выпусков…" },
+                    MenuLabels(updatesGroup));
 
                 await (Task)Invoke(window, "ShowHomeAsync")!;
                 await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()

@@ -994,7 +994,7 @@ public sealed class WorkspaceTests
         {
             var history = new TaskCompletionSource<IReadOnlyList<ReleaseNotes>>(TaskCreationOptions.RunContinuationsAsynchronously);
             Func<CancellationToken, Task<IReadOnlyList<ReleaseNotes>>> fetch = _ => history.Task;
-            var pending = (Task<bool>)Invoke(window, "ShowUpdateDialogAsync", null, fetch)!;
+            var pending = (Task<bool>)Invoke(window, "ShowUpdateDialogAsync", window, null, fetch)!;
             var dialog = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
             try
             {
@@ -1042,7 +1042,7 @@ public sealed class WorkspaceTests
                     new("0.2.1", new Uri("https://github.com/Illson/RustText/releases/tag/v0.2.1"), null)
                 ]);
             };
-            var pending = (Task<bool>)Invoke(window, "ShowUpdateDialogAsync", null, fetch)!;
+            var pending = (Task<bool>)Invoke(window, "ShowUpdateDialogAsync", window, null, fetch)!;
             var dialog = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
             await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<Button>()
                 .Any(button => Equals(button.Content, "Повторить")));
