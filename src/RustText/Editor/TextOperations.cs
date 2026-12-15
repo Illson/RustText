@@ -440,15 +440,11 @@ internal static partial class TextOperations
             || extension.Equals(".jsonc", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static bool IsCfgPath(string? path) =>
-        string.Equals(Path.GetExtension(path), ".cfg", StringComparison.OrdinalIgnoreCase);
-
     public static bool LooksLikeJson(string text, string? path)
     {
-        if (IsCfgPath(path)) return false;
-        if (IsJsonPath(path)) return true;
-        if (!LogLevels.IsLogPath(path))
+        if (path is null)
             return JsonLexing.SkipTrivia(text.AsSpan().TrimStart().TrimStart('\uFEFF')) is ['{' or '[', ..];
+        if (!LogLevels.IsLogPath(path)) return IsJsonPath(path);
 
         var input = JsonInput(text);
         if (!UsesJsonLines(input, path)) return false;

@@ -14,7 +14,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Highlighting;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
@@ -1062,6 +1061,7 @@ public partial class MainWindow
                 format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
         }
         var views = DocumentViews(tab);
+        if (changedPath) tab.JsonValidationRequested = false;
         if (changedPath && views.Length > 1)
         {
             // Save As gives this view a distinct file identity. Keep the old views and their undo state.
@@ -1533,7 +1533,7 @@ public partial class MainWindow
         var colorizer = view.LineTransformers.OfType<JsonColorizer>().Single();
         var enabled = JsonColorizer.Applies(path, editor.Document);
         editor.SyntaxHighlighting = enabled || path is null ? null
-            : HighlightingManager.Instance.GetDefinitionByExtension(Path.GetExtension(path));
+            : ScriptHighlighting.ForExtension(Path.GetExtension(path));
 
         var changed = colorizer.SetMode(view, enabled, enabled && !TextOperations.IsJsonLinesPath(path));
         var levels = view.LineTransformers.OfType<LogLevelColorizer>().Single();
@@ -1572,7 +1572,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!ShouldCheckJson(editor.Document, tab.Path))
+        if (!tab.JsonValidationRequested && !ShouldCheckJson(editor.Document, tab.Path))
         {
             return;
         }
@@ -1589,7 +1589,8 @@ public partial class MainWindow
         {
             await Task.Delay(270, source.Token);
             var path = tab.Path;
-            if (LogLevels.IsLogPath(path) && !MightBeJsonLogLinesPrefix(editor.Document))
+            var requested = tab.JsonValidationRequested;
+            if (!requested && LogLevels.IsLogPath(path) && !MightBeJsonLogLinesPrefix(editor.Document))
             {
                 return;
             }
@@ -1599,7 +1600,7 @@ public partial class MainWindow
                 : await sharedTextTask;
             var problem = text is null
                 ? null
-                : await Task.Run(() => TextOperations.LooksLikeJson(text, path)
+                : await Task.Run(() => requested || TextOperations.LooksLikeJson(text, path)
                     ? TextOperations.ValidateJson(text, path, source.Token)
                     : null, source.Token);
             if (!source.IsCancellationRequested && ReferenceEquals(tab.Editor, editor) && problem is not null)
@@ -1630,9 +1631,8 @@ public partial class MainWindow
 
     private static bool ShouldCheckJson(TextDocument document, string? path)
     {
-        if (TextOperations.IsCfgPath(path)) return false;
-        if (TextOperations.IsJsonPath(path)) return true;
-        if (LogLevels.IsLogPath(path)) return MightBeJsonLogLinesPrefix(document);
+        if (path is not null)
+            return TextOperations.IsJsonPath(path) || LogLevels.IsLogPath(path) && MightBeJsonLogLinesPrefix(document);
 
         // A comment or long whitespace prefix is inconclusive. Check the complete text on the worker.
         var end = Math.Min(document.TextLength, 64);
@@ -1744,6 +1744,7 @@ public partial class MainWindow
         public bool AutoRefresh { get; set; } = true;
         public EditorFileWatch? FileWatch { get; set; }
         public bool JsonDisabled { get; set; }
+        public bool JsonValidationRequested { get; set; }
         public JsonFolding? JsonFolding { get; set; }
         public JsonErrorMarker? JsonErrorMarker { get; set; }
         public long Revision { get; set; }

@@ -1,4 +1,5 @@
 using AvaloniaEdit;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Highlighting;
 using AvaloniaEdit.Rendering;
 
@@ -8,21 +9,42 @@ internal sealed class DocumentEditor : TextEditor
 {
     protected override Type StyleKeyOverride => typeof(TextEditor);
 
-    protected override IVisualLineTransformer CreateColorizer(IHighlightingDefinition definition) =>
-        definition.Name == "XML" ? new XmlColorizer(definition) : base.CreateColorizer(definition);
-
-    private sealed class XmlColorizer(IHighlightingDefinition definition) : HighlightingColorizer(definition)
+    protected override IVisualLineTransformer CreateColorizer(IHighlightingDefinition definition) => definition.Name switch
     {
+        "XML" or "PowerShell" or "Bash" or "Batch" or "Python" or "JavaScript" or "TSQL"
+            or "C#" or "C++" or "Java" or "PHP" or "VB" => new ThemedColorizer(definition),
+        _ => base.CreateColorizer(definition)
+    };
+
+    private sealed class ThemedColorizer(IHighlightingDefinition definition) : HighlightingColorizer(definition)
+    {
+        private readonly bool _script = definition.Name is "PowerShell" or "Bash" or "Batch";
+
+        protected override void ColorizeLine(DocumentLine line)
+        {
+            // Avoid splitting very long lines into thousands of visual runs.
+            if (!_script || line.Length <= 4096) base.ColorizeLine(line);
+        }
+
         protected override void ApplyColorToElement(VisualLineElement element, HighlightingColor color)
         {
+            if (!_script) base.ApplyColorToElement(element, color);
             var brush = color.Name switch
             {
-                "XmlTag" => FocusTheme.JsonKey,
-                "AttributeName" => FocusTheme.JsonLiteral,
-                "AttributeValue" or "CData" => FocusTheme.JsonString,
-                "Entity" => FocusTheme.JsonNumber,
+                "XmlTag" or "Variable" or "This" or "ThisOrBaseReference" => FocusTheme.JsonKey,
+                "AttributeValue" or "CData" or "String" or "Character" or "Char" or "Regex" or "XmlString"
+                    or "DateLiteral" => FocusTheme.JsonString,
+                "Entity" or "Digits" or "NumberLiteral" or "Type" or "DataTypes" or "ValueTypes" or "ReferenceTypes"
+                    or "ValueTypeKeywords" or "ReferenceTypeKeywords" or "JavaScriptIntrinsics" => FocusTheme.JsonNumber,
+                "Command" or "MethodCall" or "FunctionCall" or "MethodName" or "JavaScriptGlobalFunctions" => FocusTheme.Link,
+                "AttributeName" or "Keywords" or "Operator" or "Operators" or "Modifiers" or "Visibility" or "ControlFlow"
+                    or "JavaScriptKeyWords" or "JavaScriptLiterals" or "TrueFalse" or "BooleanConstants" or "Constants"
+                    or "Literals" or "Preprocessor" => FocusTheme.JsonLiteral,
+                "Parameter" => FocusTheme.Success,
                 "BrokenEntity" => FocusTheme.Danger,
-                "Comment" or "DocType" or "XmlDeclaration" => FocusTheme.Muted,
+                "Comment" or "DocComment" or "DocType" or "XmlDeclaration" => FocusTheme.Muted,
+                { } name when name.EndsWith("Keywords", StringComparison.Ordinal)
+                    || name.EndsWith("Statements", StringComparison.Ordinal) => FocusTheme.JsonLiteral,
                 _ => FocusTheme.Text
             };
             element.TextRunProperties.SetForegroundBrush(brush);

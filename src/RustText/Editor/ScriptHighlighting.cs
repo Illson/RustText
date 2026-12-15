@@ -1,0 +1,93 @@
+using System.Xml;
+using Avalonia.Media;
+using AvaloniaEdit.Highlighting;
+using AvaloniaEdit.Highlighting.Xshd;
+
+namespace RustText.Demo.Editor;
+
+internal static class ScriptHighlighting
+{
+    internal static IHighlightingDefinition? ForExtension(string extension) => extension.ToLowerInvariant() switch
+    {
+        ".ps1" or ".psm1" or ".psd1" => PowerShell.Value,
+        ".sh" or ".bash" or ".zsh" => Bash.Value,
+        ".bat" or ".cmd" => Batch.Value,
+        ".mjs" or ".cjs" => HighlightingManager.Instance.GetDefinitionByExtension(".js"),
+        _ => HighlightingManager.Instance.GetDefinitionByExtension(extension)
+    };
+
+    private static IHighlightingDefinition Load(string name, string rules)
+    {
+        using var reader = XmlReader.Create(new StringReader($$"""
+            <SyntaxDefinition name="{{name}}" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+                <Color name="Comment" />
+                <Color name="String" />
+                <Color name="Variable" />
+                <Color name="Keywords" />
+                <Color name="Type" />
+                <Color name="Command" />
+                <Color name="Parameter" />
+                <Color name="Operator" />
+                <Color name="NumberLiteral" />
+                {{rules}}
+            </SyntaxDefinition>
+            """));
+        var definition = HighlightingLoader.Load(reader, null);
+        // AvaloniaEdit skips empty styles before ThemedColorizer can assign the current foreground.
+        foreach (var color in definition.NamedHighlightingColors) color.FontWeight = FontWeight.Normal;
+        return definition;
+    }
+
+    private static readonly Lazy<IHighlightingDefinition> PowerShell = new(() => Load("PowerShell", """
+        <RuleSet name="Expansions" ignoreCase="true">
+            <Span begin="`." end="(?=)" />
+            <Rule color="Keywords">\$(?:true|false|null)\b</Rule>
+            <Rule color="Variable">\$(?:\{[^}]+\}|(?:\w+:)?\w+|[?^$])</Rule>
+        </RuleSet>
+        <RuleSet ignoreCase="true">
+            <Span color="Comment" begin="&lt;\#" end="\#&gt;" multiline="true" />
+            <Span color="Comment" begin="\#" end="$" />
+            <Span color="String" begin="@'\s*$" end="^'@" multiline="true" />
+            <Span color="String" begin="@&quot;\s*$" end="^&quot;@" multiline="true" ruleSet="Expansions" />
+            <Span color="String" begin="'" end="'" multiline="true" />
+            <Span color="String" begin="&quot;" end="&quot;" multiline="true" ruleSet="Expansions" />
+            <Import ruleSet="Expansions" />
+            <Rule color="Type">\[[\p{L}_][\w.]*(?:(?:\[\]|\(\))?\]|(?=\())</Rule>
+            <Rule color="Command">\b[a-z]\w*-[a-z][\w-]*\b</Rule>
+            <Rule color="Keywords">\b(?:begin|break|catch|class|continue|data|default|do|dynamicparam|else|elseif|end|enum|exit|filter|finally|for|foreach|from|function|if|in|param|process|return|switch|throw|trap|try|until|using|while)\b</Rule>
+            <Rule color="Operator">-(?:[ci]?(?:eq|ne|gt|ge|lt|le|(?:not)?(?:like|match|contains|in)|replace|split)|and|or|not|xor|is|isnot|as|join|f|band|bor|bxor|bnot|shl|shr)\b</Rule>
+            <Rule color="Parameter">-[a-z]\w*\b</Rule>
+            <Rule color="NumberLiteral">\b(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:[kmgtp]b)?)\b</Rule>
+        </RuleSet>
+        """));
+
+    private static readonly Lazy<IHighlightingDefinition> Bash = new(() => Load("Bash", """
+        <RuleSet name="Expansions">
+            <Span begin="\\." end="(?=)" />
+            <Rule color="Variable">\$(?:\{[^}]*\}|[a-zA-Z_]\w*|[\d#?!$*@-])</Rule>
+        </RuleSet>
+        <RuleSet>
+            <Span color="Comment" begin="(?&lt;![^\s;|&amp;(])\#" end="$" />
+            <Span color="String" begin="'" end="'" multiline="true" />
+            <Span color="String" begin="&quot;" end="&quot;" multiline="true" ruleSet="Expansions" />
+            <Import ruleSet="Expansions" />
+            <Rule color="Variable">\b[a-zA-Z_]\w*(?==)</Rule>
+            <Rule color="Keywords">\b(?:if|then|elif|else|fi|for|while|until|in|do|done|case|esac|function|return|break|continue|exit)\b</Rule>
+            <Rule color="Command">\b(?:cd|echo|printf|read|local|export|set|unset|source|test|exec|eval|pwd|ls|cat|grep|sed|awk|find|cp|mv|mkdir|rm|curl)\b</Rule>
+        </RuleSet>
+        """));
+
+    private static readonly Lazy<IHighlightingDefinition> Batch = new(() => Load("Batch", """
+        <RuleSet name="Expansions">
+            <Rule color="Variable">%(?:%[a-zA-Z]|%~[a-zA-Z]+|~[a-zA-Z]*\d|[\d*]|[^%\s]+%)|![^!\s]+!</Rule>
+        </RuleSet>
+        <RuleSet ignoreCase="true">
+            <Span color="Comment" begin="^\s*@?(?:rem\b|::)" end="$" />
+            <Span color="String" begin="&quot;" end="&quot;" ruleSet="Expansions" />
+            <Span begin="\^." end="(?=)" />
+            <Import ruleSet="Expansions" />
+            <Rule color="Keywords">\b(?:if|else|for|in|do|not|exist|defined|errorlevel|goto|call|exit)\b</Rule>
+            <Rule color="Command">\b(?:echo|set|setlocal|endlocal|cd|pushd|popd|dir|type|copy|move|del|mkdir|rmdir|start|pause|cls|findstr)\b</Rule>
+        </RuleSet>
+        """));
+}
