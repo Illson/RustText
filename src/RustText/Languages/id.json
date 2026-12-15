@@ -835,7 +835,7 @@
   "Без истории": "Tidak ada riwayat",
   "Введите команды и нажмите Enter": "Masukkan perintah dan tekan Enter",
   "Отправить ответ или команду без записи в историю (Ctrl+Enter)": "Kirim jawaban atau perintah tanpa menyimpan riwayat (Ctrl+Enter)",
-  "Выполнить одну команду в отдельном процессе с подтверждением UAC": "Jalankan satu perintah dalam proses terpisah dengan konfirmasi UAC",
+  "Выполнить весь ввод в отдельном процессе с подтверждением UAC": "Jalankan semua perintah yang dimasukkan dalam proses terpisah setelah konfirmasi UAC",
   "Не удалось сохранить историю терминала. {0}": "Tidak dapat menyimpan riwayat terminal. {0}",
   "Сеанс завершился до отправки ввода.": "Sesi berakhir sebelum input dikirim.",
   "Не удалось отправить команду. {0}": "Tidak dapat mengirim perintah. {0}",

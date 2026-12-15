@@ -835,7 +835,7 @@
   "Без истории": "Không có lịch sử",
   "Введите команды и нажмите Enter": "Nhập lệnh và nhấn Enter",
   "Отправить ответ или команду без записи в историю (Ctrl+Enter)": "Gửi câu trả lời hoặc lệnh mà không lưu lịch sử (Ctrl+Enter)",
-  "Выполнить одну команду в отдельном процессе с подтверждением UAC": "Chạy một lệnh trong một quá trình riêng biệt với xác nhận UAC",
+  "Выполнить весь ввод в отдельном процессе с подтверждением UAC": "Chạy tất cả các lệnh đã nhập trong một tiến trình riêng sau khi xác nhận UAC",
   "Не удалось сохранить историю терминала. {0}": "Không thể lưu lịch sử thiết bị đầu cuối. {0}",
   "Сеанс завершился до отправки ввода.": "Phiên bản kết thúc trước khi đầu vào được gửi.",
   "Не удалось отправить команду. {0}": "Không thể gửi lệnh. {0}",

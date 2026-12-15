@@ -835,7 +835,7 @@
   "Без истории": "Žádný záznam",
   "Введите команды и нажмите Enter": "Zadejte příkazy a stiskněte Enter",
   "Отправить ответ или команду без записи в историю (Ctrl+Enter)": "Odeslat odpověď nebo příkaz bez ukládání historie (Ctrl+Enter)",
-  "Выполнить одну команду в отдельном процессе с подтверждением UAC": "Spustit jeden příkaz v samostatném procesu s potvrzením UAC",
+  "Выполнить весь ввод в отдельном процессе с подтверждением UAC": "Po potvrzení UAC spustit všechny zadané příkazy v samostatném procesu",
   "Не удалось сохранить историю терминала. {0}": "Nebylo možné uložit historii terminálu. {0}",
   "Сеанс завершился до отправки ввода.": "Setkání skončilo před odesláním vstupu.",
   "Не удалось отправить команду. {0}": "Nedokázal odeslat příkaz. {0}",
