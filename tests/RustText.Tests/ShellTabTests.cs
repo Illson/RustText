@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -212,6 +214,110 @@ public sealed class ShellTabTests
         }
         finally { window.Close(); }
     });
+
+    [Fact]
+    public Task HistoryMenuPreviewsCommandsAndRestoresDraftUntilRun() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string command = "1..3 |\n    ForEach-Object { \"item_$($_)\" }";
+        const string draft = "unsent draft";
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile),
+            ["Write-Output 42", command]);
+        var window = new Window { Content = shell, Width = 650, Height = 250 };
+        window.Show();
+        try
+        {
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            var buttons = shell.GetLogicalDescendants().OfType<Button>().ToList();
+            var history = buttons.Single(button => button.Flyout is MenuFlyout);
+            var run = buttons.Single(button => button.Classes.Contains("focus-primary"));
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+            input.Text = draft;
+            var menu = Assert.IsType<MenuFlyout>(history.Flyout);
+            Click(window, history);
+            await HeadlessTests.WaitForAsync(() => menu.IsOpen);
+            var entry = Assert.IsType<MenuItem>(menu.Items[1]);
+            Assert.Contains("item_", Assert.IsType<TextBlock>(entry.Header).Text);
+            entry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Hide();
+            await HeadlessTests.WaitForAsync(() => input.IsFocused);
+            Assert.Equal(command, input.Text);
+            Assert.DoesNotContain("item_1", shell.Output.Text);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.Equal(draft, input.Text);
+            var longLine = new string('x', 240);
+            input.Text = longLine;
+            input.CaretIndex = longLine.Length;
+            window.UpdateLayout();
+            window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, "");
+            Assert.Equal(longLine, input.Text);
+            Assert.True(input.CaretIndex < longLine.Length);
+            window.KeyPress(Key.Up, RawInputModifiers.Control, PhysicalKey.ArrowUp, "");
+            window.KeyPress(Key.Up, RawInputModifiers.Control, PhysicalKey.ArrowUp, "");
+            Assert.Equal(command, input.Text);
+            window.UpdateLayout();
+            Assert.True(input.Bounds.Width > window.Bounds.Width * 0.9);
+            Click(window, run);
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("item_3"));
+            Assert.True(input.IsFocused);
+            Assert.Empty(input.Text ?? "");
+            Send(window, input, "exit 0");
+            await HeadlessTests.WaitForAsync(() => !input.IsEnabled);
+            Assert.False(history.IsEnabled);
+            Assert.False(run.IsEnabled);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task TerminalKeepsReadingPositionUntilEndIsClicked() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, StorageService.OpenForTesting(profile), []);
+        var window = new Window { Content = shell, Width = 650, Height = 320 };
+        window.Show();
+        try
+        {
+            var output = shell.Output;
+            var input = shell.GetLogicalDescendants().OfType<TextBox>().Single();
+            var buttons = shell.GetLogicalDescendants().OfType<Button>().ToList();
+            var end = buttons.Single(button => button.Content is string text && text.EndsWith("Конец"));
+            var wrap = buttons.OfType<ToggleButton>().Single();
+            Click(window, wrap);
+            shell.SetAppearance(16, false, null);
+            Assert.True(output.WordWrap);
+            Assert.Equal(16, input.FontSize);
+            Assert.Equal(16, output.FontSize);
+            shell.FocusInput();
+            Send(window, input, "1..200");
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains("\n200") && output.VerticalOffset > 0);
+            output.ScrollToHome();
+            await HeadlessTests.WaitForAsync(() => output.VerticalOffset == 0);
+            Send(window, input, "Write-Output ('new' + 'line')");
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains("newline"));
+            window.UpdateLayout();
+            Assert.Equal(0, output.VerticalOffset);
+            output.Select(0, 2);
+            Click(window, end);
+            Assert.Equal(0, output.SelectionLength);
+            await HeadlessTests.WaitForAsync(() => shell.IsFollowingOutput);
+            output.Select(output.Document.TextLength - 2, 2);
+            var selected = output.SelectedText;
+            var offset = output.VerticalOffset;
+            shell.FocusInput();
+            Send(window, input, "Write-Output ('more' + 'output')");
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains("moreoutput"));
+            window.UpdateLayout();
+            Assert.Equal(selected, output.SelectedText);
+            Assert.Equal(offset, output.VerticalOffset);
+        }
+        finally { window.Close(); }
+    });
+
+    private static void Click(Window window, Button button)
+    {
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
 
     [Fact]
     public Task PowerShellReceivesPlainAnswersAfterMultilineCommand() => HeadlessTests.RunAsync(async profile =>

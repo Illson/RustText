@@ -5,13 +5,17 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using AvaloniaEdit;
+using RustText.Demo.Editor;
 using RustText.Demo.Platform;
 
 namespace RustText.Demo;
@@ -24,14 +28,34 @@ internal sealed class ShellTab : Grid, IDisposable
     private readonly ShellKind _shell;
     private readonly StorageService _storage;
     private readonly Process _process;
-    private readonly Button _runElevated = new() { Content = Ui.Text("От администратора"), IsEnabled = false };
-    private readonly Button _sendWithoutHistory = new() { Content = Ui.Text("Без истории") };
-    private readonly TextEditor _output = new() { IsReadOnly = true, Document = new() };
+    private readonly Button _runElevated = new() { Content = Ui.Text("От администратора"), Classes = { "focus-quiet" } };
+    private readonly Button _sendWithoutHistory = new() { Content = Ui.Text("Без истории"), Classes = { "focus-outline" } };
+    private readonly Button _send = new() { Content = "▶   Enter", Classes = { "focus-primary" } };
+    private readonly Button _historyButton = new() { Content = Ui.Combine(Ui.Text("Вся история"), "  ▾"), Classes = { "focus-quiet" } };
+    private readonly ToggleButton _wrap = new()
+    {
+        Content = Ui.Text("Перенос строк"), Classes = { "search-option" },
+        FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 3)
+    };
+    private readonly TextBlock _lineCount = new() { Foreground = FocusTheme.Muted, FontSize = 12 };
+    private readonly Border _sessionLight = new()
+    {
+        Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = FocusTheme.Success
+    };
+    private readonly TextEditor _output = new()
+    {
+        IsReadOnly = true, Document = new(), Background = FocusTheme.Editor, Foreground = FocusTheme.Text,
+        Margin = new Thickness(12, 6, 6, 4)
+    };
     private readonly TextBox _input = new()
     {
         PlaceholderText = Ui.Text("Введите команды и нажмите Enter"),
         AcceptsReturn = true,
-        MaxHeight = 120,
+        TextWrapping = TextWrapping.Wrap,
+        Padding = new Thickness(9, 7),
+        MinHeight = 36,
+        MaxHeight = 180,
+        VerticalContentAlignment = VerticalAlignment.Top,
         [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto
     };
     private readonly CancellationTokenSource _lifetime = new();
@@ -39,44 +63,175 @@ internal sealed class ShellTab : Grid, IDisposable
     private List<string> _history;
     private int _historyIndex = -1;
     private string? _historyDraft;
+    private bool? _globalWrap;
     private bool _sending;
     private bool _elevating;
     private bool _sessionEnded;
     private bool _disposed;
 
-    public ShellTab(ShellKind shell, string workingDirectory, double fontSize, StorageService storage, List<string> history)
+    public ShellTab(ShellKind shell, string workingDirectory, double fontSize, StorageService storage, List<string> history,
+        bool wordWrap = false, FontFamily? font = null)
     {
         _shell = shell;
         _storage = storage;
         _history = history;
-        RowDefinitions = new RowDefinitions("*,Auto");
-        Margin = new Thickness(8);
-        RowSpacing = 6;
-        _output.FontFamily = _input.FontFamily = new FontFamily("Consolas");
-        _output.FontSize = _input.FontSize = fontSize;
+        RowDefinitions = new RowDefinitions("Auto,*,Auto");
+        Background = FocusTheme.Editor;
+        SetAppearance(fontSize, wordWrap, font);
+        SelectionAutoScroll.Attach(_output.TextArea);
+        _output.AddHandler(ScrollViewer.ScrollChangedEvent, OnOutputScrollChanged);
         _output.Document.UndoStack.SizeLimit = 0;
+        AutomationProperties.SetName(_output, Ui.Text("Текст консоли"));
+        AutomationProperties.SetName(_input, _input.PlaceholderText!);
+        Children.Add(CreateHeader());
+        SetRow(_output, 1);
         Children.Add(_output);
-        var commandRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 6 };
-        commandRow.Children.Add(_input);
-        commandRow.Children.Add(_sendWithoutHistory);
-        commandRow.Children.Add(_runElevated);
-        SetColumn(_sendWithoutHistory, 1);
-        SetColumn(_runElevated, 2);
-        SetRow(commandRow, 1);
-        Children.Add(commandRow);
-        ToolTip.SetTip(_sendWithoutHistory, Ui.Text("Отправить ответ или команду без записи в историю (Ctrl+Enter)"));
-        ToolTip.SetTip(_runElevated, Ui.Text("Выполнить одну команду в отдельном процессе с подтверждением UAC"));
+        var composer = CreateComposer();
+        SetRow(composer, 2);
+        Children.Add(composer);
+        SizeChanged += (_, e) => _input.MaxHeight = Math.Clamp(e.NewSize.Height * 0.4, 48, 260);
 
         _process = Start(shell, workingDirectory);
         _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
-        _input.TextChanged += (_, _) => UpdateInputButtons();
-        _sendWithoutHistory.Click += (_, _) =>
+        _input.TextChanged += (_, _) =>
         {
-            SubmitInput(record: false);
-            _input.Focus();
+            var count = 1 + _input.Text.AsSpan().Count('\n');
+            _lineCount.Text = count > 1 ? Ui.Format($"{count} стр.") : "";
+            UpdateInputButtons();
         };
+        _send.Click += (_, _) => SubmitInput(record: true);
+        _sendWithoutHistory.Click += (_, _) => SubmitInput(record: false);
         _runElevated.Click += RunElevated;
+        UpdateInputButtons();
         _ = ObserveAsync();
+    }
+
+    internal TextEditor Output => _output;
+    internal bool IsFollowingOutput => _output.SelectionLength == 0
+        && _output.VerticalOffset >= _output.ExtentHeight - _output.ViewportHeight - 1;
+
+    internal void SetAppearance(double fontSize, bool wrap, FontFamily? font)
+    {
+        _output.FontFamily = _input.FontFamily = font ?? FocusTheme.DefaultLogFont;
+        _output.FontSize = _input.FontSize = fontSize;
+        if (wrap == _globalWrap) return;
+        _globalWrap = wrap;
+        SetWrap(wrap);
+    }
+
+    private void SetWrap(bool enabled)
+    {
+        _wrap.IsChecked = enabled;
+        _output.WordWrap = enabled;
+        _output.HorizontalScrollBarVisibility = enabled ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+    }
+
+    private Border CreateHeader()
+    {
+        var history = new MenuFlyout();
+        history.Opening += (_, _) => PopulateHistory(history);
+        _historyButton.Flyout = history;
+        ToolTip.SetTip(_historyButton, Ui.Combine(Ui.Text("Вся история"), "   Ctrl+↑ / Ctrl+↓"));
+        _wrap.Click += (_, _) => SetWrap(_wrap.IsChecked == true);
+        ToolTip.SetTip(_wrap, Ui.Text("Переносить длинные строки"));
+        var end = new Button { Content = Ui.Combine("↓  ", Ui.Text("Конец")), Classes = { "focus-quiet" } };
+        end.Click += (_, _) =>
+        {
+            _output.Select(_output.Document.TextLength, 0);
+            _output.ScrollToEnd();
+        };
+        var actions = new WrapPanel
+        {
+            ItemSpacing = 6, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { _historyButton, _wrap, end }
+        };
+        var title = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(4, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                _sessionLight,
+                new TextBlock { Text = _shell == ShellKind.Cmd ? "CMD" : "PowerShell", FontWeight = FontWeight.SemiBold }
+            }
+        };
+        DockPanel.SetDock(title, Dock.Left);
+        return new Border
+        {
+            Background = FocusTheme.Panel, BorderBrush = FocusTheme.Border,
+            BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(8, 4),
+            Child = new DockPanel { Children = { title, actions } }
+        };
+    }
+
+    private Border CreateComposer()
+    {
+        _input.InnerLeftContent = new TextBlock
+        {
+            Text = "❯", Foreground = FocusTheme.Accent, Margin = new Thickness(10, 7, 0, 0),
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        AutomationProperties.SetName(_send, _input.PlaceholderText!);
+        ToolTip.SetTip(_send, _input.PlaceholderText);
+        ToolTip.SetTip(_sendWithoutHistory, Ui.Text("Отправить ответ или команду без записи в историю (Ctrl+Enter)"));
+        ToolTip.SetTip(_runElevated, Ui.Text("Выполнить одну команду в отдельном процессе с подтверждением UAC"));
+        _sendWithoutHistory.ContentTemplate = new FuncDataTemplate<string>((text, _) => new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Children =
+            {
+                new TextBlock { Text = text },
+                new TextBlock { Text = "Ctrl+Enter", Foreground = FocusTheme.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
+            }
+        });
+        var shortcut = new TextBlock { Text = "Shift+Enter  ↵", Foreground = FocusTheme.Muted, FontSize = 12 };
+        var hints = new WrapPanel
+        {
+            ItemSpacing = 10, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true,
+            Children = { shortcut, _lineCount }
+        };
+        hints.SizeChanged += (_, e) => shortcut.IsVisible = e.NewSize.Width >= 88;
+        var actions = new WrapPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Right, ItemSpacing = 6, LineSpacing = 4,
+            Children = { _runElevated, _sendWithoutHistory, _send }
+        };
+        DockPanel.SetDock(actions, Dock.Right);
+        return new Border
+        {
+            Background = FocusTheme.Panel, BorderBrush = FocusTheme.Border,
+            BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 8),
+            Child = new StackPanel
+            {
+                Spacing = 6, Children = { _input, new DockPanel { Children = { actions, hints } } }
+            }
+        };
+    }
+
+    private void PopulateHistory(MenuFlyout menu)
+    {
+        menu.Items.Clear();
+        for (var i = 0; i < _history.Count; i++)
+        {
+            var index = i;
+            var command = _history[i];
+            const int limit = 160;
+            var preview = command.Length <= limit ? command
+                : command[..(char.IsHighSurrogate(command[limit - 1]) ? limit - 1 : limit)] + "…";
+            var item = new MenuItem
+            {
+                Header = new TextBlock
+                {
+                    Text = preview.Trim().ReplaceLineEndings(" ↵ "), TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontFamily = _input.FontFamily, MaxWidth = Math.Min(540, Bounds.Width * 0.75)
+                }
+            };
+            item.Click += (_, _) =>
+            {
+                RecallCommand(index);
+                _input.Focus();
+            };
+            menu.Items.Add(item);
+        }
     }
 
     internal static string GetExecutablePath(ShellKind shell) => shell == ShellKind.Cmd
@@ -145,11 +300,19 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         if (e.Key is Key.Up or Key.Down
             && (e.KeyModifiers == KeyModifiers.Control
-                || e.KeyModifiers == KeyModifiers.None && IsSingleLine(_input.Text)))
+                || e.KeyModifiers == KeyModifiers.None && IsSingleLine(_input.Text) && _input.GetLineCount() <= 1))
         {
             if (_sending || _history.Count == 0) return;
             e.Handled = true;
-            RecallCommand(e.Key == Key.Up ? 1 : -1);
+            var index = Math.Clamp(_historyIndex + (e.Key == Key.Up ? 1 : -1), -1, _history.Count - 1);
+            if (index != _historyIndex) RecallCommand(index);
+            return;
+        }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _historyIndex >= 0
+            && _input.Text == _history[_historyIndex])
+        {
+            e.Handled = true;
+            RecallCommand(-1);
             return;
         }
         if (e.Key != Key.Enter || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Control)) return;
@@ -165,6 +328,7 @@ internal sealed class ShellTab : Grid, IDisposable
         _input.Text = "";
         _historyIndex = -1;
         _historyDraft = null;
+        _input.Focus();
         if (!_sending) _ = SendPendingInputAsync();
     }
 
@@ -213,10 +377,8 @@ internal sealed class ShellTab : Grid, IDisposable
         }
     }
 
-    private void RecallCommand(int step)
+    private void RecallCommand(int index)
     {
-        var index = Math.Clamp(_historyIndex + step, -1, _history.Count - 1);
-        if (index == _historyIndex) return;
         if (_historyIndex == -1) _historyDraft = _input.Text;
         _historyIndex = index;
         _input.Text = index == -1 ? _historyDraft : _history[index];
@@ -243,6 +405,8 @@ internal sealed class ShellTab : Grid, IDisposable
             if (exitCode is { } code)
             {
                 _input.Text = "";
+                _historyIndex = -1;
+                _historyDraft = null;
                 AppendNotice(Ui.Format($"Команда от администратора завершена · код {code}"));
             }
             else
@@ -262,15 +426,18 @@ internal sealed class ShellTab : Grid, IDisposable
             {
                 _input.IsEnabled = !_sessionEnded;
                 UpdateInputButtons();
+                if (!_sessionEnded) _input.Focus();
             }
         }
     }
 
     private void UpdateInputButtons()
     {
-        _sendWithoutHistory.IsEnabled = !_sessionEnded && !_elevating;
+        _send.IsEnabled = _sendWithoutHistory.IsEnabled = !_sessionEnded && !_elevating;
+        _historyButton.IsEnabled = _send.IsEnabled && !_sending && _history.Count > 0;
         _runElevated.IsEnabled = _sendWithoutHistory.IsEnabled && !_sending
             && !string.IsNullOrWhiteSpace(_input.Text) && IsSingleLine(_input.Text);
+        _runElevated.Opacity = _runElevated.IsEnabled ? 1 : 0.6;
     }
 
     private async Task ObserveAsync()
@@ -291,6 +458,7 @@ internal sealed class ShellTab : Grid, IDisposable
             _sessionEnded = true;
             if (!_disposed)
             {
+                _sessionLight.Background = FocusTheme.Muted;
                 _input.IsEnabled = false;
                 UpdateInputButtons();
             }
@@ -323,6 +491,17 @@ internal sealed class ShellTab : Grid, IDisposable
         Append(Ui.Format($"{prefix}[Терминал] {message}{Environment.NewLine}"));
     }
 
+    private void OnOutputScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        // Wrapped rows and a growing input box can change the bottom after the text was appended.
+        if (e.Source is not ScrollViewer scroll || _output.SelectionLength != 0
+            || e.OffsetDelta.Y < 0 || (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0)) return;
+        var bottom = scroll.Extent.Height - scroll.Viewport.Height;
+        var oldBottom = bottom - e.ExtentDelta.Y + e.ViewportDelta.Y;
+        if (scroll.Offset.Y >= oldBottom - 1 && scroll.Offset.Y < bottom - 1)
+            scroll.Offset = new Vector(scroll.Offset.X, bottom);
+    }
+
     private void Append(string text)
     {
         var document = _output.Document;
@@ -334,7 +513,6 @@ internal sealed class ShellTab : Grid, IDisposable
             if (remove == 0) remove = excess;
             document.Remove(0, remove);
         }
-        _output.ScrollToLine(document.LineCount);
     }
 
     public void Dispose()
