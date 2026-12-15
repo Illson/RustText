@@ -41,11 +41,17 @@ internal static class ScriptHighlighting
     private static readonly Lazy<IHighlightingDefinition> PowerShell = new(() => Load("PowerShell", """
         <RuleSet name="Expansions" ignoreCase="true">
             <Span begin="`." end="(?=)" />
+            <Span begin="\$\(" end="\)" multiline="true" ruleSet="Subexpression" />
             <Rule color="Keywords">\$(?:true|false|null)\b</Rule>
             <Rule color="Variable">\$(?:\{[^}]+\}|(?:\w+:)?\w+|[?^$])</Rule>
         </RuleSet>
-        <RuleSet ignoreCase="true">
+        <RuleSet name="Subexpression" ignoreCase="true">
+            <Span begin="\(" end="\)" multiline="true" ruleSet="Subexpression" />
+            <Import ruleSet="Code" />
+        </RuleSet>
+        <RuleSet name="Code" ignoreCase="true">
             <Span color="Comment" begin="&lt;\#" end="\#&gt;" multiline="true" />
+            <Span begin="://" end="(?=[\s;|&amp;(){}'&quot;])" ruleSet="Expansions" />
             <Span color="Comment" begin="\#" end="$" />
             <Span color="String" begin="@'\s*$" end="^'@" multiline="true" />
             <Span color="String" begin="@&quot;\s*$" end="^&quot;@" multiline="true" ruleSet="Expansions" />
@@ -57,7 +63,10 @@ internal static class ScriptHighlighting
             <Rule color="Keywords">\b(?:begin|break|catch|class|continue|data|default|do|dynamicparam|else|elseif|end|enum|exit|filter|finally|for|foreach|from|function|if|in|param|process|return|switch|throw|trap|try|until|using|while)\b</Rule>
             <Rule color="Operator">-(?:[ci]?(?:eq|ne|gt|ge|lt|le|(?:not)?(?:like|match|contains|in)|replace|split)|and|or|not|xor|is|isnot|as|join|f|band|bor|bxor|bnot|shl|shr)\b</Rule>
             <Rule color="Parameter">-[a-z]\w*\b</Rule>
-            <Rule color="NumberLiteral">\b(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:[kmgtp]b)?)\b</Rule>
+            <Rule color="NumberLiteral">\b(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?(?:[kmgtp]b)?)\b</Rule>
+        </RuleSet>
+        <RuleSet>
+            <Import ruleSet="Code" />
         </RuleSet>
         """));
 
@@ -68,6 +77,11 @@ internal static class ScriptHighlighting
         </RuleSet>
         <RuleSet>
             <Span color="Comment" begin="(?&lt;![^\s;|&amp;(])\#" end="$" />
+            <Span color="String" begin="\$'" end="'" multiline="true">
+                <RuleSet>
+                    <Span begin="\\." end="(?=)" />
+                </RuleSet>
+            </Span>
             <Span color="String" begin="'" end="'" multiline="true" />
             <Span color="String" begin="&quot;" end="&quot;" multiline="true" ruleSet="Expansions" />
             <Import ruleSet="Expansions" />

@@ -188,6 +188,59 @@ public sealed class JsonTextTests
     });
 
     [Fact]
+    public Task ManualJsonValidationFollowsTheTabToAnotherWindow() => HeadlessTests.RunAsync(async profile =>
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var other = Path.Combine(profile, "other.txt");
+        var path = Path.Combine(profile, "notes.unknown");
+        await File.WriteAllTextAsync(other, "keep open");
+        await File.WriteAllTextAsync(path, "[section]");
+        var first = new MainWindow([other, path]);
+        MainWindow? second = null;
+        first.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Read<bool>(first, "_restoreFinished"));
+            var tab = Read<object>(first, "ActiveTab");
+            typeof(MainWindow).GetMethod("EnableJson", flags)!.Invoke(first, null);
+            await HeadlessTests.WaitForAsync(() => Read<Border>(tab, "JsonBanner").IsVisible);
+
+            typeof(MainWindow).GetMethod("OpenTabWindow", flags)!.Invoke(first, [tab, null]);
+            second = Assert.IsType<MainWindow>(first.FindOtherWindow());
+            var moved = Read<object>(second, "ActiveTab");
+            Assert.Equal(path, Read<string>(moved, "Path"));
+            var editor = Read<TextEditor>(moved, "Editor");
+            var banner = Read<Border>(moved, "JsonBanner");
+            await HeadlessTests.WaitForAsync(() => Value(moved, "JsonCancellation") is null);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(2, Read<JsonProblem>(moved, "JsonError").Column);
+
+            editor.Document.Replace(1, "section".Length, "123");
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => Value(moved, "JsonCancellation") is null);
+                Assert.False(banner.IsVisible);
+                Assert.Null(Value(moved, "JsonError"));
+            }
+            finally { editor.Undo(); }
+            await HeadlessTests.WaitForAsync(() => Value(moved, "JsonCancellation") is null);
+            Assert.Equal("[section]", editor.Text);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(2, Read<JsonProblem>(moved, "JsonError").Column);
+        }
+        finally
+        {
+            if (second is not null)
+            {
+                second.Close();
+                await HeadlessTests.WaitForAsync(() => !second.IsVisible);
+            }
+            first.Close();
+            await HeadlessTests.WaitForAsync(() => !first.IsVisible);
+        }
+    });
+
+    [Fact]
     public Task LongAndDenseJsonLinesOpenWithoutTokenColorsAndKeepCommentState() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "long-line.json");

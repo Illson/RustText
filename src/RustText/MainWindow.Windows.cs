@@ -250,6 +250,7 @@ public partial class MainWindow
         try
         {
             destination.SetDeferred(copy, saved);
+            copy.JsonValidationRequested = tab.JsonValidationRequested;
             if (tab.Editor is { } editor)
             {
                 destination.AttachEditor(copy, editor.Document);

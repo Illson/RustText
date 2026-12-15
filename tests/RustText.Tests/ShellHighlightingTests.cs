@@ -38,6 +38,35 @@ public sealed class ShellHighlightingTests
     }
 
     [Fact]
+    public void PowerShellRecognizesScientificNotation()
+    {
+        Assert.Equal(
+            [("NumberLiteral", "1e6"), ("NumberLiteral", "1.2e-5"), ("NumberLiteral", "3E+7")],
+            Highlight(ScriptHighlighting.ForExtension(".ps1")!, "1e6 + 1.2e-5 + 3E+7"));
+    }
+
+    [Theory]
+    [InlineData("Write-Host \"Name: $($name.Replace('\"', ''))\"")]
+    [InlineData("Write-Host \"$(($name).Replace(')', '\"'))\"")]
+    [InlineData("Write-Host \"$(\n  $name.Replace('\"', '')\n)\"")]
+    public void PowerShellNestedQuotesDoNotConsumeLaterCommands(string first)
+    {
+        var text = first + "\nGet-Item -Path $path";
+        Assert.Equal(
+            [("Command", "Get-Item"), ("Parameter", "-Path"), ("Variable", "$path")],
+            Highlight(ScriptHighlighting.ForExtension(".ps1")!, text, first.Count(c => c == '\n') + 2));
+    }
+
+    [Fact]
+    public void PowerShellKeepsUrlFragmentsInsideSubexpressions()
+    {
+        const string text = "Write-Output \"URL: $(Write-Output https://example.org/#intro)\"\nWrite-Output OK # done";
+        var syntax = ScriptHighlighting.ForExtension(".ps1")!;
+        Assert.DoesNotContain(Highlight(syntax, text), token => token.Name == "Comment");
+        Assert.Equal([("Command", "Write-Output"), ("Comment", "# done")], Highlight(syntax, text, 2));
+    }
+
+    [Fact]
     public void PowerShellHonorsBackticksAndExpandsOnlyDoubleQuotedStrings()
     {
         const string line = """Write-Host '$name' "x `" `$cash $env:PATH" # $other""";
@@ -105,6 +134,48 @@ public sealed class ShellHighlightingTests
         });
 
     [Fact]
+    public void BashAnsiQuotesAllowEscapedApostrophesWithoutExpandingVariables()
+    {
+        const string text = "echo $'don\\'t $HOME'\necho \"$USER\"";
+        var syntax = ScriptHighlighting.ForExtension(".sh")!;
+        Assert.Equal([("Command", "echo"), ("String", "$'don\\'t $HOME'")], Highlight(syntax, text));
+        Assert.Equal([("Command", "echo"), ("String", "\"$USER\""), ("Variable", "$USER")], Highlight(syntax, text, 2));
+    }
+
+    [Theory]
+    [InlineData(".mjs", true)]
+    [InlineData(".cjs", false)]
+    public Task MinifiedJavaScriptSkipsLongLinesAndKeepsFollowingSyntax(string extension, bool wrap) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "bundle" + extension);
+            var line = string.Concat(Enumerable.Repeat("a(1,\"b\");", 640));
+            await File.WriteAllTextAsync(path, line + "/*\ninside */\nif (ready) run();");
+            var window = new MainWindow([path]) { Width = 900, Height = 600 };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextEditor>().Any());
+                var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+                editor.WordWrap = wrap;
+                var view = editor.TextArea.TextView;
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var lines = editor.Document.Lines;
+                Assert.Single(view.GetOrConstructVisualLine(lines[0]).Elements);
+                Color FirstColor(int index) => Assert.IsAssignableFrom<ISolidColorBrush>(
+                    view.GetOrConstructVisualLine(lines[index]).Elements.First().TextRunProperties.ForegroundBrush).Color;
+                Assert.Equal(FocusTheme.Muted.Color, FirstColor(1));
+                Assert.Equal(FocusTheme.JsonLiteral.Color, FirstColor(2));
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            }
+        });
+
+    [Fact]
     public void BashExpandsVariablesOnlyOutsideSingleQuotesAndComments()
     {
         const string line = """echo '$USER' "$USER ${#name} #1" # $USER""";
@@ -129,11 +200,11 @@ public sealed class ShellHighlightingTests
         Assert.Equal([("Comment", "REM echo %PATH%")], Highlight(ScriptHighlighting.ForExtension(".cmd")!, "REM echo %PATH%"));
     }
 
-    private static (string Name, string Value)[] Highlight(IHighlightingDefinition definition, string text)
+    private static (string Name, string Value)[] Highlight(IHighlightingDefinition definition, string text, int line = 1)
     {
         var document = new TextDocument(text);
         using var highlighter = new DocumentHighlighter(document, definition);
-        return highlighter.HighlightLine(1).Sections
+        return highlighter.HighlightLine(line).Sections
             .Select(section => (section.Color.Name, document.GetText(section.Offset, section.Length)))
             .ToArray();
     }
