@@ -939,5 +939,7 @@
   "Индекс готов": "Indeks siap",
   "Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки.": "Indeks tersimpan telah dimuat. Klik untuk turut mengindeks baris baru.",
   "Текст или формат документа изменился во время замены.": "Teks atau format dokumen berubah saat penggantian.",
-  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Berkas berubah. Selesaikan penyuntingan halaman, lalu lanjutkan pengindeksan."
+  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Berkas berubah. Selesaikan penyuntingan halaman, lalu lanjutkan pengindeksan.",
+  "Сатурн": "Saturnus",
+  "Выбрана тема «{0}». Нажмите Enter, чтобы включить {1}": "Tema “{0}” dipilih. Tekan Enter untuk mengaktifkan {1}"
 }

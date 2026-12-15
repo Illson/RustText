@@ -10,7 +10,9 @@ internal enum AppTheme
 {
     Focus,
     Neon,
-    ViceCity
+    ViceCity,
+    Astra,
+    Saturn
 }
 
 internal static class FocusTheme
@@ -301,6 +303,46 @@ internal static class FocusTheme
             EditorSelectionOutline = "#EAA4CE",
             InactiveEditorSelection = "#2C2236",
             InactiveEditorSelectionOutline = "#AA7B9F"
+        },
+        [AppTheme.Astra] = new(
+            "#050E1C", "#050D18", "#071321", "#122439", "#0A1B2F", "#2B4560",
+            "#E7F2FF", "#B9D1E6", "#879FB9", "#65DBFF", "#9EEDFF", "#193247",
+            "#16425A", "#25495C", "#584628", "#FFD293", "#FF958D", "#442734",
+            "#86EBCA", "#74DEFF", "#122439", "#376883", "#102F42", "#E7F2FF",
+            "#87CBFF", "#86EBCA", "#FFD293", "#FFA18A")
+        {
+            MatchMarker = "#65DBFF",
+            CurrentMatchMarker = "#FFD293",
+            Toolbar = "#65DBFF",
+            AppIconForeground = "#65DBFF",
+            AppIconBorder = "#65DBFF",
+            StatusBorder = "#2D7089",
+            MinimapBackground = "#081828",
+            MinimapViewport = "#7016425A",
+            TitleGlow = "#103458",
+            EditorCaret = "#9EEDFF",
+            InactiveEditorSelection = "#142D43",
+            InactiveEditorSelectionOutline = "#6189A4"
+        },
+        [AppTheme.Saturn] = new(
+            "#071113", "#061013", "#0A171A", "#17272A", "#0F1E22", "#34484B",
+            "#EDEFE8", "#C2D0CB", "#90A6A4", "#F6C77C", "#FFE5A7", "#223337",
+            "#453E2D", "#224640", "#584529", "#F4C980", "#FF968B", "#462B2D",
+            "#8CDACB", "#84DAD4", "#332D22", "#786443", "#30291E", "#FFF0D5",
+            "#F4C980", "#8CDACB", "#F5A98C", "#D4B8FF")
+        {
+            MatchMarker = "#8CDACB",
+            CurrentMatchMarker = "#F6C77C",
+            Toolbar = "#F6C77C",
+            AppIconForeground = "#F6C77C",
+            AppIconBorder = "#F6C77C",
+            StatusBorder = "#806940",
+            MinimapBackground = "#0D1D1F",
+            MinimapViewport = "#70453E2D",
+            TitleGlow = "#333022",
+            EditorCaret = "#FFE5A7",
+            InactiveEditorSelection = "#2C2C23",
+            InactiveEditorSelectionOutline = "#998567"
         }
     };
 
@@ -310,6 +352,8 @@ internal static class FocusTheme
     private static Palette Focus => Palettes[AppTheme.Focus];
 
     public const double EditorFontSize = 12;
+    public static AppTheme Current => State.AppliedTheme ?? AppTheme.Focus;
+    public static bool HasTitleSky => Current is AppTheme.Astra or AppTheme.Saturn;
     public static readonly FontFamily DefaultEditorFont = new("Cascadia Mono, Consolas, monospace");
     public static readonly FontFamily DefaultLogFont = new("Consolas, monospace");
 

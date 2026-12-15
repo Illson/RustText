@@ -6,7 +6,6 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private bool _glassRequested;
     private int EffectiveGlassIntensity => _workspace.GlassPreviewIntensity ?? Settings.GlassIntensity;
 
     private void ApplyWorkspaceGlass()
@@ -22,12 +21,14 @@ public partial class MainWindow
 
     private void ApplyGlassToWindow(int intensity)
     {
-        var requestGlass = intensity > 0 && OperatingSystem.IsWindows();
-        if (requestGlass == _glassRequested) return;
-        _glassRequested = requestGlass;
-        TransparencyLevelHint = requestGlass
-            ? [WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None]
-            : [WindowTransparencyLevel.None];
+        var backdrop = WindowTransparencyLevel.None;
+        // Mica samples the wallpaper, so video behind the animated sky cannot flash through it.
+        if (intensity > 0 && OperatingSystem.IsWindows())
+            backdrop = FocusTheme.HasTitleSky ? WindowTransparencyLevel.Mica : WindowTransparencyLevel.AcrylicBlur;
+        if (TransparencyLevelHint.FirstOrDefault(WindowTransparencyLevel.None) == backdrop) return;
+        TransparencyLevelHint = backdrop == WindowTransparencyLevel.AcrylicBlur
+            ? [backdrop, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None]
+            : [backdrop];
         UpdateGlassBackground();
     }
 
@@ -38,8 +39,8 @@ public partial class MainWindow
 
     private void UpdateGlassBackground()
     {
-        var hasBlur = ActualTransparencyLevel == WindowTransparencyLevel.AcrylicBlur
-            || ActualTransparencyLevel == WindowTransparencyLevel.Blur;
-        Background = _glassRequested && hasBlur ? Brushes.Transparent : FocusTheme.Editor;
+        var active = ActualTransparencyLevel != WindowTransparencyLevel.None
+            && TransparencyLevelHint.Contains(ActualTransparencyLevel);
+        Background = active ? Brushes.Transparent : FocusTheme.Editor;
     }
 }

@@ -39,6 +39,7 @@
                     </Button>
                 </StackPanel>
                 <Menu Grid.Column="1" x:Name="TopMenu" Classes="focus-menu" Margin="6,0,0,0" VerticalAlignment="Center" />
+                <local:TitleSky Grid.Column="2" ClipToBounds="True" IsHitTestVisible="False" />
                 <Border Grid.Column="2" x:Name="TitleDragArea" Background="Transparent" PointerPressed="WindowDragPressed">
                     <Border x:Name="TitlePalmAnchor" Width="58" Height="36" Margin="0,0,64,0"
                             HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False" />

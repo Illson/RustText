@@ -11,7 +11,7 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private bool _nativeBorderColorSubscribed;
+    private bool _windowChromeSubscribed;
 
     private void WindowDragPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -47,21 +47,22 @@ public partial class MainWindow
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        FocusTheme.ThemeChanged += ApplyNativeBorderColor;
-        _nativeBorderColorSubscribed = true;
-        ApplyNativeBorderColor();
+        FocusTheme.ThemeChanged += ApplyWindowChrome;
+        _windowChromeSubscribed = true;
+        ApplyWindowChrome();
     }
 
     private void WindowChromeClosed(object? sender, EventArgs e)
     {
-        if (!_nativeBorderColorSubscribed) return;
+        if (!_windowChromeSubscribed) return;
 
-        FocusTheme.ThemeChanged -= ApplyNativeBorderColor;
-        _nativeBorderColorSubscribed = false;
+        FocusTheme.ThemeChanged -= ApplyWindowChrome;
+        _windowChromeSubscribed = false;
     }
 
-    private void ApplyNativeBorderColor()
+    private void ApplyWindowChrome()
     {
+        ApplyGlassToWindow(EffectiveGlassIntensity);
         if (!OperatingSystem.IsWindows() || TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } platformHandle)
             return;
 

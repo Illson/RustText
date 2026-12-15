@@ -939,5 +939,7 @@
   "Индекс готов": "Dizin hazır",
   "Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки.": "Kayıtlı dizin yüklendi. Yeni satırları da dizine eklemek için tıklayın.",
   "Текст или формат документа изменился во время замены.": "Değiştirme sırasında belgenin metni veya biçimi değişti.",
-  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Dosya değişti. Sayfayı düzenlemeyi bitirin ve dizinlemeye devam edin."
+  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Dosya değişti. Sayfayı düzenlemeyi bitirin ve dizinlemeye devam edin.",
+  "Сатурн": "Satürn",
+  "Выбрана тема «{0}». Нажмите Enter, чтобы включить {1}": "“{0}” teması seçili. {1} temasını etkinleştirmek için Enter tuşuna basın"
 }

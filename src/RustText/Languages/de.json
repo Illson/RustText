@@ -939,5 +939,7 @@
   "Индекс готов": "Index bereit",
   "Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки.": "Gespeicherter Index geladen. Klicken Sie, um auch neue Zeilen zu indizieren.",
   "Текст или формат документа изменился во время замены.": "Text oder Format des Dokuments wurden während des Ersetzens geändert.",
-  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Die Datei wurde geändert. Schließen Sie die Seitenbearbeitung ab und setzen Sie die Indizierung fort."
+  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Die Datei wurde geändert. Schließen Sie die Seitenbearbeitung ab und setzen Sie die Indizierung fort.",
+  "Сатурн": "Saturn",
+  "Выбрана тема «{0}». Нажмите Enter, чтобы включить {1}": "Das Design „{0}“ ist ausgewählt. Drücken Sie die Eingabetaste, um {1} zu aktivieren"
 }

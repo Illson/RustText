@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -16,7 +19,9 @@ public partial class MainWindow
     [
         (AppTheme.Focus, "focus", Ui.Text("Фокус")),
         (AppTheme.Neon, "neon", Ui.Text("Неон")),
-        (AppTheme.ViceCity, "vice_city", "Vice City")
+        (AppTheme.ViceCity, "vice_city", "Vice City"),
+        (AppTheme.Astra, "astra", "Astra"),
+        (AppTheme.Saturn, "saturn", Ui.Text("Сатурн"))
     ];
 
     private const string FontAssets = "avares://rusttext/Assets/Fonts";
@@ -29,6 +34,7 @@ public partial class MainWindow
     ];
 
     private MenuItem _themeMenu = null!;
+    private ToggleButton _saturnButton = null!;
     private MenuItem _fontMenu = null!;
     private MenuItem _smoothCaretMenu = null!;
     private Slider _glassSlider = null!;
@@ -50,25 +56,47 @@ public partial class MainWindow
             ?? ThemeOptions[0].Key;
     }
 
+    private sealed class AppearanceChoice : MenuItem
+    {
+        public AppearanceChoice(string label, Action choose)
+        {
+            Header = label;
+            ToggleType = MenuItemToggleType.Radio;
+            Click += (_, _) => choose();
+        }
+
+        protected override Type StyleKeyOverride => typeof(MenuItem);
+        protected override AutomationPeer OnCreateAutomationPeer() => new AppearanceChoicePeer(this);
+    }
+
+    private sealed class AppearanceChoicePeer(MenuItem owner) : MenuItemAutomationPeer(owner), IToggleProvider
+    {
+        ToggleState IToggleProvider.ToggleState => Owner.IsChecked ? ToggleState.On : ToggleState.Off;
+
+        // Setting the radio mark alone skips persistence and cannot switch Saturn back to Astra.
+        void IToggleProvider.Toggle() => Invoke();
+    }
+
     private MenuItem BuildThemeMenu()
     {
         _themeMenu = new MenuItem { Header = Ui.Text("_Тема") };
         foreach (var option in ThemeOptions)
         {
-            var item = Command(Ui.TranslateLabel(option.Label), () => Run(() => SelectThemeAsync(option.Key)));
-            item.ToggleType = MenuItemToggleType.Radio;
+            if (option.Theme == AppTheme.Saturn) continue;
+            var item = new AppearanceChoice(Ui.TranslateLabel(option.Label), () => Run(() => SelectThemeAsync(option.Key)))
+                { Tag = option.Theme };
+            if (option.Theme == AppTheme.Astra) AddSaturnButton(item, option.Label);
             _themeMenu.Items.Add(item);
         }
         _themeMenu.Items.Add(new Separator());
         _fontMenu = new MenuItem { Header = Ui.Text("Шрифт") };
         foreach (var option in FontOptions)
         {
-            var item = Command(Ui.TranslateLabel(option.Label), () => Run(async () =>
+            var item = new AppearanceChoice(Ui.TranslateLabel(option.Label), () => Run(async () =>
             {
                 try { await SaveWorkspaceSettingsAsync(settings => settings with { EditorFont = option.Key }); }
                 finally { RefreshFontMenu(); }
             }));
-            item.ToggleType = MenuItemToggleType.Radio;
             _fontMenu.Items.Add(item);
         }
         _fontMenu.Items.Add(new Separator());
@@ -88,6 +116,64 @@ public partial class MainWindow
         };
         RefreshThemeMenu();
         return _themeMenu;
+    }
+
+    private void AddSaturnButton(MenuItem item, string label)
+    {
+        var saturn = ThemeOptions.Single(option => option.Theme == AppTheme.Saturn);
+        _saturnButton = new ToggleButton
+        {
+            Classes = { "focus-icon" }, Width = 38, BorderThickness = new Thickness(1),
+            Content = new Avalonia.Controls.Shapes.Path
+            {
+                Width = 24, Height = 18, Stroke = FocusTheme.Warning, StrokeThickness = 1.5,
+                StrokeLineCap = PenLineCap.Round,
+                Data = Geometry.Parse("M 5.5,9 A 6.5,6.5 0 1 1 18.5,9 A 6.5,6.5 0 1 1 5.5,9 Z " +
+                    "M 5.5,9 C -12,22 36,3 17,4.8")
+            }
+        };
+        var saturnLabel = Ui.TranslateLabel(saturn.Label);
+        AutomationProperties.SetName(_saturnButton, saturnLabel);
+        ToolTip.SetTip(_saturnButton, saturnLabel);
+        void SelectSaturn()
+        {
+            TopMenu.Close();
+            Run(() => SelectThemeAsync(saturn.Key));
+        }
+        _saturnButton.Click += (_, _) => SelectSaturn();
+        // The menu releases capture between rows, but Astra and Saturn share one row.
+        _saturnButton.PointerMoved += (_, e) =>
+        {
+            if (!_saturnButton.IsPressed) return;
+            var point = e.GetCurrentPoint(_saturnButton);
+            if (point.Properties.IsLeftButtonPressed && !new Rect(_saturnButton.Bounds.Size).Contains(point.Position))
+                e.Pointer.Capture(null);
+        };
+        // A drag started outside the button leaves the release unhandled for the Astra row.
+        item.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left
+                || !new Rect(_saturnButton.Bounds.Size).Contains(e.GetPosition(_saturnButton))) return;
+            e.Handled = true;
+            SelectSaturn();
+        };
+        item.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Right && item.IsFocused) e.Handled = _saturnButton.Focus(NavigationMethod.Directional);
+            else if (e.Key == Key.Left && _saturnButton.IsFocused) e.Handled = item.Focus(NavigationMethod.Directional);
+        };
+        AutomationProperties.SetName(item, label);
+        // The radio mark belongs to the whole row. Announce which theme it represents.
+        _saturnButton.IsCheckedChanged += (_, _) =>
+            AutomationProperties.SetName(item, _saturnButton.IsChecked == true
+                ? Ui.Format($"Выбрана тема «{Ui.TranslateLabel(saturn.Label)}». Нажмите Enter, чтобы включить {label}")
+                : label);
+        item.Padding = new Thickness(4, 1);
+        item.Header = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 12,
+            Children = { new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, _saturnButton }
+        };
     }
 
     private MenuItem FontLicenseCommand(string name, string fileName)
@@ -249,8 +335,10 @@ public partial class MainWindow
         _smoothCaretMenu.PropertyChanged += SmoothCaretMenuChanged;
         SetValue(EditorCaret.SmoothProperty, Settings.SmoothCaret);
         var selected = SelectedTheme;
-        for (var index = 0; index < ThemeOptions.Length; index++)
-            ((MenuItem)_themeMenu.Items[index]!).IsChecked = ThemeOptions[index].Theme == selected;
+        var row = selected == AppTheme.Saturn ? AppTheme.Astra : selected;
+        foreach (var item in _themeMenu.Items.OfType<MenuItem>())
+            if (item.Tag is AppTheme theme) item.IsChecked = theme == row;
+        _saturnButton.IsChecked = selected == AppTheme.Saturn;
         RefreshFontMenu();
         RefreshGlassMenu(EffectiveGlassIntensity);
     }

@@ -939,5 +939,7 @@
   "Индекс готов": "Index je připraven",
   "Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки.": "Uložený index byl načten. Kliknutím zaindexujete i nové řádky.",
   "Текст или формат документа изменился во время замены.": "Během nahrazování se změnil text nebo formát dokumentu.",
-  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Soubor se změnil. Dokončete úpravy stránky a pokračujte v indexování."
+  "Файл изменился. Завершите работу со страницей и продолжите индексирование.": "Soubor se změnil. Dokončete úpravy stránky a pokračujte v indexování.",
+  "Сатурн": "Saturn",
+  "Выбрана тема «{0}». Нажмите Enter, чтобы включить {1}": "Je vybrán motiv „{0}“. Stisknutím Enter zapnete {1}"
 }
