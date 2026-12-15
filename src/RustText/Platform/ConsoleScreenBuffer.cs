@@ -9,25 +9,34 @@ internal sealed partial class ConsoleScreenBuffer : IDisposable
     private const int TailRows = 64;
     private const uint GenericRead = 0x80000000;
     private const ushort TrailingCharacterCell = 0x0200;
+    // The worker sends invariant error headers. Only these headers are application labels.
+    private const string AttachError = "Не удалось подключиться к консоли процесса.";
+    private const string CtrlHandlerError = "Не удалось настроить обработку Ctrl+C.";
+    private const string OpenError = "Не удалось открыть буфер консоли.";
+    private const string InfoError = "Не удалось прочитать буфер консоли.";
+    private const string ReadError = "Не удалось прочитать вывод консоли.";
     private readonly SafeFileHandle _output;
     private readonly ConsoleScrollTracker? _scrollTracker;
     private BufferInfo? _previous;
     private ConsoleScreenRow[] _tail = [];
     private long _scrollAlreadyCaptured;
 
+    internal static string LocalizeError(string header) =>
+        header is AttachError or CtrlHandlerError or OpenError or InfoError or ReadError ? Ui.Text(header) : header;
+
     public ConsoleScreenBuffer(int processId)
     {
         FreeConsole();
         if (!AttachConsole((uint)processId))
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось подключиться к консоли процесса.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), AttachError);
         try
         {
             // AttachConsole resets the helper's control handlers.
             if (!SetConsoleCtrlHandler(0, true))
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось настроить обработку Ctrl+C.");
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), CtrlHandlerError);
             _output = OpenOutput("CONOUT$", GenericRead, FileShare.ReadWrite, 0, FileMode.Open, 0, 0);
             if (_output.IsInvalid)
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось открыть буфер консоли.");
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), OpenError);
             _scrollTracker = ConsoleScrollTracker.TryCreate();
         }
         catch
@@ -159,7 +168,7 @@ internal sealed partial class ConsoleScreenBuffer : IDisposable
     private BufferInfo GetBufferInfo()
     {
         if (!GetConsoleScreenBufferInfo(_output, out var info))
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось прочитать буфер консоли.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), InfoError);
         return info;
     }
 
@@ -178,7 +187,7 @@ internal sealed partial class ConsoleScreenBuffer : IDisposable
                 var height = (short)Math.Min(chunkRows, end - start);
                 var area = new Rect(0, (short)start, (short)(width - 1), (short)(start + height - 1));
                 if (!ReadConsoleOutput(_output, buffer, new Coord(width, height), default, ref area))
-                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "Не удалось прочитать вывод консоли.");
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), ReadError);
                 if (area != new Rect(0, (short)start, (short)(width - 1), (short)(start + height - 1)))
                     return null;
 

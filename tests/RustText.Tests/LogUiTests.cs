@@ -36,6 +36,27 @@ public sealed class LogUiTests
     private static TextEditor PageEditor(LogView log) => (TextEditor)Field(log, "_pageEditor");
 
     [Fact]
+    public void PageErrorsTranslateOnlyApplicationMessagesAtDisplayTime()
+    {
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            const string reason = "Файл изменился на диске. Обновите страницу перед сохранением.";
+            var error = new IOException(Ui.Text(reason));
+            var literal = new IOException(reason);
+
+            Ui.Initialize("en");
+            const string translated = "The file changed on disk. Refresh the page before saving.";
+            Assert.Equal("Could not open the page for editing. " + translated, LogView.FormatPageEditOpenError(error));
+            Assert.Equal("Could not load the page. " + translated, LogView.FormatPageLoadError(error));
+            Assert.Equal("Could not open the page for editing. " + reason, LogView.FormatPageEditOpenError(literal));
+            Assert.Equal("Could not load the page. " + reason, LogView.FormatPageLoadError(literal));
+        }
+        finally { Ui.Initialize(original); }
+    }
+
+    [Fact]
     public Task NewPageEditorUsesTheWindowsCaretPreference() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "caret.log");
@@ -975,8 +996,11 @@ public sealed class LogUiTests
 
             var scroll = editor.GetVisualDescendants().OfType<ScrollViewer>().First();
             scroll.Offset = default;
-            window.UpdateLayout();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
             var pointer = editor.TranslatePoint(new Point(120, 60), window)!.Value;
+            window.MouseMove(pointer);
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy") && scroll.Viewport.Height > 0
+                && window.InputHitTest(pointer) is Visual hit && editor.IsVisualAncestorOf(hit));
             window.MouseWheel(pointer, new Vector(0, 1));
             var pageBytes = LogDataReader.DefaultPageSize * rowLength;
             await HeadlessTests.WaitForAsync(() => log.CurrentOffset == jumped - pageBytes && scroll.Offset.Y > 0);
@@ -2257,11 +2281,16 @@ public sealed class LogUiTests
             window.KeyPress(Key.Home, RawInputModifiers.Control, PhysicalKey.Home, "");
             window.KeyRelease(Key.Home, RawInputModifiers.Control, PhysicalKey.Home, "");
             await HeadlessTests.WaitForAsync(() => Page(log)?.StartOffset == 0 && lineLabel.Text == "Строки 1–80");
-            await HeadlessTests.WaitForAsync(() => text.GetVisualDescendants().OfType<ScrollViewer>().Any());
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy")
+                && text.GetVisualDescendants().OfType<ScrollViewer>().Any(viewer => viewer.ScrollBarMaximum.Y > 0));
             var scroll = text.GetVisualDescendants().OfType<ScrollViewer>().First();
-            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
             window.UpdateLayout();
             var pointer = text.TranslatePoint(new Point(145, 60), window)!.Value;
+            window.MouseMove(pointer);
+            await HeadlessTests.WaitForAsync(() => scroll.ScrollBarMaximum.Y - scroll.Offset.Y < 1
+                && window.InputHitTest(pointer) is Visual hit && text.IsVisualAncestorOf(hit));
             window.MouseWheel(pointer, new Vector(0, -1));
             await HeadlessTests.WaitForAsync(() => Page(log)?.NextOffset == 160L * row.Length);
             Assert.InRange(Page(log)!.StartOffset, row.Length, 79L * row.Length);
@@ -2437,6 +2466,35 @@ public sealed class LogUiTests
             Assert.Empty(SelectedText(text));
         }
         finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task LongLineWarningUsesTheLanguageAtSearchCompletion() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "localized-search.log");
+        await File.WriteAllTextAsync(path, new string('x', LogDataReader.MaximumSearchLineBytes + 1) + "\nend\n");
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        var originalLanguage = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var page = await log.SearchSnapshotAsync(log.CaptureSearchSnapshot(),
+                new SearchOptions("missing", false, false, false), null, 32, CancellationToken.None);
+            Assert.Empty(page.Hits);
+            Assert.Contains("Пропущена строка", page.Message);
+
+            // Change language between the worker's result and its presentation without depending on scan timing.
+            Ui.Initialize("en");
+            var status = LogView.FormatSearchStatus(page.Hits.Count, page.HasMore, page.Message);
+            Assert.Equal($"No matches found. · Skipped a line exceeding the search limit of {LogDataReader.MaximumSearchLineBytes:N0} bytes.", status);
+            Ui.Initialize("ru");
+            Assert.Equal($"Совпадений не найдено. · {page.Message}", Ui.TranslateLabel(status));
+        }
+        finally
+        {
+            Ui.Initialize(originalLanguage);
+            await CloseLogAsync(window, log);
+        }
     });
 
     [Fact]
@@ -2699,6 +2757,56 @@ public sealed class LogUiTests
             await CloseLogAsync(afterRewrite.Window, afterRewrite.Log);
         });
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public Task ResumingIndexRechecksAllTabsHitsAgainstTheDisplayedRewrite(bool filtered, bool searchAfterRewrite) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "workspace-rewrite.log");
+            var rows = filtered ? 100 : 40;
+            var prefix = string.Concat(Enumerable.Repeat("[INF] keep\n", rows));
+            var suffix = string.Concat(Enumerable.Repeat("[INF] tail\n", 40));
+            await File.WriteAllTextAsync(path, prefix + "[ERR] before\n" + suffix);
+            var (window, log) = await ShowLogAsync(path, null);
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount == rows + 41 && !(bool)Field(log, "_indexBuilding"));
+                if (filtered)
+                {
+                    await log.ShowLevelFilterAsync();
+                    ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+                    await HeadlessTests.WaitForAsync(() => Field(log, "_filterReading") is null);
+                }
+                Assert.Contains("before", log.VisibleLogText.Text);
+                var button = (Button)Field(log, "_indexButton");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                void Rewrite()
+                {
+                    var modified = File.GetLastWriteTimeUtc(path);
+                    File.WriteAllText(path, prefix + "[ERR] after!\n" + suffix);
+                    File.SetLastWriteTimeUtc(path, modified);
+                }
+
+                if (searchAfterRewrite) Rewrite();
+                var snapshot = log.CaptureSearchSnapshot();
+                var options = new SearchOptions(searchAfterRewrite ? "after!" : "before", false, true, false);
+                var page = await log.SearchSnapshotAsync(snapshot, options, null, 100, default);
+                var hit = Assert.Single(page.Hits);
+                Assert.Equal(rows + 1, hit.LineNumber);
+                if (!searchAfterRewrite) Rewrite();
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_indexBuilding") && Field(log, "_filterReading") is null);
+                Assert.Contains("after!", log.VisibleLogText.Text);
+                Assert.Equal(searchAfterRewrite, log.IsSearchSnapshotCurrent(snapshot));
+                Assert.Equal(searchAfterRewrite, await log.NavigateToSearchHitAsync(snapshot, hit));
+                if (searchAfterRewrite) Assert.Equal("after!", log.VisibleLogText.SelectedText);
+            }
+            finally { await CloseLogAsync(window, log); }
+        });
 
     [Fact]
     public Task SequentialSearchHonorsSnapshotAndResumesAtTheByteBudget() => HeadlessTests.RunAsync(async profile =>

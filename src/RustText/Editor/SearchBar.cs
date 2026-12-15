@@ -67,7 +67,7 @@ internal static class SearchBar
     public static void StyleInput(TextBox input)
     {
         input.Classes.Add("search-input");
-        AutomationProperties.SetName(input, input.PlaceholderText ?? "Поиск");
+        AutomationProperties.SetName(input, input.PlaceholderText ?? Ui.Text("Поиск"));
     }
 
     public static TextBlock Status() => new()
@@ -98,8 +98,8 @@ internal static class SearchBar
 
         void SetLabel()
         {
-            button.Content = results.IsVisible ? "Список ▾" : "Список ▸";
-            Name(button, results.IsVisible ? "Скрыть список результатов" : "Показать список результатов");
+            button.Content = results.IsVisible ? Ui.Text("Список ▾") : Ui.Text("Список ▸");
+            Name(button, results.IsVisible ? Ui.Text("Скрыть список результатов") : Ui.Text("Показать список результатов"));
         }
     }
 

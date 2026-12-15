@@ -9,6 +9,25 @@ namespace RustText.Tests;
 public sealed class LogTests
 {
     [Theory]
+    [InlineData(8191)]
+    [InlineData(4000)]
+    public void RepetitiveLogStillFindsTheLateCaseInsensitiveMatch(int marker)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "long-probe.log");
+        var query = new string('a', 8192).Remove(marker, 1).Insert(marker, "z");
+        var prefix = string.Concat(Enumerable.Repeat(new string('a', 16383) + "\n", 8));
+        File.WriteAllText(path, prefix + query.ToUpperInvariant() + "\n");
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+        var page = reader.Search(new(query, false, false, false), new(0, 0), file.Length, 1, 32, long.MaxValue, default);
+        var hit = Assert.Single(page.Hits);
+        Assert.Equal(prefix.Length, hit.Offset);
+        Assert.Equal(9, hit.LineNumber);
+        Assert.Equal(query.Length, hit.MatchLength);
+    }
+
+    [Theory]
     [InlineData(TextEncodingKind.Utf16LittleEndian)]
     [InlineData(TextEncodingKind.Utf16BigEndian)]
     public void ReadPageAlignsPastACompleteSurrogatePairButKeepsAnOrphan(TextEncodingKind encoding)
@@ -374,6 +393,29 @@ public sealed class LogTests
     }
 
     [Theory]
+    [InlineData("87654321", false)]
+    [InlineData("87654321$", true)]
+    public void SearchPrefilterKeepsNumericWholeWordsAndUtf8ByteOffsets(string pattern, bool regex)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "numeric.log");
+        var prefix = string.Concat(Enumerable.Repeat("номер 12345678\r\n", 12_000));
+        const string before = "я87654321 87654321я №";
+        File.WriteAllText(path, prefix + before + "87654321\n");
+        using var file = LogDataReader.Open(path);
+        var reader = new LogDataReader(file, TextEncodingKind.Utf8);
+
+        var page = reader.Search(new SearchOptions(pattern, regex, false, true), new(0, 0), file.Length,
+            1, 32, long.MaxValue, default);
+        var hit = Assert.Single(page.Hits);
+        Assert.Equal(Encoding.UTF8.GetByteCount(prefix), hit.Offset);
+        Assert.Equal(12_001, hit.LineNumber);
+        Assert.Equal(before.Length, hit.MatchIndex);
+        Assert.Equal(8, hit.MatchLength);
+        Assert.False(page.HasMore);
+    }
+
+    [Theory]
     [InlineData(@"^\d+.*MARKER", true, "123 MARKER", 0, 10)]
     [InlineData(@"\d{4}$", true, "suffix=0123", 7, 4)]
     [InlineData(@"foo?bar", true, "fobar", 0, 5)]
@@ -382,6 +424,10 @@ public sealed class LogTests
     [InlineData(@"(?x)M A R K E R", true, "MARKER", 0, 6)]
     [InlineData(@"\x61nd", true, "and", 0, 3)]
     [InlineData("K", false, "K", 0, 1)]
+    [InlineData("42K", false, "42K", 0, 3)]
+    [InlineData("ignorE_Z", false, "ignore_z", 0, 8)]
+    [InlineData("iZnore", false, "iiiiznoRe", 3, 6)]
+    [InlineData("ignOreZ", false, "ignoreZ", 0, 7)]
     public void SearchPrefilterDoesNotChangeRegexOrInvariantCaseMatching(string query, bool matchCase, string text, int index, int length)
     {
         using var directory = new TempDirectory();

@@ -235,7 +235,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         return ([Primary(_area)], 0);
     }
 
-    private void ReportCaretLimit(int limit = MaxCarets) => _status($"Слишком много курсоров. Допустимо до {LineNumbers.Format(limit)}.");
+    private void ReportCaretLimit(int limit = MaxCarets) => _status(Ui.Format($"Слишком много курсоров. Допустимо до {LineNumbers.Format(limit)}."));
 
     private static bool ContainsOffset(CaretRange range, int offset) => offset >= range.Start && offset <= range.End;
 
@@ -336,41 +336,72 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             }
         }
 
-        var text = Document.Text;
-        var query = text.Substring(primary.Start, primary.Length);
+        var matches = FindOccurrences(Document, primary, ranges, all);
         if (all)
         {
-            var matches = new List<CaretRange> { primary };
-            CollectMatches(primary.End, text.Length);
-            CollectMatches(0, primary.Start);
-            SetCarets(matches, primaryIndex: 0);
-            return;
-
-            void CollectMatches(int start, int end)
+            if (matches.Count >= MaxCarets)
             {
-                for (var offset = Find(start, end); offset >= 0 && matches.Count <= MaxCarets; offset = Find(offset + query.Length, end))
+                ReportCaretLimit();
+                return;
+            }
+            // Keep the list in document order so normalization need not sort it again.
+            var index = matches.FindIndex(match => match.Start > primary.Start);
+            if (index < 0) index = matches.Count;
+            matches.Insert(index, primary);
+            SetCarets(matches, index);
+        }
+        else if (matches.Count != 0)
+        {
+            SetCarets([.. ranges, matches[0]], ranges.Length);
+        }
+    }
+
+    // Only the selection is materialized. TextDocument.IndexOf(string, ...) copies
+    // the whole search range, even when the very next line is a match.
+    internal static List<CaretRange> FindOccurrences(TextDocument document, CaretRange primary,
+        CaretRange[] ranges, bool all)
+    {
+        var matches = new List<CaretRange>();
+        var length = primary.Length;
+        var end = document.TextLength;
+        if (length == 0 || length > Math.Max(primary.Start, end - primary.End)) return matches;
+
+        var query = document.GetTextAsMemory(primary.Start, length);
+        var snapshot = new SearchSnapshot(document.CreateSnapshot());
+        if (all) Scan(0, primary.Start);
+        Scan(primary.End, end);
+        if (!all && matches.Count == 0) Scan(0, primary.Start);
+        return matches;
+
+        void Scan(int start, int stop)
+        {
+            var limit = stop - length + 1;
+            if (start >= limit || matches.Count >= MaxCarets) return;
+            var occupied = 0;
+            foreach (var block in snapshot.Blocks(length, start, limit))
+            {
+                start = Math.Max(start, block.Start);
+                while (start < block.End)
                 {
-                    matches.Add(new(offset, offset + query.Length));
+                    var span = block.Text.Span.Slice(start - block.Offset, block.End - start + length - 1);
+                    var index = span.IndexOf(query.Span, StringComparison.Ordinal);
+                    if (index < 0) break;
+                    var offset = start + index;
+                    if (!all)
+                    {
+                        while (occupied < ranges.Length && ranges[occupied].End <= offset) occupied++;
+                        if (occupied < ranges.Length && ranges[occupied].Start < offset + length)
+                        {
+                            // Even an overlapping occurrence may be free immediately after this range.
+                            start = ranges[occupied].End;
+                            continue;
+                        }
+                    }
+                    matches.Add(new(offset, offset + length));
+                    if (!all || matches.Count >= MaxCarets) return;
+                    start = offset + length;
                 }
             }
-        }
-
-        // Search from the last added occurrence, wrapping around once.
-        var next = FindAvailable(primary.End, text.Length);
-        if (next < 0) next = FindAvailable(0, primary.Start);
-        if (next >= 0) SetCarets([.. ranges, new(next, next + query.Length)], ranges.Length);
-
-        int Find(int start, int end) => text.IndexOf(query, start, end - start, StringComparison.Ordinal);
-
-        int FindAvailable(int start, int end)
-        {
-            var occupied = 0;
-            for (var offset = Find(start, end); offset >= 0; offset = Find(offset + 1, end))
-            {
-                while (occupied < ranges.Length && ranges[occupied].End <= offset) occupied++;
-                if (occupied == ranges.Length || ranges[occupied].Start >= offset + query.Length) return offset;
-            }
-            return -1;
         }
     }
 
@@ -470,7 +501,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         }
         if (!_canEdit(edits))
         {
-            _status("Операция с несколькими курсорами превышает лимит редактора.");
+            _status(Ui.Text("Операция с несколькими курсорами превышает лимит редактора."));
             return;
         }
         Replace(edits, primaryIndex);
@@ -529,32 +560,33 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             }
             previousRange = current;
         }
-        var normalized = new List<CaretRange>(rangeCount);
-        foreach (var range in orderedRanges)
+
+        // Compact our own copy so selection and undo never share a mutable input buffer.
+        var ordered = orderedRanges.ToArray();
+        var count = 1;
+        for (var i = 1; i < ordered.Length; i++)
         {
-            if (normalized.Count == 0)
-            {
-                normalized.Add(range);
-                continue;
-            }
-            var previous = normalized[^1];
+            var range = ordered[i];
+            var previous = ordered[count - 1];
             if (range.Start > previous.End || range.Start == previous.End && previous.Length > 0 && range.Length > 0)
             {
-                normalized.Add(range);
+                if (count != i) ordered[count] = range;
+                count++;
                 continue;
             }
             var end = Math.Max(previous.End, range.End);
             var direction = range == primary ? range : previous;
-            normalized[^1] = direction.Caret < direction.Anchor ? new(end, previous.Start) : new(previous.Start, end);
+            ordered[count - 1] = direction.Caret < direction.Anchor ? new(end, previous.Start) : new(previous.Start, end);
         }
-        var ordered = normalized.ToArray();
+        if (count == ordered.Length && ReferenceEquals(orderedRanges, ranges)) return (ordered, primaryIndex);
+        Array.Resize(ref ordered, count);
         var position = Array.FindIndex(ordered, range => range.Start <= primary.Start && range.End >= primary.End);
         return (ordered, position);
     }
 
     public KnownLayer Layer => KnownLayer.Selection;
 
-    private void FocusChanged(object? sender, RoutedEventArgs args) => _area.TextView.InvalidateLayer(Layer);
+    private void FocusChanged(object? sender, RoutedEventArgs args) => EditorSelection.InvalidateHighlights(_area.TextView);
 
     internal static IEnumerable<SelectionSegment> VisibleSelectionSegments(Selection selection, TextView view) =>
         selection is MultiSelection multi

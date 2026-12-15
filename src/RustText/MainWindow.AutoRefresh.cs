@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 
 namespace RustText.Demo;
@@ -41,39 +42,48 @@ public partial class MainWindow
 
     private async Task<bool> RefreshEditorFileAsync(WorkTab tab, EditorFileWatch watch, int attempt)
     {
-        if (!IsCurrent() || tab.Editor is not { } editor || tab.Stamp is not { } stamp) return false;
-        if (tab.Loading || DocumentViews(tab).Any(view => view.Tab.Saving)) return true;
+        if (tab.Editor is not { } editor || tab.Stamp is not { } stamp || !IsCurrent()) return false;
+        var views = DocumentViews(tab);
+        if (tab.Loading || views.Any(view => view.Tab.Saving)) return true;
         try
         {
             var file = new FileInfo(watch.Path);
-            if (!file.Exists) throw new FileNotFoundException("Файл отсутствует на диске.", watch.Path);
+            if (!file.Exists) throw new FileNotFoundException(Ui.Text("Файл отсутствует на диске."), watch.Path);
             var readEncoding = tab.ReadEncoding;
-            LoadedDocument? loaded = null;
+            EditorRefresh loaded = default;
+            var draftPreserved = false;
             if (file.Length <= DocumentFiles.MaximumDocumentBytes)
             {
-                // Keep accepting edits until the disk snapshot is ready.
-                var decodedStamp = tab.DecodedSnapshot is { } decoded && decoded.Stamp == stamp
-                    && decoded.Encoding == readEncoding ? stamp : null;
-                loaded = await DocumentFiles.ReadSnapshotAsync(watch.Path, readEncoding, decodedStamp, watch.Token);
-                if (!IsCurrent() || tab.Stamp != stamp || !ReferenceEquals(tab.Editor, editor)) return false;
+                // Shared views have separate watchers, but only need one validation and document.
+                var wasDecoded = tab.DecodedSnapshot is { } decoded && decoded.Stamp == stamp
+                    && decoded.Encoding == readEncoding;
+                watch.Pending = views.Select(view => view.Tab.FileWatch?.Pending).FirstOrDefault(pending =>
+                    pending is { Read.IsCompleted: false } && pending.Stamp == stamp
+                    && pending.Encoding == readEncoding && pending.WasDecoded == wasDecoded)
+                    ?? new PendingRefresh(stamp, readEncoding, wasDecoded,
+                        OpenedFileText.ReadRefreshAsync(watch.Path, readEncoding, stamp, wasDecoded, Thread.CurrentThread, watch.Token));
+                try { loaded = await watch.Pending.Read; }
+                // The view that started the shared read may have closed.
+                catch (OperationCanceledException) when (!watch.Token.IsCancellationRequested) { return true; }
+                finally { watch.Pending = null; }
+                if (loaded.Document is not null && tab.Dirty && IsCurrent())
+                    draftPreserved = await HasPreservedDraftAsync(tab, editor.Document, watch.Token);
+                if (!IsCurrent()) return false;
                 if (tab.Loading || tab.ReadEncoding != readEncoding || DocumentViews(tab).Any(view => view.Tab.Saving)) return true;
-                if (loaded is null || loaded.Stamp.Sha256 == stamp.Sha256)
+                if (loaded.Stamp.Sha256 == stamp.Sha256)
                 {
-                    if (loaded is not null)
-                    {
-                        tab.Stamp = loaded.Stamp;
-                        tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
-                    }
+                    tab.Stamp = loaded.Stamp;
+                    tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
                     if (tab.DiskStatus != ExternalDraftStatus) ReportDiskState(null);
                     return false;
                 }
             }
 
             var dirty = tab.Dirty;
-            if (loaded is null || IsOversizedEditorText(loaded.Text))
+            if (loaded.Document is not { } document)
             {
                 // Open the paged editor before moving the draft: opening the replacement can fail.
-                var views = DocumentViews(tab);
+                views = DocumentViews(tab);
                 AttachLog(tab, watch.Path, readEncoding, new LogTabState(readEncoding, WordWrap: _wordWrap,
                     AutoRefresh: tab.AutoRefresh, EditPages: true), preserveEditorChanges: dirty);
                 if (dirty) tab.Log?.ReportPreservedExternalEdit();
@@ -89,26 +99,23 @@ public partial class MainWindow
             }
             else
             {
-                ReplaceEditorFromDisk(tab, editor, loaded, readEncoding, dirty ? ExternalDraftStatus : null, preserveEditorChanges: dirty);
+                ReplaceEditorFromDisk(tab, editor, document, loaded.Stamp, loaded.Format!, readEncoding,
+                    loaded.MatchesAutoDetection, autoRefresh: true, draftPreserved: draftPreserved);
             }
 
             if (dirty) Run(SaveSessionAsync);
         }
         catch (OperationCanceledException) when (watch.Token.IsCancellationRequested) { }
-        catch (IOException error) when (IsCurrent())
+        catch (Exception error) when (IsCurrent() && error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            if (attempt < 3) return true;
-            ReportDiskState(error is FileNotFoundException or DirectoryNotFoundException
-                ? "Файл отсутствует на диске." : $"Не удалось обновить файл. {error.Message}");
-        }
-        catch (Exception error) when (IsCurrent() && error is UnauthorizedAccessException or InvalidDataException)
-        {
-            ReportDiskState($"Не удалось обновить файл. {error.Message}");
+            if (error is IOException && attempt < 3) return true;
+            ReportDiskState(FormatAutoRefreshError(error));
         }
         catch (Exception error) when (IsUserError(error) && !IsCurrent()) { }
         return false;
 
-        bool IsCurrent() => !_closing && !tab.Closing && tab.AutoRefresh && ReferenceEquals(tab.FileWatch, watch);
+        bool IsCurrent() => !_closing && !tab.Closing && tab.AutoRefresh && ReferenceEquals(tab.FileWatch, watch)
+            && ReferenceEquals(tab.Editor, editor) && tab.Stamp == stamp;
 
         void ReportDiskState(string? message)
         {
@@ -120,7 +127,48 @@ public partial class MainWindow
         }
     }
 
-    internal const string ExternalDraftStatus = "Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.";
+    internal static string FormatAutoRefreshError(Exception error) =>
+        error is FileNotFoundException or DirectoryNotFoundException
+            ? Ui.Text("Файл отсутствует на диске.")
+            : Ui.Format($"Не удалось обновить файл. {Ui.TranslateLabel(error.Message)}");
+
+    internal static string ExternalDraftStatus => Ui.Text("Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.");
+
+    private async Task<bool> HasPreservedDraftAsync(WorkTab tab, TextDocument document, CancellationToken token)
+    {
+        var version = document.Version;
+        bool Matches(WorkTab candidate) =>
+            candidate is { Closing: false, Saving: false, Path: null } && candidate.Log?.HasPendingEdit != true
+            && candidate.ExternalDraftSource?.TryGetTarget(out var source) == true
+            && ReferenceEquals(source, version) && candidate.Format.Matches(tab.Format);
+
+        foreach (var owner in _workspace.Windows)
+        {
+            if (owner._closed || owner._closing) continue;
+            foreach (var draft in owner.LoadedWorkspaceTabs())
+            {
+                if (!Matches(draft)) continue;
+                if (draft.Editor is not null) return true;
+                // An unloaded editor or a draft opened as a log is backed only by its checkpoint.
+                // Keep the remaining editor's version if that copy is missing or damaged.
+                if ((draft.Deferred ?? draft.Recovery) is not { DraftSha256: { } hash } saved
+                    || owner.FindTabWorkspace(draft) is not { } workspace) return false;
+                try
+                {
+                    if (workspace.Storage.GetDraftPath(saved) is not { } path) return false;
+                    var stamp = await FileStamp.CaptureAsync(path, token);
+                    return stamp.Sha256 == hash && ReferenceEquals(document.Version, version)
+                        && !owner._closed && !owner._closing && owner.FindTabWorkspace(draft) is not null
+                        && Matches(draft);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
 
     private void PreserveEditorDraft(WorkTab source, SessionTab view)
     {
@@ -158,7 +206,7 @@ public partial class MainWindow
     private WorkTab AddRecoveryTab(WorkTab source)
     {
         var (tabs, _) = FindTabWorkspace(source)
-            ?? throw new InvalidOperationException("Рабочее пространство исходной вкладки закрыто.");
+            ?? throw new InvalidOperationException(Ui.Text("Рабочее пространство исходной вкладки закрыто."));
         return AddTabTo(tabs, source.Group, id: null, select: false);
     }
 
@@ -170,6 +218,9 @@ public partial class MainWindow
         AttachEditor(draft, document);
         return draft;
     }
+
+    private sealed record PendingRefresh(FileStamp Stamp, TextEncodingKind? Encoding, bool WasDecoded,
+        Task<EditorRefresh> Read);
 
     private sealed class EditorFileWatch : IDisposable
     {
@@ -214,6 +265,7 @@ public partial class MainWindow
 
         public string Path { get; }
         public CancellationToken Token { get; }
+        public PendingRefresh? Pending { get; set; }
 
         private void Handle(object sender, FileSystemEventArgs args) => Notify();
 

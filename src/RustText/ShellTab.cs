@@ -24,12 +24,12 @@ internal sealed class ShellTab : Grid, IDisposable
     private readonly ShellKind _shell;
     private readonly StorageService _storage;
     private readonly Process _process;
-    private readonly Button _runElevated = new() { Content = "От администратора", IsEnabled = false };
-    private readonly Button _sendWithoutHistory = new() { Content = "Без истории" };
+    private readonly Button _runElevated = new() { Content = Ui.Text("От администратора"), IsEnabled = false };
+    private readonly Button _sendWithoutHistory = new() { Content = Ui.Text("Без истории") };
     private readonly TextEditor _output = new() { IsReadOnly = true, Document = new() };
     private readonly TextBox _input = new()
     {
-        PlaceholderText = "Введите команды и нажмите Enter",
+        PlaceholderText = Ui.Text("Введите команды и нажмите Enter"),
         AcceptsReturn = true,
         MaxHeight = 120,
         [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto
@@ -64,8 +64,8 @@ internal sealed class ShellTab : Grid, IDisposable
         SetColumn(_runElevated, 2);
         SetRow(commandRow, 1);
         Children.Add(commandRow);
-        ToolTip.SetTip(_sendWithoutHistory, "Отправить ответ или команду без записи в историю (Ctrl+Enter)");
-        ToolTip.SetTip(_runElevated, "Выполнить одну команду в отдельном процессе с подтверждением UAC");
+        ToolTip.SetTip(_sendWithoutHistory, Ui.Text("Отправить ответ или команду без записи в историю (Ctrl+Enter)"));
+        ToolTip.SetTip(_runElevated, Ui.Text("Выполнить одну команду в отдельном процессе с подтверждением UAC"));
 
         _process = Start(shell, workingDirectory);
         _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
@@ -106,7 +106,7 @@ internal sealed class ShellTab : Grid, IDisposable
         {
             // A portable copy can be renamed. An external host (e.g. headless tests) uses the apphost.
             info.FileName = Assembly.GetEntryAssembly() == typeof(Program).Assembly
-                ? Environment.ProcessPath ?? throw new IOException("Путь RustText недоступен.")
+                ? Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь RustText недоступен."))
                 : Path.Combine(AppContext.BaseDirectory, "rusttext.exe");
             if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 info.ArgumentList.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
@@ -133,7 +133,7 @@ internal sealed class ShellTab : Grid, IDisposable
                 Convert.ToBase64String(Encoding.Unicode.GetBytes(script))];
             foreach (var arg in args) info.ArgumentList.Add(arg);
         }
-        return Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить оболочку.");
+        return Process.Start(info) ?? throw new InvalidOperationException(Ui.Text("Не удалось запустить оболочку."));
     }
 
     public void FocusInput() => _input.Focus();
@@ -180,13 +180,13 @@ internal sealed class ShellTab : Grid, IDisposable
                     try { _history = await _storage.RecordShellCommandAsync(_shell, input.Text, token); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
                     {
-                        if (!_disposed) AppendNotice($"Не удалось сохранить историю терминала. {error.Message}");
+                        if (!_disposed) AppendNotice(Ui.Format($"Не удалось сохранить историю терминала. {error.Message}"));
                     }
                 }
                 if (_disposed) return;
                 if (_sessionEnded)
                 {
-                    AppendNotice("Сеанс завершился до отправки ввода.");
+                    AppendNotice(Ui.Text("Сеанс завершился до отправки ввода."));
                     return;
                 }
                 var payload = input.Text.EndsWith('\n') ? input.Text : input.Text + Environment.NewLine;
@@ -196,11 +196,11 @@ internal sealed class ShellTab : Grid, IDisposable
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
         {
-            if (!_disposed) AppendNotice($"Не удалось отправить команду. {error.Message}");
+            if (!_disposed) AppendNotice(Ui.Format($"Не удалось отправить команду. {error.Message}"));
         }
         finally
         {
-            if (!_disposed && _pendingInput.Count > 0) AppendNotice("Не удалось отправить оставшийся ввод.");
+            if (!_disposed && _pendingInput.Count > 0) AppendNotice(Ui.Text("Не удалось отправить оставшийся ввод."));
             _pendingInput.Clear();
             _sending = false;
             if (!_disposed) UpdateInputButtons();
@@ -230,24 +230,24 @@ internal sealed class ShellTab : Grid, IDisposable
         var token = _lifetime.Token;
         try
         {
-            Append($"{Environment.NewLine}[Администратор] {command}{Environment.NewLine}");
+            Append(Ui.Format($"{Environment.NewLine}[Администратор] {command}{Environment.NewLine}"));
             var exitCode = await ElevatedShellCommand.RunAsync(_shell, command, text => AppendOnUiThreadAsync(text, token), token);
             if (_disposed) return;
 
             if (exitCode is { } code)
             {
                 _input.Text = "";
-                AppendNotice($"Команда от администратора завершена · код {code}");
+                AppendNotice(Ui.Format($"Команда от администратора завершена · код {code}"));
             }
             else
             {
-                AppendNotice("Запуск от имени администратора отменён.");
+                AppendNotice(Ui.Text("Запуск от имени администратора отменён."));
             }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException
             or Win32Exception or ArgumentException or OperationCanceledException or TimeoutException)
         {
-            if (!_disposed) AppendNotice($"Ошибка запуска от имени администратора. {error.Message}");
+            if (!_disposed) AppendNotice(Ui.Format($"Ошибка запуска от имени администратора. {error.Message}"));
         }
         finally
         {
@@ -274,11 +274,11 @@ internal sealed class ShellTab : Grid, IDisposable
         {
             await Task.WhenAll(ReadAsync(_process.StandardOutput, token), ReadAsync(_process.StandardError, token),
                 _process.WaitForExitAsync(token));
-            if (!_disposed) AppendNotice($"Сеанс завершён · код {_process.ExitCode}");
+            if (!_disposed) AppendNotice(Ui.Format($"Сеанс завершён · код {_process.ExitCode}"));
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
         {
-            if (!_disposed) AppendNotice($"Ошибка сеанса. {error.Message}");
+            if (!_disposed) AppendNotice(Ui.Format($"Ошибка сеанса. {error.Message}"));
         }
         finally
         {
@@ -314,7 +314,7 @@ internal sealed class ShellTab : Grid, IDisposable
         var document = _output.Document;
         var needsLineBreak = document.TextLength > 0 && document.GetCharAt(document.TextLength - 1) is not ('\r' or '\n');
         var prefix = needsLineBreak ? Environment.NewLine : "";
-        Append($"{prefix}[Терминал] {message}{Environment.NewLine}");
+        Append(Ui.Format($"{prefix}[Терминал] {message}{Environment.NewLine}"));
     }
 
     private void Append(string text)

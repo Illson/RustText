@@ -22,7 +22,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
                     <Menu Classes="focus-menu" VerticalAlignment="Center">
                         <MenuItem x:Name="WorkspaceMenuButton" Padding="2" IsEnabled="False"
-                                  AutomationProperties.Name="Рабочие пространства">
+                                  AutomationProperties.Name="{local:Translate 'Рабочие пространства'}">
                             <MenuItem.Header>
                                 <Border x:Name="WorkspaceBadge" Width="27" Height="27" CornerRadius="4" BorderThickness="1.5"
                                         Background="{x:Static local:FocusTheme.AppIconBackground}" BorderBrush="{x:Static local:FocusTheme.AppIconBorder}">
@@ -34,7 +34,7 @@
                         </MenuItem>
                     </Menu>
                     <Button Classes="focus-quiet" Foreground="{x:Static local:FocusTheme.Text}" Padding="5,3"
-                            AutomationProperties.Name="Главный экран RustText" Click="HomeClicked">
+                            AutomationProperties.Name="{local:Translate 'Главный экран RustText'}" Click="HomeClicked">
                         <TextBlock Text="RustText" FontWeight="SemiBold" />
                     </Button>
                 </StackPanel>
@@ -48,7 +48,7 @@
                         Background="{x:Static local:FocusTheme.UpdateSurface}" BorderBrush="{x:Static local:FocusTheme.UpdateBorder}">
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="UpdateNoticeDetails" Classes="focus-quiet" Padding="7,2" Height="24"
-                                ToolTip.Tip="Что нового и скачать обновление" Click="UpdateNoticeDetailsClicked">
+                                ToolTip.Tip="{local:Translate 'Что нового и скачать обновление'}" Click="UpdateNoticeDetailsClicked">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <Path Width="12" Height="12" Data="M 6,1 L 6,8 M 2.5,4.5 L 6,8 L 9.5,4.5 M 2,11 L 10,11"
                                       VerticalAlignment="Center" Stroke="{x:Static local:FocusTheme.Warning}" StrokeThickness="1.35" />
@@ -60,14 +60,14 @@
                         <Button x:Name="UpdateNoticeDismiss" Classes="focus-quiet" Width="24" Height="24" Padding="0"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                 Foreground="{x:Static local:FocusTheme.UpdateText}" FontSize="16" Content="×"
-                                AutomationProperties.Name="Закрыть уведомление об обновлении" Click="UpdateNoticeDismissClicked" />
+                                AutomationProperties.Name="{local:Translate 'Закрыть уведомление об обновлении'}" Click="UpdateNoticeDismissClicked" />
                     </StackPanel>
                 </Border>
                 <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Stretch">
-                    <Button x:Name="CaptionMinimize" Classes="focus-caption" AutomationProperties.Name="Свернуть" Click="MinimizeWindowClicked">
+                    <Button x:Name="CaptionMinimize" Classes="focus-caption" AutomationProperties.Name="{local:Translate 'Свернуть'}" Click="MinimizeWindowClicked">
                         <Path Width="12" Height="12" Data="M 1,8 L 11,8" Stroke="{x:Static local:FocusTheme.Text}" StrokeThickness="1.4" />
                     </Button>
-                    <Button x:Name="CaptionMaximize" Classes="focus-caption" AutomationProperties.Name="Развернуть"
+                    <Button x:Name="CaptionMaximize" Classes="focus-caption" AutomationProperties.Name="{local:Translate 'Развернуть'}"
                             chrome:WindowDecorationProperties.ElementRole="MaximizeButton" Click="MaximizeWindowClicked">
                         <Grid Width="12" Height="12">
                             <Path x:Name="MaximizeGlyph" Data="M 1,1 L 11,1 11,11 1,11 Z" Stroke="{x:Static local:FocusTheme.Text}" StrokeThickness="1.25" />
@@ -75,7 +75,7 @@
                                   Stroke="{x:Static local:FocusTheme.Text}" StrokeThickness="1.25" />
                         </Grid>
                     </Button>
-                    <Button x:Name="CaptionClose" Classes="focus-caption focus-caption-close" AutomationProperties.Name="Закрыть окно" Click="CloseWindowClicked">
+                    <Button x:Name="CaptionClose" Classes="focus-caption focus-caption-close" AutomationProperties.Name="{local:Translate 'Закрыть окно'}" Click="CloseWindowClicked">
                         <Path Width="12" Height="12" Data="M 1,1 L 11,11 M 11,1 L 1,11" Stroke="{x:Static local:FocusTheme.Text}"
                               StrokeThickness="1.5" StrokeLineCap="Round" />
                     </Button>
@@ -84,7 +84,7 @@
         </Border>
         <Border Grid.Row="1" x:Name="ToolbarHost" IsVisible="False" Padding="8,2"
                 Background="{x:Static local:FocusTheme.Chrome}" BorderBrush="{x:Static local:FocusTheme.Border}"
-                BorderThickness="0,0,0,1" AutomationProperties.Name="Панель инструментов" />
+                BorderThickness="0,0,0,1" AutomationProperties.Name="{local:Translate 'Панель инструментов'}" />
         <ContentControl Grid.Row="2" x:Name="WorkspaceHost"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         <Path x:Name="TitlePalm" Grid.RowSpan="3" ZIndex="2" Width="58" Height="90"

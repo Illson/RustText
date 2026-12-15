@@ -9,8 +9,15 @@ namespace RustText.Demo.Logs;
 internal sealed record LogSearchCursor(long Offset, int MatchIndex, bool SkipLine = false,
     long LineOffset = -1, string PendingText = "", int? RegexStart = null);
 internal sealed record LogSearchHit(long Offset, long? LineNumber, string Preview, int MatchIndex, int MatchLength,
-    int LineLengthBytes, string LineDigest, bool WasIncomplete);
-internal sealed record LogSearchPage(IReadOnlyList<LogSearchHit> Hits, LogSearchCursor? NextCursor, bool HasMore, string? Message);
+    int LineLengthBytes, string LineDigest, bool WasIncomplete)
+{
+    // The UI can refine the displayed number after indexing without replacing a selected hit.
+    public long? LineNumber { get; set; } = LineNumber;
+}
+internal sealed record LogSearchPage(IReadOnlyList<LogSearchHit> Hits, LogSearchCursor? NextCursor, bool HasMore, string? Message)
+{
+    public bool FileChanged { get; init; }
+}
 
 internal sealed partial class LogDataReader
 {
@@ -99,7 +106,7 @@ internal sealed partial class LogDataReader
                     {
                         skipLine = true;
                         pending?.Clear();
-                        notice = $"Пропущена строка длиннее лимита поиска в {MaximumSearchLineBytes:N0} байт.";
+                        notice = Ui.Format($"Пропущена строка длиннее лимита поиска в {MaximumSearchLineBytes:N0} байт.");
                     }
                     if (frame.Truncated)
                     {
@@ -209,11 +216,16 @@ internal sealed partial class LogDataReader
         }
         var bytes = new byte[System.Text.Encoding.UTF8.GetByteCount(literal)];
         System.Text.Encoding.UTF8.GetBytes(literal, bytes);
-        return new(bytes, !options.MatchCase);
+        // For ASCII IDs without letters, case folding cannot add matches even in a Unicode log.
+        var foldCase = !options.MatchCase
+            && (literal.ContainsAnyInRange('A', 'Z') || literal.ContainsAnyInRange('a', 'z'));
+        return new(bytes, foldCase);
     }
 
-    private readonly record struct SearchPrefilter(byte[]? Bytes, bool IgnoreCase)
+    private record struct SearchPrefilter(byte[]? Bytes, bool IgnoreCase)
     {
+        private int? _probe;
+
         public bool IsEmpty => Bytes is null;
         public bool MayMatch(ReadOnlySpan<byte> input)
         {
@@ -222,17 +234,37 @@ internal sealed partial class LogDataReader
             // Unicode invariant folding is not ASCII folding (for example K/K).
             // Let the original regex decide on non-ASCII input.
             if (!Ascii.IsValid(input)) return true;
-            var first = Bytes[0];
+            if (input.Length < Bytes.Length) return false;
+            var probe = _probe ??= ChooseProbe(input, Bytes);
+            var first = Bytes[probe];
             var other = first is >= (byte)'a' and <= (byte)'z' ? (byte)(first - 32)
                 : first is >= (byte)'A' and <= (byte)'Z' ? (byte)(first + 32) : first;
+            // A repetitive line can defeat the sample. Bound the total candidate bytes
+            // compared before deferring to the normal decoder and matcher.
+            var remaining = input.Length * 2;
             while (input.Length >= Bytes.Length)
             {
-                var index = input[..(input.Length - Bytes.Length + 1)].IndexOfAny(first, other);
+                var index = input.Slice(probe, input.Length - Bytes.Length + 1).IndexOfAny(first, other);
                 if (index < 0) break;
+                remaining -= Bytes.Length;
+                if (remaining < 0) return true;
                 if (Ascii.EqualsIgnoreCase(input.Slice(index, Bytes.Length), Bytes)) return true;
                 input = input[(index + 1)..];
             }
             return false;
+        }
+
+        private static int ChooseProbe(ReadOnlySpan<byte> input, ReadOnlySpan<byte> pattern)
+        {
+            if (pattern.Length == 1) return 0;
+            // Sample once per search. A poor estimate only costs extra full comparisons.
+            Span<int> counts = stackalloc int[128];
+            counts.Clear();
+            foreach (var b in input[..Math.Min(input.Length, 4096)]) counts[b | 32]++;
+            var best = pattern.Length - 1;
+            for (var i = 0; i < Math.Min(pattern.Length - 1, 64); i++)
+                if (counts[pattern[i] | 32] < counts[pattern[best] | 32]) best = i;
+            return best;
         }
     }
 

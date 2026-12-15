@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,6 +20,33 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class HomeHistoryTests
 {
+    [Fact]
+    public async Task RecentFileErrorsUseTheLanguageAtDisplayTime()
+    {
+        using var profile = new TempDirectory();
+        var storage = StorageService.OpenForTesting(profile.Path);
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "recent-files.json"), """[{"path":""}]""");
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => storage.GetRecentFilesAsync());
+            Assert.Equal("В списке недавних файлов есть запись без пути.", error.Message);
+
+            Ui.Initialize("en");
+            const string reason = "The recent file list contains an entry without a path.";
+            var read = MainWindow.FormatRecentReadError(error);
+            var update = MainWindow.FormatRecentUpdateError(error);
+            Assert.Equal("Could not read recent files. " + reason, read);
+            Assert.Equal("Could not update recent files. " + reason, update);
+
+            Ui.Initialize("ru");
+            Assert.Equal("Не удалось прочитать список недавних файлов. " + error.Message, Ui.TranslateLabel(read));
+            Assert.Equal("Не удалось обновить список недавних файлов. " + error.Message, Ui.TranslateLabel(update));
+        }
+        finally { Ui.Initialize(original); }
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
@@ -552,6 +580,100 @@ public sealed class HomeHistoryTests
         Assert.Equal(100, restored.Count(tab => tab.DraftRef is null));
         Assert.DoesNotContain(restored, tab => tab.Id == 100);
         Assert.Equal("keep the old note", await storage.LoadDraftAsync(Assert.Single(restored, tab => tab.Id == draft.Id)));
+    });
+
+    [Theory]
+    [InlineData("en-US", "1.5")]
+    [InlineData("de-DE", "1,5")]
+    public void HistoryAndArchiveSizesKeepRegionalDecimalsAcrossLanguageChanges(string region, string value)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        var language = Ui.Language;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(region);
+            Ui.Initialize("en");
+            var size = MainWindow.FormatHistorySize(1536);
+            Assert.Equal(value + " KiB", size);
+            Ui.Initialize("ru");
+            Assert.Equal(value + " КиБ", Ui.TranslateLabel(size));
+        }
+        finally
+        {
+            Ui.Initialize(language);
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
+    public Task OpenArchiveSizeFollowsLanguagePreviewAndCancel() => HeadlessTests.RunAsync(async _ =>
+    {
+        var storage = StorageService.OpenDefault();
+        var tab = new SessionTab(25, null, TextEncodingKind.Utf8) { CustomTitle = "КиБ" };
+        var draft = await storage.SaveClosedDraftAsync(tab, new string('x', 2048));
+        var entry = await storage.DraftArchive.ArchiveAsync(draft, storage.GetDraftPath(draft)!);
+        var closed = DateTimeOffset.FromUnixTimeMilliseconds(entry.ClosedAtMs).ToLocalTime();
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showing = CallAsync(window, "ShowDraftArchiveAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var archive = Assert.Single(window.OwnedWindows);
+            archive.UpdateLayout();
+            var labels = archive.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            var title = Assert.Single(labels, label => label.Text == "КиБ");
+            var description = Assert.Single(labels, label => label.Text == $"2 КиБ · закрыт {closed:g}");
+
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.Equal($"2 KiB · closed {closed:g}", description.Text);
+            Assert.Equal("КиБ", title.Text);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal($"2 КиБ · закрыт {closed:g}", description.Text);
+            archive.Close();
+            await showing;
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task LateArchiveRestoreErrorUsesTheCurrentLanguage() => HeadlessTests.RunAsync(async _ =>
+    {
+        var original = Ui.Language;
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "ApplyLanguage", "ru");
+            var storage = (StorageService)Property(window, "SessionStorage")!;
+            var draft = await storage.SaveClosedDraftAsync(new SessionTab(25, null, TextEncodingKind.Utf8), "archived note");
+            var entry = await storage.DraftArchive.ArchiveAsync(draft, storage.GetDraftPath(draft)!);
+            var damaged = entry with { Sha256 = new string('0', 64) };
+
+            // Force verification onto a worker and keep the UI on this turn until the error is created.
+            var gate = (SemaphoreSlim)typeof(DraftArchiveService).GetField("_gate",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(storage.DraftArchive)!;
+            await gate.WaitAsync();
+            Task restore;
+            try { restore = CallAsync(window, "RestoreArchivedDraftAsync", storage, damaged); }
+            finally { gate.Release(); }
+            Assert.True(gate.Wait(TimeSpan.FromSeconds(2)));
+            gate.Release();
+
+            Assert.False(restore.IsCompleted);
+            Invoke(window, "ApplyLanguage", "en");
+            await restore;
+            Assert.Equal("Could not restore the draft. Archive damaged or checksum mismatch. Other drafts are unaffected.",
+                window.FindControl<TextBlock>("StatusText")!.Text);
+        }
+        finally
+        {
+            Ui.Initialize(original);
+            await CloseAsync(window);
+        }
     });
 
     [Fact]

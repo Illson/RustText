@@ -52,6 +52,7 @@ public partial class MainWindow
         {
             foreach (var tab in _tabs.Values.ToArray())
             {
+                if (IsSearchingAllTabs) return;
                 if (tab.Loading || tab.Closing || tab.Saving || tab.Log is { HasPendingEdit: true }
                     || tab.Log is { IsReadOnly: false, EditsPagesByDefault: false } or { IsConsole: true }
                     || tab.Deferred is not null || ReferenceEquals(tab, ActiveTab)
@@ -65,6 +66,7 @@ public partial class MainWindow
                     if (tab.Log is { } idleLog)
                     {
                         var logState = CaptureTab(tab);
+                        ForgetSearchTab(tab);
                         idleLog.Close();
                         tab.Log = null;
                         SetDeferred(tab, logState);
@@ -121,6 +123,9 @@ public partial class MainWindow
                     continue;
                 }
 
+                // Saving a draft can yield to a new search that needs these editors.
+                if (IsSearchingAllTabs) return;
+                ForgetSearchTab(tab);
                 _ = DetachEditor(tab);
                 SetDeferred(tab, saved);
             }

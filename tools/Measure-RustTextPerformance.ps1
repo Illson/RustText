@@ -189,7 +189,10 @@ try {
     $coreOutput = Join-Path $workRoot 'core-publish'
     Push-Location -LiteralPath $sources.candidate
     try {
+        # CoreBench builds in a temporary directory. Reused build nodes and Avalonia
+        # telemetry helpers can keep that directory open after the measurements.
         $null = Invoke-LoggedCommand 'core-publish' dotnet @('publish', $coreProject, '-c', 'Release', '-r', 'win-x64',
+            '--disable-build-servers', '-p:UsedAvaloniaProducts=',
             "-p:BaselineSource=$($sources.baseline)", "-p:CandidateSource=$($sources.candidate)", '-o', $coreOutput, '--nologo')
     } finally { Pop-Location }
     $coreExe = Join-Path $coreOutput 'CoreBench.exe'
@@ -264,7 +267,16 @@ try {
     $data.error = $_.Exception.Message
     throw
 } finally {
-    try { Remove-PerformanceDirectory $workRoot } catch {
+    try {
+        # A Windows handle may still be closing. Recheck the path on every retry.
+        for ($attempt = 0; ; $attempt++) {
+            try { Remove-PerformanceDirectory $workRoot; break }
+            catch [IO.IOException] {
+                if ($_.Exception.HResult -ne 0x80070020 -or $attempt -ge 5) { throw }
+                Start-Sleep -Milliseconds (100 -shl $attempt)
+            }
+        }
+    } catch {
         $data.cleanupError = $_.Exception.Message
         Write-Warning "Work cleanup failed: $($data.cleanupError)"
     }

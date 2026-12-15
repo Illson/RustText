@@ -21,6 +21,41 @@ public sealed class WorkspaceMenuTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task WorkspaceButtonsDistinguishTheTranslatedDefaultFromAUserName() => HeadlessTests.RunAsync(async profile =>
+    {
+        var custom = await new WorkspaceCatalogStore(profile).CreateAsync("Default");
+        var window = await OpenWindowAsync();
+        var original = Ui.Language;
+        var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
+        MainWindow? other = null;
+        try
+        {
+            await (Task)typeof(MainWindow).GetMethod("OpenWorkspaceWindowAsync", Private)!.Invoke(window, [custom.Id])!;
+            other = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => other.FindControl<MenuItem>("WorkspaceMenuButton")!.IsEnabled);
+            apply.Invoke(window, ["ru"]);
+            AssertLabel(window, "Рабочие пространства · По умолчанию · RustText");
+            AssertLabel(other, "Рабочие пространства · Default");
+            apply.Invoke(window, ["en"]);
+            AssertLabel(window, "Workspaces · Default · RustText");
+            AssertLabel(other, "Workspaces · Default");
+        }
+        finally
+        {
+            apply.Invoke(window, [original]);
+            if (other is not null) await CloseWindowAsync(other);
+            await CloseWindowAsync(window);
+        }
+
+        static void AssertLabel(MainWindow owner, string expected)
+        {
+            var button = owner.FindControl<MenuItem>("WorkspaceMenuButton")!;
+            Assert.Equal(expected, AutomationProperties.GetName(button));
+            Assert.Equal(expected, ToolTip.GetTip(button));
+        }
+    });
+
+    [Fact]
     public Task AltAloneKeepsEditorFocus() => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWindowAsync();
@@ -127,7 +162,7 @@ public sealed class WorkspaceMenuTests
             window = await OpenWindowAsync();
             AssertBadge(window, expectedColor);
             menu = await OpenMenuAsync(window);
-            var defaultWorkspace = menu.Items.OfType<MenuItem>().Single(item => Header(item) == "По умолчанию");
+            var defaultWorkspace = menu.Items.OfType<MenuItem>().Single(item => Header(item) == "По умолчанию · RustText");
             menu.IsSubMenuOpen = false;
             defaultWorkspace.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await HeadlessTests.WaitForAsync(() => ActiveEditor(window)?.Text == originalDraft);

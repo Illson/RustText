@@ -11,7 +11,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Editing;
+using AvaloniaEdit.Rendering;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using Xunit;
 
 namespace RustText.Tests;
@@ -102,7 +105,24 @@ public sealed class VersionTests
             var preview = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
             await HeadlessTests.WaitForAsync(() => !string.IsNullOrEmpty(preview.Text));
 
-            Assert.Contains(Convert.ToHexString(bytes), preview.Text!, StringComparison.Ordinal);
+            var hex = Convert.ToHexString(bytes);
+            Assert.Equal(hex, preview.Text);
+            var hint = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.IsVisible && label.Text?.StartsWith("Кодировка снимка неизвестна.", StringComparison.Ordinal) == true);
+            var original = hint.Text;
+            var selected = list.SelectedItem;
+            preview.SelectionStart = 2;
+            preview.SelectionEnd = 6;
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.StartsWith("Unknown snapshot encoding.", hint.Text);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal(hex, preview.Text);
+            Assert.Equal(hex[2..6], preview.SelectedText);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal(original, hint.Text);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal(hex, preview.Text);
+            Assert.Equal(hex[2..6], preview.SelectedText);
             Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>()).IsEnabled);
             var restore = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, "Восстановить в редакторе"));
@@ -112,7 +132,122 @@ public sealed class VersionTests
             dialog.Close();
             await dialogTask;
         }
-        finally { await CloseAsync(window); }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task OpenVersionDiffTranslatesInfoWithoutChangingTheSnapshot() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "same.txt");
+        const string text = "Отличий нет.";
+        await File.WriteAllTextAsync(path, text);
+        var store = VersionHistory.OpenDefault();
+        await store.CaptureExpectedAsync(path, TextEncodingKind.Utf8, await DocumentFiles.GetStampAsync(path));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var show = CallAsync(window, "ShowVersionsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(window.OwnedWindows);
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = Assert.Single(list.Items.OfType<ListBoxItem>());
+            var selected = list.SelectedItem;
+            var preview = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
+            var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
+            await HeadlessTests.WaitForAsync(() => compare.IsEnabled);
+            compare.IsChecked = true;
+            dialog.UpdateLayout();
+            var diff = dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text is null && block.Inlines is { Count: > 0 });
+            var info = Assert.Single(diff.Inlines!.OfType<Run>());
+            Assert.Equal("· Отличий нет.", info.Text);
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.Equal("· No differences.", info.Text);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal(text, preview.Text);
+            Assert.Equal(text, Read<TextEditor>(ActiveTab(window), "Editor").Text);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal("· Отличий нет.", info.Text);
+            dialog.Close();
+            await show;
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task SaveWarningsUseTheLanguageSelectedDuringTheWrite() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "note.txt");
+        await File.WriteAllTextAsync(path, "a");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var root = StorageService.OpenDefault().RootDirectory;
+            await File.WriteAllTextAsync(Path.Combine(root, "versions", "manifest.json"), "{");
+            Read<TextEditor>(ActiveTab(window), "Editor").Document.Insert(1, "b");
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            // The first version capture has already failed when the saved tab is marked clean.
+            status.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBlock.TextProperty && Equals(change.NewValue, $"Сохранено · {path}"))
+                    Invoke(window, "ApplyLanguage", "en");
+            };
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("ab", await File.ReadAllTextAsync(path));
+            Assert.Equal("en", Ui.Language);
+            Assert.Equal($"Saved · {path}. Could not save version: Version manifest damaged.", status.Text);
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SaveWarningsFollowLanguagePreviewAndCancel(bool alsoBlockRecent) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "Сохранено.txt");
+        await File.WriteAllTextAsync(path, "a");
+        var store = VersionHistory.OpenDefault();
+        await store.CaptureExpectedAsync(path, TextEncodingKind.Utf8, await DocumentFiles.GetStampAsync(path));
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var root = StorageService.OpenDefault().RootDirectory;
+            using var manifest = File.Open(Path.Combine(root, "versions", "manifest.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+            using var recent = alsoBlockRecent
+                ? File.Open(Path.Combine(root, "recent-files.json"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)
+                : null;
+            Read<TextEditor>(ActiveTab(window), "Editor").Document.Insert(1, "b");
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("ab", await File.ReadAllTextAsync(path));
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            var original = status.Text;
+            Assert.StartsWith($"Сохранено · {path}. Версию не удалось записать", original);
+            Invoke(window, "ApplyLanguage", "en");
+            Assert.StartsWith($"Saved · {path}. Could not save version", status.Text);
+            if (alsoBlockRecent) Assert.Contains("Could not update recent files.", status.Text);
+            Invoke(window, "ApplyLanguage", "ru");
+            Assert.Equal(original, status.Text);
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            await CloseAsync(window);
+        }
     });
 
     [Fact]
@@ -591,6 +726,111 @@ public sealed class VersionTests
             }
             finally { await CloseAsync(window); }
         });
+
+    [Theory]
+    [InlineData("lead\rone\r\ntwo\nlast\r\n", @"(one\n)(two\n)", "$2$1", "lead\rtwo\none\r\nlast\r\n")]
+    [InlineData("one\r\none\nlast", @"(one\n)(one\n)", "$2$1", "one\none\r\nlast")]
+    [InlineData("A\r\nB\rC\nD", @"A\n(B\n)", "$1", "B\rC\nD")]
+    [InlineData("A\r\nB\rC\nD", @"B\n", "$'", "A\r\nC\nDC\nD")]
+    [InlineData(" x", @"(\Gx)|(x)", "$2!", " x!")]
+    public Task SingleReplaceUsesTheFoundCapturesAndUndoesTextAndFormatTogether(string original,
+        string pattern, string replacement, string expected) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "single.txt");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = pattern;
+            ((TextBox)Field(window, "_replacement")).Text = replacement;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            Assert.NotEmpty(editor.SelectedText);
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal(expected.ReplaceLineEndings("\n"), editor.Text);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
+
+            editor.TextArea.Focus();
+            PressUndo(window);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(Encoding.UTF8.GetBytes(original), await File.ReadAllBytesAsync(path));
+            PressRedo(window);
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public void SingleReplaceRejectsAnExpansionLargerThanAClrStringBeforeMatchResult()
+    {
+        var source = new AvaloniaEdit.Document.StringTextSource(new string('x', 1024 * 1024 + 1));
+        var options = new SearchOptions("x", true, true, false);
+        var replacement = string.Concat(Enumerable.Repeat("$'", 1024));
+        Assert.Throws<InvalidDataException>(() => SnapshotReplacement.ReplaceSelection(new SearchSnapshot(source),
+            options, TextOperations.BuildRegex(options), replacement, 0, 1, null, default));
+    }
+
+    [Theory]
+    [InlineData(" x", @"\Gx", 1, false, 1, "")]
+    [InlineData("x x", @"\Gx", 2, false, 0, "x")]
+    [InlineData(" xx", @"\Gxx|x", 1, false, 1, "x")]
+    [InlineData(" xx", @"\Gxx|x", 0, true, 2, "x")]
+    [InlineData("xx", @"\G(?=x)", 1, false, 0, "")]
+    [InlineData("aaa", @"\\G|aa", 1, false, 1, "aa")]
+    public Task F3UsesTheSameContiguousMatchChainAsReplaceAll(string text, string pattern, int caret,
+        bool backward, int expectedOffset, string expectedMatch) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "contiguous.txt");
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            ((TextBox)Field(window, "_searchInput")).Text = pattern;
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            editor.CaretOffset = caret;
+            await CallAsync(window, "NavigateSearchAsync", backward);
+            Assert.Equal(expectedOffset, editor.SelectionStart);
+            Assert.Equal(expectedMatch, editor.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task SingleReplaceSelectsALinearMatchBeforeEditingARectangle() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string original = "abcdef\nghijkl";
+        var path = Path.Combine(profile, "columns.txt");
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "OpenSearchPanel", true);
+            var area = editor.TextArea;
+            area.TextView.EnsureVisualLines();
+            area.Selection = new RectangleSelection(area, new TextViewPosition(1, 1), new TextViewPosition(2, 2));
+            Assert.Equal(2, area.Selection.Segments.Count());
+            var length = editor.SelectedText.Length;
+            ((TextBox)Field(window, "_searchInput")).Text = "(?s).{" + length + "}";
+            ((TextBox)Field(window, "_replacement")).Text = "X";
+            ((ToggleButton)Field(window, "_regexOption")).IsChecked = true;
+            await CallAsync(window, "ReplaceAsync", false);
+            Assert.Equal(original, editor.Text);
+            Assert.IsNotType<RectangleSelection>(area.Selection);
+            Assert.Equal(length, editor.SelectionLength);
+            Assert.False(Read<bool>(ActiveTab(window), "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+    });
 
     [Fact]
     public Task InsertedBlankLineAfterBareCrSurvivesSavingAndUndo() => HeadlessTests.RunAsync(async profile =>

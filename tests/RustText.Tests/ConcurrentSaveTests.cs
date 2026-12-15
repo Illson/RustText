@@ -9,6 +9,113 @@ namespace RustText.Tests;
 public sealed class ConcurrentSaveTests
 {
     [Fact]
+    public async Task LfSnapshotKeepsEncoderStateAcrossCrAndSurrogateBoundaries()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "lf.txt");
+        const int block = 32 * 1024;
+        var text = new string('\n', block - 1) + "😀" + new string('x', block - 2)
+            + "\r\n" + new string('\n', block * 2) + "end";
+        using var reader = new StringReader(text);
+        var result = await DocumentFiles.SaveSnapshotAsync(path, reader, TextEncodingKind.Utf8, LineEndingKind.Lf,
+            null, null, default);
+        Assert.Equal(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")), await File.ReadAllBytesAsync(path));
+        Assert.Equal(await DocumentFiles.GetStampAsync(path), result.Stamp);
+        Assert.True(result.ValidUtf8);
+    }
+
+    [Theory]
+    [InlineData(TextEncodingKind.Utf8)]
+    [InlineData(TextEncodingKind.Utf8Bom)]
+    [InlineData(TextEncodingKind.Utf16LittleEndian)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    [InlineData(TextEncodingKind.Windows1251)]
+    public async Task SnapshotMatchesOriginalEncoderAcrossBlockBoundaries(TextEncodingKind encoding)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "mixed.txt");
+        const int block = 32 * 1024;
+        var text = new string('я', block - 1) + "\r\n\n" + new string('x', block - 3)
+            + (encoding == TextEncodingKind.Windows1251 ? "Ёж" : "😀") + "\n\r\r\n\nконец\r";
+        FileStamp? previous = null;
+        foreach (var ending in Enum.GetValues<LineEndingKind>())
+        {
+            System.Collections.Immutable.ImmutableArray<LineEndingKind> map = ending == LineEndingKind.Mixed
+                ? [LineEndingKind.Cr, LineEndingKind.Lf, LineEndingKind.CrLf, LineEndingKind.Cr] : [];
+            var expected = DocumentFiles.Encode(text, encoding, ending, map);
+            using var reader = new StringReader(text);
+            var saved = await DocumentFiles.SaveSnapshotAsync(path, reader, encoding, ending, previous, map, default);
+            Assert.Equal(expected, await File.ReadAllBytesAsync(path));
+            Assert.Equal(await DocumentFiles.GetStampAsync(path), saved.Stamp);
+            Assert.Equal(encoding is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom, saved.ValidUtf8);
+            previous = saved.Stamp;
+        }
+    }
+
+    [Fact]
+    public async Task FailedSnapshotNeverReplacesTargetOrLeavesPartialData()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "kept.txt");
+        await File.WriteAllTextAsync(path, "before");
+        var stamp = await DocumentFiles.GetStampAsync(path);
+        var prefix = new string('a', 2 * 1024 * 1024);
+        Task Save(TextReader reader, CancellationToken token = default) =>
+            DocumentFiles.SaveSnapshotAsync(path, reader, TextEncodingKind.Utf8, LineEndingKind.Lf, stamp, null, token);
+
+        await Assert.ThrowsAsync<EncoderFallbackException>(() => Save(new StringReader(prefix + "\ud800")));
+        using var stop = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Save(new CancelAfterRead(prefix, stop), stop.Token));
+        Assert.Equal(stamp, await DocumentFiles.GetStampAsync(path));
+        await File.WriteAllTextAsync(path, "edited");
+        File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
+        await Assert.ThrowsAsync<IOException>(() => Save(new StringReader(prefix)));
+        Assert.Equal("edited", await File.ReadAllTextAsync(path));
+        Assert.Equal([path], Directory.GetFiles(directory.Path));
+    }
+
+    private sealed class CancelAfterRead(string text, CancellationTokenSource stop) : StringReader(text)
+    {
+        public override int Read(char[] buffer, int index, int count)
+        {
+            var read = base.Read(buffer, index, count);
+            stop.Cancel();
+            return read;
+        }
+    }
+
+    [Fact]
+    public async Task NulInLastBlockRequiresNormalWatcherValidation()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "nul.txt");
+        using var reader = new StringReader(new string('t', 70000) + "\0");
+        var saved = await DocumentFiles.SaveSnapshotAsync(path, reader, TextEncodingKind.Utf8Bom, LineEndingKind.Lf, null, null, default);
+        Assert.False(saved.ValidUtf8);
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadAsync(path));
+    }
+
+    [Fact]
+    public async Task SaveDetectsChangedLastBytePastFullBlocksWithSameLengthAndTimestamp()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "changed.txt");
+        var prefix = new string('a', 128 * 1024);
+        await File.WriteAllTextAsync(path, prefix + "1");
+        var expected = await DocumentFiles.GetStampAsync(path);
+        await File.WriteAllTextAsync(path, prefix + "2");
+        File.SetLastWriteTimeUtc(path, expected.LastWriteUtc);
+        Assert.Equal(expected.LastWriteUtc, File.GetLastWriteTimeUtc(path));
+        Assert.Equal(expected.Length, new FileInfo(path).Length);
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            DocumentFiles.SaveAsync(path, "mine", TextEncodingKind.Utf8, LineEndingKind.Lf, expected));
+
+        Assert.Equal(prefix + "2", await File.ReadAllTextAsync(path));
+        Assert.Equal([path], Directory.GetFiles(directory.Path));
+    }
+
+    [Fact]
     public async Task ConcurrentSavesWithSameStamp_OnlyOneCommitsAndReturnsItsPayloadStamp()
     {
         using var directory = new TempDirectory();
