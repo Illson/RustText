@@ -17,9 +17,10 @@ on:
 concurrency:
   group: github-pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  deploy:
+  build:
     # Windows CI publishes releases with GITHUB_TOKEN. Refresh after that run finishes.
     if: >-
       github.event_name != 'workflow_run' ||
@@ -29,17 +30,18 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      artifact_name: ${{ steps.prepare.outputs.artifact_name }}
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+      release_tag: ${{ steps.prepare.outputs.release_tag }}
+      release_digest: ${{ steps.prepare.outputs.release_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Prepare site and verify the stable release download
+        id: prepare
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,9 +66,67 @@ jobs:
           size=$(awk -v bytes="$(wc -c < "$exe")" 'BEGIN { printf "%.1f MiB", bytes / 1048576 }')
           jq -n --arg size "$size" '{schemaVersion: 1, label: "portable EXE", message: $size, color: "blue"}' \
             > public/download/size.json
+          {
+            printf 'artifact_name=github-pages-%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'release_tag=%s\n' "$tag"
+            printf 'release_digest=%s\n' "$digest"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: upload
         with:
+          name: ${{ steps.prepare.outputs.artifact_name }}
           path: public
+
+  deploy:
+    # Retrying just this job reuses the successful build while its release is current.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for the uploaded site to appear in the run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && -n "$ARTIFACT_NAME" ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME"
+          for delay in 0 1 2 4 8 15; do
+            sleep "$delay"
+            if ids=$(gh api "$endpoint" --jq '.artifacts[] | select(.expired == false) | .id') && [[ "$ids" == "$ARTIFACT_ID" ]]; then
+              exit 0
+            fi
+          done
+          echo "::error::Expected one live $ARTIFACT_NAME artifact with ID $ARTIFACT_ID"
+          exit 1
+
+      - name: Confirm the site matches the current stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          RELEASE_DIGEST: ${{ needs.build.outputs.release_digest }}
+        run: |
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er '.tag_name' <<< "$release")
+          if ! digest=$(jq -er --arg asset RustText.NET-win-x64.zip '.assets[] | select(.name == $asset) | .digest' <<< "$release") ||
+             [[ -z "$RELEASE_TAG" || ! "$RELEASE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ||
+                "$tag" != "$RELEASE_TAG" || "$digest" != "$RELEASE_DIGEST" ]]; then
+            echo "::error::The site archive no longer matches the current stable release. Re-run all jobs to rebuild the site."
+            exit 1
+          fi
+
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}

@@ -162,7 +162,52 @@ internal static partial class ElevatedShellCommand
     private static bool IsValidCommand(string command) =>
         !string.IsNullOrWhiteSpace(command) && !command.Contains('\0') && Utf8.GetByteCount(command) <= MaximumCommandBytes;
 
+    [SupportedOSPlatform("windows")]
     private static async Task<int> ExecuteAsync(ShellKind shell, string command, StreamWriter output)
+    {
+        if (shell == ShellKind.PowerShell)
+        {
+            // Parse the input as its own script so directives such as "using namespace" can come first.
+            var encoded = Convert.ToBase64String(Utf8.GetBytes(command));
+            var script = $$"""
+                $rustTextCommand = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{encoded}}'))
+                & ([ScriptBlock]::Create($rustTextCommand))
+                """;
+            return await ExecuteShellAsync(script, output).ConfigureAwait(false);
+        }
+
+        command = command.TrimEnd('\r', '\n');
+        if (command.AsSpan().IndexOfAny('\r', '\n') < 0)
+            return await ExecuteShellAsync(CreateCmdScript($"/D /S /C \"{command}\""), output).ConfigureAwait(false);
+
+        // /C stops at the first newline. A batch file preserves line-by-line expansion and
+        // lets stdin stay closed, so a program cannot consume the rest of the commands.
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new IOException(Ui.Text("Не удалось определить учётную запись Windows."));
+        var directory = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")
+            : Path.GetTempPath();
+        var file = new FileInfo(Path.Combine(directory, $"rusttext-{Guid.NewGuid():N}.cmd"));
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
+        // Create inside the worker and keep the file locked against edits and replacement until CMD exits.
+        var stream = file.Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.Read, 4096, FileOptions.None, security);
+        try
+        {
+            using (stream)
+            {
+                var lines = command.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+                stream.Write(Utf8.GetBytes(lines + "\r\n"));
+                stream.Flush();
+                var script = CreateCmdScript("/D /Q /V:OFF /S /C \"\"%RUSTTEXT_CMD_FILE%\"\"");
+                return await ExecuteShellAsync(script, output, file.FullName).ConfigureAwait(false);
+            }
+        }
+        finally { file.Delete(); }
+    }
+
+    private static async Task<int> ExecuteShellAsync(string commandScript, StreamWriter output, string? batchFile = null)
     {
         var system = Environment.SystemDirectory;
         var info = new ProcessStartInfo(ShellTab.GetExecutablePath(ShellKind.PowerShell))
@@ -181,10 +226,9 @@ internal static partial class ElevatedShellCommand
             $OutputEncoding = [Console]::OutputEncoding
             $ProgressPreference = 'SilentlyContinue'
             """;
-        var commandScript = shell == ShellKind.Cmd ? CreateCmdScript(command) : "& {\n" + command + "\n}";
+        if (batchFile != null) info.Environment["RUSTTEXT_CMD_FILE"] = batchFile;
         var script = setup + "\n" + commandScript;
-        string[] arguments = ["-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand",
-            Convert.ToBase64String(Encoding.Unicode.GetBytes(script))];
+        string[] arguments = ["-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-Command", script];
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
 
         using var process = Process.Start(info) ?? throw new IOException(Ui.Text("Не удалось запустить оболочку."));
@@ -210,11 +254,11 @@ internal static partial class ElevatedShellCommand
         }
     }
 
-    private static string CreateCmdScript(string command)
+    private static string CreateCmdScript(string cmdArguments)
     {
         // Start CMD after setting its inherited console code page. CMD can cache the code page
         // for redirected output, so changing it inside the same /C command loses characters.
-        var arguments = Convert.ToBase64String(Encoding.Unicode.GetBytes($"/D /S /C \"{command}\""));
+        var arguments = Convert.ToBase64String(Encoding.Unicode.GetBytes(cmdArguments));
         return $$"""
             $ErrorActionPreference = 'Stop'
             $start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'))

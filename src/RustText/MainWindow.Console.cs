@@ -32,7 +32,7 @@ public partial class MainWindow
         }
         if (_closing || _closed || _workspaceSwitchPending || !ReferenceEquals(session, SessionStorage)) return;
 
-        var terminal = new ShellTab(shell, folder!, _fontSize, _storage, history);
+        var terminal = new ShellTab(shell, folder!, _fontSize, _storage, history, _wordWrap, SelectedFont);
         var tab = AddTab(select: false);
         tab.Shell = terminal;
         tab.IsTransient = true;

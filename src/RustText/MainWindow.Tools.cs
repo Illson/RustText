@@ -199,7 +199,7 @@ public partial class MainWindow
 
         if (_home) return;
         if (!Groups().Select(SelectedIn).Any(tab =>
-            (tab?.Editor is not null || tab?.Log is not null || tab?.ConsoleText is not null)
+            (tab?.Editor is not null || tab?.Log is not null || tab?.ConsoleText is not null || tab?.Shell is not null)
             && tab.Item.Content is Visual content && (content == source || content.IsVisualAncestorOf(source)))) return;
 
         e.Handled = true;
@@ -265,7 +265,13 @@ public partial class MainWindow
         {
             foreach (var tab in Groups().Select(SelectedIn).OfType<WorkTab>())
             {
-                var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor ?? tab.Log?.VisiblePageEditor;
+                if (tab.Shell is { IsFollowingOutput: true } shell)
+                {
+                    restore += shell.Output.ScrollToEnd;
+                    continue;
+                }
+                var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor
+                    ?? tab.Shell?.Output ?? tab.Log?.VisiblePageEditor;
                 restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();
             }
         }
@@ -279,6 +285,7 @@ public partial class MainWindow
             if (tab.EditorLogFilter is { IsFiltering: true } filter) ApplyEditorAppearance(filter.VisibleEditor);
 
             tab.Log?.SetFont(font, _fontSize);
+            tab.Shell?.SetAppearance(_fontSize, _wordWrap, font);
             if (applyWrap && tab.Log is { } log) log.WordWrap = _wordWrap;
             if (tab.ConsoleText is { } console)
                 console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap, font);
