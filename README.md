@@ -11,11 +11,15 @@ RustText is a portable Windows x64 editor built with C#, .NET, and Avalonia. Use
 
 **[Download rusttext.exe for Windows x64](https://illson.github.io/RustText/download/rusttext.exe)** · [Download ZIP](https://github.com/Illson/RustText/releases/latest/download/RustText.NET-win-x64.zip) · [Release notes](https://github.com/Illson/RustText/releases/latest) · [Website](https://illson.github.io/RustText/)
 
-Run the EXE directly, or extract it from the ZIP first. No installer or separate .NET runtime is required. The current app interface is in Russian.
+Run the EXE directly, or extract it from the ZIP first. No installer or separate .NET runtime is required.
+
+RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 23 language options are built into the EXE.
+
+The built-in workspace appears as **Default · RustText** in English. Names you give your own workspaces stay the same when you switch languages.
 
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
-Choose **Тема → Astra** for blue accents or click the planet button next to **Astra** for the gold Saturn theme. A few stars twinkle slowly above the tabs, with an occasional shooting star. The editor keeps a solid background.
+Choose **Theme → Astra** for blue accents or click the planet button next to **Astra** for the gold Saturn theme. A few stars twinkle slowly above the tabs, with an occasional shooting star. The editor keeps a solid background.
 
 ## See it in action
 
@@ -28,7 +32,7 @@ Choose **Тема → Astra** for blue accents or click the planet button next t
 
 - **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
 - **Keep workspaces and unsaved tabs:** restore layout and drafts, reopen closed untitled notes, and compare or restore local file versions.
-- **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known.
+- **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known. For logs of 128 MiB or more, start indexing on demand. RustText can reuse a saved index when Windows confirms the file version.
 - **Work with JSON and JSON Lines:** highlighting, folding, validation, and formatting for JSON, JSONC, and JSONL/NDJSON.
 - **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists, deduplicate lines, or generate text in the same app.
 

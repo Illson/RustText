@@ -1,3 +1,4 @@
+using System.Globalization;
 using RustText.Demo;
 using Xunit;
 
@@ -134,7 +135,7 @@ public sealed class WorkspaceCatalogTests
         Directory.CreateDirectory(activeDirectory);
         await File.WriteAllTextAsync(Path.Combine(activeDirectory, "saved.txt"), "active workspace data");
 
-        var restored = await store.RestoreDeletedAsync(deletedWorkspace.Id);
+        var restored = await store.RestoreDeletedAsync(deletedWorkspace.Id, savedLanguage: "ru");
         var restoredWorkspace = Assert.Single(restored.Workspaces, workspace => workspace.Id == deletedWorkspace.Id);
         var expectedName = new string('Ж', 80 - " (восстановлено)".Length) + " (восстановлено)";
         Assert.Equal(expectedName, restoredWorkspace.Name);
@@ -275,5 +276,68 @@ public sealed class WorkspaceCatalogTests
         var fullPath = Path.GetFullPath(path);
         Assert.StartsWith(Path.GetFullPath(Path.GetTempPath()), fullPath, StringComparison.OrdinalIgnoreCase);
         if (Directory.Exists(fullPath)) Directory.Delete(fullPath, recursive: true);
+    }
+}
+
+[Collection(HeadlessCollection.Name)]
+public sealed class WorkspaceCatalogLanguageTests
+{
+    [Theory]
+    [InlineData("hi")]
+    [InlineData("vi")]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("ru")]
+    public async Task SuggestedCopyNamesFitTheCatalogAndKeepWholeSurrogatePairs(string language)
+    {
+        using var folder = new TempDirectory();
+        var store = new WorkspaceCatalogStore(folder.Path);
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize(language);
+            var suffix = Ui.Text(" (копия)");
+            var prefix = new string('A', 80 - suffix.Length - 1);
+            var source = await store.CreateAsync(prefix + "📚abc");
+            var copy = await store.CreateAsync(WorkspaceCatalogStore.SuggestCopyName(await store.LoadAsync(), source));
+            Assert.Equal(prefix + suffix, copy.Name);
+            var next = await store.CreateAsync(WorkspaceCatalogStore.SuggestCopyName(await store.LoadAsync(), source));
+            Assert.Equal(prefix[..^1] + suffix + " 2", next.Name);
+            Assert.Equal(prefix + "📚abc", source.Name);
+        }
+        finally { Ui.Initialize(original); }
+    }
+
+    [Theory]
+    [InlineData("ru", "en-US", null, "Logs (восстановлено)")]
+    [InlineData("en", "ru-RU", "Logs (restored)", "Logs (restored 2)")]
+    [InlineData(null, "en-US", null, "Logs (restored)")]
+    public async Task RestoredNameUsesSavedLanguageDuringPreview(
+        string? savedLanguage, string system, string? otherName, string expected)
+    {
+        using var folder = new TempDirectory();
+        var store = new WorkspaceCatalogStore(folder.Path);
+        var deleted = await store.CreateAsync("Logs");
+        await store.DeleteAsync(deleted.Id);
+        await store.CreateAsync("Logs");
+        if (otherName is not null) await store.CreateAsync(otherName);
+
+        var oldCulture = CultureInfo.CurrentUICulture;
+        var oldLanguage = Ui.Language;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(system);
+            Ui.Initialize("de");
+            await store.RestoreDeletedAsync(deleted.Id, savedLanguage: savedLanguage);
+            Assert.Equal("de", Ui.Language);
+        }
+        finally
+        {
+            Ui.Initialize(oldLanguage);
+            CultureInfo.CurrentUICulture = oldCulture;
+        }
+
+        var reloaded = await new WorkspaceCatalogStore(folder.Path).LoadAsync();
+        Assert.Equal(expected, Assert.Single(reloaded.Workspaces, item => item.Id == deleted.Id).Name);
     }
 }

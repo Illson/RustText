@@ -8,7 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Rendering;
+using AvaloniaEdit.Editing;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 
@@ -30,43 +30,57 @@ public partial class MainWindow
     private WorkTab? _searchTab;
     private TextBlock _searchStatus = null!;
     private ListBox _searchResults = null!;
+    private HashSet<long>? _unlistedResultTabs;
     private CancellationTokenSource? _searchCancellation;
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
     private LogView? _workspaceSearchLog;
     private CancellationTokenSource? _workspaceResultNavigation;
-    private long _editorNavigationVersion;
+    private CancellationTokenSource? _editorNavigation;
+    private SearchSnapshot? _searchSnapshot;
+    private WeakReference<SearchSnapshot>? _lastNavigation;
     private Regex? _highlightPattern;
+
+    private SearchSnapshot GetSearchSnapshot(TextDocument document, bool active = true)
+    {
+        var cached = _searchSnapshot;
+        if (cached is null) _lastNavigation?.TryGetTarget(out cached);
+        if (cached is null || !ReferenceEquals(cached.Version, document.Version))
+            cached = new(document.CreateSnapshot());
+        if (active && PanelHost.IsVisible) _searchSnapshot = cached;
+        else if (active) _lastNavigation = new(cached);
+        return cached;
+    }
 
     private void BuildSearchPanel()
     {
-        _searchInput = new TextBox { PlaceholderText = "Найти в тексте" };
-        _replacement = new TextBox { PlaceholderText = "Заменить на" };
+        _searchInput = new TextBox { PlaceholderText = Ui.Text("Найти в тексте") };
+        _replacement = new TextBox { PlaceholderText = Ui.Text("Заменить на") };
         SearchBar.StyleInput(_searchInput);
         SearchBar.StyleInput(_replacement);
-        _regexOption = SearchBar.Option(".*", "Регулярное выражение");
-        _caseOption = SearchBar.Option("Aa", "Учитывать регистр");
-        _wordOption = SearchBar.Option("«»", "Целое слово");
-        _allTabs = SearchBar.Option("Все вкладки", "Искать во всех вкладках");
-        _onlyCurrent = SearchBar.Option("Только текущее", "Подсвечивать только текущее совпадение");
+        _regexOption = SearchBar.Option(".*", Ui.Text("Регулярное выражение"));
+        _caseOption = SearchBar.Option("Aa", Ui.Text("Учитывать регистр"));
+        _wordOption = SearchBar.Option("«»", Ui.Text("Целое слово"));
+        _allTabs = SearchBar.Option(Ui.Text("Все вкладки"), Ui.Text("Искать во всех вкладках"));
+        _onlyCurrent = SearchBar.Option(Ui.Text("Только текущее"), Ui.Text("Подсвечивать только текущее совпадение"));
         _searchResults = new ListBox { MaxHeight = 112 };
         _searchStatus = SearchBar.Status();
 
         var rows = SearchBar.MakeRows();
-        var find = SearchBar.Command("Найти", () =>
+        var find = SearchBar.Command(Ui.Text("Найти"), () =>
         {
             _searchInput.Focus();
             Run(FindAsync);
         }, primary: true);
-        _findAll = SearchBar.Command("Найти все", () => Run(() => FindMatchesAsync(selectAll: true)),
-            description: "Выделить все совпадения в текущем документе");
+        _findAll = SearchBar.Command(Ui.Text("Найти все"), () => Run(() => FindMatchesAsync(selectAll: true)),
+            description: Ui.Text("Выделить все совпадения в текущем документе"));
         SearchBar.AddRow(rows, 0, SearchBar.Options(_regexOption, _caseOption, _wordOption),
-            _searchInput, find, _findAll, SearchBar.Icon("×", "Закрыть поиск (Esc)", CloseSearchPanel));
+            _searchInput, find, _findAll, SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), CloseSearchPanel));
 
-        var replace = SearchBar.Command("Заменить", () => Run(() => ReplaceAsync(false)));
-        var replaceAll = SearchBar.Command("Заменить все", () => Run(() => ReplaceAsync(true)));
+        var replace = SearchBar.Command(Ui.Text("Заменить"), () => Run(() => ReplaceAsync(false)));
+        var replaceAll = SearchBar.Command(Ui.Text("Заменить все"), () => Run(() => ReplaceAsync(true)));
         var replaceLabel = new TextBlock
         {
-            Text = "Замена",
+            Text = Ui.Text("Замена"),
             Foreground = FocusTheme.Muted,
             FontSize = 12,
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -74,16 +88,16 @@ public partial class MainWindow
             Margin = new Thickness(0, 0, 4, 0),
         };
         SearchBar.AddRow(rows, 1, replaceLabel, _replacement, replace, replaceAll);
-        _replaceMode = SearchBar.Option("Замена", "Показать или скрыть поля замены (Ctrl+H)");
+        _replaceMode = SearchBar.Option(Ui.Text("Замена"), Ui.Text("Показать или скрыть поля замены (Ctrl+H)"));
         _replaceMode.IsCheckedChanged += (_, _) => SetReplacementVisible();
         SetReplacementVisible();
 
-        _cancelSearch = SearchBar.Icon("■", "Остановить поиск", CancelSearch);
+        _cancelSearch = SearchBar.Icon("■", Ui.Text("Остановить поиск"), CancelSearch);
         _cancelSearch.IsVisible = false;
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
-            SearchBar.Icon("↑", "Предыдущее совпадение (Shift+F3)", () => Run(() => NavigateSearchFromAsync(true, null))),
-            SearchBar.Icon("↓", "Следующее совпадение (F3)", () => Run(() => NavigateSearchFromAsync(false, null))),
+            SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
+            SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
             SearchBar.ResultsToggle(_searchResults));
         PanelHost.Child = new StackPanel { Spacing = 2, Children = { rows, footer, _searchResults } };
 
@@ -124,7 +138,7 @@ public partial class MainWindow
             if (fromEditor.Tab.Revision != fromEditor.Revision || fromEditor.Tab.SearchEditor is not { } editor
                 || !ReferenceEquals(editor.Document, fromEditor.Document))
             {
-                _searchStatus.Text = "Текст изменился. Повторите поиск.";
+                _searchStatus.Text = Ui.Text("Текст изменился. Повторите поиск.");
                 return;
             }
 
@@ -193,10 +207,14 @@ public partial class MainWindow
 
     private void CloseSearchPanel()
     {
-        _editorNavigationVersion++;
+        _editorNavigation?.Cancel();
+        // F3 still works after Esc, but a closed search must not pin the whole document.
+        if (_searchSnapshot is not null) _lastNavigation = new(_searchSnapshot);
+        _searchSnapshot = null;
         PanelHost.IsVisible = false;
         ClearWorkspaceSearchMatch();
         CancelSearch();
+        ClearSearchResults();
         _highlightPattern = null;
         _searchFocus = null;
         RefreshSearchHighlights();
@@ -231,7 +249,7 @@ public partial class MainWindow
                 }
             }
             if (!navigation.IsCancellationRequested && PanelHost.IsVisible && ReferenceEquals(_searchResults.SelectedItem, item))
-                _searchStatus.Text = "Лог изменился или недоступен. Повторите поиск.";
+                _searchStatus.Text = Ui.Text("Лог изменился или недоступен. Повторите поиск.");
         }
         finally
         {
@@ -239,13 +257,28 @@ public partial class MainWindow
         }
     }
 
+    private bool IsSearchingAllTabs => _searchCancellation is not null && _allTabs.IsChecked == true;
+
+    private void ClearSearchResults()
+    {
+        _searchResults.Items.Clear();
+        _unlistedResultTabs = null;
+    }
+
     private void ForgetSearchTab(WorkTab tab)
     {
         var isSearchSource = ReferenceEquals(_searchTab, tab);
-        if (isSearchSource || _allTabs.IsChecked == true && _searchCancellation is not null)
-            CancelSearch();
+        var searching = IsSearchingAllTabs;
+        if (isSearchSource || searching) CancelSearch();
 
         if (isSearchSource) _searchTab = null;
+        // F3 can cache a different tab from the one that started an all-tabs search.
+        if (tab.SearchEditor is { } editor
+            && _searchSnapshot?.Version.BelongsToSameDocumentAs(editor.Document.Version) == true)
+        {
+            _searchSnapshot = null;
+            _editorNavigation?.Cancel();
+        }
         if (_searchFocus is { } focus && ReferenceEquals(focus.Tab, tab)) _searchFocus = null;
 
         var matchingItems = _searchResults.Items.OfType<ListBoxItem>().Where(item =>
@@ -256,6 +289,13 @@ public partial class MainWindow
         {
             _searchResults.Items.Remove(item);
         }
+        // A tab can contribute to the total after the preview is full.
+        if (!searching && (matchingItems.Length > 0 || _unlistedResultTabs?.Contains(tab.Id) == true))
+        {
+            _unlistedResultTabs = null;
+            _searchStatus.Text = "";
+            ToolTip.SetTip(_searchStatus, null);
+        }
     }
 
     private void CancelSearch()
@@ -265,17 +305,19 @@ public partial class MainWindow
         _searchCancellation = null;
         search?.Cancel();
         _cancelSearch.IsVisible = false;
-        if (search is not null && PanelHost.IsVisible) _searchStatus.Text = "Поиск остановлен";
+        if (search is not null && PanelHost.IsVisible) _searchStatus.Text = Ui.Text("Поиск остановлен");
     }
 
     private void ScheduleSearch()
     {
-        _editorNavigationVersion++;
+        _editorNavigation?.Cancel();
+        if (string.IsNullOrEmpty(_searchInput.Text) || !ReferenceEquals(_searchSnapshot?.Version, ActiveTab?.SearchEditor?.Document.Version))
+            _searchSnapshot = null;
         CancelSearch();
         _searchTab = ActiveTab;
         _highlightPattern = null;
         _searchFocus = null;
-        _searchResults.Items.Clear();
+        ClearSearchResults();
         _searchStatus.Text = "";
         ToolTip.SetTip(_searchStatus, null);
         _findAll.IsEnabled = _searchTab?.Editor is { IsReadOnly: false };
@@ -283,6 +325,16 @@ public partial class MainWindow
         if (PanelHost.IsVisible && _searchTab is { } tab && !string.IsNullOrEmpty(_searchInput.Text)
             && (_allTabs.IsChecked == true || (tab.Editor is not null || tab.ConsoleText is not null) && IsAutomaticSearchSize(tab)))
             _searchDebounce.Start();
+    }
+
+    private void RefreshSearchAfterAttach(WorkTab tab, bool replacedEditor)
+    {
+        if (_closing || tab.Closing || !PanelHost.IsVisible) return;
+        // A search may itself load a deferred tab. Only a replacement invalidates its scan.
+        if (!replacedEditor && _searchCancellation is not null) return;
+        if (ReferenceEquals(tab, ActiveTab) || replacedEditor && _allTabs.IsChecked == true
+            && _tabs.TryGetValue(tab.Id, out var current) && ReferenceEquals(tab, current))
+            ScheduleSearch();
     }
 
     private void RefreshSearchForLevelFilter(WorkTab tab)
@@ -316,11 +368,13 @@ public partial class MainWindow
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
         {
-            if (!automatic) _searchStatus.Text = "Введите текст для поиска";
+            if (!automatic) _searchStatus.Text = Ui.Text("Введите текст для поиска");
             return;
         }
         Regex query;
-        try { query = TextOperations.BuildRegex(options); }
+        // ScheduleSearch invalidates this on query changes. Select all only rescans
+        // the active tab, so keep the other tabs' highlight checkpoints intact.
+        try { query = _highlightPattern ?? TextOperations.BuildRegex(options); }
         catch (ArgumentException ex)
         {
             _searchStatus.Text = ex.Message;
@@ -335,17 +389,22 @@ public partial class MainWindow
         _searchCancellation = source;
         _cancelSearch.IsVisible = true;
         var preserveResults = allTabs && selectAll;
-        if (!preserveResults) _searchResults.Items.Clear();
+        if (!preserveResults) ClearSearchResults();
         _highlightPattern = query;
-        _searchStatus.Text = "Поиск…";
+        _searchStatus.Text = Ui.Text("Поиск…");
         var incomplete = false;
         var results = new List<SearchResult>(100);
+        HashSet<long>? unlistedTabs = null;
         var total = 0L;
-        EditorSearchResult? firstMatch = null;
+        var target = jumpToFirst || selectAll ? active?.SearchEditor : null;
+        var initialSelection = target?.TextArea.Selection;
+        var initialCaret = target?.CaretOffset;
+        bool SelectionUnchanged(TextEditor editor) => target is null || ReferenceEquals(target, editor)
+            && initialCaret == editor.CaretOffset && Equals(initialSelection, editor.TextArea.Selection);
         SearchSummary? selection = null;
         TextEditor? selectionEditor = null;
         long selectionRevision = 0;
-        var initialFocus = selectAll ? FocusManager?.GetFocusedElement() as InputElement : null;
+        var initialFocus = selectAll || jumpToFirst ? FocusManager?.GetFocusedElement() as InputElement : null;
         var focusMoved = false;
         void OnLostFocus(object? sender, RoutedEventArgs args) => focusMoved = true;
         if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
@@ -354,7 +413,10 @@ public partial class MainWindow
             foreach (var tab in candidates)
             {
                 source.Token.ThrowIfCancellationRequested();
-                if (automatic && (tab.Deferred is not null || tab.Loading || !IsAutomaticSearchSize(tab)))
+                // A mode switch keeps Loading set until its session checkpoint completes.
+                // The attached view can already be searched, even if the save is slow.
+                if (automatic && (tab.Deferred is not null || !IsAutomaticSearchSize(tab)
+                    || tab is { Loading: true, Editor: null, Log: null }))
                 {
                     incomplete = true;
                     continue;
@@ -410,7 +472,10 @@ public partial class MainWindow
 
                 incomplete |= tab.ConsoleText?.HasEarlierOutput == true;
                 var document = editor.Document;
-                var text = document.Text;
+                var isActive = ReferenceEquals(tab, active);
+                var editorSnapshot = GetSearchSnapshot(document, isActive);
+                var anchors = isActive && !options.IsRegex
+                    ? new List<int>() : null;
                 var revision = tab.Revision;
                 var filter = tab.EditorLogFilter is { IsFiltering: true } activeFilter ? activeFilter : null;
                 var previewLimit = 100 - results.Count;
@@ -419,16 +484,37 @@ public partial class MainWindow
                 var caretLimit = selectAll ? MultiCaretEditing.MaxCarets : 0;
                 var minimap = filter is null ? tab.Minimap : null;
                 var lineCount = minimap is null ? 0 : document.LineCount;
-                var result = await Task.Run(
-                    () => TextOperations.Find(text, new TextMatcher(options, query), resultLimit, source.Token, caretLimit, lineCount),
-                    source.Token).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+                var first = captureFirst ? new TaskCompletionSource<SearchHit>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+                var scan = Task.Run(() => editorSnapshot.Find(options, query, resultLimit, source.Token,
+                    caretLimit, lineCount, anchors, first is null ? null : first.SetResult), source.Token);
+                // A miss completes only the scan. A hit can be selected while the same pass keeps counting.
+                Task ready = first is null ? scan : Task.WhenAny(first.Task, scan);
+                await ready.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+                if (first?.Task.IsCompletedSuccessfully == true && !source.IsCancellationRequested
+                    && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
+                    && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor)
+                    && tab.Revision == revision && ReferenceEquals(editor.Document.Version, editorSnapshot.Version)
+                    && SelectionUnchanged(editor))
+                {
+                    var hit = await first.Task;
+                    _searchFocus = (tab, hit);
+                    SelectText(tab, hit.Offset, hit.Length, focusEditor: false, searchEditor: editor);
+                    // Stopping the count skips the final refresh. Publish this hit now without
+                    // starting a second viewport scan before the search index is available.
+                    RefreshSearchHighlights(deferPattern: true);
+                }
+                var result = await scan;
                 source.Token.ThrowIfCancellationRequested();
-                if (tab.Revision != revision || !ReferenceEquals(tab.SearchEditor?.Document, document))
+                if (tab.Revision != revision || !ReferenceEquals(tab.SearchEditor?.Document.Version, editorSnapshot.Version))
                 {
                     incomplete = true;
                     continue;
                 }
                 minimap?.SetSearchOffsets(result.MinimapOffsets);
+                if (isActive && ReferenceEquals(tab, ActiveTab))
+                    _searchSnapshot = editorSnapshot.WithNavigationIndex(result, anchors);
+                var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
+                highlights?.SetResults(query, result, editorSnapshot.Text);
                 total += result.Count;
                 incomplete |= result.TimedOut;
                 if (previewLimit > 0)
@@ -439,8 +525,7 @@ public partial class MainWindow
                         results.Add(new EditorSearchResult(tab, hit with { Line = line }, revision, document));
                     }
                 }
-                if (captureFirst && result.Hits.Count > 0)
-                    firstMatch = new EditorSearchResult(tab, result.Hits[0], revision, document);
+                else if (result.Count > 0) (unlistedTabs ??= []).Add(tab.Id);
                 if (selectAll)
                 {
                     selection = result;
@@ -452,49 +537,42 @@ public partial class MainWindow
             source.Token.ThrowIfCancellationRequested();
             if (!preserveResults)
             {
+                _unlistedResultTabs = unlistedTabs;
                 foreach (var result in results)
                 {
                     _searchResults.Items.Add(new ListBoxItem
                     {
-                        Content = $"{result.Tab.Label.Text} · {result.Description}",
+                        Content = result.Caption,
                         Tag = result,
                     });
                 }
             }
 
-            _searchStatus.Text = incomplete ? $"Найдено {total:N0} · результаты неполные" : $"Найдено {total:N0}";
+            _searchStatus.Text = incomplete ? Ui.Format($"Найдено {total:N0} · результаты неполные") : Ui.Format($"Найдено {total:N0}");
             if (!preserveResults && total > results.Count)
-                ToolTip.SetTip(_searchStatus, $"В списке первые {results.Count:N0} совпадений");
-            if (!selectAll)
-            {
-                if (_searchInput.IsFocused && firstMatch is { } first && ReferenceEquals(first.Tab, ActiveTab)
-                    && first.Tab.Revision == first.Revision && first.Tab.SearchEditor is { } editor
-                    && ReferenceEquals(editor.Document, first.Document))
-                {
-                    _searchFocus = (first.Tab, first.Hit);
-                    SelectText(first.Tab, first.Hit.Offset, first.Hit.Length, focusEditor: false, searchEditor: editor);
-                }
-                return;
-            }
+                ToolTip.SetTip(_searchStatus, Ui.Format($"В списке первые {results.Count:N0} совпадений"));
+            if (!selectAll) return;
             if (!ReferenceEquals(ActiveTab, active) || active?.MultiCaret is not { } multiCaret || active.Revision != selectionRevision
                 || !ReferenceEquals(active.Editor, selectionEditor) || selectionEditor is not { IsReadOnly: false }
                 || selection is null) return;
             if (selection.TimedOut)
             {
-                _searchStatus.Text = "Истекло время поиска. Уточните запрос.";
+                _searchStatus.Text = Ui.Text("Истекло время поиска. Уточните запрос.");
                 return;
             }
             if (selection.Count > MultiCaretEditing.MaxCarets)
             {
-                _searchStatus.Text = $"Найдено {selection.Count:N0} · максимум {MultiCaretEditing.MaxCarets:N0} курсоров";
+                _searchStatus.Text = Ui.Format($"Найдено {selection.Count:N0} · максимум {MultiCaretEditing.MaxCarets:N0} курсоров");
                 ToolTip.SetTip(_searchStatus, _searchStatus.Text);
                 return;
             }
             if (selection.Carets is { Count: > 0 } ranges)
             {
+                // Typing after a click in the editor must not overwrite every match.
+                if (!SelectionUnchanged(selectionEditor) || focusMoved && selectionEditor.IsKeyboardFocusWithin) return;
                 multiCaret.SelectMatches(ranges, focusEditor: !focusMoved
                     && ReferenceEquals(initialFocus, FocusManager?.GetFocusedElement()));
-                _searchStatus.Text = $"Выделено {MultiCaretEditing.Count(selectionEditor.TextArea):N0}";
+                _searchStatus.Text = Ui.Format($"Выделено {MultiCaretEditing.Count(selectionEditor.TextArea):N0}");
             }
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
@@ -526,8 +604,9 @@ public partial class MainWindow
             OpenSearchPanel();
             return;
         }
-        var query = TextOperations.BuildRegex(options);
+        var query = _highlightPattern ?? TextOperations.BuildRegex(options);
         _highlightPattern = query;
+        var initialSelection = editor.TextArea.Selection;
         var selection = MultiCaretEditing.Primary(editor.TextArea);
         var same = _searchFocus is { } focused && ReferenceEquals(focused.Tab, tab)
             && focused.Hit.Offset == selection.Start && focused.Hit.Length == selection.Length;
@@ -536,20 +615,37 @@ public partial class MainWindow
         {
             offset = selection.Length > 0 ? selection.End : AfterEmptyMatch(selection.Start, editor.Document.TextLength);
         }
-        var document = editor.Document;
-        var text = document.Text;
+        var snapshot = GetSearchSnapshot(editor.Document);
         var revision = tab.Revision;
-        var navigationVersion = ++_editorNavigationVersion;
-        var result = await Task.Run(() => TextOperations.FindNext(text, new TextMatcher(options, query), offset, backward), _lifetime.Token);
-        if (navigationVersion != _editorNavigationVersion || tab.Revision != revision
-            || !ReferenceEquals(tab.SearchEditor?.Document, document) || !ReferenceEquals(ActiveTab, tab) || CurrentQuery() != options)
+        _editorNavigation?.Cancel();
+        using var navigation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _editorNavigation = navigation;
+        var initialFocus = FocusManager?.GetFocusedElement() as InputElement;
+        void OnLostFocus(object? sender, RoutedEventArgs args) => navigation.Cancel();
+        if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
+        TextMatch? result;
+        try
+        {
+            result = await Task.Run(() => snapshot.FindNext(options, query, offset, backward, navigation.Token), navigation.Token);
+        }
+        catch (OperationCanceledException) when (navigation.IsCancellationRequested) { return; }
+        catch (TimeoutException) when (navigation.IsCancellationRequested) { return; }
+        finally
+        {
+            if (initialFocus is not null) initialFocus.LostFocus -= OnLostFocus;
+            if (ReferenceEquals(_editorNavigation, navigation)) _editorNavigation = null;
+        }
+        if (navigation.IsCancellationRequested || tab.Revision != revision
+            || !ReferenceEquals(tab.SearchEditor?.Document.Version, snapshot.Version) || !ReferenceEquals(ActiveTab, tab)
+            || CurrentQuery() != options || !Equals(initialSelection, editor.TextArea.Selection)
+            || selection != MultiCaretEditing.Primary(editor.TextArea))
         {
             return;
         }
 
         if (result is not { } match)
         {
-            _searchStatus.Text = "Совпадений нет";
+            _searchStatus.Text = Ui.Text("Совпадений нет");
             return;
         }
 
@@ -562,7 +658,7 @@ public partial class MainWindow
 
     private async Task ReplaceAsync(bool all)
     {
-        if (ActiveTab is not { Editor: { IsReadOnly: false } editor } tab)
+        if (ActiveTab is not { Editor: { } editor } tab || !CanEdit())
         {
             return;
         }
@@ -570,44 +666,56 @@ public partial class MainWindow
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);
         var replacement = _replacement.Text ?? "";
+        var source = GetSearchSnapshot(editor.Document);
+        var revision = tab.Revision;
+        var format = tab.Format;
         if (!all)
         {
             MultiCaretEditing.CollapseToPrimary(editor.TextArea);
-            var offset = editor.SelectionStart;
-            var selection = editor.SelectedText;
-            var match = query.Match(editor.Text, offset);
-            int? nextOffset = null;
-            if (match.Success && match.Index == offset && match.Length == selection.Length)
+            // A rectangular selection is not one contiguous match. Select a match first.
+            if (editor.TextArea.Selection is RectangleSelection)
             {
-                var inserted = options.IsRegex ? match.Result(replacement) : replacement;
-                editor.Document.Replace(offset, selection.Length, inserted);
+                await NavigateSearchFromAsync(false, null);
+                return;
+            }
+
+            var selection = editor.TextArea.Selection;
+            var offset = editor.SelectionStart;
+            var length = editor.SelectionLength;
+            var token = _lifetime.Token;
+            (string? Text, MixedLineEndings? Endings) ReplaceSelection() =>
+                SnapshotReplacement.ReplaceSelection(source, options, query, replacement, offset, length, format.MixedEndings, token);
+            var (inserted, endings) = options.IsRegex || format.MixedEndings is not null
+                ? await Task.Run(ReplaceSelection, token) : ReplaceSelection();
+            if (!PanelHost.IsVisible || !ReferenceEquals(ActiveTab, tab) || !CanApply() || !Equals(selection, editor.TextArea.Selection)
+                || offset != editor.SelectionStart || CurrentQuery() != options || (_replacement.Text ?? "") != replacement) return;
+
+            int? nextOffset = null;
+            if (inserted is not null)
+            {
+                if (endings is null) editor.Document.Replace(offset, length, inserted);
+                else DocumentFormatHistory.For(editor.Document, format).Replace(offset, length, inserted,
+                    format with { MixedEndings = endings });
                 var end = offset + inserted.Length;
                 editor.Select(end, 0);
                 editor.CaretOffset = end;
-                nextOffset = match.Length == 0 ? AfterEmptyMatch(end, editor.Document.TextLength) : end;
+                nextOffset = length == 0 ? AfterEmptyMatch(end, editor.Document.TextLength) : end;
             }
 
             await NavigateSearchFromAsync(false, nextOffset);
             return;
         }
 
-        var source = editor.Text;
-        var revision = tab.Revision;
-        var format = tab.Format;
-        var result = await Task.Run(() => TextOperations.ReplaceAll(source, new TextMatcher(options, query), replacement, options.IsRegex,
+        var result = await Task.Run(() => SnapshotReplacement.ReplaceAll(source, options, query, replacement,
             _lifetime.Token, format.MixedEndings), _lifetime.Token);
-        if (tab.Revision != revision || !_tabs.ContainsKey(tab.Id))
-        {
-            throw new InvalidOperationException("Текст изменился во время замены.");
-        }
+        if (!CanApply()) return;
 
-        if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
         if (result.Count > 0)
         {
             MultiCaretEditing.CollapseToPrimary(editor.TextArea);
             if (result.MixedEndings is { } mixedEndings)
             {
-                var updatedFormat = format with { MixedEndings = mixedEndings };
+                var updatedFormat = EditorFileFormat.From(format.Encoding, format.Ending, mixedEndings);
                 DocumentFormatHistory.For(editor.Document, format).Restore(result.Text, updatedFormat);
             }
             else
@@ -616,11 +724,24 @@ public partial class MainWindow
             }
         }
 
-        _searchStatus.Text = $"Заменено {result.Count:N0}";
+        _searchStatus.Text = Ui.Format($"Заменено {result.Count:N0}");
+
+        bool CanEdit() => !_closing && !_closed && !_workspaceSwitchPending && !tab.Closing && !tab.Loading
+            && IsOpenTab(tab) && ReferenceEquals(tab.Editor, editor) && editor.IsEnabled && !editor.IsReadOnly;
+
+        bool CanApply()
+        {
+            if (!CanEdit()) return false;
+            if (tab.Revision != revision || tab.Format != format
+                || !ReferenceEquals(editor.Document.Version, source.Version))
+                throw new InvalidOperationException(Ui.Text("Текст или формат документа изменился во время замены."));
+            return true;
+        }
     }
 
-    private void RefreshSearchHighlights()
+    private void RefreshSearchHighlights(bool deferPattern = false)
     {
+        SearchOptions? options = null;
         foreach (var tab in _tabs.Values)
         {
             var filter = tab.EditorLogFilter;
@@ -631,18 +752,35 @@ public partial class MainWindow
                 continue;
             }
 
-            highlights.Pattern = PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true)
-                ? _highlightPattern : null;
+            if (!deferPattern)
+            {
+                if (PanelHost.IsVisible && _highlightPattern is { } pattern
+                    && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true))
+                    highlights.ShowPattern(pattern, options ??= CurrentQuery());
+                else highlights.Pattern = null;
+            }
             highlights.OnlyCurrent = _onlyCurrent.IsChecked == true;
             highlights.Current = PanelHost.IsVisible && _searchFocus is { } active && ReferenceEquals(active.Tab, tab)
                 ? (active.Hit.Offset, active.Hit.Length) : null;
             if (filter?.IsFiltering != true)
                 tab.Minimap?.ShowSearch(highlights.Pattern is not null, highlights.OnlyCurrent, highlights.Current);
-            editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
+            EditorSelection.InvalidateHighlights(editor.TextArea.TextView);
         }
     }
 
-    private abstract record SearchResult(WorkTab Tab, string Description);
+    private void RefreshSearchResultTitles()
+    {
+        // A placeholder may have become a user title since the search. Keep the hit and selection intact.
+        foreach (var item in _searchResults.Items.OfType<ListBoxItem>())
+            if (item.Tag is SearchResult result)
+                item.Content = result.Caption;
+    }
+
+    private abstract record SearchResult(WorkTab Tab, string Description)
+    {
+        public string Caption => $"{Tab.Label.Text} · {Description}";
+    }
+
     private sealed record EditorSearchResult(WorkTab Tab, SearchHit Hit, long Revision, TextDocument Document)
         : SearchResult(Tab, $"{Hit.Line}: {Hit.Preview}");
     private sealed record LogSearchResult(WorkTab Tab, LogView.LogSearchSnapshot Snapshot, LogSearchHit Hit)

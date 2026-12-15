@@ -5,7 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
@@ -31,7 +33,8 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private SearchMarkerReplay? _searchMarkerReplay;
     private WriteableBitmap? _preview;
     private (int Offset, int Length)[] _previewSamples = [];
-    private (double Height, double Width, double LineHeight) _previewLayout;
+    private ITextSourceVersion? _previewVersion;
+    private (double Height, double Width, double LineHeight, int TabWidth) _previewLayout;
     private bool _previewDirty = true;
     private bool _verifyPreviewSamples;
     private bool _dragging;
@@ -49,7 +52,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         Width = PreviewColumns + Padding * 2;
         Cursor = new Cursor(StandardCursorType.Arrow);
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
-        ToolTip.SetTip(this, "Перейти к области документа");
+        ToolTip.SetTip(this, Ui.Text("Перейти к области документа"));
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -88,6 +91,7 @@ internal sealed class DocumentMinimap : Control, IDisposable
         _preview?.Dispose();
         _preview = null;
         _previewSamples = [];
+        _previewVersion = null;
         _previewDirty = true;
     }
 
@@ -119,14 +123,15 @@ internal sealed class DocumentMinimap : Control, IDisposable
             _previewDirty = true;
         }
 
-        var layout = layoutHeight > 0 ? (layoutHeight, view.Bounds.Width, view.DefaultLineHeight) : default;
+        var layout = (layoutHeight, view.Bounds.Width, view.DefaultLineHeight, _editor.Options.IndentationSize);
         var repaint = _previewDirty || _previewLayout != layout;
         if (repaint || _verifyPreviewSamples)
         {
-            var samplesChanged = UpdatePreviewSamples(document, rows, lineCount, layoutHeight);
-            if (repaint || samplesChanged)
-                PaintPreview(_preview, document);
+            var (first, end) = UpdatePreviewSamples(document, rows, lineCount, layoutHeight);
+            if (repaint) PaintPreview(_preview, document, 0, rows);
+            else if (first < end) PaintPreview(_preview, document, first, end);
             _previewLayout = layout;
+            _previewVersion = document.Version;
             _previewDirty = false;
             _verifyPreviewSamples = false;
         }
@@ -332,10 +337,11 @@ internal sealed class DocumentMinimap : Control, IDisposable
     private static double GetPreviewHeight(int lineCount, double height) =>
         Math.Clamp(height - Padding * 2, 0, lineCount * (double)RowPitch);
 
-    private bool UpdatePreviewSamples(TextDocument document, int rows, int lineCount, double layoutHeight)
+    private (int First, int End) UpdatePreviewSamples(TextDocument document, int rows, int lineCount, double layoutHeight)
     {
-        var changed = _previewSamples.Length != rows;
-        if (changed) _previewSamples = new (int, int)[rows];
+        if (_previewSamples.Length != rows) _previewSamples = new (int, int)[rows];
+        var first = rows;
+        var end = 0;
         var view = _editor.TextArea.TextView;
         var lineHeight = view.DefaultLineHeight;
         var sampleHeight = layoutHeight / lineCount;
@@ -363,21 +369,23 @@ internal sealed class DocumentMinimap : Control, IDisposable
             if (_previewSamples[row] != sample)
             {
                 _previewSamples[row] = sample;
-                changed = true;
+                first = Math.Min(row, first);
+                end = row + 1;
             }
         }
-        return changed;
+        return (first, end);
     }
 
-    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document)
+    private unsafe void PaintPreview(WriteableBitmap preview, TextDocument document, int first, int end)
     {
         using var pixels = preview.Lock();
-        new Span<byte>((void*)pixels.Address, pixels.RowBytes * pixels.Size.Height).Clear();
+        var stride = pixels.RowBytes * RowPitch;
+        new Span<byte>((void*)(pixels.Address + first * stride), (end - first) * stride).Clear();
         var color = FocusTheme.DocumentMinimapInk.Color;
         var letter = PremultipliedPixel(color, 65);
         var punctuation = PremultipliedPixel(color, 40);
         var tabWidth = Math.Max(1, _editor.Options.IndentationSize);
-        for (var row = 0; row < _previewSamples.Length; row++)
+        for (var row = first; row < end; row++)
         {
             var (offset, length) = _previewSamples[row];
             var scanline = (uint*)(pixels.Address + row * RowPitch * pixels.RowBytes);
@@ -479,6 +487,28 @@ internal sealed class DocumentMinimap : Control, IDisposable
         _searchOffsets = [];
         ClearSearchPositions();
         _currentMatchOffset = null;
+        var previous = _previewVersion;
+        _previewVersion = null;
+        if (!_previewDirty && previous is not null && _editor.Document?.Version is { } current
+            && previous.BelongsToSameDocumentAs(current))
+        {
+            using var changes = previous.GetChangesTo(current).GetEnumerator();
+            if (changes.MoveNext() && changes.Current is { } edit && !changes.MoveNext())
+            {
+                // Shift unchanged samples into the new revision. Layout still decides which rows are visible.
+                foreach (ref var sample in _previewSamples.AsSpan())
+                {
+                    if (sample.Offset + sample.Length <= edit.Offset) continue;
+                    if (sample.Offset >= edit.Offset + edit.RemovalLength)
+                        sample.Offset += edit.InsertionLength - edit.RemovalLength;
+                    else
+                        sample.Offset = -1;
+                }
+                _verifyPreviewSamples = true;
+                InvalidateVisual();
+                return;
+            }
+        }
         InvalidatePreview();
     }
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
@@ -488,7 +518,9 @@ internal sealed class DocumentMinimap : Control, IDisposable
     }
     private void OnVisualLinesChanged(object? sender, EventArgs e)
     {
-        _searchMarkerReplay = null;
+        // Scrolling can keep the same wrapped line. Matches rechecks every captured
+        // line before drawing, but rejected candidates have no line keys to check.
+        if (_searchMarkerReplay is { Positions: null }) _searchMarkerReplay = null;
         // Fold changes and scrolling can both rebuild visual lines at the same document height.
         if (_editor.TextArea.TextView.GetService(typeof(FoldingManager)) is FoldingManager)
             _verifyPreviewSamples = true;
@@ -627,9 +659,199 @@ internal sealed class SearchHighlights : IBackgroundRenderer
     {
         _editor = editor;
         editor.TextArea.SelectionChanged += (_, _) => UpdateCurrentSelection();
+        editor.TextChanged += (_, _) => ResetRanges();
     }
 
-    public Regex? Pattern { get; set; }
+    internal IReadOnlyList<TextMatch> Ranges { get; private set; } = [];
+    internal bool ReplayWithoutResults { get; init; }
+    private bool _complete;
+    private CancellationTokenSource? _pending;
+    private (int Offset, int Length)[]? _spans;
+    private RegexHighlightReplay? _replay;
+    private SearchOptions? _literal;
+    private List<int>? _literalStarts;
+    private WeakReference<string>? _regexText;
+    public Regex? Pattern
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            ResetRanges();
+        }
+    }
+
+    private void ResetRanges()
+    {
+        _pending?.Cancel();
+        _pending = null;
+        Ranges = [];
+        _complete = false;
+        _spans = null;
+        _replay = null;
+        _literal = null;
+        _literalStarts = null;
+        _regexText = null;
+    }
+
+    internal void ShowPattern(Regex pattern, SearchOptions options)
+    {
+        // Select All may have interrupted the workspace scan before it reached this tab.
+        // Keep any completed index, otherwise collect matches on the first visible paint.
+        if (ReferenceEquals(Pattern, pattern)) return;
+        Pattern = pattern;
+        if (options.IsRegex)
+            _replay = new(pattern, [0]);
+        else
+        {
+            _literal = options;
+            if (options.Pattern.AsSpan().ContainsAny('\r', '\n')) _literalStarts = [0];
+        }
+    }
+
+    internal void SetResults(Regex pattern, SearchSummary result, Lazy<string>? text = null)
+    {
+        if (ReferenceEquals(Pattern, pattern)) ResetRanges();
+        else Pattern = pattern;
+        // A partial count can still highlight the viewport. Only a timeout inside the
+        // expression itself makes another attempt during scrolling unsafe.
+        if (result.RegexTimedOut || !result.TimedOut && (result.RegexRanges is not null || result.Count == result.Hits.Count))
+        {
+            Ranges = result.RegexRanges ?? result.Hits.Where(h => h.Length > 0).Select(h => new TextMatch(h.Offset, h.Length)).ToArray();
+            _complete = true;
+        }
+        else if (result.ExactLiteralOffsets is { } offsets)
+        {
+            // The preview stops at 100 hits. Reuse the complete minimap index instead
+            // of copying and searching a long line again on every viewport change.
+            var length = result.LiteralOptions!.Pattern.Length;
+            var ranges = new TextMatch[offsets.Count];
+            for (var i = 0; i < offsets.Count; i++) ranges[i] = new(offsets[i], length);
+            Ranges = ranges;
+            _complete = true;
+        }
+        else if (result.LiteralOptions is { } literal)
+        {
+            _literal = literal;
+            _literalStarts = result.HighlightCheckpoints;
+        }
+        else if (result.HighlightCheckpoints is { } checkpoints)
+        {
+            _replay = new(pattern, checkpoints);
+            // Reuse the search text without pinning a full string for every inactive tab.
+            if (text is { IsValueCreated: true }) _regexText = new(text.Value);
+        }
+    }
+
+    private void RequestVisibleMatches(TextView view, TextDocument document, Regex regex, int firstVisible, int lastVisible)
+    {
+        if (_complete) return;
+        // The bounded console buffer changes without a new Find. Rebuild its context
+        // lazily so anchors and multiline matches still refer to the current document.
+        if (ReplayWithoutResults && _literal is null) _replay ??= new(regex, [0]);
+        var replay = _replay;
+        var cachedText = _regexText;
+        var literal = _literal;
+        var starts = _literalStarts;
+        var indexed = replay is not null || literal is not null;
+        var lines = VisibleDocumentLines(view, document, indexed ? int.MaxValue : SearchSnapshot.BlockSize, out var spans);
+        if (indexed) spans = ClipLines(view, document, spans, firstVisible, lastVisible);
+        if (_spans is not null && spans.AsSpan().SequenceEqual(_spans)) return;
+        if (_pending is not null)
+        {
+            // Let this viewport's worker hand off the updated index before starting the next one.
+            _pending.Cancel();
+            return;
+        }
+        Ranges = [];
+        _spans = spans;
+        if (spans.Length == 0) return;
+        var request = _pending = new CancellationTokenSource();
+        var token = request.Token;
+        var version = document.Version;
+        var snapshot = document.CreateSnapshot();
+        var dispatcher = Dispatcher.UIThread;
+        _ = Task.Run(async () =>
+        {
+            var matches = new List<TextMatch>();
+            var timedOut = false;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (literal is not null && starts is not null)
+                {
+                    // A multiline selection can overlap itself across a physical line boundary.
+                    var index = starts.BinarySearch(spans[0].Offset);
+                    var start = starts[index >= 0 ? index : ~index - 1];
+                    new SearchSnapshot(snapshot).CollectHighlights(new TextMatcher(literal, regex), start, spans, matches, token);
+                }
+                else if (replay is not null)
+                {
+                    if (cachedText is null || !cachedText.TryGetTarget(out var text))
+                    {
+                        text = snapshot.Text;
+                        cachedText = new(text);
+                    }
+                    await replay.CollectAsync(text, spans, matches, token);
+                }
+                else
+                {
+                    // Restart at physical line boundaries to preserve non-overlap, skipping folds.
+                    for (int i = 0, line = 0; i < spans.Length; i++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var (left, width) = spans[i];
+                        while (line + 1 < lines.Length && lines[line + 1].Offset <= left) line++;
+                        var (offset, length) = lines[line];
+                        var last = i;
+                        if (literal is { Pattern.Length: 1, WholeWord: false })
+                        {
+                            length = Math.Min(width + 1, offset + length - left);
+                            offset = left;
+                        }
+                        else if (literal is not null)
+                        {
+                            // Scan the non-overlapping prefix just once, even for disjoint bidi spans.
+                            while (last + 1 < spans.Length && spans[last + 1].Offset <= offset + length) last++;
+                            length = Math.Min(length, spans[last].Offset - offset + spans[last].Length + literal.Pattern.Length + 1);
+                        }
+                        var text = snapshot.GetTextAsMemory(offset, length);
+                        foreach (var match in regex.EnumerateMatches(text.Span))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            while (i < last && offset + match.Index > left + width) (left, width) = spans[++i];
+                            if (offset + match.Index > left + width) break;
+                            if (match.Length == 0 || offset + match.Index + match.Length <= left) continue;
+                            matches.Add(new(offset + match.Index, match.Length));
+                            if (matches.Count == TextOperations.MaximumHighlights) break;
+                        }
+                        i = last;
+                        if (matches.Count == TextOperations.MaximumHighlights
+                            || literal is null && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (RegexMatchTimeoutException) { timedOut = true; }
+            dispatcher.Post(() =>
+            {
+                request.Dispose();
+                if (!ReferenceEquals(_pending, request)) return;
+                _pending = null;
+                _regexText = cachedText;
+                if (!token.IsCancellationRequested && ReferenceEquals(_editor.Document?.Version, version))
+                {
+                    Ranges = matches;
+                    _complete = timedOut;
+                }
+                else _spans = null;
+                EditorSelection.InvalidateHighlights(view);
+            });
+        });
+    }
+
     public bool OnlyCurrent { get; set; }
     public (int Offset, int Length)? Current
     {
@@ -650,46 +872,27 @@ internal sealed class SearchHighlights : IBackgroundRenderer
 
     public void Draw(TextView view, DrawingContext drawingContext)
     {
-        if (!view.VisualLinesValid || _editor.Document is not { } document)
+        if (!view.VisualLinesValid || view.VisualLines.Count == 0 || _editor.Document is not { } document
+            || (Pattern is null || OnlyCurrent) && Current is not { Length: > 0 })
         {
             return;
         }
 
+        var firstRow = EditorSelection.FirstWrappedRow(view);
         var all = new BackgroundGeometryBuilder();
         if (Pattern is { } regex && !OnlyCurrent)
         {
-            try
+            var first = view.VisualLines[0].FirstDocumentLine.Offset;
+            if (firstRow is { Column: > 0 } row) first += row.Line.GetRelativeOffset(row.Column);
+            var end = LastVisibleOffset(view, firstRow);
+            RequestVisibleMatches(view, document, regex, first, end);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            foreach (var match in Ranges)
             {
-                var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                var count = 0;
-                foreach (var line in VisibleDocumentLines(view, document))
-                {
-                    if (line.Length > 16 * 1024)
-                    {
-                        continue;
-                    }
-
-                    foreach (Match match in regex.Matches(document.GetText(line.Offset, line.Length)))
-                    {
-                        if (match.Length > 0)
-                        {
-                            all.AddSegment(view, new TextSegment { StartOffset = line.Offset + match.Index, Length = match.Length });
-                        }
-
-                        if (++count >= 5000 || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25)
-                        {
-                            break;
-                        }
-                    }
-
-                    if (count >= 5000 || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25)
-                    {
-                        break;
-                    }
-                }
-            }
-            catch (RegexMatchTimeoutException)
-            {
+                if (match.Index + match.Length <= first) continue;
+                if (match.Index > end) break;
+                AddHighlight(all, match.Index, match.Length);
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds > 25) break;
             }
         }
 
@@ -701,31 +904,198 @@ internal sealed class SearchHighlights : IBackgroundRenderer
         if (Current is { Length: > 0 } current && current.Offset + current.Length <= document.TextLength)
         {
             var active = new BackgroundGeometryBuilder();
-            active.AddSegment(view, new TextSegment { StartOffset = current.Offset, Length = current.Length });
+            AddHighlight(active, current.Offset, current.Length);
             if (active.CreateGeometry() is { } selected)
             {
                 drawingContext.DrawGeometry(FocusTheme.CurrentMatch, FocusTheme.CurrentMatchOutline, selected);
             }
         }
+
+        void AddHighlight(BackgroundGeometryBuilder builder, int offset, int length)
+        {
+            // AddSegment walks every wrapped row before the time check can run.
+            foreach (var rect in EditorSelection.GetViewportSelectionRectangles(view, new(offset, offset + length), false, firstRow))
+                builder.AddRectangle(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        }
     }
 
-    private static IEnumerable<DocumentLine> VisibleDocumentLines(TextView view, TextDocument document)
+    private static int LastVisibleOffset(TextView view, EditorSelection.WrappedRow? firstRow)
     {
+        var line = view.VisualLines[^1];
+        if (line.TextLines.Count > 1)
+        {
+            // Use the same one-row margin and heights as the selection geometry.
+            var start = firstRow is { } row && row.Line == line ? row : new EditorSelection.WrappedRow(line, 0, 0, line.VisualTop);
+            var top = start.Top;
+            var column = start.Column;
+            var bottom = view.ScrollOffset.Y + view.Bounds.Height + view.DefaultLineHeight;
+            for (var i = start.Index; i < line.TextLines.Count; i++)
+            {
+                if (top > bottom) return line.FirstDocumentLine.Offset + line.GetRelativeOffset(column);
+                var textLine = line.TextLines[i];
+                top += Math.Max(textLine.Height, view.DefaultLineHeight);
+                column += textLine.Length;
+            }
+        }
+        return line.LastDocumentLine.EndOffset;
+    }
+
+    // Keep an off-screen prefix of one dense line from consuming the entire page of highlights.
+    private static (int Offset, int Length)[] ClipLines(TextView view, TextDocument document, (int Offset, int Length)[] lines,
+        int firstVisible, int lastVisible)
+    {
+        if (lines.Sum(line => line.Length + 1) <= TextOperations.MaximumHighlights) return lines;
+        var spans = lines;
+        if (firstVisible > lines[0].Offset || lastVisible < lines[^1].Offset + lines[^1].Length)
+        {
+            // A wrapped visual line can cross several folds. Either viewport edge
+            // can fall in an interior span or in the gap between spans.
+            var first = 0;
+            var end = lines.Length;
+            while (first < end && lines[first].Offset + lines[first].Length < firstVisible) first++;
+            while (end > first && lines[end - 1].Offset > lastVisible) end--;
+            if (first == end) return [];
+            spans = lines[first..end];
+            var start = Math.Max(firstVisible, spans[0].Offset);
+            spans[0] = (start, spans[0].Offset + spans[0].Length - start);
+            var last = spans[^1];
+            spans[^1] = (last.Offset, Math.Min(last.Length, lastVisible - last.Offset));
+        }
+        List<(int Offset, int Length)>? clipped = null;
+        var index = 0;
+        var slot = 0;
+        foreach (var visual in view.VisualLines)
+        {
+            var line = visual.FirstDocumentLine;
+            if (visual.TextLines.Count != 1) continue;
+            var row = visual.TextLines[0];
+            if (row.WidthIncludingTrailingWhitespace <= view.Bounds.Width && view.ScrollOffset.X == 0) continue;
+            var y = visual.VisualTop + 1;
+            var x = view.ScrollOffset.X;
+            var rightX = x + view.Bounds.Width;
+            var last = visual.LastDocumentLine;
+            if (view.GetPositionFloor(new Point(x, y)) is not { } left
+                || view.GetPositionFloor(new Point(rightX, y)) is not { } right
+                || Math.Min(left.Line, right.Line) < line.LineNumber || Math.Max(left.Line, right.Line) > last.LineNumber) continue;
+            // A folded row can start and end on different physical lines. Use offsets
+            // relative to its first line, just like VisualLine.GetRelativeOffset.
+            int Column(int number, int column) => number == line.LineNumber ? column
+                : document.GetLineByNumber(number).Offset - line.Offset + column;
+            var leftColumn = Column(left.Line, left.Column);
+            var rightColumn = Column(right.Line, right.Column);
+            var length = last.EndOffset - line.Offset;
+            var start = Math.Clamp(Math.Min(leftColumn, rightColumn) - 2, 0, length);
+            var end = Math.Min(length, Math.Max(leftColumn, rightColumn));
+            var bidi = row.TextRuns.Any(run => run is ShapedTextRun { ShapedBuffer.BidiLevel: > 0 });
+            if (line == last && !bidi)
+            {
+                // The ordinary one-span case needs no list or sorting.
+                slot = Math.Max(slot, index);
+                while (spans[slot].Offset < line.Offset) slot++;
+                if (ReferenceEquals(spans, lines)) spans = lines.ToArray();
+                spans[slot] = (line.Offset + start, end - start);
+                continue;
+            }
+
+            clipped ??= new(spans.Length);
+            while (index < spans.Length && spans[index].Offset < line.Offset) clipped.Add(spans[index++]);
+            if (bidi)
+            {
+                // A visible LTR prefix can touch the logical end of a long RTL run.
+                // Keep the gap off-screen so its matches cannot consume the budget.
+                var visible = new List<(int Start, int End)>();
+                foreach (var bounds in row.GetTextBounds(0, visual.VisualLength))
+                {
+                    if (bounds.TextRunBounds is not { } runs) continue;
+                    var rtl = bounds.FlowDirection == FlowDirection.RightToLeft;
+                    foreach (var run in runs)
+                    {
+                        if (run.Rectangle.Right <= x || run.Rectangle.Left >= rightX) continue;
+                        var from = visual.GetRelativeOffset(run.TextSourceCharacterIndex);
+                        var to = visual.GetRelativeOffset(run.TextSourceCharacterIndex + run.Length);
+                        if (rtl ? run.Rectangle.Right > rightX : run.Rectangle.Left < x)
+                            from = Math.Max(from, (rtl ? rightColumn : leftColumn) - 2);
+                        if (rtl ? run.Rectangle.Left < x : run.Rectangle.Right > rightX)
+                            to = Math.Min(to, rtl ? leftColumn : rightColumn);
+                        if (from < to) visible.Add((from, to));
+                    }
+                }
+                if (visible.Count > 0)
+                {
+                    visible.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+                    (start, end) = visible[0];
+                    for (var i = 1; i < visible.Count; i++)
+                    {
+                        if (visible[i].Start > end)
+                        {
+                            AddVisible(start, end);
+                            start = visible[i].Start;
+                        }
+                        end = Math.Max(end, visible[i].End);
+                    }
+                }
+            }
+            AddVisible(start, end);
+            while (index < spans.Length && spans[index].Offset <= last.EndOffset) index++;
+
+            // Intersect ordered screen intervals with the non-folded pieces. A
+            // single physical span can contribute to more than one bidi interval.
+            void AddVisible(int from, int to)
+            {
+                from += line.Offset;
+                to += line.Offset;
+                while (index < spans.Length && spans[index].Offset <= to)
+                {
+                    var (offset, width) = spans[index];
+                    var begin = Math.Max(from, offset);
+                    var limit = Math.Min(to, offset + width);
+                    if (begin <= limit) clipped.Add((begin, limit - begin));
+                    if (offset + width > to) break;
+                    index++;
+                }
+            }
+        }
+        if (clipped is null) return spans;
+        while (index < spans.Length) clipped.Add(spans[index++]);
+        return clipped.ToArray();
+    }
+
+    private static (int Offset, int Length)[] VisibleDocumentLines(TextView view, TextDocument document,
+        int maxLength, out (int Offset, int Length)[] spans)
+    {
+        var lines = new List<(int Offset, int Length)>(view.VisualLines.Count);
+        List<(int Offset, int Length)>? visible = null;
         foreach (var visual in view.VisualLines)
         {
             var first = visual.FirstDocumentLine;
             var line = first;
-            yield return line;
-            if (first == visual.LastDocumentLine) continue;
-
-            // A folded visual line can span many hidden document lines.
-            foreach (var element in visual.Elements)
+            var start = first.Offset;
+            if (first != visual.LastDocumentLine)
             {
-                var offset = first.Offset + element.RelativeTextOffset;
-                if (offset < line.Offset + line.TotalLength) continue;
-                line = document.GetLineByOffset(offset);
-                yield return line;
+                // Keep physical line boundaries for non-overlapping search, but only
+                // charge the highlight budget for text between collapsed sections.
+                visible ??= [.. lines];
+                foreach (var element in visual.Elements)
+                {
+                    var offset = first.Offset + element.RelativeTextOffset;
+                    var next = offset + element.DocumentLength;
+                    if (next <= line.EndOffset) continue;
+                    if (start < offset && line.Length <= maxLength)
+                    {
+                        lines.Add((line.Offset, line.Length));
+                        // Replay includes the right endpoint, normally the newline.
+                        visible.Add((start, offset - 1 - start));
+                    }
+                    line = document.GetLineByOffset(next);
+                    start = next;
+                }
             }
+            if (line.Length > maxLength) continue;
+            lines.Add((line.Offset, line.Length));
+            visible?.Add((start, line.EndOffset - start));
         }
+        var physical = lines.ToArray();
+        spans = visible?.ToArray() ?? physical;
+        return physical;
     }
 }

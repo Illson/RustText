@@ -134,14 +134,14 @@ internal sealed class EditorLogFilter : IDisposable
             _lineNumberMargin ??= GroupedLineNumberMargin.ReplaceExisting(projection);
             _lineNumberMargin?.SetSourceLineNumbers(filtered.SourceLines);
             SourceLines = filtered.SourceLines;
-            status.Text = $"Просмотр фильтра · только чтение · {filtered.SourceLines.Count} строк";
+            status.Text = Ui.Format($"Просмотр фильтра · только чтение · {filtered.SourceLines.Count} строк");
             _searchContentChanged();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             if (!_disposed && !token.IsCancellationRequested && generation == _generation && _status is { } status)
-                status.Text = $"Не удалось обновить фильтр: {ex.Message}";
+                status.Text = Ui.Format($"Не удалось обновить фильтр: {ex.Message}");
         }
         finally
         {
@@ -158,7 +158,7 @@ internal sealed class EditorLogFilter : IDisposable
         if (_projection is not null) return;
         var status = new TextBlock
         {
-            Text = "Подготовка фильтрованного просмотра · только чтение",
+            Text = Ui.Text("Подготовка фильтрованного просмотра · только чтение"),
             Foreground = FocusTheme.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 2)
         };
@@ -170,7 +170,7 @@ internal sealed class EditorLogFilter : IDisposable
             IsReadOnly = true, HorizontalScrollBarVisibility = _source.HorizontalScrollBarVisibility,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
-        AutomationProperties.SetName(projection, "Строки лога с выбранными уровнями");
+        AutomationProperties.SetName(projection, Ui.Text("Строки лога с выбранными уровнями"));
         AutomationProperties.SetAutomationId(projection, "LogLevelFilterResults");
         AutomationProperties.SetAutomationId(status, "LogLevelFilterStatus");
         SelectionAutoScroll.Attach(projection.TextArea);

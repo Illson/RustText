@@ -20,21 +20,21 @@ internal sealed class LogLevelFilterPanel : UserControl
     public LogLevelFilterPanel()
     {
         var row = new WrapPanel { ItemSpacing = 4, LineSpacing = 3 };
-        AutomationProperties.SetName(this, "Видимые уровни лога");
+        AutomationProperties.SetName(this, Ui.Text("Видимые уровни лога"));
         foreach (var (level, label) in new[] { (LogLevel.Fatal, "Fatal"), (LogLevel.Error, "Error"),
             (LogLevel.Warning, "Warn"), (LogLevel.Info, "Info"), (LogLevel.Debug, "Debug"),
-            (LogLevel.Trace, "Trace"), (LogLevel.Other, "Без уровня") })
+            (LogLevel.Trace, "Trace"), (LogLevel.Other, Ui.Text("Без уровня")) })
         {
-            var option = SearchBar.Option(label, $"Показывать строки · {label}");
+            var option = SearchBar.Option(label, Ui.Format($"Показывать строки · {label}"));
             option.IsChecked = true;
             option.IsCheckedChanged += (_, _) => UpdateMask();
             _options.Add(level, option);
             row.Children.Add(option);
         }
-        _toggleAll = SearchBar.Command("Снять все", () =>
+        _toggleAll = SearchBar.Command(Ui.Text("Снять все"), () =>
             SetLevels(SelectedLevels == LogLevel.All ? 0 : LogLevel.All));
         row.Children.Add(_toggleAll);
-        row.Children.Add(SearchBar.Icon("×", "Сбросить и закрыть фильтр уровней", () =>
+        row.Children.Add(SearchBar.Icon("×", Ui.Text("Сбросить и закрыть фильтр уровней"), () =>
         {
             SetLevels(LogLevel.All);
             CloseRequested?.Invoke();
@@ -61,7 +61,7 @@ internal sealed class LogLevelFilterPanel : UserControl
             if (option.IsChecked == true) mask |= level;
         if (mask == SelectedLevels) return;
         SelectedLevels = mask;
-        _toggleAll.Content = mask == LogLevel.All ? "Снять все" : "Выбрать все";
+        _toggleAll.Content = mask == LogLevel.All ? Ui.Text("Снять все") : Ui.Text("Выбрать все");
         LevelsChanged?.Invoke();
     }
 }

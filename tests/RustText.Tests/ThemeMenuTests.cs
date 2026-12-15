@@ -283,6 +283,59 @@ public sealed class ThemeMenuTests
     });
 
     [Fact]
+    public Task SaturnMenuAndAccessibilityFollowLanguagePreviewAndRollback() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.SaveSettingsAsync(new UserSettings { Theme = "saturn", Language = "ru" });
+        var window = await ShowWindowAsync();
+        try
+        {
+            var menu = ThemeMenu(window);
+            var row = Options(window).Single(item => Equals(item.Tag, AppTheme.Astra));
+            var planet = Assert.Single(Assert.IsType<StackPanel>(row.Header).Children.OfType<ToggleButton>());
+            var originalAnnouncement = AutomationProperties.GetName(row);
+            Assert.Contains("Сатурн", originalAnnouncement);
+            Assert.Equal("Сатурн", AutomationProperties.GetName(planet));
+            Assert.Equal("Сатурн", ToolTip.GetTip(planet));
+
+            var settings = (Task)typeof(MainWindow).GetMethod("ShowSettingsAsync", Private)!.Invoke(window, null)!;
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(dialog => dialog.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows);
+            var language = Assert.Single(dialog.GetVisualDescendants().OfType<ComboBox>(),
+                box => AutomationProperties.GetAutomationId(box) == "SettingsLanguage");
+            language.SelectedItem = "English";
+            Assert.Equal("en", Ui.Language);
+            Assert.Equal(Ui.Text("_Тема"), menu.Header);
+            Assert.Equal("Saturn", AutomationProperties.GetName(planet));
+            Assert.Equal("Saturn", ToolTip.GetTip(planet));
+            var announcement = AutomationProperties.GetName(row);
+            Assert.Contains("Saturn", announcement);
+            Assert.Contains("Enter", announcement);
+            Assert.Contains("Astra", announcement);
+            Assert.Equal(AppTheme.Saturn, FocusTheme.Current);
+            Assert.True(planet.IsChecked);
+            Assert.True(row.IsChecked);
+
+            dialog.Close();
+            await settings;
+            Assert.Equal("ru", Ui.Language);
+            Assert.Equal("_Тема", menu.Header);
+            Assert.Equal("Сатурн", AutomationProperties.GetName(planet));
+            Assert.Equal("Сатурн", ToolTip.GetTip(planet));
+            Assert.Equal(originalAnnouncement, AutomationProperties.GetName(row));
+            var saved = await storage.LoadSettingsAsync();
+            Assert.Equal("ru", saved.Language);
+            Assert.Equal("saturn", saved.Theme);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
     public Task SaturnCanBeChosenFromAstraWithTheKeyboard() => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);

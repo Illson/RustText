@@ -88,14 +88,14 @@
                             <Track.DecreaseButton>
                                 <RepeatButton Name="PART_PageUpButton" Focusable="False"
                                               Theme="{DynamicResource FluentScrollBarPageButton}"
-                                              AutomationProperties.Name="Страница вверх" />
+                                              AutomationProperties.Name="{local:Translate 'Страница вверх'}" />
                             </Track.DecreaseButton>
                             <Track.IncreaseButton>
                                 <RepeatButton Name="PART_PageDownButton" Focusable="False"
                                               Theme="{DynamicResource FluentScrollBarPageButton}"
-                                              AutomationProperties.Name="Страница вниз" />
+                                              AutomationProperties.Name="{local:Translate 'Страница вниз'}" />
                             </Track.IncreaseButton>
-                            <Thumb Theme="{StaticResource ViewportScrollThumb}" AutomationProperties.Name="Положение прокрутки" />
+                            <Thumb Theme="{StaticResource ViewportScrollThumb}" AutomationProperties.Name="{local:Translate 'Положение прокрутки'}" />
                         </Track>
                     </Panel>
                 </ControlTemplate>
@@ -112,14 +112,14 @@
                         <Track.DecreaseButton>
                             <RepeatButton Name="PART_PageUpButton" Focusable="False"
                                           Theme="{DynamicResource FluentScrollBarPageButton}"
-                                          AutomationProperties.Name="На страницу назад" />
+                                          AutomationProperties.Name="{local:Translate 'На страницу назад'}" />
                         </Track.DecreaseButton>
                         <Track.IncreaseButton>
                             <RepeatButton Name="PART_PageDownButton" Focusable="False"
                                           Theme="{DynamicResource FluentScrollBarPageButton}"
-                                          AutomationProperties.Name="На страницу вперёд" />
+                                          AutomationProperties.Name="{local:Translate 'На страницу вперёд'}" />
                         </Track.IncreaseButton>
-                        <Thumb Focusable="False" AutomationProperties.Name="Положение прокрутки вкладок"
+                        <Thumb Focusable="False" AutomationProperties.Name="{local:Translate 'Положение прокрутки вкладок'}"
                                Classes.vertical="{CompiledBinding #TabScrollTrack.Orientation,
                                    Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static Orientation.Vertical}}">
                             <Thumb.Styles>

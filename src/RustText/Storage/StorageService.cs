@@ -45,15 +45,8 @@ internal sealed class StorageService
 
     public static StorageService OpenDefault()
     {
-        var overridePath = Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR");
-        if (!string.IsNullOrWhiteSpace(overridePath))
-        {
-            if (!Path.IsPathFullyQualified(overridePath)) throw new IOException("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь.");
-            return new StorageService(Path.GetFullPath(overridePath), hasProfileOverride: true);
-        }
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(local)) throw new IOException("Папка LOCALAPPDATA недоступна.");
-        return new StorageService(Path.Combine(local, "RustText"), hasProfileOverride: false);
+        var (directory, hasOverride) = DefaultProfile();
+        return new StorageService(directory, hasOverride);
     }
 
     internal static StorageService OpenForTesting(string profileBaseDirectory) =>
@@ -77,7 +70,7 @@ internal sealed class StorageService
             : windowId.StartsWith("window:", StringComparison.Ordinal)
                 && Guid.TryParseExact(windowId.AsSpan("window:".Length), "N", out var windowGuid)
                 ? windowGuid.ToString("N")
-                : throw new InvalidDataException("Идентификатор окна некорректен.");
+                : throw new InvalidDataException(Ui.Text("Идентификатор окна некорректен."));
         return Path.Combine(workspaceDirectory, "windows", windowDirectory, "dotnet-demo");
     }
 
@@ -87,17 +80,19 @@ internal sealed class StorageService
         || File.Exists(Path.Combine(_checkpoints, "previous.json"));
     internal bool CheckpointReadBlocked { get; private set; }
     internal bool LoadedLatestCheckpoint => _cachedSessionWasLatest;
-    public static string GetProfileBaseDirectory()
+    public static string GetProfileBaseDirectory() => DefaultProfile().Directory;
+
+    private static (string Directory, bool HasOverride) DefaultProfile()
     {
         var overridePath = Environment.GetEnvironmentVariable("RUSTTEXT_PROFILE_DIR");
         if (!string.IsNullOrWhiteSpace(overridePath))
         {
-            if (!Path.IsPathFullyQualified(overridePath)) throw new IOException("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь.");
-            return Path.GetFullPath(overridePath);
+            if (!Path.IsPathFullyQualified(overridePath)) throw new IOException(Ui.Text("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь."));
+            return (Path.GetFullPath(overridePath), true);
         }
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(local)) throw new IOException("Папка LOCALAPPDATA недоступна.");
-        return Path.Combine(local, "RustText");
+        if (string.IsNullOrWhiteSpace(local)) throw new IOException(Ui.Text("Папка LOCALAPPDATA недоступна."));
+        return (Path.Combine(local, "RustText"), false);
     }
 
     private void CacheSession(SessionState? state, bool isLatest, bool readBlocked = false)
@@ -245,7 +240,7 @@ internal sealed class StorageService
             ? _cachedSession
             : await LoadSessionAsync(cancellationToken).ConfigureAwait(false);
         if (CheckpointReadBlocked || fallbackState is null && HasSessionCheckpoint)
-            throw new InvalidDataException("Сохранённый сеанс не удалось проверить. Его файлы оставлены без изменений.");
+            throw new InvalidDataException(Ui.Text("Сохранённый сеанс не удалось проверить. Его файлы оставлены без изменений."));
 
         var fallbackDrafts = (fallbackState?.Tabs ?? [])
             .Concat(fallbackState?.ClosedTabs ?? [])
@@ -369,17 +364,17 @@ internal sealed class StorageService
         var candidate = (latest?.Tabs ?? []).Concat(latest?.ClosedTabs ?? [])
             .FirstOrDefault(value => value.Id == tab.Id && value.DraftSha256 is not null
                 && string.Equals(value.DraftSha256, tab.DraftSha256, StringComparison.OrdinalIgnoreCase));
-        return candidate ?? throw new IOException("Черновик больше не доступен в сохранённых контрольных точках.");
+        return candidate ?? throw new IOException(Ui.Text("Черновик больше не доступен в сохранённых контрольных точках."));
     }
 
     public async Task<string?> LoadDraftAsync(SessionTab tab, CancellationToken cancellationToken = default, bool fullEditor = false)
     {
         if (string.IsNullOrWhiteSpace(tab.DraftRef)) return null;
         var path = ResolveAnyDraftReference(tab.DraftRef);
-        if (!fullEditor && new FileInfo(path).Length > 8L * 1024 * 1024) throw new IOException("Черновик больше 8 МиБ. Используйте GetDraftPath для потокового чтения.");
+        if (!fullEditor && new FileInfo(path).Length > 8L * 1024 * 1024) throw new IOException(Ui.Text("Черновик больше 8 МиБ. Используйте GetDraftPath для потокового чтения."));
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         if (tab.DraftSha256 is not null && !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), tab.DraftSha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Черновик повреждён.");
+            throw new InvalidDataException(Ui.Text("Черновик повреждён."));
         return new System.Text.UTF8Encoding(false, true).GetString(bytes);
     }
 
@@ -429,21 +424,31 @@ internal sealed class StorageService
         return new System.Text.UTF8Encoding(false, true).GetString(bytes);
     }
 
-    public async Task<UserSettings> LoadSettingsAsync(CancellationToken cancellationToken = default)
+    // Command-line registration only reads the profile. Avoid creating session and draft directories.
+    internal static Task<UserSettings> LoadDefaultSettingsAsync()
     {
-        var path = Path.Combine(_root, "settings.json");
+        var (directory, hasOverride) = DefaultProfile();
+        return LoadSettingsAsync(Path.Combine(directory, "dotnet-demo"), hasOverride ? null : directory, default);
+    }
+
+    public Task<UserSettings> LoadSettingsAsync(CancellationToken cancellationToken = default) =>
+        LoadSettingsAsync(_root, _hasProfileOverride ? null : _profileBaseDirectory, cancellationToken);
+
+    private static async Task<UserSettings> LoadSettingsAsync(string root, string? legacyDirectory, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(root, "settings.json");
         if (!File.Exists(path))
         {
-            if (_hasProfileOverride) return new();
-            var legacyPath = Path.Combine(_profileBaseDirectory, "settings.json");
+            if (legacyDirectory is null) return new();
+            var legacyPath = Path.Combine(legacyDirectory, "settings.json");
             if (!File.Exists(legacyPath)) return new();
             await using var legacy = File.OpenRead(legacyPath);
             try { return (await JsonSerializer.DeserializeAsync(legacy, StorageJsonContext.Default.UserSettings, cancellationToken).ConfigureAwait(false) ?? new()).Normalize(); }
-            catch (JsonException ex) { throw new InvalidDataException("Файл настроек RustText повреждён.", ex); }
+            catch (JsonException ex) { throw new InvalidDataException(Ui.Text("Файл настроек RustText повреждён."), ex); }
         }
         await using var stream = File.OpenRead(path);
         try { return (await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.UserSettings, cancellationToken).ConfigureAwait(false) ?? new()).Normalize(); }
-        catch (JsonException ex) { throw new InvalidDataException("Файл настроек повреждён.", ex); }
+        catch (JsonException ex) { throw new InvalidDataException(Ui.Text("Файл настроек повреждён."), ex); }
     }
 
     public async Task SaveSettingsAsync(UserSettings settings, CancellationToken cancellationToken = default)
@@ -502,7 +507,7 @@ internal sealed class StorageService
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         var entries = await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.ListRecentFileEntry, cancellationToken).ConfigureAwait(false);
         if (entries?.Any(entry => string.IsNullOrWhiteSpace(entry?.Path)) == true)
-            throw new InvalidDataException("В списке недавних файлов есть запись без пути.");
+            throw new InvalidDataException(Ui.Text("В списке недавних файлов есть запись без пути."));
         return entries ?? [];
     }
 
@@ -534,7 +539,7 @@ internal sealed class StorageService
 
     public Task<JsonDocument?> ReadLegacyProfileFileAsync(string fileName, CancellationToken cancellationToken = default)
     {
-        if (Path.GetFileName(fileName) != fileName) throw new ArgumentException("Ожидалось имя файла профиля.", nameof(fileName));
+        if (Path.GetFileName(fileName) != fileName) throw new ArgumentException(Ui.Text("Ожидалось имя файла профиля."), nameof(fileName));
         if (_hasProfileOverride) return Task.FromResult<JsonDocument?>(null);
         var path = Path.Combine(_profileBaseDirectory, fileName);
         return ReadJsonDocumentAsync(path, cancellationToken);
@@ -551,7 +556,7 @@ internal sealed class StorageService
     {
         var full = Path.GetFullPath(Path.Combine(_checkpoints, reference.Replace('/', Path.DirectorySeparatorChar)));
         var root = Path.GetFullPath(_checkpoints) + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Некорректная ссылка на черновик.");
+        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(Ui.Text("Некорректная ссылка на черновик."));
         EnsureNoReparsePoints(full, Path.GetFullPath(_checkpoints));
         return full;
     }
@@ -561,7 +566,7 @@ internal sealed class StorageService
         if (reference.StartsWith("standalone/", StringComparison.Ordinal))
         {
             var name = reference["standalone/".Length..];
-            if (Path.GetFileName(name) != name) throw new InvalidDataException("Некорректная ссылка на черновик.");
+            if (Path.GetFileName(name) != name) throw new InvalidDataException(Ui.Text("Некорректная ссылка на черновик."));
             var path = Path.Combine(_drafts, name);
             EnsureNoReparsePoints(path, Path.GetFullPath(_drafts));
             return path;
@@ -572,7 +577,7 @@ internal sealed class StorageService
             var pieces = reference["legacy/".Length..].Split('/');
             if (pieces.Length != 2 || !pieces[0].StartsWith("checkpoint-", StringComparison.Ordinal)
                 || !(pieces[1].StartsWith("draft-", StringComparison.Ordinal) || pieces[1].StartsWith("closed-draft-", StringComparison.Ordinal))
-                || Path.GetFileName(pieces[1]) != pieces[1]) throw new InvalidDataException("Некорректная legacy-ссылка на черновик.");
+                || Path.GetFileName(pieces[1]) != pieces[1]) throw new InvalidDataException(Ui.Text("Некорректная legacy-ссылка на черновик."));
             var legacyRoot = Path.GetFullPath(Path.Combine(_profileBaseDirectory, "session"));
             var legacyPath = Path.GetFullPath(Path.Combine(legacyRoot, pieces[0], pieces[1]));
             EnsureNoReparsePoints(legacyPath, legacyRoot);
@@ -645,7 +650,7 @@ internal sealed class StorageService
                 output.Position = 0;
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(output, token).ConfigureAwait(false));
                 if (!hash.Equals(tab.DraftSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Черновик изменился во время создания резервной копии.");
+                    throw new InvalidDataException(Ui.Text("Черновик изменился во время создания резервной копии."));
             }
             File.Move(temporary, path, overwrite: true);
             _verifiedBackupFiles[path] = GetFileSignature(path);
@@ -708,7 +713,7 @@ internal sealed class StorageService
     {
         using var writerLock = AcquireSessionLock();
         if (CheckpointReadBlocked)
-            throw new InvalidDataException("Не удалось проверить сеанс. История оставлена без изменений.");
+            throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
         var latest = Path.Combine(_checkpoints, "latest.json");
         var previous = Path.Combine(_checkpoints, "previous.json");
         _hasCachedSession = _cachedSessionWasLatest = false;
@@ -717,10 +722,10 @@ internal sealed class StorageService
         {
             if (!File.Exists(pointer)) continue;
             var manifest = await FindCheckpointManifestAsync(pointer, token).ConfigureAwait(false)
-                ?? throw new InvalidDataException("Не удалось найти контрольную точку для очистки истории.");
+                ?? throw new InvalidDataException(Ui.Text("Не удалось найти контрольную точку для очистки истории."));
             EnsureNoReparsePoints(manifest, Path.GetFullPath(_checkpoints));
             var state = await ReadSessionManifestAsync(manifest, token).ConfigureAwait(false)
-                ?? throw new InvalidDataException("Не удалось прочитать контрольную точку для очистки истории.");
+                ?? throw new InvalidDataException(Ui.Text("Не удалось прочитать контрольную точку для очистки истории."));
             var tabs = state.Tabs.FindAll(tab => !tabIds.Contains(tab.Id));
             var closed = state.ClosedTabs?.FindAll(tab => !removeClosed(tab));
             var detached = state.DetachedDrafts?.Where(pair => !tabIds.Contains(pair.Key)).ToDictionary();
@@ -766,13 +771,13 @@ internal sealed class StorageService
         while (current.Length >= root.Length)
         {
             if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("Ссылка на черновик проходит через символьную ссылку.");
+                throw new InvalidDataException(Ui.Text("Ссылка на черновик проходит через символьную ссылку."));
             if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase)) return;
             var parent = Path.GetDirectoryName(current);
             if (parent is null) break;
             current = parent;
         }
-        throw new InvalidDataException("Ссылка на черновик вышла за пределы хранилища.");
+        throw new InvalidDataException(Ui.Text("Ссылка на черновик вышла за пределы хранилища."));
     }
 
     private async Task<SessionTab> PreserveDraftReferenceAsync(
@@ -803,7 +808,7 @@ internal sealed class StorageService
             return tab with { DraftRef = recovered.DraftRef, DraftSha256 = recovered.DraftSha256 };
         }
 
-        throw new InvalidDataException("Не удалось сохранить черновик из текущей или резервной контрольной точки.");
+        throw new InvalidDataException(Ui.Text("Не удалось сохранить черновик из текущей или резервной контрольной точки."));
     }
 
     private static async Task<(string TemporaryPath, string Hash, long LineCount)> WriteDraftStreamAsync(
@@ -1270,7 +1275,7 @@ internal sealed class StorageService
 
     internal static async Task AtomicWriteAsync(string path, byte[] bytes, CancellationToken token)
     {
-        var directory = Path.GetDirectoryName(path) ?? throw new IOException("Некорректный путь.");
+        var directory = Path.GetDirectoryName(path) ?? throw new IOException(Ui.Text("Некорректный путь."));
         Directory.CreateDirectory(directory);
         var temporary = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.pending");
         try
@@ -1289,6 +1294,7 @@ internal static class SettingsExtensions
 {
     internal static UserSettings Normalize(this UserSettings settings) => settings with
     {
+        Language = Ui.Normalize(settings.Language),
         GlassIntensity = settings.GlassEnabled == false ? 0 : Math.Clamp(settings.GlassIntensity, 0, 100),
         GlassEnabled = null,
         UntitledTabLimit = Math.Clamp(settings.UntitledTabLimit, 1, 200),

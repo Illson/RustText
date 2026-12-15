@@ -52,9 +52,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private const int SearchResultsPerPage = 32;
     private const int MaximumSearchResultsPerCall = 256;
     private const int MaximumSearchBytesPerCall = 16 * 1024 * 1024;
-    private const int IndexBatchBytes = 16 * 1024 * 1024;
     private const long LargeLogIndexOptInBytes = 128L * 1024 * 1024;
-    private const string PageLineNumberHint = "Номера с «+» — в пределах страницы";
+    private static string PageLineNumberHint => Ui.Text("Номера с «+» — в пределах страницы");
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
 
     private readonly string _path;
@@ -69,6 +68,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly List<long> _previousOffsets = [];
     private readonly ObservableCollection<LogSearchHit> _searchResults = [];
     private LogSearchSnapshot? _searchSnapshot;
+    // The All Tabs panel owns its snapshots. Do not retain its previews once the panel releases them.
+    private WeakReference<LogSearchSnapshot>? _workspaceSearch;
     private readonly TextBlock _fileLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBox _logText = new()
     {
@@ -84,7 +85,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         TextWrapping = TextWrapping.NoWrap,
     };
     private readonly LogLevelBands _levelBands;
-    private readonly Button _levelFilterButton = new() { Content = "Уровни…" };
+    private readonly Button _levelFilterButton = new() { Content = Ui.Text("Уровни…") };
     private readonly TextBox _percentBox = new()
     {
         Width = 76,
@@ -95,29 +96,29 @@ internal sealed partial class LogView : UserControl, IDisposable
         Foreground = FocusTheme.Text,
         BorderBrush = FocusTheme.Border,
     };
-    private readonly TextBox _searchBox = new() { PlaceholderText = "Текст или регулярное выражение" };
-    private readonly ToggleButton _regexBox = SearchBar.Option(".*", "Регулярное выражение");
-    private readonly ToggleButton _caseBox = SearchBar.Option("Aa", "Учитывать регистр");
-    private readonly ToggleButton _wholeWordBox = SearchBar.Option("«»", "Целое слово");
+    private readonly TextBox _searchBox = new() { PlaceholderText = Ui.Text("Текст или регулярное выражение") };
+    private readonly ToggleButton _regexBox = SearchBar.Option(".*", Ui.Text("Регулярное выражение"));
+    private readonly ToggleButton _caseBox = SearchBar.Option("Aa", Ui.Text("Учитывать регистр"));
+    private readonly ToggleButton _wholeWordBox = SearchBar.Option("«»", Ui.Text("Целое слово"));
     private readonly Button _pauseButton = new();
     private readonly Button _indexButton = new();
-    private readonly Button _searchButton = new() { Content = "Найти" };
-    private readonly Button _moreButton = new() { Content = "Ещё" };
+    private readonly Button _searchButton = new() { Content = Ui.Text("Найти") };
+    private readonly Button _moreButton = new() { Content = Ui.Text("Ещё") };
     private Button _cancelSearchButton = null!;
     private readonly TextBlock _searchStatusText = SearchBar.Status();
-    private readonly Button _cancelIndexButton = new() { Content = "Остановить индекс" };
-    private readonly CheckBox _wrapCheckBox = new() { Content = "Перенос строк" };
-    private readonly Button _hideButton = new() { Content = "Скрыть начало" };
-    private readonly Button _revealButton = new() { Content = "Показать весь файл" };
-    private readonly Button _trimButton = new() { Content = "Удалить начало…" };
-    private readonly Button _cancelTrimButton = new() { Content = "Отменить обрезку", IsVisible = false };
-    private readonly Button _timeButton = new() { Content = "Ко времени" };
-    private readonly Button _previousButton = new() { Content = "Назад" };
-    private readonly Button _nextButton = new() { Content = "Дальше" };
-    private readonly ToggleButton _endButton = new() { Content = "Конец" };
+    private readonly Button _cancelIndexButton = new() { Content = Ui.Text("Остановить индекс") };
+    private readonly CheckBox _wrapCheckBox = new() { Content = Ui.Text("Перенос строк") };
+    private readonly Button _hideButton = new() { Content = Ui.Text("Скрыть начало") };
+    private readonly Button _revealButton = new() { Content = Ui.Text("Показать весь файл") };
+    private readonly Button _trimButton = new() { Content = Ui.Text("Удалить начало…") };
+    private readonly Button _cancelTrimButton = new() { Content = Ui.Text("Отменить обрезку"), IsVisible = false };
+    private readonly Button _timeButton = new() { Content = Ui.Text("Ко времени") };
+    private readonly Button _previousButton = new() { Content = Ui.Text("Назад") };
+    private readonly Button _nextButton = new() { Content = Ui.Text("Дальше") };
+    private readonly ToggleButton _endButton = new() { Content = Ui.Text("Конец") };
     private readonly Button _middleButton = new() { Content = "50%" };
-    private readonly Button _startButton = new() { Content = "Начало" };
-    private readonly Button _openSearchButton = new() { Content = "Поиск в логе" };
+    private readonly Button _startButton = new() { Content = Ui.Text("Начало") };
+    private readonly Button _openSearchButton = new() { Content = Ui.Text("Поиск в логе") };
     private readonly TextBlock _positionLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _statusLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _countLabel = new();
@@ -156,7 +157,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         FontSize = 12,
     };
 
-    private readonly List<LogLineCheckpoint> _lineIndex = [];
+    private List<LogLineCheckpoint> _lineIndex = [];
     private readonly object _lineIndexGate = new();
     private readonly HashSet<long> _skippedSearchLines = [];
     private CancellationTokenSource? _searchCancellation;
@@ -182,11 +183,16 @@ internal sealed partial class LogView : UserControl, IDisposable
     private string? _consoleDisconnectMessage;
     private bool _indexPaused;
     private bool _indexOptIn;
+    private bool _indexRestored;
+    private LogIndexCache? _indexVersion;
+    private bool _checkIndexOnResume;
+    private long _indexResumeGeneration;
     private bool _busy;
     private bool _closed;
     private bool _firstFrameReported;
     private bool _searchHasMore;
     private bool _indexBuilding;
+    private bool _indexStartPending;
     private bool _minimapLoading;
     private bool _minimapRefreshPending;
     private bool _minimapDragging;
@@ -194,6 +200,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private long _minimapRequest;
     private string _lastSearchText = string.Empty;
     private long _dataGeneration;
+    private long _searchGeneration;
+    private long _searchRecheckGeneration;
     private int[] _displayRowStarts = [];
     private long?[] _displaySourceLineNumbers = [];
 
@@ -255,7 +263,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
             position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
-        StartIndexIfNeeded();
+        if (_indexPaused && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
+            _ = RestoreIndexIfCachedAsync();
+        else
+            StartIndexIfNeeded();
         if (_autoRefresh)
         {
             _refreshTimer.Start();
@@ -274,7 +285,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public long? CurrentOffset => _page?.StartOffset;
     internal long FileLength => _fileStamp.Length;
     public long? KnownLineCount => _totalLineCount ?? _savedLineCount;
-    public string StatusText { get; private set; } = string.Empty;
+    public string StatusText => _statusLabel.Text ?? string.Empty;
 
     public bool WordWrap
     {
@@ -447,7 +458,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (_searchSnapshot is not { } snapshot || !IsSearchSnapshotCurrent(snapshot))
             {
                 ClearSearchResults();
-                SetSearchStatus("Файл изменился. Повторите поиск.");
+                SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
                 return;
             }
             await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
@@ -460,7 +471,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (!IsSearchSnapshotCurrent(snapshot))
         {
             ClearSearchResults();
-            SetSearchStatus("Файл изменился. Повторите поиск.");
+            SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
             return false;
         }
         if (!IsSearchHitCurrent(snapshot, hit)) return RemoveStaleSearchHit(hit);
@@ -472,7 +483,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (filtered)
             {
-                await LoadFilteredPageAsync(new FilterCursor(hit.Offset, SourceLine: hit.LineNumber), search: snapshot,
+                // Only hits predating a resume need a new lookup. A fresh search can know the
+                // line number even when a paused index has not reached that part of the file.
+                var line = snapshot.IndexResumeGeneration == _indexResumeGeneration ? hit.LineNumber : null;
+                await LoadFilteredPageAsync(new FilterCursor(hit.Offset, SourceLine: line), search: snapshot,
                     minimumCharacters: hit.LineLengthBytes, searchToken: token);
             }
             else
@@ -490,7 +504,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (!IsSearchSnapshotCurrent(snapshot))
             {
                 ClearSearchResults();
-                SetSearchStatus("Файл изменился. Повторите поиск.");
+                SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
                 return false;
             }
             if (!IsSearchHitCurrent(snapshot, hit)) return RemoveStaleSearchHit(hit);
@@ -535,7 +549,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         if (_selectedSearchHit == hit) _selectedSearchHit = null;
         UpdateMinimapSearch();
-        SetSearchStatus("Строка изменилась после поиска. Повторите поиск для этой строки.");
+        SetSearchStatus(Ui.Text("Строка изменилась после поиска. Повторите поиск для этой строки."));
         return false;
     }
 
@@ -634,7 +648,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _displaySourceLineNumbers = [];
         _page = null;
         _pageEdit = null;
-        lock (_lineIndexGate) _lineIndex.Clear();
+        lock (_lineIndexGate) _lineIndex = [];
         _closing.Dispose();
     }
 
@@ -716,7 +730,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             Background = FocusTheme.Chrome,
             Child = _lineGutterText,
         };
-        AutomationProperties.SetName(_lineGutterScrollViewer, "Номера строк лога");
+        AutomationProperties.SetName(_lineGutterScrollViewer, Ui.Text("Номера строк лога"));
         AutomationProperties.SetAutomationId(_lineGutterScrollViewer, "LogLineNumbers");
         AutomationProperties.SetHelpText(_lineGutterScrollViewer, PageLineNumberHint);
         Grid.SetColumn(_lineGutterScrollViewer, 0);
@@ -726,11 +740,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         content.Children.Add(_logText);
         Grid.SetColumn(_levelBands, 1);
         content.Children.Add(_levelBands);
-        AutomationProperties.SetName(_minimap, "Прокрутка лога");
+        AutomationProperties.SetName(_minimap, Ui.Text("Прокрутка лога"));
         AutomationProperties.SetAutomationId(_minimap, "LogMinimap");
         Grid.SetColumn(_minimap, 2);
         content.Children.Add(_minimap);
-        AutomationProperties.SetName(_verticalLogScrollbar, "Прокрутка страницы лога");
+        AutomationProperties.SetName(_verticalLogScrollbar, Ui.Text("Прокрутка страницы лога"));
         Grid.SetColumn(_verticalLogScrollbar, 3);
         content.Children.Add(_verticalLogScrollbar);
         _contentViewport = new Grid();
@@ -754,7 +768,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         SearchBar.StyleCommand(_searchButton, primary: true);
         SearchBar.StyleCommand(_moreButton);
         SearchBar.AddRow(searchRow, 0, SearchBar.Options(_regexBox, _caseBox, _wholeWordBox),
-            _searchBox, _searchButton, _moreButton, SearchBar.Icon("×", "Закрыть поиск (Esc)", () => CloseSearch()));
+            _searchBox, _searchButton, _moreButton, SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), () => CloseSearch()));
         _searchPanel.Children.Add(searchRow);
         var searchResults = new ScrollViewer
         {
@@ -764,7 +778,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         root.SizeChanged += (_, e) => searchResults.MaxHeight = Math.Clamp(e.NewSize.Height / 8, 32, 48);
-        _cancelSearchButton = SearchBar.Icon("■", "Остановить поиск", StopSearch);
+        _cancelSearchButton = SearchBar.Icon("■", Ui.Text("Остановить поиск"), StopSearch);
         _searchPanel.Children.Add(SearchBar.Footer(_searchStatusText, _cancelSearchButton, SearchBar.ResultsToggle(searchResults)));
         _searchPanel.Children.Add(searchResults);
         var searchFrame = new Border
@@ -779,13 +793,13 @@ internal sealed partial class LogView : UserControl, IDisposable
         Grid.SetRow(searchFrame, 2);
         root.Children.Add(searchFrame);
 
-        SetNavigationIcon(_startButton, "В начало лога");
-        SetNavigationIcon(_previousButton, "Предыдущая страница");
-        SetNavigationIcon(_nextButton, "Следующая страница");
+        SetNavigationIcon(_startButton, Ui.Text("В начало лога"));
+        SetNavigationIcon(_previousButton, Ui.Text("Предыдущая страница"));
+        SetNavigationIcon(_nextButton, Ui.Text("Следующая страница"));
         SetButtonStyle(_endButton, "focus-icon");
         SetButtonStyle(_middleButton, "focus-quiet");
         SetButtonStyle(_timeButton, "focus-quiet");
-        var percentButton = new Button { Content = "Перейти, %" };
+        var percentButton = new Button { Content = Ui.Text("Перейти, %") };
         SetButtonStyle(percentButton, "focus-quiet");
         percentButton.Click += async (_, _) => await JumpByPercentageAsync();
 
@@ -820,11 +834,11 @@ internal sealed partial class LogView : UserControl, IDisposable
             button.Click += (_, _) => actionsFlyout.Hide();
             fileActions.Children.Add(button);
         }
-        var actions = new Button { Content = "Действия ▾", Flyout = actionsFlyout };
+        var actions = new Button { Content = Ui.Text("Действия ▾"), Flyout = actionsFlyout };
         SetButtonStyle(actions, "focus-quiet");
         navigation.Children.Add(_openSearchButton);
         SetButtonStyle(_levelFilterButton, "focus-quiet");
-        ToolTip.SetTip(_levelFilterButton, "Фильтр строк по уровням во всём логе");
+        ToolTip.SetTip(_levelFilterButton, Ui.Text("Фильтр строк по уровням во всём логе"));
         _levelFilterButton.Click += async (_, _) => await ShowLevelFilterAsync();
         navigation.Children.Add(_levelFilterButton);
         navigation.Children.Add(actions);
@@ -910,7 +924,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _middleButton.Click += async (_, _) => await NavigateAsync(Math.Max(_hiddenOffset, _reader.GetMidpointOffset(_closing.Token)), true);
         _pauseButton.Click += (_, _) => SetAutoRefresh(!_autoRefresh);
         _indexButton.Click += (_, _) => ToggleIndexing();
-        _cancelIndexButton.Click += (_, _) => _indexCancellation?.Cancel();
+        _cancelIndexButton.Click += (_, _) => { if (_indexBuilding && !_indexPaused) ToggleIndexing(); };
         _openSearchButton.Click += (_, _) => FocusSearch();
         _wrapCheckBox.Click += (_, _) => WordWrap = _wrapCheckBox.IsChecked == true;
         _hideButton.Click += async (_, _) => await HideBeginningAsync();
@@ -1207,7 +1221,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 if (savedPage is not null && edit is not null) _pageEditor!.TextArea.Caret.BringCaretToView();
             }, DispatcherPriority.Loaded);
             var rows = page.Rows.Count == 0 ? 0 : 1 + page.Rows.Skip(1).Count(row => !row.StartsWithinLine);
-            _countLabel.Text = $"Строк на странице · {LineNumbers.Format(rows)}";
+            _countLabel.Text = Ui.Format($"Строк на странице · {LineNumbers.Format(rows)}");
             if (_isDraft && !_indexOptIn && (KnownLineCount is null || (firstLine is null && rows > 0)))
             {
                 _indexOptIn = true;
@@ -1228,7 +1242,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 }
             }
             SetStatus(page.WasTruncated
-                ? "Файл изменился во время чтения. Позиция пересчитана по открытому файлу."
+                ? Ui.Text("Файл изменился во время чтения. Позиция пересчитана по открытому файлу.")
                 : edit is not null ? PageEditHint : string.Empty);
             if (!_firstFrameReported && page.Rows.Count > 0)
             {
@@ -1245,7 +1259,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            SetStatus($"Не удалось загрузить страницу. {error.Message}");
+            SetStatus(FormatPageLoadError(error));
         }
         finally
         {
@@ -1264,6 +1278,9 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
     }
+
+    internal static string FormatPageLoadError(Exception error) =>
+        Ui.Format($"Не удалось загрузить страницу. {Ui.TranslateLabel(error.Message)}");
 
     private async Task NavigateMinimapToRatioAsync(double ratio)
     {
@@ -1307,7 +1324,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (ObjectDisposedException) when (_closed || !ReferenceEquals(reader, _reader)) { }
         catch (IOException error)
         {
-            if (!_closed && request == _minimapRequest) SetStatus($"Переход по миникарте остановлен. {error.Message}");
+            if (!_closed && request == _minimapRequest) SetStatus(Ui.Format($"Переход по миникарте остановлен. {error.Message}"));
         }
     }
 
@@ -1379,7 +1396,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (!double.TryParse(_percentBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)
             || percent is < 0 or > 100)
         {
-            SetStatus("Введите процент от 0 до 100.");
+            SetStatus(Ui.Text("Введите процент от 0 до 100."));
             return;
         }
         if (percent == 100)
@@ -1388,18 +1405,23 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        var target = (long)Math.Clamp(_file.Length * percent / 100d, _hiddenOffset, _file.Length);
+        // The file can shrink between refresh ticks, including while refresh is paused.
+        var length = _file.Length;
+        var target = Math.Min(length, Math.Max(_hiddenOffset, (long)(length * percent / 100d)));
+        var reader = _reader;
         try
         {
-            var aligned = await Task.Run(() => _reader.AlignToNextLine(target, _closing.Token), _closing.Token);
+            var aligned = await Task.Run(() => reader.AlignToNextLine(target, _closing.Token), _closing.Token);
+            if (_closed || reader != _reader) return;
             await NavigateAsync(Math.Max(_hiddenOffset, aligned), true);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested)
         {
         }
+        catch (ObjectDisposedException) when (_closed || reader != _reader) { }
         catch (IOException error)
         {
-            SetStatus($"Переход по проценту остановлен. {error.Message}");
+            SetStatus(Ui.Format($"Переход по проценту остановлен. {error.Message}"));
         }
     }
 
@@ -1415,7 +1437,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_file.Length < TextOperations.AutomaticSearchMaxBytes)
             _searchDebounce.Start();
         else
-            _searchStatusText.Text = "Нажмите «Найти» для поиска по большому файлу";
+            _searchStatusText.Text = Ui.Text("Нажмите «Найти» для поиска по большому файлу");
     }
 
     private void StopSearch()
@@ -1446,13 +1468,24 @@ internal sealed partial class LogView : UserControl, IDisposable
         SetStatus(message);
     }
 
+    private static string SearchHitLabel(LogSearchHit hit) =>
+        hit.LineNumber is { } line ? $"{LineNumbers.Format(line)} · {hit.Preview}" : hit.Preview;
+
+    internal static string FormatSearchStatus(int count, bool hasMore, string? notice)
+    {
+        var status = count == 0 ? Ui.Text("Совпадений не найдено.") : Ui.Format($"Найдено {count:N0}");
+        if (hasMore) status = Ui.Combine(status, Ui.Text(" · нажмите «Ещё»"));
+        // The worker can skip a long line well before the search finishes and the UI language may change.
+        return notice is null ? status : Ui.Format($"{status} · {Ui.TranslateLabel(notice)}");
+    }
+
     private async Task SearchAsync(bool continueSearch, bool jumpToFirst = false)
     {
         _searchDebounce.Stop();
         var query = _searchBox.Text ?? string.Empty;
         if (query.Length == 0)
         {
-            SetSearchStatus("Введите текст для поиска.");
+            SetSearchStatus(Ui.Text("Введите текст для поиска."));
             return;
         }
 
@@ -1460,7 +1493,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (continueSearch && _searchSnapshot is { } previousSnapshot && !IsSearchSnapshotCurrent(previousSnapshot))
         {
             ClearSearchResults();
-            SetSearchStatus("Файл изменился. Повторите поиск.");
+            SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
             return;
         }
         _searchCancellation?.Cancel();
@@ -1475,7 +1508,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var caseSensitive = _caseBox.IsChecked == true;
         var wholeWord = _wholeWordBox.IsChecked == true;
         RefreshButtons();
-        SetSearchStatus("Поиск в логе…");
+        SetSearchStatus(Ui.Text("Поиск в логе…"));
         try
         {
             var snapshot = continueSearch ? _searchSnapshot ?? CaptureSearchSnapshot() : CaptureSearchSnapshot();
@@ -1483,10 +1516,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             var result = await SearchSnapshotAsync(snapshot, new SearchOptions(query, regex, caseSensitive, wholeWord),
                 continueSearch ? _searchCursor : null, SearchResultsPerPage, token, long.MaxValue);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration) return;
-            if (!IsSearchSnapshotCurrent(snapshot) || result.Message == "Файл изменился. Повторите поиск.")
+            if (!IsSearchSnapshotCurrent(snapshot) || result.FileChanged)
             {
                 ClearSearchResults();
-                SetSearchStatus("Файл изменился. Повторите поиск.");
+                SetSearchStatus(Ui.Text("Файл изменился. Повторите поиск."));
                 return;
             }
             foreach (var hit in result.Hits)
@@ -1498,7 +1531,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                     Background = FocusTheme.Panel,
                     Content = new TextBlock
                     {
-                        Text = hit.LineNumber is { } line ? $"{LineNumbers.Format(line)} · {hit.Preview}" : hit.Preview,
+                        Text = SearchHitLabel(hit),
                         TextWrapping = TextWrapping.Wrap,
                         FontSize = 12,
                         Foreground = FocusTheme.Text,
@@ -1515,11 +1548,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             UpdateMinimapSearch();
             _searchCursor = result.NextCursor;
             _searchHasMore = result.HasMore;
-            var count = _searchResults.Count;
-            var status = count == 0 ? "Совпадений не найдено." : $"Найдено {count:N0}";
-            if (_searchHasMore) status += " · нажмите «Ещё»";
-            if (result.Message is not null) status += $" · {result.Message}";
-            SetSearchStatus(status);
+            SetSearchStatus(FormatSearchStatus(_searchResults.Count, _searchHasMore, result.Message));
             if (jumpToFirst && !continueSearch && result.Hits.Count > 0 && _searchBox.IsFocused)
             {
                 // A live refresh can still own the page when the search finishes.
@@ -1531,11 +1560,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (Exception error) when (token.IsCancellationRequested && error is OperationCanceledException or ObjectDisposedException)
         {
             if (!_closed && _searchPanel.IsVisible && ReferenceEquals(_searchCancellation, source))
-                SetSearchStatus("Поиск остановлен");
+                SetSearchStatus(Ui.Text("Поиск остановлен"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException)
         {
-            if (ReferenceEquals(_searchCancellation, source)) SetSearchStatus($"Поиск остановлен. {error.Message}");
+            if (ReferenceEquals(_searchCancellation, source)) SetSearchStatus(Ui.Format($"Поиск остановлен. {error.Message}"));
         }
         finally
         {
@@ -1547,8 +1576,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
     }
 
-    internal sealed record LogSearchSnapshot(long Generation, FileStamp Stamp, long Length,
-        long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels);
+    internal sealed record LogSearchSnapshot(long Generation, long IndexResumeGeneration, FileStamp Stamp, long Length,
+        long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels)
+    {
+        internal IReadOnlyList<LogSearchHit> WorkspaceHits { get; set; } = [];
+        internal bool Invalidated { get; set; }
+    }
 
     internal LogSearchSnapshot CaptureSearchSnapshot()
     {
@@ -1558,16 +1591,22 @@ internal sealed partial class LogView : UserControl, IDisposable
         byte[] witness;
         try { witness = _reader.ComputeBookmarkDigest(length); }
         catch (Exception error) when (error is EndOfStreamException or ArgumentOutOfRangeException) { witness = []; }
-        return new LogSearchSnapshot(_dataGeneration, sameFile ? current : _fileStamp,
+        return new LogSearchSnapshot(_searchGeneration, _indexResumeGeneration, sameFile ? current : _fileStamp,
             length, _hiddenOffset, witness, _reader, SearchLevels);
     }
 
+    private bool IsActiveWorkspaceSearch(LogSearchSnapshot snapshot) =>
+        _workspaceSearch?.TryGetTarget(out var active) == true && ReferenceEquals(active, snapshot);
+
     internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot)
     {
-        if (_closed || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
+        if (_closed || snapshot.Invalidated || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
-            if (snapshot.Generation != _dataGeneration || !ReferenceEquals(snapshot.Reader, _reader)) return false;
+            if (!ReferenceEquals(snapshot.Reader, _reader)) return false;
+            // Only the two active result sets participate in the index's per-hit recheck.
+            if (snapshot.Generation != _searchGeneration && !ReferenceEquals(snapshot, _searchSnapshot)
+                && !IsActiveWorkspaceSearch(snapshot)) return false;
             if (snapshot.PrefixWitness.Length != SHA256.HashSizeInBytes) return false;
             var current = FileStamp.Read(_path, _file);
             if (current.Identity != snapshot.Stamp.Identity || current.Length < snapshot.Length) return false;
@@ -1585,7 +1624,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             var currentStamp = FileStamp.Read(_path, _file);
-            if (currentStamp == snapshot.Stamp) return true;
+            if (currentStamp == snapshot.Stamp)
+                return snapshot.Generation == _searchGeneration || SearchLineMatches(snapshot.Reader, hit, default);
             if (hit.WasIncomplete || currentStamp.Identity != snapshot.Stamp.Identity
                 || currentStamp.Length <= snapshot.Length) return false;
             if (hit.Offset != snapshot.HiddenOffset && hit.Offset != snapshot.Reader.PreambleLength
@@ -1609,26 +1649,56 @@ internal sealed partial class LogView : UserControl, IDisposable
             throw new ArgumentOutOfRangeException(nameof(maxResults));
         if (maxScanBytes < 4)
             throw new ArgumentOutOfRangeException(nameof(maxScanBytes));
-        if (!IsSearchSnapshotCurrent(snapshot))
-            return new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+        if (!IsSearchSnapshotCurrent(snapshot)) return ChangedFile();
 
         var start = cursor ?? new LogSearchCursor(snapshot.HiddenOffset, 0);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _closing.Token);
         try
         {
-            var result = await Task.Run(() => SearchFile(snapshot, options, start, maxResults, maxScanBytes, linked.Token), linked.Token);
-            return IsSearchSnapshotCurrent(snapshot)
-                ? result
-                : new LogSearchPage([], null, false, "Файл изменился. Повторите поиск.");
+            var search = Task.Run(() => SearchFile(snapshot, options, start, maxResults, maxScanBytes, linked.Token), linked.Token);
+            return await FinishSearchAsync(snapshot, search, linked.Token);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested && !token.IsCancellationRequested)
         {
-            return new LogSearchPage([], null, false, "Вкладка закрыта.");
+            return new LogSearchPage([], null, false, Ui.Text("Вкладка закрыта."));
         }
         catch (ObjectDisposedException) when (_closing.IsCancellationRequested)
         {
-            return new LogSearchPage([], null, false, "Вкладка закрыта.");
+            return new LogSearchPage([], null, false, Ui.Text("Вкладка закрыта."));
         }
+    }
+
+    private static LogSearchPage ChangedFile() =>
+        new([], null, false, Ui.Text("Файл изменился. Повторите поиск.")) { FileChanged = true };
+
+    private async Task<LogSearchPage> FinishSearchAsync(LogSearchSnapshot snapshot, Task<LogSearchPage> search,
+        CancellationToken token)
+    {
+        // A recheck only sees hits already published on the UI thread. Check a late page
+        // against the rebuilt index before either search UI builds its labels.
+        var generation = _searchRecheckGeneration;
+        var result = await search;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!IsSearchSnapshotCurrent(snapshot))
+                return ChangedFile();
+            if (generation == _searchRecheckGeneration || result.Hits.Count == 0) break;
+
+            generation = _searchRecheckGeneration;
+            var changes = await Task.Run(() => CheckSearchLines(snapshot.Reader, result.Hits, token), token);
+            token.ThrowIfCancellationRequested();
+            if (changes is null)
+                return ChangedFile();
+            foreach (var hit in result.Hits)
+                if (changes.TryGetValue(hit.Offset, out var line)) hit.LineNumber = line;
+        }
+        if (!ReferenceEquals(snapshot, _searchSnapshot) && result.Hits.Count > 0)
+        {
+            snapshot.WorkspaceHits = result.Hits;
+            _workspaceSearch = new(snapshot);
+        }
+        return result;
     }
 
     internal async Task<bool> NavigateToSearchHitAsync(LogSearchSnapshot snapshot, LogSearchHit hit,
@@ -1661,6 +1731,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (levels == 0) return new([], null, false, null);
         var reader = snapshot.Reader;
         var searchOffset = Math.Max(Math.Max(cursor.Offset, snapshot.HiddenOffset), reader.PreambleLength);
+        // A rewrite can leave the same hit text but move the resume point inside CRLF.
+        // A split long line, in contrast, deliberately resumes inside a record.
+        if (cursor.Offset > snapshot.HiddenOffset && cursor.LineOffset < 0 && !cursor.SkipLine
+            && !reader.IsLineStart(searchOffset))
+            return ChangedFile();
         return reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
             FindLineNumber(reader, searchOffset, token), maxResults, maxScanBytes, token,
             levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0);
@@ -1684,21 +1759,21 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!TryParseRequestedTime(_searchBox.Text?.Trim() ?? "", out var requested))
             {
-                SetStatus("Введите дату и время либо время в формате ЧЧ:ММ:СС[.доли].");
+                SetStatus(Ui.Text("Введите дату и время либо время в формате ЧЧ:ММ:СС[.доли]."));
                 return;
             }
             var snapshot = CaptureSearchSnapshot();
-            SetStatus("Поиск записи по времени…");
+            SetStatus(Ui.Text("Поиск записи по времени…"));
             var offset = await Task.Run(() => FindTimeOffset(snapshot, requested, token), token);
             if (_closed || generation != _dataGeneration) return;
             if (snapshot.HiddenOffset != _hiddenOffset || !IsSearchSnapshotCurrent(snapshot))
             {
-                SetStatus("Файл изменился. Повторите переход по времени.");
+                SetStatus(Ui.Text("Файл изменился. Повторите переход по времени."));
                 return;
             }
             if (offset is null)
             {
-                SetStatus("Подходящая запись не найдена.");
+                SetStatus(Ui.Text("Подходящая запись не найдена."));
                 return;
             }
             await NavigateAsync(offset.Value, true);
@@ -1709,7 +1784,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (ObjectDisposedException) when (_closed || generation != _dataGeneration) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException)
         {
-            if (!_closed && generation == _dataGeneration) SetStatus($"Переход по времени остановлен. {error.Message}");
+            if (!_closed && generation == _dataGeneration) SetStatus(Ui.Format($"Переход по времени остановлен. {error.Message}"));
         }
     }
 
@@ -1805,7 +1880,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var firstLine = page.Rows.FirstOrDefault(row => !IsContinuationAt(row.StartOffset));
         if (firstLine is null)
         {
-            SetStatus("Нельзя скрыть начало посреди длинной строки. Перейдите к следующей строке.");
+            SetStatus(Ui.Text("Нельзя скрыть начало посреди длинной строки. Перейдите к следующей строке."));
             return;
         }
         var boundary = firstLine.StartOffset;
@@ -1818,7 +1893,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             await NavigateAsync(_hiddenOffset, false);
         }
         RefreshButtons();
-        SetStatus("Просмотр и поиск начинаются с выбранной строки.");
+        SetStatus(Ui.Text("Просмотр и поиск начинаются с выбранной строки."));
     }
 
     private async Task TrimBeginningAsync()
@@ -1831,7 +1906,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         var boundary = _hiddenOffset;
         var expected = _fileStamp;
         var preambleLength = _reader.PreambleLength;
-        var confirm = await ShowConfirmationAsync("Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?");
+        var encoding = _reader.Encoding;
+        var confirm = await ShowConfirmationAsync(Ui.Text("Строки перед скрытой границей будут удалены из файла. Рядом будет создана резервная копия. Продолжить?"));
         if (!confirm || _closed || _busy)
         {
             return;
@@ -1845,14 +1921,15 @@ internal sealed partial class LogView : UserControl, IDisposable
         var generation = ++_trimGeneration;
         try
         {
-            var backup = await Task.Run(() => TrimFile(_path, boundary, preambleLength, expected, token), token);
+            var backup = await Task.Run(() => TrimFile(_path, boundary, preambleLength, encoding,
+                _encodingOverride, expected, token), token);
             if (_closed || generation != _trimGeneration)
             {
                 return;
             }
 
             ResetFileHandle();
-            SetStatus($"Начало удалено. Резервная копия: {backup}");
+            SetStatus(Ui.Format($"Начало удалено. Резервная копия: {backup}"));
             _busy = false;
             await LoadPageAsync(0, saveHistory: false);
             StartIndexIfNeeded();
@@ -1862,12 +1939,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!_closed)
             {
-                SetStatus("Обрезка отменена. Исходный файл не изменён.");
+                SetStatus(Ui.Text("Обрезка отменена. Исходный файл не изменён."));
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"Не удалось обрезать файл. {error.Message}");
+            SetStatus(Ui.Format($"Не удалось обрезать файл. {Ui.TranslateLabel(error.Message)}"));
         }
         finally
         {
@@ -1888,7 +1965,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         var dialog = new Window
         {
-            Title = "Подтверждение обрезки",
+            Title = Ui.Text("Подтверждение обрезки"),
             Width = 460,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -1898,8 +1975,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         var result = false;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        var accept = new Button { Content = "Удалить начало", MinWidth = 120 };
-        var cancel = new Button { Content = "Отмена", MinWidth = 90 };
+        var accept = new Button { Content = Ui.Text("Удалить начало"), MinWidth = 120 };
+        var cancel = new Button { Content = Ui.Text("Отмена"), MinWidth = 90 };
         SetButtonStyle(accept, "focus-danger");
         SetButtonStyle(cancel, "focus-quiet");
         accept.Click += (_, _) => { result = true; dialog.Close(); };
@@ -1927,11 +2004,13 @@ internal sealed partial class LogView : UserControl, IDisposable
         string path,
         long boundary,
         long preambleLength,
+        TextEncodingKind encoding,
+        TextEncodingKind? encodingOverride,
         FileStamp expected,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var directory = System.IO.Path.GetDirectoryName(path) ?? throw new IOException("Не удалось определить папку файла.");
+        var directory = System.IO.Path.GetDirectoryName(path) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
         var fileName = System.IO.Path.GetFileName(path);
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
         var backup = System.IO.Path.Combine(directory, $"{fileName}.backup-{stamp}");
@@ -1940,10 +2019,14 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            // A same-size rewrite can introduce a BOM. Reapply the original decoding policy
+            // before interpreting the byte preceding the saved boundary as a line ending.
+            var reader = new LogDataReader(source, LogDataReader.DetectEncoding(source, encodingOverride));
             if (boundary <= 0 || boundary < preambleLength || boundary > source.Length
+                || reader.Encoding != encoding || reader.PreambleLength != preambleLength || !reader.IsLineStart(boundary)
                 || source.Length != expected.Length || ReadFileStamp(path, source) != expected)
             {
-                throw new IOException("Файл изменился до обрезки.");
+                throw new IOException(Ui.Text("Файл изменился до обрезки."));
             }
 
             using (var backupStream = new FileStream(backup, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.WriteThrough))
@@ -1992,7 +2075,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         token.ThrowIfCancellationRequested();
         if (ReadFileStamp(path, source) != expected)
         {
-            throw new IOException("Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена.");
+            throw new IOException(Ui.Text("Файл изменился во время обрезки. Исходник оставлен без изменений, резервная копия сохранена."));
         }
         DocumentFiles.PublishReplacement(staged, path, backup => ReadFileStamp(backup, source) == expected);
     }
@@ -2031,7 +2114,6 @@ internal sealed partial class LogView : UserControl, IDisposable
         var reader = new LogDataReader(replacement, encoding);
         _dataGeneration++;
         _indexCancellation?.Cancel();
-        _searchCancellation?.Cancel();
         var previous = _file;
         _file = replacement;
         _reader = reader;
@@ -2041,19 +2123,129 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         _previousOffsets.Clear();
         _hiddenOffset = 0;
+        ResetLineIndex();
+        InvalidateRewrittenSearch();
+        _logText.SelectionStart = _logText.SelectionEnd = 0;
+    }
+
+    private void InvalidateRewrittenSearch()
+    {
+        // A search started during the pause may already describe the new bytes.
+        // RecheckSearchHitsAsync validates both sets of hits after indexing, and
+        // navigation checks the selected hit even before that finishes.
+        if (_searchResults.Count == 0 || _searchSnapshot is not { } local || !IsSearchSnapshotCurrent(local))
+            ClearRewrittenSearch();
+        if (_workspaceSearch is null || !_workspaceSearch.TryGetTarget(out var workspace)
+            || !IsSearchSnapshotCurrent(workspace))
+        {
+            _workspaceSearch = null;
+            if (_workspaceSearchMatch is not null) SetWorkspaceSearchMatch(null);
+        }
+        _searchGeneration++;
+    }
+
+    private void ClearRewrittenSearch()
+    {
+        StopSearch();
+        _skippedSearchLines.Clear();
+        ClearSearchResults();
+        _searchStatusText.Text = "";
+    }
+
+    private async Task RecheckSearchHitsAsync(LogDataReader reader, CancellationToken token)
+    {
+        // The visible page alone cannot certify hits on other pages. Only reread matching lines
+        // and the gaps to their nearest checkpoints, after the new index has been published.
+        _searchRecheckGeneration++;
+        var index = _lineIndex;
+        var local = _searchSnapshot;
+        var hits = _searchResults.ToArray();
+        if (_workspaceSearch?.TryGetTarget(out var workspace) == true && !workspace.Invalidated && workspace.Levels == SearchLevels
+            && workspace.HiddenOffset == _hiddenOffset)
+        {
+            var numbers = await Task.Run(() => CheckSearchLines(reader, workspace.WorkspaceHits, token,
+                fillMissingNumbers: false), token);
+            // All Tabs holds its own rendered descriptions. Reject a stale snapshot independently
+            // of any local search the user may have started since the rewrite.
+            if (!Current()) return;
+            if (numbers is null || numbers.Count > 0)
+            {
+                workspace.Invalidated = true;
+                if (IsActiveWorkspaceSearch(workspace)) SetWorkspaceSearchMatch(null);
+            }
+        }
+        if (local is null || hits.Length == 0 || !ReferenceEquals(local, _searchSnapshot)) return;
+        var changes = await Task.Run(() => CheckSearchLines(reader, hits, token), token);
+        if (!Current() || !ReferenceEquals(local, _searchSnapshot)) return;
+        if (changes is null)
+        {
+            local.Invalidated = true;
+            ClearRewrittenSearch();
+            return;
+        }
+        if (changes.Count == 0) return;
+        for (var i = 0; i < _searchResults.Count; i++)
+        {
+            var hit = _searchResults[i];
+            if (!changes.TryGetValue(hit.Offset, out var line)) continue;
+            hit.LineNumber = line;
+            if (_searchResultButtons.Children[i] is Button { Content: TextBlock label })
+                label.Text = SearchHitLabel(hit);
+        }
+
+        bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
+    }
+
+    private static bool SearchLineMatches(LogDataReader reader, LogSearchHit hit, CancellationToken token)
+    {
+        if (!reader.IsLineStart(hit.Offset)) return false;
+        var text = hit.WasIncomplete
+            ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
+                cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+            : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
+        return text is not null && LogDataReader.SearchLineDigest(text) == hit.LineDigest;
+    }
+
+    private Dictionary<long, long>? CheckSearchLines(LogDataReader reader, IEnumerable<LogSearchHit> results,
+        CancellationToken token, bool fillMissingNumbers = true)
+    {
+        var numbers = new Dictionary<long, long>();
+        LogLineCheckpoint? previous = null;
+        long? verifiedOffset = null;
+        long? line = null;
+        foreach (var hit in results)
+        {
+            token.ThrowIfCancellationRequested();
+            // Matches on one line are consecutive, but a page break can leave only some numbered.
+            if (hit.Offset != verifiedOffset)
+            {
+                if (!SearchLineMatches(reader, hit, token)) return null;
+                verifiedOffset = hit.Offset;
+                line = FindLineNumber(reader, hit.Offset, token, previous);
+                if (line is { } current) previous = new(hit.Offset, current - 1);
+            }
+            if ((fillMissingNumbers || hit.LineNumber.HasValue) && line is { } number && hit.LineNumber != number)
+                numbers[hit.Offset] = number;
+        }
+        return numbers;
+    }
+
+    private void ResetLineIndex(bool keepPage = false)
+    {
         lock (_lineIndexGate)
         {
-            _lineIndex.Clear();
+            _lineIndex = [];
             _indexedTo = 0;
             _indexedLineCount = 0;
         }
         _totalLineCount = null;
-        RefreshLineCount();
-        _skippedSearchLines.Clear();
-        _workspaceSearchMatch = null;
-        ClearSearchResults();
-        _searchStatusText.Text = "";
-        _logText.SelectionStart = _logText.SelectionEnd = 0;
+        _indexRestored = false;
+        _indexVersion = null;
+        if (keepPage) InvalidateFilteredLineNumbers();
+        if (keepPage && _page is { Rows.Count: > 0 } page && page.Rows[0].StartOffset > _reader.PreambleLength)
+            UpdatePageLineNumbers(page, null);
+        else
+            RefreshLineCount();
     }
 
     private byte[]? TryReadObservedDigest(long size)
@@ -2092,44 +2284,63 @@ internal sealed partial class LogView : UserControl, IDisposable
                 ? TryReadObservedDigest(_fileStamp.Length) : null;
             var appended = _observedDigest is { } expected && previousContent is not null
                 && expected.AsSpan().SequenceEqual(previousContent);
-            if (!appended) ResetFileHandle();
-            var wasEditing = EditLoadedPages;
-            var preservedDraft = ExitPageEditForExternalRefresh();
             if (appended)
             {
+                var wasEditing = EditLoadedPages;
+                var preservedDraft = ExitPageEditForExternalRefresh();
                 _fileStamp = now;
                 UpdateMinimapViewport();
-                _totalLineCount = null;
+                // The two samples cannot validate a paused index, including a resume check still in flight.
+                if (_indexVersion is not null && (_indexPaused || _indexBuilding))
+                {
+                    ResetLineIndex(keepPage: true);
+                    RefreshButtons();
+                }
+                else
+                {
+                    // A live tail grows incrementally and no longer matches the original version.
+                    _indexVersion = null;
+                    _totalLineCount = null;
+                    RefreshLineCount();
+                }
                 RefreshBookmarkProof();
                 if (FollowEnd || _page?.HasMore != true || wasEditing)
                 {
                     await LoadPageAsync(_page?.StartOffset ?? _hiddenOffset, saveHistory: false,
                         position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Preserve);
                 }
+                if (preservedDraft) ReportPreservedExternalEdit();
             }
-            else
-            {
-                SetStatus("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены.");
-                await LoadPageAsync(0, saveHistory: false, position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start);
-            }
+            else await ReloadRewrittenLogAsync();
+            if (_closed) return;
             ApplyLargeLogIndexOptInPolicy();
             StartIndexIfNeeded();
-            LoadMinimapSamples();
-            if (_levelFilterOpen && _levelFilter?.SelectedLevels != LogLevel.All)
+            if (appended)
             {
-                if (appended) await RefreshAppendedFilterAsync();
-                else
-                {
-                    _filterHistory.Clear();
-                    await LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
-                }
+                LoadMinimapSamples();
+                await RefreshAppendedFilterAsync();
             }
-            if (preservedDraft) ReportPreservedExternalEdit();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"Не удалось проверить лог. {error.Message}");
+            SetStatus(Ui.Format($"Не удалось проверить лог. {error.Message}"));
         }
+    }
+
+    private async Task ReloadRewrittenLogAsync()
+    {
+        ResetFileHandle();
+        var preservedDraft = ExitPageEditForExternalRefresh();
+        SetStatus(Ui.Text("Файл был заменён, очищен или перезаписан. Позиция и индекс сброшены."));
+        await LoadPageAsync(0, saveHistory: false, position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start);
+        if (_closed) return;
+        LoadMinimapSamples();
+        if (_levelFilterOpen && _levelFilter?.SelectedLevels != LogLevel.All)
+        {
+            _filterHistory.Clear();
+            _ = LoadFilteredPageAsync(new FilterCursor(_hiddenOffset));
+        }
+        if (preservedDraft) ReportPreservedExternalEdit();
     }
 
     internal void ReportPreservedExternalEdit() => SetStatus(MainWindow.ExternalDraftStatus);
@@ -2139,14 +2350,14 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_closed) return;
         _consoleDisconnectMessage = message;
         RefreshButtons();
-        if (!_autoRefresh) SetStatus(message);
+        if (!_autoRefresh) SetStatus(Ui.TranslateLabel(message));
     }
 
     private void CompleteConsoleRefresh()
     {
         if (_consoleDisconnectMessage is null || _closed || _filterReading is not null) return;
         SetAutoRefresh(false);
-        SetStatus(_consoleDisconnectMessage);
+        SetStatus(Ui.TranslateLabel(_consoleDisconnectMessage));
     }
 
     private void ApplyLargeLogIndexOptInPolicy()
@@ -2166,93 +2377,324 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void ToggleIndexing()
     {
-        if (_indexBuilding)
-        {
-            _indexPaused = true;
-            _indexCancellation?.Cancel();
-            RefreshButtons();
-            return;
-        }
         _indexPaused = !_indexPaused;
-        if (!_indexPaused)
+        if (_indexPaused)
+            _indexCancellation?.Cancel();
+        else
         {
             _indexOptIn = true;
+            _indexRestored = false;
+            _indexResumeGeneration++;
+            // This request can outlive the cancellation of the previous worker.
+            _checkIndexOnResume = true;
             StartIndexIfNeeded();
         }
         RefreshButtons();
     }
 
-    private void StartIndexIfNeeded()
+    // A fresh tab may reuse an existing index, but a miss must never opt in to a full scan.
+    private async Task RestoreIndexIfCachedAsync()
     {
-        if (_closed || _indexPaused || _indexBuilding || _indexedTo >= _file.Length)
-        {
-            return;
-        }
-        _indexCancellation?.Dispose();
-        _indexCancellation = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
-        var token = _indexCancellation.Token;
-        _indexBuilding = true;
         var reader = _reader;
-        var start = new LogLineCheckpoint(_indexedTo, _indexedLineCount);
-        var length = _file.Length;
-        var batchEnd = start.Offset + Math.Min(IndexBatchBytes, length - start.Offset);
-        var generation = _dataGeneration;
-        _ = Task.Run(() =>
+        var file = _file;
+        var length = file.Length;
+        var token = _closing.Token;
+        var points = new List<LogLineCheckpoint>();
+        try
         {
-            var points = new List<LogLineCheckpoint>();
-            var end = reader.ScanLineBreaks(start, batchEnd, points.Add, token);
-            long? total = end.Offset == length
-                ? end.Lines + (length > reader.PreambleLength && !reader.IsNewlineBefore(length) ? 1 : 0)
-                : null;
-            return (End: end, Points: points, Total: total);
-        }, token).ContinueWith(task => Dispatcher.UIThread.Post(() =>
-        {
-            _indexBuilding = false;
-            if (_closed)
+            var (cache, total) = await Task.Run(() =>
             {
-                return;
-            }
-            if (generation != _dataGeneration)
-            {
-                if (!_indexPaused)
-                {
-                    StartIndexIfNeeded();
-                }
-                RefreshButtons();
-                return;
-            }
-            if (task.Status == TaskStatus.RanToCompletion)
-            {
-                var result = task.Result;
-                lock (_lineIndexGate)
-                {
-                    _indexedTo = result.End.Offset;
-                    _indexedLineCount = result.End.Lines;
-                    _lineIndex.AddRange(result.Points);
-                }
-                _totalLineCount = length == _file.Length ? result.Total : null;
-                RefreshLineCount();
-                if (_page is { Rows.Count: > 0 } page && !_displaySourceLineNumbers.Any(line => line.HasValue)
-                    && page.Rows[0].StartOffset <= _indexedTo)
-                {
-                    _ = RefreshCurrentPageNumbersAsync(reader, page, generation);
-                }
-                _ = RefreshFilteredLineNumbersAsync();
-                if (_indexedTo > start.Offset && _indexedTo < _file.Length && !_indexPaused)
-                {
-                    StartIndexIfNeeded();
-                }
-            }
-            else if (task.IsFaulted && task.Exception is { } error)
-            {
-                SetStatus($"Индексирование остановлено. {error.GetBaseException().Message}");
-            }
+                var version = LogIndexCache.Open(file, reader, length);
+                var count = version?.TryLoad(file, reader, points, points, token) == true
+                    ? CountIndexedLines(reader, points[^1]) : (long?)null;
+                return (version, count);
+            }, token);
+            if (total is null || _closed || reader != _reader || !_indexPaused
+                || _indexBuilding || _indexedTo != 0 || file.Length != length) return;
+            lock (_lineIndexGate) _lineIndex = points;
+            _indexVersion = cache;
+            _indexRestored = true;
+            PublishIndexProgress(reader, points, total);
             RefreshButtons();
-        }), TaskScheduler.Default);
-        RefreshButtons();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or ObjectDisposedException or OperationCanceledException) { }
     }
 
-    private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token)
+    private void StartIndexIfNeeded()
+    {
+        if (_closed || _indexPaused) return;
+        if (_indexBuilding)
+        {
+            // A refresh can observe an append after the last length check, while hits are rechecked.
+            _indexStartPending = true;
+            return;
+        }
+        var length = _file.Length;
+        if (length >= LargeLogIndexOptInBytes && !_indexOptIn)
+        {
+            _indexPaused = true;
+            RefreshButtons();
+            return;
+        }
+        if (_indexedTo > length) ResetLineIndex(keepPage: true);
+        if (_indexedTo == length && _totalLineCount.HasValue && !_checkIndexOnResume) return;
+        if (length == 0 && !_checkIndexOnResume)
+        {
+            _totalLineCount = 0;
+            RefreshLineCount();
+            return;
+        }
+        _ = BuildLineIndexAsync(length);
+    }
+
+    private static long CountIndexedLines(LogDataReader reader, LogLineCheckpoint end)
+    {
+        if (end.Offset <= reader.PreambleLength) return end.Lines;
+        // A dangling UTF-16 byte is rendered at EOF. Never pair it with the preceding unit.
+        var partialUnit = reader.Encoding is TextEncodingKind.Utf16LittleEndian or TextEncodingKind.Utf16BigEndian
+            && (end.Offset - reader.PreambleLength) % 2 != 0;
+        return end.Lines + (partialUnit || !reader.IsNewlineBefore(end.Offset) ? 1 : 0);
+    }
+
+    private enum ResumeCheck { Verified, Reindex, ReloadFile }
+
+    private async Task BuildLineIndexAsync(long length)
+    {
+        var file = _file;
+        var reader = _reader;
+        var start = new LogLineCheckpoint(_indexedTo, _indexedLineCount);
+        var points = _lineIndex;
+        var gate = _lineIndexGate;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        var token = cancel.Token;
+        _indexCancellation = cancel;
+        _indexBuilding = true;
+        RefreshButtons();
+
+        // The worker never waits for a UI round trip. A busy window naturally skips intermediate ticks.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            if (!token.IsCancellationRequested && reader == _reader)
+                PublishIndexProgress(reader, points, null);
+        };
+        timer.Start();
+        var follow = false;
+        // Pausing automatic refresh freezes the displayed text. A manual index request
+        // still reads the file, so saved hits and their line numbers must follow that index.
+        var recheckSearch = _checkIndexOnResume;
+        var version = _indexVersion;
+        void RestartAfterTruncation()
+        {
+            if (points == _lineIndex) ResetLineIndex(keepPage: true);
+            // Even the BOM may have changed. Recheck before using this reader again.
+            _checkIndexOnResume = true;
+            follow = true;
+        }
+
+        try
+        {
+            if (_checkIndexOnResume)
+            {
+                _checkIndexOnResume = false;
+                // A verified handle can still refer to the old file after rotation.
+                var stamp = _fileStamp;
+                var witness = _autoRefresh ? _observedDigest : null;
+                var visible = _autoRefresh ? _page : null;
+                var hidden = _hiddenOffset;
+                var reloadPage = false;
+                var observed = stamp;
+                // Older cursors can carry a continuation level from a different version.
+                _recheckHistoryThrough = _filterGeneration;
+                var filterVersion = _filterVersion;
+                var recheckFilter = _autoRefresh && _levelFilterViewport?.IsVisible == true;
+                var check = await Task.Run(() =>
+                {
+                    observed = FileStamp.Read(_path, file);
+                    if (stamp.Length > length || observed.Identity != stamp.Identity ||
+                        (hidden > 0 && !reader.IsLineStart(hidden)))
+                        return ResumeCheck.ReloadFile;
+                    // The index, source page and filter can come from three different reads.
+                    if (recheckFilter && filterVersion?.IsCurrent(file, reader) == true) recheckFilter = false;
+                    var verified = version?.IsCurrent(file, reader) == true;
+                    if (!verified)
+                    {
+                        var fresh = new LogDataReader(file, LogDataReader.DetectEncoding(file, _encodingOverride));
+                        if (fresh.Encoding != reader.Encoding || fresh.PreambleLength != reader.PreambleLength)
+                            return ResumeCheck.ReloadFile;
+                        if (witness is not null && !witness.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length)))
+                            return ResumeCheck.ReloadFile;
+                    }
+                    if (visible is { Rows.Count: > 0 })
+                    {
+                        // Growth can accompany a rewrite. Limit the comparison to the old window
+                        // so a pure append does not invalidate a partially displayed last line.
+                        var bytes = (int)Math.Clamp(visible.NextOffset - visible.StartOffset, 4, LogDataReader.MaximumPageBytes);
+                        var page = reader.ReadPage(visible.StartOffset, visible.Rows.Count,
+                            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token, visible.FileLength);
+                        reloadPage = !page.Rows.SequenceEqual(visible.Rows);
+                    }
+                    return verified ? ResumeCheck.Verified : ResumeCheck.Reindex;
+                }, token);
+                if (_closed || reader != _reader) return;
+                token.ThrowIfCancellationRequested();
+                var reloadFile = check == ResumeCheck.ReloadFile || _hiddenOffset > length;
+                if (reloadFile || reloadPage)
+                {
+                    while (_pageLoadFinished is { } loading) await loading.Task.WaitAsync(token);
+                    if (_closed || reader != _reader) return;
+                    token.ThrowIfCancellationRequested();
+                    if (_busy || PageNavigationBlocked)
+                    {
+                        ResetLineIndex(keepPage: true);
+                        _indexPaused = true;
+                        SetStatus(Ui.Text("Файл изменился. Завершите работу со страницей и продолжите индексирование."));
+                        return;
+                    }
+                    if (reloadFile)
+                    {
+                        await ReloadRewrittenLogAsync();
+                        return;
+                    }
+                }
+                if (points != _lineIndex)
+                {
+                    _checkIndexOnResume = true;
+                    follow = true;
+                    return;
+                }
+                // Even before the first checkpoint, a bounded scan or a filter can have
+                // supplied line numbers from a prefix that has since been rewritten.
+                if (check != ResumeCheck.Verified)
+                {
+                    ResetLineIndex(keepPage: true);
+                    start = default;
+                    points = _lineIndex;
+                    version = null;
+                }
+                if (reloadPage && _autoRefresh && _page is { } current)
+                {
+                    // The same file and encoding still back the view. Keep the filter cursor,
+                    // navigation history and any independently verified index.
+                    if (_fileStamp == stamp) _fileStamp = observed;
+                    RefreshBookmarkProof();
+                    InvalidateRewrittenSearch();
+                    await LoadPageAsync(current.StartOffset, saveHistory: false,
+                        position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Preserve);
+                    if (_closed || reader != _reader) return;
+                    LoadMinimapSamples();
+                }
+                if (recheckFilter) RecheckFilteredPage();
+                if (start.Offset == length && _totalLineCount.HasValue)
+                {
+                    if (recheckSearch) await RecheckSearchHitsAsync(reader, token);
+                    return;
+                }
+            }
+            var result = await Task.Run(async () =>
+            {
+                if (start.Offset == 0)
+                {
+                    lock (gate) points.EnsureCapacity((int)Math.Min(length / LogIndexCache.Step + 1, 512 * 1024));
+                }
+
+                Task<LogLineCheckpoint> Scan() => reader.ScanIndexAsync(start, length, point =>
+                {
+                    lock (gate) points.Add(point);
+                }, token);
+
+                var cache = start.Offset == 0 && length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole
+                    ? LogIndexCache.Open(file, reader, length) : null;
+                if (start.Offset == 0) version = cache;
+                var end = cache is null ? await Scan().ConfigureAwait(false)
+                    : await cache.BuildAsync(file, reader, points, gate, Scan, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                long? total = end.Offset == length ? CountIndexedLines(reader, end) : null;
+                return (End: end, Total: total);
+            }, token);
+            if (_closed || reader != _reader) return;
+            if (points != _lineIndex) { follow = true; return; }
+            // The scanner emits no data checkpoint for a file containing just a BOM.
+            if (result.End.Offset == length && length == reader.PreambleLength)
+            {
+                lock (gate) points.Add(result.End);
+            }
+            var currentLength = file.Length;
+            if (currentLength < length || result.End.Offset < length)
+            {
+                RestartAfterTruncation();
+                return;
+            }
+            var publishedTotal = length == currentLength ? result.Total : null;
+            _indexVersion = publishedTotal.HasValue ? version : null;
+            PublishIndexProgress(reader, points, publishedTotal);
+            follow = result.End.Offset > start.Offset && result.End.Offset == length && currentLength > length;
+            if (recheckSearch) await RecheckSearchHitsAsync(reader, token);
+        }
+        catch (EndOfStreamException) when (!_closed && reader == _reader)
+        {
+            RestartAfterTruncation();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested && !_closed
+            && reader == _reader && points == _lineIndex && file.Length < length)
+        {
+            RestartAfterTruncation();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (!_closed && reader == _reader && points == _lineIndex)
+            {
+                // A partially scanned prefix must pass the same check as a complete index.
+                _indexVersion = version;
+                PublishIndexProgress(reader, points, null);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            if (!_closed && reader == _reader)
+            {
+                PublishIndexProgress(reader, points, null);
+                _indexPaused = true;
+                SetStatus(Ui.Format($"Индексирование остановлено. {Ui.TranslateLabel(error.Message)}"));
+            }
+        }
+        finally
+        {
+            timer.Stop();
+            _indexCancellation = null;
+            _indexBuilding = false;
+            follow |= _indexStartPending;
+            _indexStartPending = false;
+            if (!_closed)
+            {
+                // The user can resume while the old worker is draining cancelled reads.
+                if (follow || reader != _reader || token.IsCancellationRequested) StartIndexIfNeeded();
+                RefreshButtons();
+            }
+        }
+    }
+
+    private void PublishIndexProgress(LogDataReader reader, List<LogLineCheckpoint> points, long? total)
+    {
+        lock (_lineIndexGate)
+        {
+            if (points != _lineIndex || points.Count == 0 || (points[^1].Offset == _indexedTo && total is null)) return;
+            _indexedTo = points[^1].Offset;
+            _indexedLineCount = points[^1].Lines;
+        }
+        var updateGutter = total.HasValue || _totalLineCount.HasValue;
+        _totalLineCount = total;
+        if (updateGutter) RefreshLineCount();
+        else RefreshIndexLabel();
+        if (_page is { Rows.Count: > 0 } page && !_displaySourceLineNumbers.Any(line => line.HasValue)
+            && page.Rows[0].StartOffset <= _indexedTo)
+            _ = RefreshCurrentPageNumbersAsync(reader, page, _dataGeneration);
+        _ = RefreshFilteredLineNumbersAsync();
+    }
+
+    private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token,
+        LogLineCheckpoint? previous = null)
     {
         if (offset < reader.PreambleLength) return null;
 
@@ -2285,6 +2727,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
 
+        // Adjacent filtered hits often share a block. Only read the gap between them.
+        if (previous is { } point && point.Offset > closest.Offset && point.Offset <= offset) closest = point;
         var result = reader.ScanLineBreaks(closest, offset, null, token);
         return result.Offset == offset ? result.Lines + 1 : null;
     }
@@ -2292,10 +2736,11 @@ internal sealed partial class LogView : UserControl, IDisposable
     private async Task RefreshCurrentPageNumbersAsync(LogDataReader reader, LogPage page, long generation)
     {
         var token = _closing.Token;
+        var index = _lineIndex;
         try
         {
             var line = await Task.Run(() => FindLineNumber(reader, page.Rows[0].StartOffset, token), token);
-            if (!_closed && _dataGeneration == generation && ReferenceEquals(_page, page))
+            if (!_closed && _dataGeneration == generation && ReferenceEquals(_page, page) && index == _lineIndex)
             {
                 UpdatePageLineNumbers(page, line);
             }
@@ -2304,7 +2749,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         catch (ObjectDisposedException) when (_closed || generation != _dataGeneration) { }
         catch (IOException error)
         {
-            if (!_closed && generation == _dataGeneration) SetStatus($"Не удалось уточнить номера строк. {error.Message}");
+            if (!_closed && generation == _dataGeneration) SetStatus(Ui.Format($"Не удалось уточнить номера строк. {error.Message}"));
         }
     }
 
@@ -2361,18 +2806,21 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private void UpdateDisplayedLineCount() =>
-        _positionLabel.Text = DisplayLineCount is { } count ? $"Всего строк · {LineNumbers.Format(count)}" : "";
+        _positionLabel.Text = DisplayLineCount is { } count ? Ui.Format($"Всего строк · {LineNumbers.Format(count)}") : "";
+    private void RefreshIndexLabel() =>
+        _indexLabel.Text = KnownLineCount is null && _indexedLineCount > 0
+            ? Ui.Format($"Посчитано · {LineNumbers.Format(_indexedLineCount)}")
+            : "";
+
     private void RefreshLineCount()
     {
         UpdateDisplayedLineCount();
-        _indexLabel.Text = KnownLineCount is null && _indexedLineCount > 0
-            ? $"Посчитано · {LineNumbers.Format(_indexedLineCount)}"
-            : "";
+        RefreshIndexLabel();
         var sourceLineNumbers = _levelFilterViewport?.IsVisible == true ? _filteredSourceLineNumbers : _displaySourceLineNumbers;
         var last = sourceLineNumbers.LastOrDefault();
         var lastPageLine = Array.FindLastIndex(sourceLineNumbers, static value => value is null) + 1;
         _lineNumberLabel.Text = lastPageLine > 0 ? PageLineNumberHint
-            : last is { } lastLine ? $"Строки {LineNumbers.Format(sourceLineNumbers[0]!.Value)}–{LineNumbers.Format(lastLine)}"
+            : last is { } lastLine ? Ui.Format($"Строки {LineNumbers.Format(sourceLineNumbers[0]!.Value)}–{LineNumbers.Format(lastLine)}")
             : string.Empty;
 
         var typeface = new Typeface(_lineGutterText.FontFamily);
@@ -2516,7 +2964,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (!_closed)
             {
-                SetStatus($"Миникарта не обновлена. {error.Message}");
+                SetStatus(Ui.Format($"Миникарта не обновлена. {error.Message}"));
             }
         }
         finally
@@ -2537,19 +2985,21 @@ internal sealed partial class LogView : UserControl, IDisposable
         _levelFilterButton.IsVisible = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path));
         _levelBands.IsVisible = _levelFilterButton.IsVisible && _pageEdit is null && _levelFilterViewport?.IsVisible != true;
         _levelFilterButton.IsEnabled = CanFilterLevels || _levelFilterOpen;
-        _pauseButton.Content = _autoRefresh ? "Пауза" : "Продолжить";
-        _liveLabel.Text = _isDraft ? "" : _consoleDisconnectMessage is not null ? "● Источник отключён"
-            : _autoRefresh ? "● Обновляется" : "● На паузе";
+        _pauseButton.Content = _autoRefresh ? Ui.Text("Пауза") : Ui.Text("Продолжить");
+        _liveLabel.Text = _isDraft ? "" : _consoleDisconnectMessage is not null ? Ui.Text("● Источник отключён")
+            : _autoRefresh ? Ui.Text("● Обновляется") : Ui.Text("● На паузе");
         _liveLabel.Foreground = _autoRefresh && _consoleDisconnectMessage is null ? FocusTheme.Success : FocusTheme.Muted;
         _indexButton.Background = _indexPaused ? FocusTheme.Hover : Brushes.Transparent;
         _indexButton.Foreground = _indexPaused ? FocusTheme.Accent : FocusTheme.Text;
-        var largeIndexOptInRequired = _file.Length >= LargeLogIndexOptInBytes && !_indexOptIn;
-        _indexButton.Content = _indexPaused
-            ? largeIndexOptInRequired ? "Индексировать весь файл" : "Продолжить индекс"
-            : "Индексирование";
-        ToolTip.SetTip(_indexButton, _indexPaused && largeIndexOptInRequired
-            ? "Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход."
-            : "Построить индекс строк для навигации по файлу.");
+        var largeIndexOptInRequired = _file.Length >= LargeLogIndexOptInBytes && !_indexOptIn && _totalLineCount is null;
+        _indexButton.Content = _indexRestored ? Ui.Text("Индекс готов")
+            : !_indexPaused ? Ui.Text("Индексирование")
+            : largeIndexOptInRequired ? Ui.Text("Индексировать весь файл") : Ui.Text("Продолжить индекс");
+        ToolTip.SetTip(_indexButton, _indexRestored
+            ? Ui.Text("Загружен сохранённый индекс. Нажмите, чтобы индексировать и новые строки.")
+            : _indexPaused && largeIndexOptInRequired
+                ? Ui.Text("Большой файл не индексируется автоматически. Нажмите, чтобы начать полный проход.")
+                : Ui.Text("Построить индекс строк для навигации по файлу."));
         _previousButton.IsEnabled = enabled && (_previousOffsets.Count > 0 || _page?.StartOffset > _hiddenOffset);
         _nextButton.IsEnabled = enabled && _page?.HasMore == true;
         _startButton.IsEnabled = enabled && _page is not null;
@@ -2559,7 +3009,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _liveLabel.IsVisible = !_isDraft && (_pageEdit is null || EditsPagesByDefault);
         _pauseButton.IsEnabled = !_closed && _consoleDisconnectMessage is null;
         _indexButton.IsEnabled = !_closed && (!_indexBuilding || _indexCancellation is not null);
-        _cancelIndexButton.IsVisible = _indexBuilding;
+        _cancelIndexButton.IsVisible = _indexBuilding && !_indexPaused;
         _cancelTrimButton.IsVisible = _trimCancellation is not null;
         _hideButton.IsVisible = !_isDraft && !EditsPagesByDefault;
         _revealButton.IsVisible = !_isDraft && !EditsPagesByDefault;
@@ -2580,7 +3030,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             _startButton.IsEnabled = _endButton.IsEnabled = _middleButton.IsEnabled = false;
             _timeButton.IsEnabled = false;
             _hideButton.IsEnabled = _revealButton.IsEnabled = _trimButton.IsEnabled = false;
-            _levelFilterButton.Content = "Закрыть уровни";
+            _levelFilterButton.Content = Ui.Text("Закрыть уровни");
         }
         if (_levelFilterOpen)
         {
@@ -2593,7 +3043,6 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void SetStatus(string text)
     {
-        StatusText = text;
         _statusLabel.Text = text;
         _statusLabel.IsVisible = text.Length > 0;
         StatusChanged?.Invoke(text);

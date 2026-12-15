@@ -17,7 +17,7 @@ internal sealed class JsonErrorMarker(TextView view) : IBackgroundRenderer
     {
         if (Offset == offset) return;
         Offset = offset;
-        view.InvalidateLayer(Layer);
+        EditorSelection.InvalidateHighlights(view);
     }
 
     public void Draw(TextView textView, DrawingContext drawingContext)

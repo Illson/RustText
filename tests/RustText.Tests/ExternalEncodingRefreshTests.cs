@@ -14,6 +14,28 @@ public sealed class ExternalEncodingRefreshTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public async Task AutoRefreshShowsTheDecodingErrorInTheCurrentLanguage()
+    {
+        using var folder = new TempDirectory();
+        var path = Path.Combine(folder.Path, "external-nul.txt");
+        await File.WriteAllTextAsync(path, "invalid\0text");
+        var original = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => DocumentFiles.ReadAsync(path));
+            Assert.Equal("Файл содержит нулевые символы.", error.Message);
+
+            Ui.Initialize("en");
+            var status = MainWindow.FormatAutoRefreshError(error);
+            Assert.Equal("Could not refresh the file. The file contains null characters.", status);
+            Ui.Initialize("ru");
+            Assert.Equal("Не удалось обновить файл. Файл содержит нулевые символы.", Ui.TranslateLabel(status));
+        }
+        finally { Ui.Initialize(original); }
+    }
+
+    [Fact]
     public Task AutoRefreshRevalidatesWhenExplicitEncodingChangesToAutomatic() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "encoding-mode.txt");

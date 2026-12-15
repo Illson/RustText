@@ -38,7 +38,7 @@ internal static class ProxyChecker
 {
     public const string ProbeUrl = "https://connectivitycheck.gstatic.com/generate_204";
     internal const string RegionUrl = "https://ipwho.is/?fields=success,country_code,region";
-    internal const string RegionUnavailable = "Регион не определён";
+    internal static string RegionUnavailable => Ui.Text("Регион не определён");
 
     public static Task CheckAsync(
         string input,
@@ -72,7 +72,7 @@ internal static class ProxyChecker
         {
             var proxy = Parse(line.Text, defaultProtocol, out var detail);
             var result = proxy is null
-                ? new ProxyCheckResult(line.Number, $"Строка {line.Number}", null, ProxyCheckStatus.Invalid, null, detail, null)
+                ? new ProxyCheckResult(line.Number, Ui.Format($"Строка {line.Number}"), null, ProxyCheckStatus.Invalid, null, detail, null)
                 : await CheckProxyAsync(proxy, line.Number, timeout, token, probe, findRegion).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             report(result);
@@ -97,11 +97,11 @@ internal static class ProxyChecker
         var protocol = schemeSeparator < 0 ? defaultProtocol : ParseProtocol(text[..schemeSeparator]);
         if (protocol is null)
         {
-            detail = "Поддерживаются HTTP, HTTPS и SOCKS5";
+            detail = Ui.Text("Поддерживаются HTTP, HTTPS и SOCKS5");
             return null;
         }
 
-        detail = "Ожидается адрес и порт от 1 до 65535";
+        detail = Ui.Text("Ожидается адрес и порт от 1 до 65535");
         var authority = schemeSeparator < 0 ? text : text[(schemeSeparator + 3)..];
         if (authority.AsSpan().IndexOfAny("/\\?#") >= 0 || authority.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
             return null;
@@ -120,7 +120,7 @@ internal static class ProxyChecker
         NetworkCredential? credentials = null;
         if (userInfo is not null)
         {
-            detail = "Ожидаются данные авторизации в формате логин:пароль";
+            detail = Ui.Text("Ожидаются данные авторизации в формате логин:пароль");
             var passwordSeparator = userInfo.IndexOf(':');
             if (passwordSeparator <= 0) return null;
 
@@ -181,21 +181,21 @@ internal static class ProxyChecker
         {
             var status = await probe(proxy.Uri, proxy.Credentials, probeCancellation.Token).ConfigureAwait(false);
             if (status != HttpStatusCode.NoContent)
-                return Failure(ProxyCheckStatus.Failed, $"Ответ проверки: HTTP {(int)status}");
+                return Failure(ProxyCheckStatus.Failed, Ui.Format($"Ответ проверки: HTTP {(int)status}"));
             elapsed = timer.ElapsedMilliseconds;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && probeCancellation.IsCancellationRequested)
         {
-            return Failure(ProxyCheckStatus.Timeout, "Время ожидания истекло");
+            return Failure(ProxyCheckStatus.Timeout, Ui.Text("Время ожидания истекло"));
         }
         catch (HttpRequestException exception)
         {
             var detail = exception.HttpRequestError switch
             {
-                HttpRequestError.NameResolutionError => "Адрес не найден",
-                HttpRequestError.SecureConnectionError => "Ошибка защищённого соединения",
-                HttpRequestError.ProxyTunnelError => "Прокси отклонил туннель",
-                _ => "Ошибка подключения"
+                HttpRequestError.NameResolutionError => Ui.Text("Адрес не найден"),
+                HttpRequestError.SecureConnectionError => Ui.Text("Ошибка защищённого соединения"),
+                HttpRequestError.ProxyTunnelError => Ui.Text("Прокси отклонил туннель"),
+                _ => Ui.Text("Ошибка подключения")
             };
             return Failure(ProxyCheckStatus.Failed, detail);
         }

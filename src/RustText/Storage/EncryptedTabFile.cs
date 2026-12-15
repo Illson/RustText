@@ -28,17 +28,17 @@ internal static class EncryptedTabFile
     public static void EnsurePlaintextTarget(string path)
     {
         if (HasExtension(path))
-            throw new IOException("Расширение .rte предназначено для шифрования. Выберите другое имя или используйте «Инструменты → Шифрование».");
+            throw new IOException(Ui.Text("Расширение .rte предназначено для шифрования. Выберите другое имя или используйте «Инструменты → Шифрование»."));
     }
 
     public static byte[] Encrypt(string text, string password, string hint)
     {
         if (password.Length == 0)
-            throw new ArgumentException("Введите пароль для шифрования.");
+            throw new ArgumentException(Ui.Text("Введите пароль для шифрования."));
         var textSize = Utf8.GetByteCount(text);
         var hintSize = Utf8.GetByteCount(hint);
         if (textSize > MaxTextBytes || hintSize > MaxHintBytes)
-            throw new ArgumentException("Максимальный размер текста — 32 МиБ, подсказки — 1024 байта в UTF-8.");
+            throw new ArgumentException(Ui.Text("Максимальный размер текста — 32 МиБ, подсказки — 1024 байта в UTF-8."));
 
         var cipherOffset = HeaderSize + hintSize;
         var container = new byte[cipherOffset + textSize + TagSize];
@@ -84,7 +84,7 @@ internal static class EncryptedTabFile
     {
         var cipherOffset = ReadCipherOffset(container);
         if (password.Length == 0)
-            throw new ArgumentException("Введите пароль для расшифровки.");
+            throw new ArgumentException(Ui.Text("Введите пароль для расшифровки."));
         var encrypted = container[cipherOffset..^TagSize];
         Span<byte> key = stackalloc byte[32];
         var plain = new byte[encrypted.Length];
@@ -97,7 +97,7 @@ internal static class EncryptedTabFile
         }
         catch (AuthenticationTagMismatchException error)
         {
-            throw new InvalidDataException("Неверный пароль или зашифрованный файл повреждён.", error);
+            throw new InvalidDataException(Ui.Text("Неверный пароль или зашифрованный файл повреждён."), error);
         }
         catch (DecoderFallbackException error)
         {
@@ -167,5 +167,5 @@ internal static class EncryptedTabFile
     }
 
     private static InvalidDataException InvalidFile(Exception? inner = null) =>
-        new("Это не зашифрованный файл RustText версии 1 либо он повреждён.", inner);
+        new(Ui.Text("Это не зашифрованный файл RustText версии 1 либо он повреждён."), inner);
 }

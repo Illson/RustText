@@ -237,6 +237,24 @@ public sealed class EncryptedTabDialogTests
     });
 
     [Fact]
+    public void CleanupFailureUsesTheLanguageAtTheTimeTheStatusIsShown()
+    {
+        var previous = Ui.Language;
+        try
+        {
+            Ui.Initialize("ru");
+            const string text = "Не удалось найти контрольную точку для очистки истории.";
+            var failure = new InvalidDataException(Ui.Text(text));
+            Ui.Initialize("en");
+
+            const string prefix = "Encrypted copy saved, but the tab history could not be completely cleared. ";
+            Assert.Equal(prefix + "Could not find a checkpoint to clear history.", MainWindow.EncryptedCopyStatus(failure.Message));
+            Assert.Equal(prefix + text, MainWindow.EncryptedCopyStatus(text));
+        }
+        finally { Ui.Initialize(previous); }
+    }
+
+    [Fact]
     public Task ALockedPlaintextDraftDoesNotHideTheCleanupFailureOrUndoTheEncryptedCopy() => HeadlessTests.RunAsync(async profile =>
     {
         const string secret = "недоступный для удаления черновик";

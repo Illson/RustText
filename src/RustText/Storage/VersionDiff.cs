@@ -32,7 +32,7 @@ internal static class VersionDiff
         var snapshotLength = snapshot.Length - prefix - suffix;
         if (currentLength == 0 && snapshotLength == 0)
         {
-            Add(output, VersionDiffKind.Info, "Отличий нет.");
+            Add(output, VersionDiffKind.Info, Ui.Text("Отличий нет."));
         }
         else
         {
@@ -51,7 +51,7 @@ internal static class VersionDiff
             }
             else if (!TryAppendSparseDiff(current, snapshot, prefix, currentLength, snapshotLength, output))
             {
-                Add(output, VersionDiffKind.Info, "Превышен лимит построчного сравнения. Изменения показаны одним блоком.");
+                Add(output, VersionDiffKind.Info, Ui.Text("Превышен лимит построчного сравнения. Изменения показаны одним блоком."));
                 for (var index = prefix; index < prefix + snapshotLength; index++) AddLine(output, VersionDiffKind.Removed, snapshot, index);
                 for (var index = prefix; index < prefix + currentLength; index++) AddLine(output, VersionDiffKind.Added, current, index);
             }
@@ -60,7 +60,7 @@ internal static class VersionDiff
         if (output.Count > MaxOutputLines)
         {
             output.RemoveRange(MaxOutputLines - 1, output.Count - MaxOutputLines + 1);
-            output.Add(new(VersionDiffKind.Info, "Показана только начальная часть сравнения."));
+            output.Add(new(VersionDiffKind.Info, Ui.Text("Показана только начальная часть сравнения.")));
         }
         return output;
     }
@@ -75,7 +75,7 @@ internal static class VersionDiff
         }
 
         for (var index = start; index < start + contextCount; index++) AddLine(output, VersionDiffKind.Context, lines, index);
-        Add(output, VersionDiffKind.Info, $"… {count - contextCount * 2:N0} неизменённых строк скрыто …");
+        Add(output, VersionDiffKind.Info, Ui.Format($"… {count - contextCount * 2:N0} неизменённых строк скрыто …"));
         for (var index = start + count - contextCount; index < start + count; index++) AddLine(output, VersionDiffKind.Context, lines, index);
     }
 

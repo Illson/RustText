@@ -25,9 +25,9 @@ internal static partial class ElevatedShellCommand
         CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsWindows())
-            throw new InvalidOperationException("Повышение прав доступно в Windows.");
+            throw new InvalidOperationException(Ui.Text("Повышение прав доступно в Windows."));
         if (!IsValidCommand(command))
-            throw new ArgumentException("Введите команду размером до 3072 байт.");
+            throw new ArgumentException(Ui.Text("Введите команду размером до 3072 байт."));
 
         var pipeId = Guid.NewGuid().ToString("N");
         using var server = CreateOutputServer(PipePrefix + pipeId);
@@ -38,7 +38,7 @@ internal static partial class ElevatedShellCommand
         {
             var info = CreateWorkerStartInfo(shell, command, pipeId);
             using var worker = await Task.Run(() => Process.Start(info), cancellationToken).ConfigureAwait(false)
-                ?? throw new IOException("Не удалось запустить команду от имени администратора.");
+                ?? throw new IOException(Ui.Text("Не удалось запустить команду от имени администратора."));
             cancellationToken.ThrowIfCancellationRequested();
             connection.CancelAfter(ConnectionTimeout);
             try
@@ -47,11 +47,11 @@ internal static partial class ElevatedShellCommand
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new IOException("Повышенный процесс не подключился для передачи вывода.");
+                throw new IOException(Ui.Text("Повышенный процесс не подключился для передачи вывода."));
             }
 
             if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out var clientId) || clientId != worker.Id)
-                throw new IOException("Подключился неизвестный процесс.");
+                throw new IOException(Ui.Text("Подключился неизвестный процесс."));
 
             using var reader = new StreamReader(server, Utf8, detectEncodingFromByteOrderMarks: false);
             var buffer = new char[4096];
@@ -83,7 +83,7 @@ internal static partial class ElevatedShellCommand
 
     private static ProcessStartInfo CreateWorkerStartInfo(ShellKind shell, string command, string pipeId)
     {
-        var executable = Environment.ProcessPath ?? throw new IOException("Путь RustText недоступен.");
+        var executable = Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь RustText недоступен."));
         var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = true,
@@ -104,7 +104,7 @@ internal static partial class ElevatedShellCommand
     private static NamedPipeServerStream CreateOutputServer(string name)
     {
         using var identity = WindowsIdentity.GetCurrent();
-        var user = identity.User ?? throw new IOException("Не удалось определить учётную запись Windows.");
+        var user = identity.User ?? throw new IOException(Ui.Text("Не удалось определить учётную запись Windows."));
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
             PipeAccessRights.FullControl, AccessControlType.Deny));
@@ -187,7 +187,7 @@ internal static partial class ElevatedShellCommand
             Convert.ToBase64String(Encoding.Unicode.GetBytes(script))];
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
 
-        using var process = Process.Start(info) ?? throw new IOException("Не удалось запустить оболочку.");
+        using var process = Process.Start(info) ?? throw new IOException(Ui.Text("Не удалось запустить оболочку."));
         process.StandardInput.Close();
         using var writeLock = new SemaphoreSlim(1);
         await Task.WhenAll(CopyOutputAsync(process.StandardOutput), CopyOutputAsync(process.StandardError),

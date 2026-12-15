@@ -1,7 +1,10 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Documents;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using AvaloniaEdit.Editing;
@@ -10,13 +13,49 @@ using RustText.Demo.Platform;
 
 namespace RustText.Demo;
 
+internal sealed class TranslateExtension(string source) : MarkupExtension
+{
+    public override object ProvideValue(IServiceProvider serviceProvider) => Ui.Text(source);
+}
+
 internal sealed class App : Application
 {
+    internal UserSettings? StartupSettings { get; init; }
     private static readonly ConcurrentQueue<LaunchRequest> Pending = new();
     private static MainWindow? _window;
     private static bool _drainingRequests;
+    internal StartupDocument? Startup { get; init; }
 
-    static App() => TextArea.LoadedEvent.AddClassHandler<TextArea>(static (area, _) => EditorSelection.Attach(area));
+    // Hidden settings pages, inactive tabs and context menus may be outside the visual tree.
+    private readonly ConditionalWeakTable<AvaloniaObject, HashSet<AvaloniaProperty>> _labels = new();
+
+    static App()
+    {
+        TextArea.LoadedEvent.AddClassHandler<TextArea>(static (area, _) => EditorSelection.Attach(area));
+        AvaloniaProperty[] captions =
+        [
+            Window.TitleProperty, MenuItem.HeaderProperty, TabItem.HeaderProperty,
+            ContentControl.ContentProperty, TextBlock.TextProperty, Run.TextProperty, TextBox.PlaceholderTextProperty,
+            AutomationProperties.NameProperty, AutomationProperties.HelpTextProperty, ToolTip.TipProperty
+        ];
+        foreach (var property in captions.Distinct())
+            property.Changed.AddClassHandler<AvaloniaObject>(static (control, change) =>
+            {
+                if (change.NewValue is string label && Ui.IsLabel(label) && Current is App app)
+                    app._labels.GetOrCreateValue(control).Add(change.Property);
+            });
+    }
+
+    internal void RefreshLabels()
+    {
+        foreach (var (control, properties) in _labels)
+            foreach (var property in properties)
+            {
+                if (control.GetValue(property) is not string label) continue;
+                var translated = Ui.TranslateLabel(label);
+                if (translated != label) control.SetCurrentValue(property, translated);
+            }
+    }
 
     public override void Initialize()
     {
@@ -42,7 +81,7 @@ internal sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var window = new MainWindow(desktop.Args ?? []);
+            var window = new MainWindow(desktop.Args ?? [], StartupSettings) { Startup = Startup };
             _window = window;
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
             desktop.MainWindow = window;

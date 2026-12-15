@@ -19,7 +19,7 @@ internal static partial class NativePayloadBootstrap
     {
         if (!OperatingSystem.IsWindows()) return;
         if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            throw new PlatformNotSupportedException("Встроенные графические библиотеки RustText собраны для Windows x64.");
+            throw new PlatformNotSupportedException(Ui.Text("Встроенные графические библиотеки RustText собраны для Windows x64."));
         lock (Gate)
         {
             if (_moduleHandles is not null) return;
@@ -29,7 +29,7 @@ internal static partial class NativePayloadBootstrap
             if (embedded is null)
             {
                 if (RuntimeFeature.IsDynamicCodeSupported) return;
-                throw new InvalidDataException("В исполняемый файл не встроены графические библиотеки RustText.");
+                throw new InvalidDataException(Ui.Text("В исполняемый файл не встроены графические библиотеки RustText."));
             }
 
             var directory = MaterializePayloads(assembly, embedded);
@@ -39,12 +39,12 @@ internal static partial class NativePayloadBootstrap
             if (!SetDefaultDllDirectories(loadLibrarySearchSystem32 | loadLibrarySearchUserDirs))
             {
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
-                    "Не удалось включить безопасный поиск нативных библиотек RustText.");
+                    Ui.Text("Не удалось включить безопасный поиск нативных библиотек RustText."));
             }
 
             _directoryCookie = AddDllDirectory(directory);
             if (_directoryCookie == IntPtr.Zero)
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Не удалось добавить кеш библиотек RustText.");
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), Ui.Text("Не удалось добавить кеш библиотек RustText."));
 
             var handles = new List<IntPtr>(NativeFiles.Length);
             try
@@ -88,24 +88,24 @@ internal static partial class NativePayloadBootstrap
             var separator = line.IndexOf(' ');
             if (separator <= 0 || line.Length != separator + 65)
             {
-                throw new InvalidDataException("Недопустимая запись контрольной суммы встроенной библиотеки.");
+                throw new InvalidDataException(Ui.Text("Недопустимая запись контрольной суммы встроенной библиотеки."));
             }
 
             var name = line[..separator];
             if (!expectedNames.Contains(name) || result.ContainsKey(name))
-                throw new InvalidDataException($"Недопустимое имя встроенной библиотеки в контрольных суммах: {name}.");
+                throw new InvalidDataException(Ui.Format($"Недопустимое имя встроенной библиотеки в контрольных суммах: {name}."));
             try
             {
                 result.Add(name, Convert.FromHexString(line.AsSpan(separator + 1)));
             }
             catch (FormatException error)
             {
-                throw new InvalidDataException($"Недопустимая контрольная сумма встроенной библиотеки {name}.", error);
+                throw new InvalidDataException(Ui.Format($"Недопустимая контрольная сумма встроенной библиотеки {name}."), error);
             }
         }
 
         if (result.Count != NativeFiles.Length)
-            throw new InvalidDataException("В списке контрольных сумм отсутствует встроенная библиотека.");
+            throw new InvalidDataException(Ui.Text("В списке контрольных сумм отсутствует встроенная библиотека."));
 
         return result;
     }
@@ -117,24 +117,24 @@ internal static partial class NativePayloadBootstrap
         if (!string.IsNullOrWhiteSpace(profileOverride))
         {
             if (!Path.IsPathFullyQualified(profileOverride))
-                throw new IOException("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь.");
+                throw new IOException(Ui.Text("RUSTTEXT_PROFILE_DIR должен содержать абсолютный путь."));
             appRoot = Path.GetFullPath(profileOverride);
         }
         else
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(local)) throw new IOException("Папка локальных данных недоступна.");
+            if (string.IsNullOrWhiteSpace(local)) throw new IOException(Ui.Text("Папка локальных данных недоступна."));
             appRoot = Path.GetFullPath(Path.Combine(local, "RustText"));
         }
 
         Directory.CreateDirectory(appRoot);
         if ((File.GetAttributes(appRoot) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("Корневая папка RustText не должна быть ссылкой.");
+            throw new InvalidDataException(Ui.Text("Корневая папка RustText не должна быть ссылкой."));
 
         var root = Path.Combine(appRoot, "native");
         Directory.CreateDirectory(root);
         if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("Папка кеша библиотек RustText не должна быть ссылкой.");
+            throw new InvalidDataException(Ui.Text("Папка кеша библиотек RustText не должна быть ссылкой."));
         var version = ComputePayloadVersion(hashes);
         var stable = Path.Combine(root, version);
         if (IsComplete(stable, hashes)) return stable;
@@ -157,11 +157,11 @@ internal static partial class NativePayloadBootstrap
                     128 * 1024, FileOptions.WriteThrough))
                 {
                     using var resource = assembly.GetManifestResourceStream(ResourcePrefix + name)
-                        ?? throw new InvalidDataException($"Не найден встроенный ресурс {name}.");
+                        ?? throw new InvalidDataException(Ui.Format($"Не найден встроенный ресурс {name}."));
                     resource.CopyTo(stream);
                     stream.Flush(flushToDisk: true);
                 }
-                if (!HashMatches(path, expectedHash)) throw new IOException($"Не удалось проверить кешированную библиотеку {name}.");
+                if (!HashMatches(path, expectedHash)) throw new IOException(Ui.Format($"Не удалось проверить кешированную библиотеку {name}."));
             }
 
             if (!Directory.Exists(target))

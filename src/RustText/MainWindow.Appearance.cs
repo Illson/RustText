@@ -17,17 +17,17 @@ public partial class MainWindow
 {
     private static readonly (AppTheme Theme, string Key, string Label)[] ThemeOptions =
     [
-        (AppTheme.Focus, "focus", "Фокус"),
-        (AppTheme.Neon, "neon", "Неон"),
+        (AppTheme.Focus, "focus", Ui.Text("Фокус")),
+        (AppTheme.Neon, "neon", Ui.Text("Неон")),
         (AppTheme.ViceCity, "vice_city", "Vice City"),
         (AppTheme.Astra, "astra", "Astra"),
-        (AppTheme.Saturn, "saturn", "Сатурн")
+        (AppTheme.Saturn, "saturn", Ui.Text("Сатурн"))
     ];
 
     private const string FontAssets = "avares://rusttext/Assets/Fonts";
     private static readonly (string Key, string Label, FontFamily? Family)[] FontOptions =
     [
-        ("default", "Стандартный", null),
+        ("default", Ui.Text("Стандартный"), null),
         ("monocraft", "Monocraft", new FontFamily(FontAssets + "#Monocraft")),
         ("jetbrains_mono", "JetBrains Mono", new FontFamily(FontAssets + "#JetBrains Mono")),
         ("monospace", "Monospace", new FontFamily("Lucida Console, Consolas, monospace"))
@@ -79,20 +79,20 @@ public partial class MainWindow
 
     private MenuItem BuildThemeMenu()
     {
-        _themeMenu = new MenuItem { Header = "_Тема" };
+        _themeMenu = new MenuItem { Header = Ui.Text("_Тема") };
         foreach (var option in ThemeOptions)
         {
             if (option.Theme == AppTheme.Saturn) continue;
-            var item = new AppearanceChoice(option.Label, () => Run(() => SelectThemeAsync(option.Key)))
+            var item = new AppearanceChoice(Ui.TranslateLabel(option.Label), () => Run(() => SelectThemeAsync(option.Key)))
                 { Tag = option.Theme };
             if (option.Theme == AppTheme.Astra) AddSaturnButton(item, option.Label);
             _themeMenu.Items.Add(item);
         }
         _themeMenu.Items.Add(new Separator());
-        _fontMenu = new MenuItem { Header = "Шрифт" };
+        _fontMenu = new MenuItem { Header = Ui.Text("Шрифт") };
         foreach (var option in FontOptions)
         {
-            var item = new AppearanceChoice(option.Label, () => Run(async () =>
+            var item = new AppearanceChoice(Ui.TranslateLabel(option.Label), () => Run(async () =>
             {
                 try { await SaveWorkspaceSettingsAsync(settings => settings with { EditorFont = option.Key }); }
                 finally { RefreshFontMenu(); }
@@ -103,7 +103,7 @@ public partial class MainWindow
         _fontMenu.Items.Add(FontLicenseCommand("Monocraft", "Monocraft-OFL.txt"));
         _fontMenu.Items.Add(FontLicenseCommand("JetBrains Mono", "JetBrainsMono-OFL.txt"));
         _themeMenu.Items.Add(_fontMenu);
-        _smoothCaretMenu = new MenuItem { Header = "Плавный курсор", ToggleType = MenuItemToggleType.CheckBox };
+        _smoothCaretMenu = new MenuItem { Header = Ui.Text("Плавный курсор"), ToggleType = MenuItemToggleType.CheckBox };
         _themeMenu.Items.Add(_smoothCaretMenu);
         _themeMenu.Items.Add(BuildGlassMenuItem());
         _themeMenu.PropertyChanged += (_, change) =>
@@ -132,8 +132,9 @@ public partial class MainWindow
                     "M 5.5,9 C -12,22 36,3 17,4.8")
             }
         };
-        AutomationProperties.SetName(_saturnButton, saturn.Label);
-        ToolTip.SetTip(_saturnButton, saturn.Label);
+        var saturnLabel = Ui.TranslateLabel(saturn.Label);
+        AutomationProperties.SetName(_saturnButton, saturnLabel);
+        ToolTip.SetTip(_saturnButton, saturnLabel);
         void SelectSaturn()
         {
             TopMenu.Close();
@@ -165,7 +166,7 @@ public partial class MainWindow
         // The radio mark belongs to the whole row. Announce which theme it represents.
         _saturnButton.IsCheckedChanged += (_, _) =>
             AutomationProperties.SetName(item, _saturnButton.IsChecked == true
-                ? $"Выбрана тема «{saturn.Label}». Нажмите Enter, чтобы включить {label}"
+                ? Ui.Format($"Выбрана тема «{Ui.TranslateLabel(saturn.Label)}». Нажмите Enter, чтобы включить {label}")
                 : label);
         item.Padding = new Thickness(4, 1);
         item.Header = new StackPanel
@@ -177,12 +178,12 @@ public partial class MainWindow
 
     private MenuItem FontLicenseCommand(string name, string fileName)
     {
-        var title = $"Лицензия {name}";
-        return Command(title + "…", () => Run(() =>
+        string Title() => Ui.Format($"Лицензия {name}");
+        return Command(Ui.Format($"{Title()}…"), () => Run(() =>
         {
             using var license = new StreamReader(AssetLoader.Open(new Uri($"{FontAssets}/{fileName}")));
             var text = new SelectableTextBlock { Text = license.ReadToEnd(), TextWrapping = TextWrapping.Wrap };
-            return Dialog(title, DialogPanel(text), 640).ShowDialog(this);
+            return Dialog(Title(), DialogPanel(text), 640).ShowDialog(this);
         }));
     }
 
@@ -202,7 +203,7 @@ public partial class MainWindow
             Minimum = 0, Maximum = 100, Width = 114,
             TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 10
         };
-        AutomationProperties.SetName(_glassSlider, "Интенсивность Liquid Glass");
+        AutomationProperties.SetName(_glassSlider, Ui.Text("Интенсивность Liquid Glass"));
         var header = new StackPanel
         {
             Spacing = 10, Orientation = Orientation.Horizontal,
@@ -252,7 +253,7 @@ public partial class MainWindow
     private void RefreshGlassMenu(int intensity)
     {
         _glassSlider.Value = intensity;
-        _glassValue.Text = intensity == 0 ? "0% · Выкл." : $"{intensity}%";
+        _glassValue.Text = intensity == 0 ? Ui.Text("0% · Выкл.") : $"{intensity}%";
     }
 
     private void UpdateTitlePalmClip(object? sender, EventArgs e)

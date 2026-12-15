@@ -1,12 +1,16 @@
 using System.Reflection;
 using System.Text;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Threading;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
 using Xunit;
@@ -17,6 +21,89 @@ namespace RustText.Tests;
 public sealed class LogModeSwitchTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Theory]
+    [InlineData(false, "The connected process has exited.")]
+    [InlineData(true, "Console connection failed. Could not read console output.")]
+    public Task DisconnectedConsoleKeepsCurrentLanguageAcrossViewChanges(bool failed, string expected) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            Ui.Initialize("ru");
+            using var capture = new ConsoleCapture("Synthetic console");
+            await using (var writer = new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete))
+                await writer.WriteAsync("capture\n"u8.ToArray());
+            var window = new MainWindow { Width = 900, Height = 700 };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                var tab = typeof(MainWindow).GetMethod("AddConsoleTab", Private)!.Invoke(window, [capture])!;
+                var item = Assert.IsType<TabItem>(Property(tab, "Item"));
+                var log = Assert.IsType<LogView>(item.Content);
+                await log.InitialPageLoad;
+                var error = failed ? Assert.Throws<IOException>(() =>
+                    ConsoleCapture.ParseFrameCount("Не удалось прочитать вывод консоли.")) : null;
+                typeof(MainWindow).GetMethod("ReportConsoleDisconnected", BindingFlags.Static | BindingFlags.NonPublic)!
+                    .Invoke(null, [tab, error]);
+                var original = Assert.IsType<string>(Property(tab, "ConsoleDisconnectStatus"));
+                void ChangeLanguage(string language) =>
+                    typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, [language]);
+
+                ChangeLanguage("en");
+                await HeadlessTests.WaitForAsync(() => !log.AutoRefresh);
+                Assert.Equal(expected, log.StatusText);
+                await InvokeTask(window, "ToggleLogModeAsync", tab);
+                var view = Assert.IsType<ConsoleTextView>(item.Content);
+                var status = Assert.IsType<TextBlock>(Field(view, "_status"));
+                Assert.Equal(expected, status.Text);
+                ChangeLanguage("ru");
+                Assert.Equal(original, status.Text);
+                ChangeLanguage("en");
+                await InvokeTask(window, "ToggleLogModeAsync", tab);
+                log = Assert.IsType<LogView>(item.Content);
+                await log.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => !log.AutoRefresh);
+                Assert.Equal(expected, log.StatusText);
+            }
+            finally
+            {
+                Ui.Initialize("ru");
+                await CloseMainWindowAsync(window);
+            }
+        });
+
+    [Fact]
+    public void ConsoleWorkerTranslatesOnlyKnownErrorHeaders()
+    {
+        string[] keys =
+        [
+            "Не удалось подключиться к консоли процесса.",
+            "Не удалось настроить обработку Ctrl+C.",
+            "Не удалось открыть буфер консоли.",
+            "Не удалось прочитать буфер консоли.",
+            "Не удалось прочитать вывод консоли."
+        ];
+        var english = Ui.Load("en");
+        try
+        {
+            Ui.Initialize("en");
+            Assert.Equal(42, ConsoleCapture.ParseFrameCount("42"));
+            foreach (var key in keys)
+            {
+                var error = Assert.Throws<IOException>(() => ConsoleCapture.ParseFrameCount(key));
+                Assert.Equal(english[key], error.Message);
+                Assert.True(Ui.IsLabel(error.Message));
+            }
+            foreach (var raw in new[] { "System error 123", "Настройки…" })
+            {
+                var error = Assert.Throws<IOException>(() => ConsoleCapture.ParseFrameCount(raw));
+                Assert.Equal(raw, error.Message);
+                Assert.False(Ui.IsLabel(error.Message));
+            }
+        }
+        finally { Ui.Initialize("ru"); }
+    }
 
     [Fact]
     public Task ConsoleTabCanToggleLogModeFromItsMenuWithoutStoppingCapture() => HeadlessTests.RunAsync(async _ =>
@@ -93,6 +180,130 @@ public sealed class LogModeSwitchTests
         finally { await CloseMainWindowAsync(window); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ConsoleAppendInvalidatesContextDependentHits(bool regex) => HeadlessTests.RunAsync(async _ =>
+    {
+        using var capture = new ConsoleCapture("Synthetic console");
+        await using var writer = new StreamWriter(new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false)) { AutoFlush = true };
+        await writer.WriteAsync("first hit");
+        var window = new MainWindow { Width = 900, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tab = typeof(MainWindow).GetMethod("AddConsoleTab", Private)!.Invoke(window, [capture])!;
+            await Assert.IsType<LogView>(Property(tab, "Log")).InitialPageLoad;
+            await InvokeTask(window, "ToggleLogModeAsync", tab);
+            var view = Assert.IsType<ConsoleTextView>(Property(tab, "ConsoleText"));
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text == "first hit");
+            typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+            ((ToggleButton)Field(window, regex ? "_regexOption" : "_wordOption")).IsChecked = true;
+            ((TextBox)Field(window, "_searchInput")).Text = regex ? "hit$" : "hit";
+            await InvokeTask(window, "FindAsync");
+            ((ListBox)Field(window, "_searchResults")).SelectedIndex = 0;
+            Assert.NotNull(view.Highlights.Current);
+            await writer.WriteAsync("s");
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text == "first hits");
+            await InvokeTask(window, "NavigateSearchAsync", false);
+            Assert.Null(Field(window, "_searchFocus"));
+            Assert.Null(view.Highlights.Current);
+        }
+        finally { await CloseMainWindowAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(@"\Afoo", 1, 0, 3)]
+    [InlineData(@"foo\nbar", 0, 4, 7)]
+    public Task ConsoleAppendKeepsDocumentContextForRegexHighlights(string pattern, int initialCount, int offset, int length) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "console.log");
+            await File.WriteAllTextAsync(path, "foo\nfoo\n");
+            using var console = new ConsoleTextView(path, 12, false);
+            var window = new Window { Content = console, Width = 600, Height = 240 };
+            window.Show();
+            try
+            {
+                var editor = console.Editor;
+                await HeadlessTests.WaitForAsync(() => editor.Text == "foo\nfoo\n");
+                var options = new SearchOptions(pattern, true, true, false);
+                var regex = TextOperations.BuildRegex(options);
+                var snapshot = new SearchSnapshot(editor.Document.CreateSnapshot());
+                var result = snapshot.Find(options, regex, 100, default, 0, 0, null);
+                console.Highlights.SetResults(regex, result, snapshot.Text);
+                Assert.Equal(initialCount, result.Count);
+
+                await File.AppendAllTextAsync(path, "bar\n");
+                await HeadlessTests.WaitForAsync(() => editor.Text == "foo\nfoo\nbar\n");
+                using var bitmap = new RenderTargetBitmap(new PixelSize(600, 240));
+                await HeadlessTests.WaitForAsync(() =>
+                {
+                    window.UpdateLayout();
+                    var view = editor.TextArea.TextView;
+                    view.EnsureVisualLines();
+                    using var context = bitmap.CreateDrawingContext();
+                    console.Highlights.Draw(view, context);
+                    return console.Highlights.Ranges.Count > 0;
+                });
+                Assert.Equal(new TextMatch(offset, length), Assert.Single(console.Highlights.Ranges));
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ConsoleOutputReleasesTheSearchSnapshotWhileThePanelStaysOpen(bool skipEarlierOutput) => HeadlessTests.RunAsync(async _ =>
+    {
+        using var capture = new ConsoleCapture("Synthetic console");
+        await using var writer = new StreamWriter(new FileStream(capture.Path, FileMode.Open, FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false)) { AutoFlush = true };
+        await writer.WriteLineAsync("first hit");
+        var window = new MainWindow { Width = 900, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var tab = typeof(MainWindow).GetMethod("AddConsoleTab", Private)!.Invoke(window, [capture])!;
+            await Assert.IsType<LogView>(Property(tab, "Log")).InitialPageLoad;
+            await InvokeTask(window, "ToggleLogModeAsync", tab);
+            var view = Assert.IsType<ConsoleTextView>(Property(tab, "ConsoleText"));
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text.Contains("first hit"));
+            typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+            ((TextBox)Field(window, "_searchInput")).Text = "hit";
+            await InvokeTask(window, "FindAsync");
+            ((ListBox)Field(window, "_searchResults")).SelectedIndex = 0;
+            Assert.Equal("hit", view.Editor.SelectedText);
+            Assert.Same(view.Editor.Document.Version, Assert.IsType<SearchSnapshot>(Field(window, "_searchSnapshot")).Version);
+
+            await writer.WriteLineAsync("second hit");
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text.Contains("second hit"));
+            Assert.Null(Field(window, "_searchSnapshot"));
+            Assert.NotNull(view.Highlights.Current);
+            await InvokeTask(window, "NavigateSearchAsync", false);
+            Assert.Equal(view.Editor.Text.LastIndexOf("hit", StringComparison.Ordinal), view.Editor.SelectionStart);
+            Assert.Same(view.Editor.Document.Version, Assert.IsType<SearchSnapshot>(Field(window, "_searchSnapshot")).Version);
+            Assert.NotNull(view.Highlights.Current);
+
+            var line = new string('x', 99) + "\n";
+            var burst = string.Concat(Enumerable.Repeat(line, ConsoleTextView.TextLimit / line.Length));
+            // A whole-window replacement and an append followed by trimming must both forget the hit.
+            await writer.WriteAsync((skipEarlierOutput ? burst : burst[..^4]) + "end\n");
+            await HeadlessTests.WaitForAsync(() => view.Editor.Text.EndsWith("end\n", StringComparison.Ordinal));
+            Assert.True(view.HasEarlierOutput);
+            Assert.DoesNotContain("hit", view.Editor.Text);
+            Assert.Null(Field(window, "_searchSnapshot"));
+            Assert.Null(Field(window, "_searchFocus"));
+            Assert.Null(view.Highlights.Current);
+            ((ToggleButton)Field(window, "_onlyCurrent")).IsChecked = true;
+            Assert.Null(view.Highlights.Current);
+        }
+        finally { await CloseMainWindowAsync(window); }
+    });
+
     [Fact]
     public Task LiveBurstShowsTheLatestUtf8InOneRefresh() => HeadlessTests.RunAsync(async profile =>
     {
@@ -146,6 +357,31 @@ public sealed class LogModeSwitchTests
             Assert.Equal(original + "after switch\n", await File.ReadAllTextAsync(path));
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task OpenLogLineNumberHelpFollowsLanguagePreviewAndRollback() => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "line-numbers.log");
+        await File.WriteAllTextAsync(path, "first\nsecond\n");
+        var (window, _, log) = await OpenLogAsync(path);
+        try
+        {
+            var gutter = (ScrollViewer)Field(log, "_lineGutterScrollViewer");
+            var apply = typeof(MainWindow).GetMethod("ApplyLanguage", Private)!;
+            const string hint = "Номера с «+» — в пределах страницы";
+            Assert.Equal(hint, AutomationProperties.GetHelpText(gutter));
+            apply.Invoke(window, ["en"]);
+            Assert.Equal("Numbers marked with + are relative to the page", AutomationProperties.GetHelpText(gutter));
+            apply.Invoke(window, ["ru"]);
+            Assert.Equal(hint, AutomationProperties.GetHelpText(gutter));
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            await CloseMainWindowAsync(window);
+        }
     });
 
     [Fact]
