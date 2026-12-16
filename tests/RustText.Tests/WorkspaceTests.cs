@@ -1006,7 +1006,10 @@ public sealed class WorkspaceTests
                 var message = dialog.GetVisualDescendants().OfType<TextBlock>()
                     .Single(block => block.Text?.StartsWith("Could not load release history.") == true);
                 Assert.Equal("Could not load release history. Update server response timed out.", message.Text);
+                var manual = dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(button => Equals(button.Content, "Download manually from GitHub"));
                 Invoke(window, "ApplyLanguage", "ru");
+                Assert.Equal("Скачать вручную с GitHub", manual.Content);
                 Assert.Equal("Не удалось загрузить историю выпусков. " + error.Message, message.Text);
             }
             finally { dialog.Close(false); }

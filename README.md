@@ -15,6 +15,8 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 Open **Tools → Settings… → Updates** to compare your installed version with the latest stable Windows release, check again, or read the release history. The installed version is also listed under **Tools → Updates**.
 
+If checking or downloading an update fails, choose **Tools → Updates → Download manually from GitHub**. On the [latest release page](https://github.com/Illson/RustText/releases/latest), download `RustText.NET-win-x64.zip` under **Assets**. Save your work and close RustText before replacing `rusttext.exe`.
+
 RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 23 language options are built into the EXE.
 
 The built-in workspace appears as **Default · RustText** in English. Names you give your own workspaces stay the same when you switch languages.

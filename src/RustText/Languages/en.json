@@ -647,6 +647,7 @@
   "Что нового в ": "What’s new in ",
   "Описание изменений пока не опубликовано.": "Release notes have not been published yet.",
   "Открыть выпуск на GitHub": "Open release on GitHub",
+  "Скачать вручную с GitHub": "Download manually from GitHub",
   "Сначала откройте сохранённый черновик, чтобы перенести его в другой сеанс.": "Open the saved draft first to move it to another session.",
   "Для переноса постраничного черновика в другой сеанс используйте «Сохранить копию…».": "Use Save a copy to move a paged draft to another session.",
   "Окно черновика уже связано с другим рабочим пространством.": "The draft window is already linked to another workspace.",

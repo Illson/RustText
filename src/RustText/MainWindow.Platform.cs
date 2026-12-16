@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Authentication;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -18,6 +19,8 @@ public partial class MainWindow
     private UpdateRelease? _availableUpdate;
     internal Func<string, CancellationToken, Task<UpdateCheckResult>> FetchUpdateVersion { get; init; } =
         UpdateService.CheckVersionAsync;
+    internal Func<UpdateRelease, string, CancellationToken, Task<StagedUpdate>> StageUpdate { get; init; } =
+        UpdateService.StageAsync;
 
     private static string CurrentUpdateVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
     private static string ExecutablePath => Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен."));
@@ -345,7 +348,7 @@ public partial class MainWindow
             }
 
             if (!manual && !AutomaticUpdateChecksEnabled) return;
-            _workspace.LastUpdateCheck = (DateTime.Now, result);
+            _workspace.LastUpdateCheck = (DateTime.Now, result, false);
             var release = result.AvailableUpdate;
             if (!manual && !ShouldPresentBackgroundUpdate(release, _workspace.DismissedUpdateVersion))
             {
@@ -367,11 +370,13 @@ public partial class MainWindow
                 await HandleUpdateAsync(release, automatic: true);
             }
         }
-        catch (Exception error) when (error is OperationCanceledException || IsUserError(error))
+        catch (Exception error) when (error is OperationCanceledException or AuthenticationException || IsUserError(error))
         {
             if (result is null && !_closed && !_closing && (manual || AutomaticUpdateChecksEnabled))
-                _workspace.LastUpdateCheck = (DateTime.Now, null);
-            if (manual) throw;
+                _workspace.LastUpdateCheck = (DateTime.Now, null, IsUpdateTlsError(error));
+            if (!manual) return;
+            if (error is not (HttpRequestException or AuthenticationException or TimeoutException)) throw;
+            await ShowUpdateConnectionErrorAsync(error);
         }
         finally
         {
@@ -438,9 +443,21 @@ public partial class MainWindow
                 SetStatus(Ui.Text("Скачивание и проверка архива…"));
             }
 
-            await using var stage = await UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token);
-            if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
-            await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
+            StagedUpdate stage;
+            try
+            {
+                stage = await StageUpdate(release, ExecutablePath, _lifetime.Token);
+            }
+            catch (Exception error) when (error is HttpRequestException or AuthenticationException or TimeoutException)
+            {
+                if (!automatic) await ShowUpdateConnectionErrorAsync(error);
+                return;
+            }
+            await using (stage)
+            {
+                if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
+                await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
+            }
         }
         finally
         {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Authentication;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -128,19 +129,23 @@ public partial class MainWindow
             catch (OperationCanceledException) when (historyLifetime.IsCancellationRequested)
             {
             }
-            catch (Exception exception) when (IsUserError(exception) || exception is OperationCanceledException)
+            catch (Exception exception) when (IsUserError(exception) || exception is OperationCanceledException or AuthenticationException)
             {
                 historyPanel.Children.Clear();
                 historyPanel.Children.Add(new TextBlock
                 {
-                    Text = Ui.Combine(Ui.Text("Не удалось загрузить историю выпусков. "), Ui.TranslateLabel(exception.Message)),
+                    Text = Ui.Combine(Ui.Text("Не удалось загрузить историю выпусков. "), UpdateErrorMessage(exception)),
                     Foreground = FocusTheme.Warning,
                     TextWrapping = TextWrapping.Wrap
                 });
                 var retryButton = new Button { Content = Ui.Text("Повторить") };
                 retryButton.Classes.Add("focus-quiet");
                 retryButton.Click += async (_, _) => await LoadHistoryAsync();
-                historyPanel.Children.Add(retryButton);
+                historyPanel.Children.Add(new WrapPanel
+                {
+                    ItemSpacing = 8, LineSpacing = 6,
+                    Children = { retryButton, ReleasePageButton(UpdateService.LatestReleasePage) }
+                });
             }
             finally
             {
@@ -258,7 +263,7 @@ public partial class MainWindow
         return panel;
     }
 
-    private static Control BuildReleaseHistoryItem(ReleaseNotes release, bool expanded)
+    private Control BuildReleaseHistoryItem(ReleaseNotes release, bool expanded)
     {
         var expander = new Expander
         {
@@ -437,17 +442,68 @@ public partial class MainWindow
         return block;
     }
 
-    private static Button ReleasePageButton(Uri? uri)
+    private static bool IsUpdateTlsError(Exception error) => error is AuthenticationException
+        or HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError }
+        or HttpRequestException { InnerException: AuthenticationException };
+
+    private static string SecureConnectionMessage => Ui.Combine(Ui.Text("Ошибка защищённого соединения"), " (SSL/TLS)");
+
+    private static string UpdateErrorMessage(Exception error) =>
+        IsUpdateTlsError(error) ? SecureConnectionMessage : Ui.TranslateLabel(error.Message);
+
+    private Task ShowUpdateConnectionErrorAsync(Exception error)
     {
-        var button = new Button { Content = Ui.Text("Открыть выпуск на GitHub"), HorizontalAlignment = HorizontalAlignment.Left };
-        button.Classes.Add("focus-quiet");
-        button.Click += (_, _) =>
+        if (_closed || _closing) return Task.CompletedTask;
+        var message = UpdateErrorMessage(error);
+        SetStatus(message);
+        // Settings already shows the failure inline alongside Retry and the manual download.
+        if (OwnedWindows.OfType<Window>().Any(window => window.IsDialog)) return Task.CompletedTask;
+
+        var body = DialogPanel(
+            new TextBlock { Text = message, Foreground = FocusTheme.Warning, TextWrapping = TextWrapping.Wrap },
+            MutedText(Ui.Combine(Ui.Text("Последний выпуск"), "  ·  ", UpdateService.ArchiveName)));
+        var dialog = Dialog(Ui.Text("Обновление RustText"), body, 480);
+        body.Children.Add(new WrapPanel
         {
-            if (uri is { IsAbsoluteUri: true } && uri.Scheme == Uri.UriSchemeHttps
-                && uri.Host == "github.com" && uri.AbsolutePath.StartsWith("/Illson/RustText/releases/", StringComparison.Ordinal))
-                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        };
+            ItemSpacing = 8, LineSpacing = 6,
+            Children = { ReleasePageButton(UpdateService.LatestReleasePage), FocusButton(Button(Ui.Text("Закрыть"), dialog.Close)) }
+        });
+        return dialog.ShowDialog(this);
+    }
+
+    internal Action<Uri> LaunchReleasePage { get; init; } = uri =>
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+
+    private Button ReleasePageButton(Uri uri)
+    {
+        var caption = uri == UpdateService.LatestReleasePage
+            ? Ui.Text("Скачать вручную с GitHub") : Ui.Text("Открыть выпуск на GitHub");
+        var button = FocusButton(new Button { Content = caption, HorizontalAlignment = HorizontalAlignment.Left });
+        ToolTip.SetTip(button, uri.ToString());
+        button.Click += (_, _) => Run(() => OpenReleasePageAsync(TopLevel.GetTopLevel(button) as Window ?? this, uri));
         return button;
+    }
+
+    private Task OpenReleasePageAsync(Window owner, Uri uri)
+    {
+        if (!uri.IsAbsoluteUri || uri.Scheme != Uri.UriSchemeHttps || uri.Host != "github.com" ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+            !uri.AbsolutePath.StartsWith("/Illson/RustText/releases/", StringComparison.Ordinal))
+            return Task.CompletedTask;
+
+        try
+        {
+            LaunchReleasePage(uri);
+            return Task.CompletedTask;
+        }
+        catch (Exception error) when (IsUserError(error) || error is NotSupportedException)
+        {
+            var body = DialogPanel(MutedText(error.Message),
+                new SelectableTextBlock { Text = uri.AbsoluteUri, TextWrapping = TextWrapping.Wrap });
+            var dialog = Dialog(Ui.Text("Обновление RustText"), body, 480);
+            body.Children.Add(FocusButton(Button(Ui.Text("Закрыть"), dialog.Close)));
+            return dialog.ShowDialog(owner);
+        }
     }
 
     private static TextBlock MutedText(string text) =>

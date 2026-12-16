@@ -21,7 +21,8 @@ public static partial class UpdateService
     private const string ReleaseHistoryApiUrl = "https://api.github.com/repos/Illson/RustText/releases";
     private const string ReleasePagePrefix = "https://github.com/Illson/RustText/releases/tag/";
     private const string AssetPrefix = "https://github.com/Illson/RustText/releases/download/";
-    private const string ArchiveName = "RustText.NET-win-x64.zip";
+    internal static readonly Uri LatestReleasePage = new("https://github.com/Illson/RustText/releases/latest");
+    internal const string ArchiveName = "RustText.NET-win-x64.zip";
     private const string ChecksumName = ArchiveName + ".sha256";
     private const string HelperSwitch = "--rusttext-apply-dotnet-bundle";
     private const string StageDirectoryPrefix = ".rusttext-dotnet-update-";

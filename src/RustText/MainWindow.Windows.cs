@@ -29,7 +29,7 @@ public partial class MainWindow
         public bool AutomaticUpdateStartupCheckAttempted;
         public bool UpdateCheckInProgress;
         public bool UpdateHandling;
-        public (DateTime Time, UpdateCheckResult? Result)? LastUpdateCheck;
+        public (DateTime Time, UpdateCheckResult? Result, bool SecureConnectionError)? LastUpdateCheck;
         public Action? RefreshUpdateSettings;
         public UpdateRelease? KnownUpdate;
         public string? DismissedUpdateVersion;
