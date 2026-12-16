@@ -96,6 +96,13 @@ public sealed class JsonTextTests
     [InlineData("[not valid JSON]", null, true)]
     [InlineData("\uFEFF\r\n[restApi_autostart]\r\nenabled=true", "Settings.cfg", false)]
     [InlineData("[1]", "Settings.CFG", false)]
+    [InlineData("[CmdletBinding()]\nparam([string]$Path)", "setup-scrobbler.PS1", false)]
+    [InlineData("[section]", "settings.ini", false)]
+    [InlineData("[project]", "pyproject.toml", false)]
+    [InlineData("{ color: blue }", "styles.css", false)]
+    [InlineData("/* note */ [1,]", "notes.txt", false)]
+    [InlineData("[1, 2]", "sample.unknown", false)]
+    [InlineData("{broken", "README", false)]
     [InlineData("not JSON", "events.json", true)]
     [InlineData("not JSON", "events.JSONC", true)]
     [InlineData("not JSON", "events.jsonl", true)]
@@ -123,6 +130,8 @@ public sealed class JsonTextTests
     [InlineData("demo.log", "[INFO] request-42 failed: { \"detail\": \"bad\" }\r\n[404] GET /health")]
     [InlineData("Settings.cfg", "\r\n[restApi_autostart]\r\nenabled=true\r\n")]
     [InlineData("notes.txt", "/* note */\r\nordinary text")]
+    [InlineData("setup-scrobbler.ps1", "[CmdletBinding()]\r\nparam([string]$Path)")]
+    [InlineData("sample.unknown", "/* note */\r\n[section]")]
     public Task PlainTextFileDoesNotStartJsonValidationOrShowItsBanner(string fileName, string text) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, fileName);
@@ -148,6 +157,130 @@ public sealed class JsonTextTests
                 window.Close();
                 await HeadlessTests.WaitForAsync(() => !window.IsVisible);
             }
+        }
+    });
+
+    [Fact]
+    public Task UnknownExtensionStaysPlainUntilValidationIsRequested() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "notes.unknown");
+        await File.WriteAllTextAsync(path, "[section]");
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Read<bool>(window, "_restoreFinished"));
+            var tab = ((IDictionary)Read<object>(window, "_tabs")).Values.Cast<object>().Single();
+            var editor = Read<TextEditor>(tab, "Editor");
+            Assert.Null(editor.SyntaxHighlighting);
+            Assert.False(Assert.Single(editor.TextArea.TextView.LineTransformers.OfType<JsonColorizer>()).Enabled);
+            Assert.Null(Value(tab, "JsonCancellation"));
+            typeof(MainWindow).GetMethod("EnableJson", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            await HeadlessTests.WaitForAsync(() => Read<Border>(tab, "JsonBanner").IsVisible);
+            Assert.Equal(2, Read<JsonProblem>(tab, "JsonError").Column);
+            Assert.Equal("[section]", editor.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData("test.ps1", "Write-Host 1", 1)]
+    [InlineData("test.unknown", "[section]", 2)]
+    public Task OpeningRecentFileDoesNotReactivateManualJsonValidation(string fileName, string text, int column) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var path = Path.Combine(profile, fileName);
+            await File.WriteAllTextAsync(path, text);
+            var window = new MainWindow([path]);
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => Read<bool>(window, "_restoreFinished")
+                    && Read<IReadOnlyList<RecentFileEntry>>(window, "_recent").Count > 0);
+                var tab = Read<object>(window, "ActiveTab");
+                var recent = Assert.Single(Read<IReadOnlyList<RecentFileEntry>>(window, "_recent"), item => item.Path == path);
+                Assert.False(recent.JsonValidationDisabled);
+                var enable = typeof(MainWindow).GetMethod("EnableJson", flags)!;
+                enable.Invoke(window, null);
+                var banner = Read<Border>(tab, "JsonBanner");
+                await HeadlessTests.WaitForAsync(() => banner.IsVisible);
+                var disable = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(button.Content, Ui.Text("Отключить проверку")));
+                disable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(banner.IsVisible);
+
+                await (Task)typeof(MainWindow).GetMethod("OpenRecentAsync", flags)!.Invoke(window, [recent])!;
+                Assert.Same(tab, Read<object>(window, "ActiveTab"));
+                await HeadlessTests.WaitForAsync(() => Value(tab, "JsonCancellation") is null);
+                Assert.False(Read<Border>(tab, "JsonBanner").IsVisible);
+                Assert.Null(Value(tab, "JsonError"));
+
+                enable.Invoke(window, null);
+                await HeadlessTests.WaitForAsync(() => Read<Border>(tab, "JsonBanner").IsVisible);
+                Assert.Equal(column, Read<JsonProblem>(tab, "JsonError").Column);
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            }
+        });
+
+    [Fact]
+    public Task ManualJsonValidationFollowsTheTabToAnotherWindow() => HeadlessTests.RunAsync(async profile =>
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var other = Path.Combine(profile, "other.txt");
+        var path = Path.Combine(profile, "notes.unknown");
+        await File.WriteAllTextAsync(other, "keep open");
+        await File.WriteAllTextAsync(path, "[section]");
+        var first = new MainWindow([other, path]);
+        MainWindow? second = null;
+        first.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Read<bool>(first, "_restoreFinished"));
+            var tab = Read<object>(first, "ActiveTab");
+            typeof(MainWindow).GetMethod("EnableJson", flags)!.Invoke(first, null);
+            await HeadlessTests.WaitForAsync(() => Read<Border>(tab, "JsonBanner").IsVisible);
+
+            typeof(MainWindow).GetMethod("OpenTabWindow", flags)!.Invoke(first, [tab, null]);
+            second = Assert.IsType<MainWindow>(first.FindOtherWindow());
+            var moved = Read<object>(second, "ActiveTab");
+            Assert.Equal(path, Read<string>(moved, "Path"));
+            var editor = Read<TextEditor>(moved, "Editor");
+            var banner = Read<Border>(moved, "JsonBanner");
+            await HeadlessTests.WaitForAsync(() => Value(moved, "JsonCancellation") is null);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(2, Read<JsonProblem>(moved, "JsonError").Column);
+
+            editor.Document.Replace(1, "section".Length, "123");
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => Value(moved, "JsonCancellation") is null);
+                Assert.False(banner.IsVisible);
+                Assert.Null(Value(moved, "JsonError"));
+            }
+            finally { editor.Undo(); }
+            await HeadlessTests.WaitForAsync(() => Value(moved, "JsonCancellation") is null);
+            Assert.Equal("[section]", editor.Text);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(2, Read<JsonProblem>(moved, "JsonError").Column);
+        }
+        finally
+        {
+            if (second is not null)
+            {
+                second.Close();
+                await HeadlessTests.WaitForAsync(() => !second.IsVisible);
+            }
+            first.Close();
+            await HeadlessTests.WaitForAsync(() => !first.IsVisible);
         }
     });
 

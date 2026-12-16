@@ -313,6 +313,7 @@ public partial class MainWindow
         if (ActiveTab is { } tab)
         {
             tab.JsonDisabled = false;
+            tab.JsonValidationRequested = true;
             ScheduleJsonValidation(tab);
         }
     }

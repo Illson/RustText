@@ -14,7 +14,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Highlighting;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
@@ -447,7 +446,7 @@ public partial class MainWindow
         editor.TextArea.TextView.LineTransformers.Add(logLevels);
         editor.TextArea.TextView.BackgroundRenderers.Add(logLevels);
         tab.Editor = editor;
-        SetSyntax(editor, tab.Path);
+        SetSyntax(tab);
         var jsonFolding = new JsonFolding(editor, jsonColorizer);
         tab.JsonFolding = jsonFolding;
         if (resetDirtyState)
@@ -483,6 +482,7 @@ public partial class MainWindow
         });
         var disable = Button(Ui.Text("Отключить проверку"), () =>
         {
+            tab.JsonValidationRequested = false;
             tab.JsonDisabled = true;
             ScheduleJsonValidation(tab);
         });
@@ -502,8 +502,30 @@ public partial class MainWindow
         tab.JsonMessage = warning;
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        Grid.SetColumnSpan(banner, 2);
-        grid.Children.Add(banner);
+        var notices = new StackPanel { Children = { banner } };
+        Grid.SetColumnSpan(notices, 2);
+        grid.Children.Add(notices);
+        Control? slowNotice = null;
+        editor.SlowHighlighting = visible =>
+        {
+            if (slowNotice is not null) notices.Children.Remove(slowNotice);
+            slowNotice = null;
+            if (!visible || !ReferenceEquals(tab.Editor, editor)) return;
+            slowNotice = SlowHighlightingNotice(
+                wait: () =>
+                {
+                    editor.SlowHighlighting?.Invoke(false);
+                    editor.TextArea.Focus();
+                },
+                skip: () =>
+                {
+                    if (!ReferenceEquals(tab.Editor, editor)) return;
+                    tab.SyntaxHighlightingDisabled = true;
+                    editor.SyntaxHighlighting = null;
+                    editor.TextArea.Focus();
+                });
+            notices.Children.Add(slowNotice);
+        };
         Grid.SetRow(editor, 2);
         grid.Children.Add(editor);
         var minimap = new DocumentMinimap(editor);
@@ -548,7 +570,7 @@ public partial class MainWindow
             tab.LastWorked = DateTimeOffset.Now;
             if (tab.Path is null)
             {
-                SetSyntax(editor, null);
+                SetSyntax(tab);
             }
             UpdateTab(tab);
             ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
@@ -621,6 +643,32 @@ public partial class MainWindow
         UpdateTab(tab);
         ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
         RefreshSearchAfterAttach(tab, replacedView);
+    }
+
+    private static Control SlowHighlightingNotice(Action wait, Action skip)
+    {
+        var message = new TextBlock
+        {
+            Text = Ui.Text("Подсветка синтаксиса занимает больше 3 секунд."),
+            Foreground = FocusTheme.Text,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap
+        };
+        var buttons = new WrapPanel
+        {
+            ItemSpacing = 8, LineSpacing = 5,
+            Children =
+            {
+                FocusButton(Button(Ui.Text("Подождать"), wait)),
+                FocusButton(Button(Ui.Text("Открыть без подсветки"), skip), primary: true)
+            }
+        };
+        return new Border
+        {
+            Background = FocusTheme.Panel,
+            Padding = new Thickness(10, 8),
+            Child = new StackPanel { Spacing = 6, Children = { message, buttons } }
+        };
     }
 
     private void ShowEditorLevelFilter(WorkTab tab)
@@ -773,6 +821,7 @@ public partial class MainWindow
         tab.Minimap = null;
         tab.MinimapDock = null;
         var document = editor.Document;
+        editor.SyntaxHighlighting = null;
         editor.Document = new TextDocument();
         tab.Editor = null;
         tab.MultiCaret = null;
@@ -1062,6 +1111,11 @@ public partial class MainWindow
                 format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
         }
         var views = DocumentViews(tab);
+        if (changedPath)
+        {
+            tab.JsonValidationRequested = false;
+            tab.SyntaxHighlightingDisabled = false;
+        }
         if (changedPath && views.Length > 1)
         {
             // Save As gives this view a distinct file identity. Keep the old views and their undo state.
@@ -1073,7 +1127,7 @@ public partial class MainWindow
             editor = tab.Editor!;
         }
         tab.Path = path;
-        SetSyntax(editor, path);
+        SetSyntax(tab);
         if (changedPath)
         {
             ScheduleJsonValidation(tab, tab.JsonFolding?.Schedule(path));
@@ -1527,13 +1581,15 @@ public partial class MainWindow
     private static string FormatCaretStatus(long line, int selected, bool isPageLine = false) =>
         Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
 
-    private static void SetSyntax(TextEditor editor, string? path)
+    private static void SetSyntax(WorkTab tab)
     {
+        var editor = tab.Editor!;
+        var path = tab.Path;
         var view = editor.TextArea.TextView;
         var colorizer = view.LineTransformers.OfType<JsonColorizer>().Single();
         var enabled = JsonColorizer.Applies(path, editor.Document);
-        editor.SyntaxHighlighting = enabled || path is null ? null
-            : HighlightingManager.Instance.GetDefinitionByExtension(Path.GetExtension(path));
+        editor.SyntaxHighlighting = enabled || path is null || tab.SyntaxHighlightingDisabled ? null
+            : ScriptHighlighting.ForExtension(Path.GetExtension(path));
 
         var changed = colorizer.SetMode(view, enabled, enabled && !TextOperations.IsJsonLinesPath(path));
         var levels = view.LineTransformers.OfType<LogLevelColorizer>().Single();
@@ -1572,7 +1628,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!ShouldCheckJson(editor.Document, tab.Path))
+        if (!tab.JsonValidationRequested && !ShouldCheckJson(editor.Document, tab.Path))
         {
             return;
         }
@@ -1589,7 +1645,8 @@ public partial class MainWindow
         {
             await Task.Delay(270, source.Token);
             var path = tab.Path;
-            if (LogLevels.IsLogPath(path) && !MightBeJsonLogLinesPrefix(editor.Document))
+            var requested = tab.JsonValidationRequested;
+            if (!requested && LogLevels.IsLogPath(path) && !MightBeJsonLogLinesPrefix(editor.Document))
             {
                 return;
             }
@@ -1599,7 +1656,7 @@ public partial class MainWindow
                 : await sharedTextTask;
             var problem = text is null
                 ? null
-                : await Task.Run(() => TextOperations.LooksLikeJson(text, path)
+                : await Task.Run(() => requested || TextOperations.LooksLikeJson(text, path)
                     ? TextOperations.ValidateJson(text, path, source.Token)
                     : null, source.Token);
             if (!source.IsCancellationRequested && ReferenceEquals(tab.Editor, editor) && problem is not null)
@@ -1630,9 +1687,8 @@ public partial class MainWindow
 
     private static bool ShouldCheckJson(TextDocument document, string? path)
     {
-        if (TextOperations.IsCfgPath(path)) return false;
-        if (TextOperations.IsJsonPath(path)) return true;
-        if (LogLevels.IsLogPath(path)) return MightBeJsonLogLinesPrefix(document);
+        if (path is not null)
+            return TextOperations.IsJsonPath(path) || LogLevels.IsLogPath(path) && MightBeJsonLogLinesPrefix(document);
 
         // A comment or long whitespace prefix is inconclusive. Check the complete text on the worker.
         var end = Math.Min(document.TextLength, 64);
@@ -1744,6 +1800,8 @@ public partial class MainWindow
         public bool AutoRefresh { get; set; } = true;
         public EditorFileWatch? FileWatch { get; set; }
         public bool JsonDisabled { get; set; }
+        public bool JsonValidationRequested { get; set; }
+        public bool SyntaxHighlightingDisabled { get; set; }
         public JsonFolding? JsonFolding { get; set; }
         public JsonErrorMarker? JsonErrorMarker { get; set; }
         public long Revision { get; set; }
