@@ -187,6 +187,50 @@ public sealed class JsonTextTests
         }
     });
 
+    [Theory]
+    [InlineData("test.ps1", "Write-Host 1", 1)]
+    [InlineData("test.unknown", "[section]", 2)]
+    public Task OpeningRecentFileDoesNotReactivateManualJsonValidation(string fileName, string text, int column) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var path = Path.Combine(profile, fileName);
+            await File.WriteAllTextAsync(path, text);
+            var window = new MainWindow([path]);
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => Read<bool>(window, "_restoreFinished")
+                    && Read<IReadOnlyList<RecentFileEntry>>(window, "_recent").Count > 0);
+                var tab = Read<object>(window, "ActiveTab");
+                var recent = Assert.Single(Read<IReadOnlyList<RecentFileEntry>>(window, "_recent"), item => item.Path == path);
+                Assert.False(recent.JsonValidationDisabled);
+                var enable = typeof(MainWindow).GetMethod("EnableJson", flags)!;
+                enable.Invoke(window, null);
+                var banner = Read<Border>(tab, "JsonBanner");
+                await HeadlessTests.WaitForAsync(() => banner.IsVisible);
+                var disable = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(button.Content, Ui.Text("Отключить проверку")));
+                disable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(banner.IsVisible);
+
+                await (Task)typeof(MainWindow).GetMethod("OpenRecentAsync", flags)!.Invoke(window, [recent])!;
+                Assert.Same(tab, Read<object>(window, "ActiveTab"));
+                await HeadlessTests.WaitForAsync(() => Value(tab, "JsonCancellation") is null);
+                Assert.False(Read<Border>(tab, "JsonBanner").IsVisible);
+                Assert.Null(Value(tab, "JsonError"));
+
+                enable.Invoke(window, null);
+                await HeadlessTests.WaitForAsync(() => Read<Border>(tab, "JsonBanner").IsVisible);
+                Assert.Equal(column, Read<JsonProblem>(tab, "JsonError").Column);
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            }
+        });
+
     [Fact]
     public Task ManualJsonValidationFollowsTheTabToAnotherWindow() => HeadlessTests.RunAsync(async profile =>
     {

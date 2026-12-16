@@ -9,39 +9,59 @@ internal sealed class DocumentEditor : TextEditor
 {
     protected override Type StyleKeyOverride => typeof(TextEditor);
 
-    protected override IVisualLineTransformer CreateColorizer(IHighlightingDefinition definition) => definition.Name switch
-    {
-        "PowerShell" or "Bash" or "Batch" => new ThemedColorizer(definition, customScript: true),
-        "XML" or "Python" or "JavaScript" or "TSQL"
-            or "C#" or "C++" or "Java" or "PHP" or "VB" => new ThemedColorizer(definition),
-        _ => base.CreateColorizer(definition)
-    };
+    internal Action<bool>? SlowHighlighting { get; set; }
 
-    private sealed class ThemedColorizer(IHighlightingDefinition definition, bool customScript = false)
-        : HighlightingColorizer(definition)
+    protected override IVisualLineTransformer CreateColorizer(IHighlightingDefinition definition) =>
+        new ThemedColorizer(definition, visible => SlowHighlighting?.Invoke(visible));
+
+    private sealed class ThemedColorizer(IHighlightingDefinition definition, Action<bool> showChoice)
+        : HighlightingColorizer
     {
-        private readonly bool _limitLongLines = customScript || definition.Name == "JavaScript";
+        private readonly bool _customScript = definition.Name is "PowerShell" or "Bash" or "Batch";
+        private readonly bool _themed = definition.Name is "XML" or "Python" or "JavaScript" or "TSQL"
+            or "C#" or "C++" or "Java" or "PHP" or "VB";
+        private SyntaxPages? _pages;
+
+        protected override IHighlighter CreateHighlighter(TextView view, TextDocument document)
+        {
+            // A DocumentHighlighter would synchronously scan every preceding line during layout.
+            _pages = new SyntaxPages(definition, view, document, showChoice);
+            return null!;
+        }
+
+        protected override void DeregisterServices(TextView view)
+        {
+            _pages?.Dispose();
+            _pages = null;
+            base.DeregisterServices(view);
+        }
 
         protected override void ColorizeLine(DocumentLine line)
         {
-            // Avoid splitting very long lines into thousands of visual runs.
-            if (!_limitLongLines || line.Length <= 4096) base.ColorizeLine(line);
+            if (_pages?.GetSections(line) is not { } sections) return;
+            foreach (var section in sections)
+            {
+                var start = line.Offset + section.Offset;
+                ChangeLinePart(start, start + section.Length, element => ApplyColorToElement(element, section.Color));
+            }
         }
 
         protected override void ApplyColorToElement(VisualLineElement element, HighlightingColor color)
         {
-            if (!customScript) base.ApplyColorToElement(element, color);
+            if (!_customScript) base.ApplyColorToElement(element, color);
+            if (!_customScript && !_themed) return;
             var brush = color.Name switch
             {
                 "XmlTag" or "Variable" or "This" or "ThisOrBaseReference" => FocusTheme.JsonKey,
                 "AttributeValue" or "CData" or "String" or "Character" or "Char" or "Regex" or "XmlString"
                     or "DateLiteral" => FocusTheme.JsonString,
                 "Entity" or "Digits" or "NumberLiteral" or "Type" or "DataTypes" or "ValueTypes" or "ReferenceTypes"
-                    or "ValueTypeKeywords" or "ReferenceTypeKeywords" or "JavaScriptIntrinsics" => FocusTheme.JsonNumber,
+                    or "ValueTypeKeywords" or "ReferenceTypeKeywords" or "JavaScriptIntrinsics" or "Void" => FocusTheme.JsonNumber,
                 "Command" or "MethodCall" or "FunctionCall" or "MethodName" or "JavaScriptGlobalFunctions" => FocusTheme.Link,
                 "AttributeName" or "Keywords" or "Operator" or "Operators" or "Modifiers" or "Visibility" or "ControlFlow"
                     or "JavaScriptKeyWords" or "JavaScriptLiterals" or "TrueFalse" or "BooleanConstants" or "Constants"
-                    or "Literals" or "Preprocessor" => FocusTheme.JsonLiteral,
+                    or "Literals" or "Preprocessor" or "GetSetAddRemove" or "ParameterModifiers" or "AccessModifiers"
+                    or "Friend" => FocusTheme.JsonLiteral,
                 "Parameter" => FocusTheme.Success,
                 "BrokenEntity" => FocusTheme.Danger,
                 "Comment" or "DocComment" or "DocType" or "XmlDeclaration" => FocusTheme.Muted,

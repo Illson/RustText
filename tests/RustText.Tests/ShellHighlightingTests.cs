@@ -57,13 +57,34 @@ public sealed class ShellHighlightingTests
             Highlight(ScriptHighlighting.ForExtension(".ps1")!, text, first.Count(c => c == '\n') + 2));
     }
 
-    [Fact]
-    public void PowerShellKeepsUrlFragmentsInsideSubexpressions()
+    [Theory]
+    [InlineData("Write-Output https://example.org/#intro")]
+    [InlineData(@"Resolve-Path .\C#\app.ps1")]
+    [InlineData("Write-Output foo#bar")]
+    [InlineData("Write-Output 1#tag")]
+    [InlineData("Write-Output $name#tag")]
+    [InlineData("Write-Output https://example.org/?q=1#tag")]
+    public void PowerShellKeepsHashesInArgumentsInsideSubexpressions(string command)
     {
-        const string text = "Write-Output \"URL: $(Write-Output https://example.org/#intro)\"\nWrite-Output OK # done";
+        var text = $"Write-Output \"Path: $({command})\"\nWrite-Output OK # done";
         var syntax = ScriptHighlighting.ForExtension(".ps1")!;
         Assert.DoesNotContain(Highlight(syntax, text), token => token.Name == "Comment");
         Assert.Equal([("Command", "Write-Output"), ("Comment", "# done")], Highlight(syntax, text, 2));
+    }
+
+    [Theory]
+    [InlineData("$x=1")]
+    [InlineData("$x = $name")]
+    [InlineData("$x = @(1,2)[0]")]
+    [InlineData("$env:PATH")]
+    [InlineData("$name.Count")]
+    [InlineData("$x = 0xff")]
+    public void PowerShellRecognizesCommentsImmediatelyAfterExpressions(string expression)
+    {
+        var syntax = ScriptHighlighting.ForExtension(".ps1")!;
+        var text = expression + "# don't\nWrite-Output $x";
+        Assert.Contains(("Comment", "# don't"), Highlight(syntax, text));
+        Assert.Equal([("Command", "Write-Output"), ("Variable", "$x")], Highlight(syntax, text, 2));
     }
 
     [Fact]
@@ -82,6 +103,7 @@ public sealed class ShellHighlightingTests
     [InlineData(".PS1", "[CmdletBinding()]\nparam([string]$Path)\n<# note\n#>\nif ($LASTEXITCODE -eq 0) {\nGet-Item -Path $Path\nthrow 'stop'\n}", "param", "stop", "note")]
     [InlineData(".cmd", "REM start\nif exist \"file\" echo ok", "if", "file", "start")]
     [InlineData(".sh", "# start\nif test -f 'file'; then echo ok; fi", "then", "file", "start")]
+    [InlineData(".bash", "# start\ncat <<'EOF'\ndon't\nEOF\nif true; then echo ok; fi", "then", "don't", "start")]
     [InlineData(".py", "# start\nif value: print(\"file\")", "if", "file", "start")]
     [InlineData(".js", "// start\nif (value) alert(\"file\");", "if", "file", "start")]
     public Task ScriptColorsFollowTheThemeInTheOpenEditor(string extension, string script, string keyword, string literal, string comment) =>
@@ -106,6 +128,7 @@ public sealed class ShellHighlightingTests
                     return Assert.IsAssignableFrom<ISolidColorBrush>(element.TextRunProperties.ForegroundBrush).Color;
                 }
 
+                await HeadlessTests.WaitForAsync(() => ColorAt(keyword) == FocusTheme.JsonLiteral.Color);
                 foreach (var theme in Enum.GetValues<AppTheme>())
                 {
                     FocusTheme.Apply(theme);
@@ -143,14 +166,74 @@ public sealed class ShellHighlightingTests
     }
 
     [Theory]
+    [InlineData("echo \"$(printf '%s' \"don't\")\"")]
+    [InlineData("echo \"$(printf '\"')\"")]
+    [InlineData("echo \"$(printf '%s' \"$(echo \"don't\")\")\"")]
+    public void BashNestedSubstitutionsKeepQuotedArgumentsInsideTheCommand(string first)
+    {
+        var syntax = ScriptHighlighting.ForExtension(".sh")!;
+        var text = first + "\necho \"$USER\"";
+        Assert.Contains(("Command", "printf"), Highlight(syntax, text));
+        Assert.Equal([("Command", "echo"), ("String", "\"$USER\""), ("Variable", "$USER")], Highlight(syntax, text, 2));
+    }
+
+    [Theory]
+    [InlineData("cat <<'EOF'\ndon't\nEOF")]
+    [InlineData("cat <<$'EOF'\ndon't\nEOF")]
+    [InlineData("cat <<$\"EOF\"\ndon't\nEOF")]
+    [InlineData("cat <<$EOF\ndon't\n$EOF")]
+    [InlineData("cat <<-\"custom tag\"\ndon't\ncustom tag \n\"\n\tcustom tag")]
+    [InlineData("cat <<END_1 <<\\END_2\ndon't\nEND_1\n\"\nEND_2")]
+    [InlineData("echo \"$(cat <<'END'\ndon't\nEND\n)\"")]
+    [InlineData("echo $((1 << 2))")]
+    [InlineData("echo $[ 1 << 2 ]")]
+    [InlineData("echo '<<not_a_delimiter' # <<neither")]
+    [InlineData("cat <<< 'input'")]
+    [InlineData("echo 'multi\nline'")]
+    public void BashHereDocumentsRespectDelimitersWhenDrawingOrSkippingLines(string prefix)
+    {
+        var document = new TextDocument(prefix + "\necho \"$USER\"");
+        var syntax = ScriptHighlighting.ForExtension(".sh")!;
+        foreach (var drawPrefix in new[] { true, false })
+        {
+            var engine = new HighlightingEngine(syntax.MainRuleSet);
+            foreach (var line in document.Lines)
+            {
+                var last = line.LineNumber == document.LineCount;
+                var result = BashHereDocument.Process(engine, document, line, drawPrefix || last);
+                if (!last) continue;
+                Assert.Equal([("Command", "echo"), ("String", "\"$USER\""), ("Variable", "$USER")],
+                    result!.Sections.Select(s => (s.Color.Name, document.GetText(s.Offset, s.Length))));
+            }
+        }
+    }
+
+    [Fact]
+    public void BashLongCommandsCanOpenHereDocumentsWithoutColoringTheCommand()
+    {
+        var text = "cat " + new string(' ', 5000) + "<<'STOP'\ndon't\nSTOP\necho ok";
+        var document = new TextDocument(text);
+        var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".sh")!.MainRuleSet);
+        Assert.Null(BashHereDocument.Process(engine, document, document.Lines[0], highlight: false));
+        var body = BashHereDocument.Process(engine, document, document.Lines[1], highlight: true);
+        Assert.Equal("String", Assert.Single(body!.Sections).Color.Name);
+        Assert.Null(BashHereDocument.Process(engine, document, document.Lines[2], highlight: false));
+        var command = BashHereDocument.Process(engine, document, document.Lines[3], highlight: true);
+        Assert.Equal("Command", Assert.Single(command!.Sections).Color.Name);
+    }
+
+    [Theory]
     [InlineData(".mjs", true)]
     [InlineData(".cjs", false)]
-    public Task MinifiedJavaScriptSkipsLongLinesAndKeepsFollowingSyntax(string extension, bool wrap) =>
+    [InlineData(".ps1", false)]
+    public Task LongScriptLinesKeepFollowingSyntax(string extension, bool wrap) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "bundle" + extension);
-            var line = string.Concat(Enumerable.Repeat("a(1,\"b\");", 640));
-            await File.WriteAllTextAsync(path, line + "/*\ninside */\nif (ready) run();");
+            var text = extension == ".ps1"
+                ? "$s = \"" + string.Concat(Enumerable.Repeat("$($x)", 64000)) + "\" <#\ninside #>\nif ($ready) {}"
+                : string.Concat(Enumerable.Repeat("a(1,\"b\");", 640)) + "/*\ninside */\nif (ready) run();";
+            await File.WriteAllTextAsync(path, text);
             var window = new MainWindow([path]) { Width = 900, Height = 600 };
             window.Show();
             try
@@ -165,8 +248,10 @@ public sealed class ShellHighlightingTests
                 Assert.Single(view.GetOrConstructVisualLine(lines[0]).Elements);
                 Color FirstColor(int index) => Assert.IsAssignableFrom<ISolidColorBrush>(
                     view.GetOrConstructVisualLine(lines[index]).Elements.First().TextRunProperties.ForegroundBrush).Color;
-                Assert.Equal(FocusTheme.Muted.Color, FirstColor(1));
+                await HeadlessTests.WaitForAsync(() => FirstColor(1) == FocusTheme.Muted.Color);
                 Assert.Equal(FocusTheme.JsonLiteral.Color, FirstColor(2));
+                Assert.Single(view.GetOrConstructVisualLine(lines[0]).Elements);
+                Assert.Equal(text, editor.Text);
             }
             finally
             {
@@ -198,6 +283,25 @@ public sealed class ShellHighlightingTests
             ],
             Highlight(ScriptHighlighting.ForExtension(".bat")!, line));
         Assert.Equal([("Comment", "REM echo %PATH%")], Highlight(ScriptHighlighting.ForExtension(".cmd")!, "REM echo %PATH%"));
+    }
+
+    [Theory]
+    [InlineData("F", "n", "out")]
+    [InlineData("d", "dp", "archive")]
+    public void BatchUsesTheDeclaredLoopVariableEvenWhenItIsAlsoAModifier(string letter, string modifiers, string suffix)
+    {
+        var variable = $"%%~{modifiers}{letter}";
+        var text = $"for %%{letter} in (file.txt) do echo {variable}{suffix}";
+        Assert.Equal(variable, Highlight(ScriptHighlighting.ForExtension(".cmd")!, text).Last().Value);
+    }
+
+    [Theory]
+    [InlineData("%%~nIsuffix", "%%~nI")]
+    [InlineData("%%~dpIbackup.txt", "%%~dpI")]
+    [InlineData("%~DP0file", "%~DP0")]
+    public void BatchVariableModifiersLeaveTheLiteralSuffixAlone(string text, string variable)
+    {
+        Assert.Equal([("Variable", variable)], Highlight(ScriptHighlighting.ForExtension(".cmd")!, text));
     }
 
     private static (string Name, string Value)[] Highlight(IHighlightingDefinition definition, string text, int line = 1)

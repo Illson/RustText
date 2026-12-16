@@ -251,6 +251,7 @@ public partial class MainWindow
         {
             destination.SetDeferred(copy, saved);
             copy.JsonValidationRequested = tab.JsonValidationRequested;
+            copy.SyntaxHighlightingDisabled = tab.SyntaxHighlightingDisabled;
             if (tab.Editor is { } editor)
             {
                 destination.AttachEditor(copy, editor.Document);

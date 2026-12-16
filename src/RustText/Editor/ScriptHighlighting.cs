@@ -51,8 +51,14 @@ internal static class ScriptHighlighting
         </RuleSet>
         <RuleSet name="Code" ignoreCase="true">
             <Span color="Comment" begin="&lt;\#" end="\#&gt;" multiline="true" />
-            <Span begin="://" end="(?=[\s;|&amp;(){}'&quot;])" ruleSet="Expansions" />
-            <Span color="Comment" begin="\#" end="$" />
+            <Span color="Comment" begin="(?&lt;![^\s;|&amp;(){},'&quot;\]])\#" end="$" />
+            <!-- In expression mode a number or variable can touch the comment.
+                 In argument mode the same hash can be part of the argument. -->
+            <Span color="Comment" end="$">
+                <Begin>(?&lt;= (?: ^ | [;({,] | (?: \$(?:\w+:)?[\w.]+ | \] ) \s* [-+*/%]?= ) \s*
+                    (?: \$(?:\w+:)?[\w.]+ | 0x[0-9a-f]+ | \d+(?:\.\d+)?(?:e[+-]?\d+)?(?:[kmgtp]b)? )
+                )\#</Begin>
+            </Span>
             <Span color="String" begin="@'\s*$" end="^'@" multiline="true" />
             <Span color="String" begin="@&quot;\s*$" end="^&quot;@" multiline="true" ruleSet="Expansions" />
             <Span color="String" begin="'" end="'" multiline="true" />
@@ -73,10 +79,22 @@ internal static class ScriptHighlighting
     private static readonly Lazy<IHighlightingDefinition> Bash = new(() => Load("Bash", """
         <RuleSet name="Expansions">
             <Span begin="\\." end="(?=)" />
+            <Span begin="\$\(\(" end="\)\)" multiline="true" ruleSet="Arithmetic" />
+            <Span begin="\$\[" end="\]" multiline="true" ruleSet="Arithmetic" />
+            <Span begin="\$\(" end="\)" multiline="true" ruleSet="Substitution" />
             <Rule color="Variable">\$(?:\{[^}]*\}|[a-zA-Z_]\w*|[\d#?!$*@-])</Rule>
         </RuleSet>
-        <RuleSet>
+        <RuleSet name="Arithmetic">
+            <Span begin="\(" end="\)" multiline="true" ruleSet="Arithmetic" />
+            <Import ruleSet="Expansions" />
+        </RuleSet>
+        <RuleSet name="Substitution">
+            <Import ruleSet="Code" />
+            <Span begin="\(" end="\)" multiline="true" ruleSet="Substitution" />
+        </RuleSet>
+        <RuleSet name="Code">
             <Span color="Comment" begin="(?&lt;![^\s;|&amp;(])\#" end="$" />
+            <Span begin="\(\(" end="\)\)" multiline="true" ruleSet="Arithmetic" />
             <Span color="String" begin="\$'" end="'" multiline="true">
                 <RuleSet>
                     <Span begin="\\." end="(?=)" />
@@ -85,15 +103,21 @@ internal static class ScriptHighlighting
             <Span color="String" begin="'" end="'" multiline="true" />
             <Span color="String" begin="&quot;" end="&quot;" multiline="true" ruleSet="Expansions" />
             <Import ruleSet="Expansions" />
+            <Span color="Operator" begin="(?&lt;!&lt;)&lt;&lt;(?!&lt;)-?" end="(?=)" />
             <Rule color="Variable">\b[a-zA-Z_]\w*(?==)</Rule>
             <Rule color="Keywords">\b(?:if|then|elif|else|fi|for|while|until|in|do|done|case|esac|function|return|break|continue|exit)\b</Rule>
             <Rule color="Command">\b(?:cd|echo|printf|read|local|export|set|unset|source|test|exec|eval|pwd|ls|cat|grep|sed|awk|find|cp|mv|mkdir|rm|curl)\b</Rule>
         </RuleSet>
+        <RuleSet>
+            <Import ruleSet="Code" />
+        </RuleSet>
         """));
 
     private static readonly Lazy<IHighlightingDefinition> Batch = new(() => Load("Batch", """
-        <RuleSet name="Expansions">
-            <Rule color="Variable">%(?:%[a-zA-Z]|%~[a-zA-Z]+|~[a-zA-Z]*\d|[\d*]|[^%\s]+%)|![^!\s]+!</Rule>
+        <RuleSet name="Expansions" ignoreCase="true">
+            <!-- A loop letter can itself be a modifier. Prefer the declared letter when visible on this line. -->
+            <Rule color="Variable">%%~(?&lt;=\bfor\s+%%(?&lt;loop>[a-z])\s+in\b.*)[fdpnxsatz]*(?-i:\k&lt;loop>)</Rule>
+            <Rule color="Variable">%(?:%[a-z]|%~[fdpnxsatz]*(?:\$[\w]+:)?[a-z]|~[fdpnxsatz]*(?:\$[\w]+:)?\d|[\d*]|[^%\s]+%)|![^!\s]+!</Rule>
         </RuleSet>
         <RuleSet ignoreCase="true">
             <Span color="Comment" begin="^\s*@?(?:rem\b|::)" end="$" />
