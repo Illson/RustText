@@ -487,6 +487,16 @@ public sealed class ShellTabTests
     private static T HistoryControl<T>(ShellTab shell, string name) where T : Control =>
         shell.GetLogicalDescendants().OfType<T>().Single(control => control.Name == name);
 
+    private static async Task<ShellTab> OpenCmdAsync(MainWindow window)
+    {
+        await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", Private)!.GetValue(window)!);
+        await (Task)typeof(MainWindow).GetMethod("OpenShellAsync", Private)!.Invoke(window, [ShellKind.Cmd])!;
+        await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<ShellTab>().Any());
+        var shell = Assert.Single(window.GetVisualDescendants().OfType<ShellTab>());
+        await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+        return shell;
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -500,11 +510,7 @@ public sealed class ShellTabTests
         window.Show();
         try
         {
-            await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", Private)!.GetValue(window)!);
-            await (Task)typeof(MainWindow).GetMethod("OpenShellAsync", Private)!.Invoke(window, [ShellKind.Cmd])!;
-            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<ShellTab>().Any());
-            var shell = Assert.Single(window.GetVisualDescendants().OfType<ShellTab>());
-            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+            var shell = await OpenCmdAsync(window);
             var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
             input.Text = draft;
             shell.FocusInput();
@@ -532,6 +538,41 @@ public sealed class ShellTabTests
             Assert.Equal(draft, input.Text);
             Assert.DoesNotContain(draft, shell.Output.Text);
             Assert.Equal([saved], await storage.LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OnlyExplicitOutputNavigationUncoversTheTerminal(bool focusEditor) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.RecordShellCommandAsync(ShellKind.Cmd, "echo saved", CancellationToken.None);
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            var shell = await OpenCmdAsync(window);
+            var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window);
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            input.Text = "echo draft";
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistory"));
+            var filter = HistoryControl<TextBox>(shell, "ShellHistorySearch");
+            Assert.True(filter.IsFocused);
+
+            var offset = shell.Output.Text.IndexOf('>');
+            typeof(MainWindow).GetMethod("SelectText", Private)!.Invoke(window, [tab, offset, 1, focusEditor, shell.Output]);
+            Assert.Equal(">", shell.Output.SelectedText);
+            Assert.Equal(focusEditor, shell.Output.IsEffectivelyEnabled);
+            Assert.Equal(focusEditor, shell.Output.TextArea.IsFocused);
+            Assert.Equal(!focusEditor, filter.IsFocused);
+            Assert.Equal("echo draft", input.Text);
         }
         finally
         {

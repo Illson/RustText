@@ -25,6 +25,8 @@ internal sealed partial class ShellTab
 
     internal void FocusHistorySearch() => _historyPanel?.FocusSearch();
 
+    internal void RevealOutput() => _historyPanel?.Close(focusOutput: true);
+
     private sealed class HistoryPanel : Grid
     {
         private readonly ShellTab _shell;
@@ -265,12 +267,13 @@ internal sealed partial class ShellTab
             Close();
         }
 
-        private void Close()
+        public void Close(bool focusOutput = false)
         {
             _shell.Children.Remove(this);
             _shell._historyPanel = null;
             _shell._session.IsEnabled = true;
-            if (_shell._sessionEnded) _shell._historyButton.Focus();
+            if (focusOutput) _shell.Output.TextArea.Focus();
+            else if (_shell._sessionEnded) _shell._historyButton.Focus();
             else _shell.FocusInput();
         }
     }
