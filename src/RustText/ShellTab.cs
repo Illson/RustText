@@ -25,16 +25,20 @@ namespace RustText.Demo;
 
 internal enum ShellKind { Cmd, PowerShell }
 
-internal sealed class ShellTab : Grid, IDisposable
+internal sealed partial class ShellTab : Grid, IDisposable
 {
     private const int OutputLimit = 250_000;
     private readonly ShellKind _shell;
     private readonly StorageService _storage;
     private readonly Process _process;
-    private readonly Button _runElevated = new() { Content = Ui.Text("От администратора"), Classes = { "focus-quiet" } };
-    private readonly Button _sendWithoutHistory = new() { Content = Ui.Text("Без истории"), Classes = { "focus-outline" } };
-    private readonly Button _send = new() { Content = "▶   Enter", Classes = { "focus-primary" } };
-    private readonly Button _historyButton = new() { Content = Ui.Combine(Ui.Text("Вся история"), "  ▾"), Classes = { "focus-quiet" } };
+    private readonly Button _runElevated = ActionButton("ShellElevate", Ui.Text("От администратора"), "focus-quiet",
+        "M8,1 L14,3 V7 Q14,12 8,15 Q2,12 2,7 V3 Z M8,1 V15 M2,7 H14");
+    private readonly Button _sendWithoutHistory = ActionButton("ShellPrivate", Ui.Text("Без истории"), "focus-outline",
+        "M2,2 L14,14 M6,3.8 Q11,2 15,8 L13,11 M10,12 Q5,14 1,8 L3,5 M6,6 A3,3 0 0 0 10,10");
+    private readonly Button _send = ActionButton("ShellSend", Ui.Text("Выполнить"), "focus-primary", PlayIcon);
+    private readonly Button _historyButton = ActionButton("ShellHistory", Ui.Text("История команд"), "focus-quiet",
+        "M1,2 V6 H5 M1,6 A7,7 0 1 1 2,12 M8,4 V8 L11,10");
+    private HistoryPanel? _historyPanel;
     private readonly ToggleButton _wrap = new()
     {
         Content = Ui.Text("Перенос строк"), Classes = { "search-option" },
@@ -45,11 +49,11 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         Name = "ShellLastCommand", Classes = { "focus-quiet" }, IsVisible = false,
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        Padding = new Thickness(4, 1), MinHeight = 0
+        Padding = new Thickness(6, 2), MinHeight = 0, ClipToBounds = true
     };
     private readonly TextBlock _preview = new()
     {
-        Name = "ShellCommandPreview", Foreground = FocusTheme.Link, TextTrimming = TextTrimming.CharacterEllipsis
+        Name = "ShellCommandPreview", Foreground = FocusTheme.Muted, TextTrimming = TextTrimming.CharacterEllipsis
     };
     private readonly SelectableTextBlock _commandText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly CommandColorizer _commands;
@@ -82,7 +86,8 @@ internal sealed class ShellTab : Grid, IDisposable
         PlaceholderText = Ui.Text("Введите команды и нажмите Enter"),
         AcceptsReturn = true,
         TextWrapping = TextWrapping.Wrap,
-        Padding = new Thickness(9, 7),
+        Padding = new Thickness(9, 8),
+        CornerRadius = new CornerRadius(5),
         MinHeight = 36,
         MaxHeight = 180,
         VerticalContentAlignment = VerticalAlignment.Top,
@@ -149,7 +154,9 @@ internal sealed class ShellTab : Grid, IDisposable
     internal void SetAppearance(double fontSize, bool wrap, FontFamily? font)
     {
         _preview.FontFamily = _commandText.FontFamily = _output.FontFamily = _input.FontFamily = font ?? FocusTheme.DefaultLogFont;
-        _preview.FontSize = _commandText.FontSize = _output.FontSize = _input.FontSize = fontSize;
+        _preview.FontSize = Math.Min(14, fontSize);
+        _commandText.FontSize = _output.FontSize = _input.FontSize = fontSize;
+        _historyPanel?.SetAppearance(_input.FontFamily, fontSize);
         if (wrap == _globalWrap) return;
         _globalWrap = wrap;
         SetWrap(wrap);
@@ -164,10 +171,6 @@ internal sealed class ShellTab : Grid, IDisposable
 
     private Grid CreateHeader()
     {
-        var history = new MenuFlyout();
-        history.Opening += (_, _) => PopulateHistory(history);
-        _historyButton.Flyout = history;
-        ToolTip.SetTip(_historyButton, Ui.Combine(Ui.Text("Вся история"), "   Ctrl+↑ / Ctrl+↓"));
         _wrap.Click += (_, _) => SetWrap(_wrap.IsChecked == true);
         ToolTip.SetTip(_wrap, Ui.Text("Переносить длинные строки"));
         var end = new Button { Content = Ui.Combine("↓  ", Ui.Text("Конец")), Classes = { "focus-quiet" } };
@@ -179,7 +182,7 @@ internal sealed class ShellTab : Grid, IDisposable
         var actions = new WrapPanel
         {
             ItemSpacing = 6, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _historyButton, _wrap, end }
+            Children = { _wrap, end }
         };
         _shellName.Text = _shell == ShellKind.Cmd ? "CMD" : "PowerShell";
         var title = new StackPanel
@@ -203,6 +206,7 @@ internal sealed class ShellTab : Grid, IDisposable
     private void SetRunning(bool running)
     {
         _running = running;
+        _historyPanel?.UpdateActions();
         UpdateActivity();
     }
 
@@ -235,12 +239,40 @@ internal sealed class ShellTab : Grid, IDisposable
         UpdateShellName();
     }
 
+    private const string PlayIcon = "M4,2 L14,8 L4,14 Z";
+
+    private static Button ActionButton(string name, string label, string style, string icon)
+    {
+        var button = new Button
+        {
+            Name = name, Content = label, Classes = { style }, Padding = new Thickness(9, 4), MinHeight = 30,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            ContentTemplate = new FuncDataTemplate<string>((text, _) => new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 7,
+                Children =
+                {
+                    new Avalonia.Controls.Shapes.Path
+                    {
+                        Width = 16, Height = 16, Data = Geometry.Parse(icon),
+                        Stroke = style == "focus-quiet" ? FocusTheme.Link : FocusTheme.Text,
+                        Fill = icon == PlayIcon ? FocusTheme.Text : null,
+                        StrokeThickness = 1.4, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+                        VerticalAlignment = VerticalAlignment.Center
+                    },
+                    new TextBlock { Classes = { "shell-label" }, Text = text, VerticalAlignment = VerticalAlignment.Center }
+                }
+            })
+        };
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
+        return button;
+    }
+
     private ScrollViewer CreateComposer(Control header)
     {
-        var marker = new TextBlock { Text = "❯  ", Foreground = FocusTheme.Link };
-        var expand = new TextBlock { Text = "  ▴", Foreground = FocusTheme.Muted };
-        DockPanel.SetDock(expand, Dock.Right);
-        _lastCommand.Content = new DockPanel { Children = { marker, expand, _preview } };
+        var divider = new Border { Width = 1, Height = 16, Margin = new Thickness(0, 0, 12, 0), Background = FocusTheme.Border };
+        _lastCommand.Content = new DockPanel { Children = { divider, _preview } };
         var viewer = new ScrollViewer
         {
             Content = _commandText, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
@@ -255,42 +287,35 @@ internal sealed class ShellTab : Grid, IDisposable
         _lastCommand.Flyout = flyout;
         _input.InnerLeftContent = new TextBlock
         {
-            Text = "❯", Foreground = FocusTheme.Accent, Margin = new Thickness(10, 7, 0, 0),
+            Text = "❯", Foreground = FocusTheme.Link, Margin = new Thickness(12, 8, 0, 0),
             VerticalAlignment = VerticalAlignment.Top
         };
-        AutomationProperties.SetName(_send, _input.PlaceholderText!);
-        ToolTip.SetTip(_send, _input.PlaceholderText);
+        var shortcut = new TextBlock
+        {
+            Text = Ui.Combine(Ui.Text("Новая строка"), "  Shift+Enter"), Foreground = FocusTheme.Muted, FontSize = 12
+        };
+        _input.InnerRightContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 9, 10, 0), Spacing = 12, Children = { _lineCount, shortcut }
+        };
+        _historyButton.Click += (_, _) => ShowHistory();
+        _historyButton.Foreground = FocusTheme.Text;
+        ToolTip.SetTip(_historyButton, Ui.Combine(Ui.Text("История команд"), "   Ctrl+↑ / Ctrl+↓"));
+        ToolTip.SetTip(_send, Ui.Combine(Ui.Text("Выполнить"), "   Enter"));
         ToolTip.SetTip(_sendWithoutHistory, Ui.Text("Отправить ответ или команду без записи в историю (Ctrl+Enter)"));
         ToolTip.SetTip(_runElevated, Ui.Text("Выполнить весь ввод в отдельном процессе с подтверждением UAC"));
-        _sendWithoutHistory.ContentTemplate = new FuncDataTemplate<string>((text, _) => new StackPanel
+        var toolbar = new Grid
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, Children =
-            {
-                new TextBlock { Text = text },
-                new TextBlock { Text = "Ctrl+Enter", Foreground = FocusTheme.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
-            }
-        });
-        var shortcut = new TextBlock { Text = "Shift+Enter  ↵", Foreground = FocusTheme.Muted, FontSize = 12 };
-        var hints = new WrapPanel
-        {
-            ItemSpacing = 10, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true,
-            Children = { shortcut, _lineCount }
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 5,
+            Children = { _historyButton, _lastCommand, _runElevated, _sendWithoutHistory, _send }
         };
-        hints.SizeChanged += (_, e) => shortcut.IsVisible = e.NewSize.Width >= 88;
-        var actions = new WrapPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Right, ItemSpacing = 6, LineSpacing = 4,
-            Children = { _runElevated, _sendWithoutHistory, _send }
-        };
-        DockPanel.SetDock(actions, Dock.Right);
-        var toolbar = new DockPanel { Children = { actions, hints } };
+        for (var i = 0; i < toolbar.Children.Count; i++) SetColumn(toolbar.Children[i], i);
         var content = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Children = { _lastCommand, _input, toolbar }
+            RowDefinitions = new RowDefinitions("Auto,Auto"), Children = { _input, toolbar }
         };
-        SetColumnSpan(_input, 2);
+        SetRow(toolbar, 1);
         var frame = new Border
         {
             Background = FocusTheme.Panel, BorderBrush = FocusTheme.Border,
@@ -307,17 +332,14 @@ internal sealed class ShellTab : Grid, IDisposable
         void ArrangeComposer()
         {
             var compact = Bounds.Height < 200;
-            var useOneToolbar = compact && Bounds.Width >= 600;
             _input.MaxHeight = compact ? 40 : Math.Clamp(Bounds.Height * 0.4, 48, 260);
-            frame.Padding = compact ? new Thickness(10, 3) : new Thickness(10, 8);
+            frame.Padding = compact ? new Thickness(8, 3) : new Thickness(10, 8);
             content.RowSpacing = compact ? 2 : 6;
-            hints.IsVisible = !useOneToolbar;
-            SetRow(_input, useOneToolbar ? 0 : 1);
-            SetRow(_lastCommand, useOneToolbar ? 1 : 0);
-            SetRow(toolbar, useOneToolbar ? 1 : 2);
-            SetColumnSpan(_lastCommand, useOneToolbar ? 1 : 2);
-            SetColumnSpan(toolbar, useOneToolbar ? 1 : 2);
-            SetColumn(toolbar, useOneToolbar ? 1 : 0);
+            shortcut.IsVisible = Bounds.Width >= 700;
+            _runElevated.Classes.Set("shell-compact", Bounds.Width < 840);
+            _sendWithoutHistory.Classes.Set("shell-compact", Bounds.Width < 650);
+            _historyButton.Classes.Set("shell-compact", Bounds.Width < 510);
+            _send.Classes.Set("shell-compact", Bounds.Width < 370);
             // Reserve a row of output while keeping the composer scrollable in small panes.
             var view = _output.TextArea.TextView;
             var reserved = Math.Ceiling(view.DefaultLineHeight) + _output.Margin.Top + _output.Margin.Bottom + 1;
@@ -340,30 +362,6 @@ internal sealed class ShellTab : Grid, IDisposable
         _commandText.Text = Truncate(command, StorageService.MaxShellHistoryEntryLength);
         AutomationProperties.SetName(_lastCommand, _preview.Text);
         _lastCommand.IsVisible = true;
-    }
-
-    private void PopulateHistory(MenuFlyout menu)
-    {
-        menu.Items.Clear();
-        for (var i = 0; i < _history.Count; i++)
-        {
-            var index = i;
-            var command = _history[i];
-            var item = new MenuItem
-            {
-                Header = new TextBlock
-                {
-                    Text = Preview(command), TextTrimming = TextTrimming.CharacterEllipsis,
-                    FontFamily = _input.FontFamily, MaxWidth = Math.Min(540, Bounds.Width * 0.75)
-                }
-            };
-            item.Click += (_, _) =>
-            {
-                RecallCommand(index);
-                _input.Focus();
-            };
-            menu.Items.Add(item);
-        }
     }
 
     internal static string GetExecutablePath(ShellKind shell) => shell == ShellKind.Cmd
@@ -483,15 +481,18 @@ internal sealed class ShellTab : Grid, IDisposable
         SubmitInput(record: e.KeyModifiers == KeyModifiers.None);
     }
 
-    private void SubmitInput(bool record)
+    private void SubmitInput(bool record, string? historyCommand = null)
     {
         if (_elevating || _disposed || _sessionEnded) return;
-        var text = (_input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var text = (historyCommand ?? _input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _pendingInput.Enqueue((text, record));
         if (record && !string.IsNullOrWhiteSpace(text)) ShowLastCommand(text);
-        _input.Text = "";
-        _historyIndex = -1;
-        _historyDraft = null;
+        if (historyCommand is null)
+        {
+            _input.Text = "";
+            _historyIndex = -1;
+            _historyDraft = null;
+        }
         _input.Focus();
         if (!_sending) _ = SendPendingInputAsync();
     }
@@ -508,7 +509,19 @@ internal sealed class ShellTab : Grid, IDisposable
                 if (input.Record && input.Text.Length <= StorageService.MaxShellHistoryEntryLength
                     && !string.IsNullOrWhiteSpace(input.Text))
                 {
-                    try { _history = await _storage.RecordShellCommandAsync(_shell, input.Text, token); }
+                    try
+                    {
+                        var updated = await _storage.RecordShellCommandAsync(_shell, input.Text, token);
+                        // Replaying a different command can move or evict the recalled entry.
+                        if (IsHistoryPreview)
+                        {
+                            var index = updated.IndexOf(_history[_historyIndex]);
+                            if (index < 0) RecallCommand(-1);
+                            else _historyIndex = index;
+                        }
+                        else _historyIndex = -1;
+                        _history = updated;
+                    }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
                     {
                         if (!_disposed) AppendNotice(Ui.Format($"Не удалось сохранить историю терминала. {error.Message}"));
@@ -607,7 +620,8 @@ internal sealed class ShellTab : Grid, IDisposable
     private void UpdateInputButtons()
     {
         _send.IsEnabled = _sendWithoutHistory.IsEnabled = !_sessionEnded && !_elevating;
-        _historyButton.IsEnabled = _send.IsEnabled && !_sending && _history.Count > 0;
+        _historyButton.IsEnabled = !_elevating && !_sending && _history.Count > 0;
+        _historyPanel?.UpdateActions();
         _runElevated.IsEnabled = _sendWithoutHistory.IsEnabled && !_sending
             && !string.IsNullOrWhiteSpace(_input.Text);
         _runElevated.Opacity = _runElevated.IsEnabled ? 1 : 0.6;

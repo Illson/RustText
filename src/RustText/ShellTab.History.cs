@@ -1,0 +1,264 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace RustText.Demo;
+
+internal sealed partial class ShellTab
+{
+    private void ShowHistory()
+    {
+        if (_disposed || !_historyButton.IsEnabled || _historyPanel != null) return;
+        _historyPanel = new HistoryPanel(this);
+        SetRowSpan(_historyPanel, 3);
+        Children.Add(_historyPanel);
+        _historyPanel.FocusSearch();
+    }
+
+    private sealed class HistoryPanel : Grid
+    {
+        private readonly ShellTab _shell;
+        private bool _insertOnRelease;
+        private readonly TextBox _search = new()
+        {
+            Name = "ShellHistorySearch", PlaceholderText = Ui.Text("Поиск"), MinHeight = 30,
+            VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 4)
+        };
+        private readonly TextBlock _count = new()
+        {
+            Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0)
+        };
+        private readonly ListBox _list = new()
+        {
+            Name = "ShellHistoryList", Classes = { "shell-history" }, Background = FocusTheme.Panel, BorderThickness = new Thickness(0),
+            [ScrollViewer.HorizontalScrollBarVisibilityProperty] = ScrollBarVisibility.Disabled
+        };
+        private readonly SelectableTextBlock _text = new()
+        {
+            Name = "ShellHistoryText", TextWrapping = TextWrapping.Wrap, Foreground = FocusTheme.Text
+        };
+        private readonly ScrollViewer _viewer = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        private readonly TextBlock _notice = new()
+        {
+            Margin = new Thickness(12, 6), IsVisible = false, TextWrapping = TextWrapping.Wrap
+        };
+        private readonly Button _copy = ActionButton("ShellHistoryCopy", Ui.Text("Копировать"), "focus-quiet",
+            "M5,5 H14 V15 H5 Z M2,11 V1 H11");
+        private readonly Button _insert = ActionButton("ShellHistoryInsert", Ui.Text("Вставить"), "focus-outline",
+            "M14,3 V10 H2 M6,6 L2,10 L6,14");
+        private readonly Button _run = ActionButton("ShellHistoryRun", Ui.Text("Выполнить"), "focus-primary", PlayIcon);
+
+        public HistoryPanel(ShellTab shell)
+        {
+            _shell = shell;
+            Name = "ShellHistoryPanel";
+            Background = FocusTheme.Panel;
+            RowDefinitions = new RowDefinitions("Auto,*,Auto");
+            KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+            var title = new TextBlock
+            {
+                Text = Ui.Text("История команд"), FontWeight = FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 14, 0)
+            };
+            var close = ActionButton("ShellHistoryClose", Ui.Text("Закрыть"), "focus-quiet", "M3,3 L13,13 M3,13 L13,3");
+            close.Classes.Add("shell-compact");
+            ToolTip.SetTip(close, Ui.Combine(Ui.Text("Закрыть"), "   Esc"));
+            close.Click += (_, _) => Close();
+            _search.InnerLeftContent = new Avalonia.Controls.Shapes.Path
+            {
+                Width = 16, Height = 16, Stroke = FocusTheme.Muted, StrokeThickness = 1.4,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0),
+                Data = Geometry.Parse("M11,11 L15,15 M12,7 A5,5 0 1 1 2,7 A5,5 0 1 1 12,7")
+            };
+            _search.InnerRightContent = _count;
+            AutomationProperties.SetName(_search, _search.PlaceholderText!);
+            AutomationProperties.SetName(_list, title.Text);
+            // Keep these controls away from the submit buttons beneath the panel on a double click.
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 0, 0, 0),
+                Children = { _copy, _insert, _run, close }
+            };
+            DockPanel.SetDock(actions, Dock.Right);
+            Children.Add(new DockPanel { Margin = new Thickness(10, 7), Children = { title, actions, _search } });
+
+            // Filter by the original index so duplicate commands keep their place when recalled.
+            _list.ItemTemplate = new FuncDataTemplate<int>((index, _) => CreateRow(index));
+            SetAppearance(shell._input.FontFamily, shell._input.FontSize);
+            _viewer.Content = _text;
+            var detail = new Border
+            {
+                Background = FocusTheme.Field, Child = _viewer, Padding = new Thickness(14, 10),
+                BorderBrush = FocusTheme.Border
+            };
+            var body = new Grid { Children = { _list, detail } };
+            SetRow(body, 1);
+            Children.Add(body);
+
+            SetRow(_notice, 2);
+            Children.Add(_notice);
+
+            SizeChanged += (_, e) =>
+            {
+                var width = e.NewSize.Width;
+                title.IsVisible = width >= 840;
+                _copy.Classes.Set("shell-compact", width < 670);
+                _insert.Classes.Set("shell-compact", width < 550);
+                _run.Classes.Set("shell-compact", width < 440);
+                _count.IsVisible = width >= 360;
+                var stacked = width < 620 && e.NewSize.Height >= 260;
+                if (body.ColumnDefinitions.Count == (stacked ? 1 : 2)) return;
+                body.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "2*,3*");
+                body.RowDefinitions = new RowDefinitions(stacked ? "2*,3*" : "*");
+                SetColumn(detail, stacked ? 0 : 1);
+                SetRow(detail, stacked ? 1 : 0);
+                detail.BorderThickness = stacked ? new Thickness(0, 1, 0, 0) : new Thickness(1, 0, 0, 0);
+            };
+            _search.TextChanging += (_, _) => Filter();
+            _list.SelectionChanged += (_, _) =>
+            {
+                _notice.IsVisible = false;
+                _text.Text = SelectedCommand;
+                _viewer.Offset = default;
+                UpdateActions();
+            };
+            _copy.Click += async (_, _) => await CopyAsync();
+            _insert.Click += (_, _) => Insert();
+            _run.Click += (_, _) =>
+            {
+                if (!_run.IsEnabled || SelectedCommand is not { } command) return;
+                Close();
+                _shell.SubmitInput(record: true, historyCommand: command);
+            };
+            AddHandler(KeyDownEvent, OnHistoryKey, RoutingStrategies.Tunnel);
+            AddHandler(KeyUpEvent, OnHistoryKey, RoutingStrategies.Tunnel);
+            Filter();
+        }
+
+        private DockPanel CreateRow(int index)
+        {
+            var command = _shell._history[index].Trim();
+            var newline = command.AsSpan().IndexOfAny('\r', '\n');
+            var number = new TextBlock
+            {
+                Text = (index + 1).ToString(), Foreground = FocusTheme.Muted, FontSize = 12, Width = 24,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var row = new DockPanel { Children = { number } };
+            if (newline >= 0)
+            {
+                var lines = new TextBlock
+                {
+                    Text = Ui.Format($"{1 + command.AsSpan().Count('\n')} стр."), Foreground = FocusTheme.Muted,
+                    FontSize = 12, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
+                };
+                DockPanel.SetDock(lines, Dock.Right);
+                row.Children.Add(lines);
+            }
+            row.Children.Add(new TextBlock
+            {
+                Text = Truncate(newline < 0 ? command : command[..newline], 160),
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+            });
+            return row;
+        }
+
+        public void FocusSearch() => _search.Focus();
+
+        public void SetAppearance(FontFamily font, double size)
+        {
+            _list.FontFamily = _text.FontFamily = font;
+            _list.FontSize = Math.Min(14, size);
+            _text.FontSize = size;
+        }
+
+        private string? SelectedCommand => _list.SelectedItem is int index ? _shell._history[index] : null;
+
+        private void Filter()
+        {
+            var query = _search.Text ?? "";
+            var history = _shell._history;
+            var matches = Enumerable.Range(0, history.Count)
+                .Where(i => history[i].Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            _list.ItemsSource = matches;
+            _list.SelectedIndex = matches.Length == 0 ? -1 : 0;
+            _count.Text = query.Length == 0 ? history.Count.ToString() : $"{matches.Length} / {history.Count}";
+            if (matches.Length == 0) ShowNotice(Ui.Text("Совпадений нет"), FocusTheme.Muted);
+            UpdateActions();
+        }
+
+        private void ShowNotice(string message, IBrush color)
+        {
+            _notice.Text = message;
+            _notice.Foreground = color;
+            _notice.IsVisible = true;
+        }
+
+        public void UpdateActions()
+        {
+            _copy.IsEnabled = _list.SelectedIndex >= 0;
+            _insert.IsEnabled = _copy.IsEnabled && _shell._send.IsEnabled;
+            _run.IsEnabled = _insert.IsEnabled && !_shell._running;
+        }
+
+        private async Task CopyAsync()
+        {
+            if (SelectedCommand is not { } command) return;
+            var copied = false;
+            try
+            {
+                if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+                {
+                    await clipboard.SetTextAsync(command);
+                    copied = true;
+                }
+            }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+            if (command != SelectedCommand) return;
+            if (copied) ShowNotice(Ui.Text("Скопировано"), FocusTheme.Success);
+            else ShowNotice(Ui.Text("Не удалось записать в буфер обмена"), FocusTheme.Warning);
+        }
+
+        private void OnHistoryKey(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            if (e.Key == Key.Enter && (_search.IsFocused || _list.IsKeyboardFocusWithin))
+            {
+                // Ignore the release that opened the panel. Never repeat Enter into the input.
+                if (e.RoutedEvent == KeyDownEvent) _insertOnRelease = true;
+                else if (_insertOnRelease) Insert();
+            }
+            else if (e.RoutedEvent != KeyDownEvent) return;
+            else if (e.Key == Key.Escape) Close();
+            else if (e.Key is Key.Up or Key.Down && _search.IsFocused && _list.ItemCount > 0)
+            {
+                _list.SelectedIndex = Math.Clamp(_list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, _list.ItemCount - 1);
+                _list.ScrollIntoView(_list.SelectedIndex);
+            }
+            else return;
+            e.Handled = true;
+        }
+
+        private void Insert()
+        {
+            if (!_insert.IsEnabled || _list.SelectedItem is not int index) return;
+            _shell.RecallCommand(index);
+            Close();
+        }
+
+        private void Close()
+        {
+            _shell.Children.Remove(this);
+            _shell._historyPanel = null;
+            if (_shell._sessionEnded) _shell._historyButton.Focus();
+            else _shell.FocusInput();
+        }
+    }
+}

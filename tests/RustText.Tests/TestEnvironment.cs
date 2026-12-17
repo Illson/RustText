@@ -95,5 +95,21 @@ public sealed class TempDirectory : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("rusttext-tests-").FullName;
 
-    public void Dispose() => Directory.Delete(Path, recursive: true);
+    public void Dispose()
+    {
+        // A terminated shell can briefly retain its working directory on Windows.
+        const int sharingViolation = unchecked((int)0x80070020);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+                return;
+            }
+            catch (IOException error) when (error.HResult == sharingViolation && attempt < 10)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
 }
