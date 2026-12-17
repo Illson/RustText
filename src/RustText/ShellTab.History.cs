@@ -25,7 +25,7 @@ internal sealed partial class ShellTab
     private sealed class HistoryPanel : Grid
     {
         private readonly ShellTab _shell;
-        private bool _insertOnRelease;
+        private Button? _enterAction;
         private readonly TextBox _search = new()
         {
             Name = "ShellHistorySearch", PlaceholderText = Ui.Text("Поиск"), MinHeight = 30,
@@ -228,15 +228,24 @@ internal sealed partial class ShellTab
 
         private void OnHistoryKey(object? sender, KeyEventArgs e)
         {
-            if (e.KeyModifiers != KeyModifiers.None) return;
-            if (e.Key == Key.Enter && (_search.IsFocused || _list.IsKeyboardFocusWithin))
+            if (e.Key == Key.Enter)
             {
-                // Ignore the release that opened the panel. Never repeat Enter into the input.
-                if (e.RoutedEvent == KeyDownEvent) _insertOnRelease = true;
-                else if (_insertOnRelease) Insert();
+                // Closing on key down would route auto-repeat to the command field.
+                e.Handled = true;
+                var action = _search.IsFocused || _list.IsKeyboardFocusWithin ? _insert : e.Source as Button;
+                if (e.KeyModifiers != KeyModifiers.None) _enterAction = null;
+                else if (e.RoutedEvent == KeyDownEvent) _enterAction ??= action;
+                else
+                {
+                    var pressed = _enterAction;
+                    _enterAction = null;
+                    if (pressed == action && action is { IsEffectivelyEnabled: true })
+                        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                return;
             }
-            else if (e.RoutedEvent != KeyDownEvent) return;
-            else if (e.Key == Key.Escape) Close();
+            if (e.RoutedEvent != KeyDownEvent || e.KeyModifiers != KeyModifiers.None) return;
+            if (e.Key == Key.Escape) Close();
             else if (e.Key is Key.Up or Key.Down && _search.IsFocused && _list.ItemCount > 0)
             {
                 _list.SelectedIndex = Math.Clamp(_list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, _list.ItemCount - 1);

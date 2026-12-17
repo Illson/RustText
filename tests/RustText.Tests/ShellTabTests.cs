@@ -487,8 +487,10 @@ public sealed class ShellTabTests
     private static T HistoryControl<T>(ShellTab shell, string name) where T : Control =>
         shell.GetLogicalDescendants().OfType<T>().Single(control => control.Name == name);
 
-    [Fact]
-    public Task HistoryEnterRecallsWithoutSubmittingAndReplayKeepsTheOriginalDraft() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task HistoryEnterRecallsWithoutSubmittingAndReplayKeepsTheOriginalDraft(bool focusButton) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
         var commands = Enumerable.Range(1, 100).Select(i => $"echo item-{i}").ToList();
@@ -507,6 +509,7 @@ public sealed class ShellTabTests
             window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
             var search = HistoryControl<TextBox>(shell, "ShellHistorySearch");
             search.Text = "item-100";
+            if (focusButton) Assert.True(HistoryControl<Button>(shell, "ShellHistoryInsert").Focus());
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
             Assert.Equal("draft", input.Text);
