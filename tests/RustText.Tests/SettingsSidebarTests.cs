@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
@@ -187,7 +188,53 @@ public sealed class SettingsSidebarTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task InterruptedUpdateResponseOffersManualDownloadOnlyForManualNetworkFailures(bool interruptChecksum) =>
+    public Task ManualUpdateFailureWaitsForAnotherDialogAndRespectsWindowClose(bool closeOwner) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var response = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow([]) { FetchUpdateVersion = (_, _) => response.Task };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                var check = CallAsync(window, "CheckUpdatesAsync", true);
+                var prompt = CallAsync(window, "PromptAsync", "Переименовать вкладку", "Название", "");
+                var rename = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                response.SetException(new HttpRequestException(HttpRequestError.SecureConnectionError));
+                var status = window.FindControl<TextBlock>("StatusText")!;
+                await HeadlessTests.WaitForAsync(() => status.Text?.Contains("SSL/TLS") == true);
+                Assert.Same(rename, Assert.Single(window.OwnedWindows));
+                Assert.Empty(rename.OwnedWindows);
+                Assert.False(check.IsCompleted);
+
+                if (closeOwner) await CloseAsync(window);
+                else rename.Close();
+                await prompt;
+                await HeadlessTests.WaitForAsync(() => check.IsCompleted || window.OwnedWindows.Count > 0);
+                if (!closeOwner)
+                {
+                    var error = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    Assert.Contains(error.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Скачать вручную с GitHub"));
+                    Assert.Contains(error.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains(UpdateService.ArchiveName) == true);
+                    error.Close();
+                }
+                Assert.Empty(window.OwnedWindows);
+                await check;
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                if (window.IsVisible) await CloseAsync(window);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task InterruptedUpdateResponseOffersManualDownloadOnlyForManualNetworkFailures(
+        bool interruptChecksum, bool resetConnection) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var exe = Path.Combine(profile, "rusttext.exe");
@@ -195,7 +242,7 @@ public sealed class SettingsSidebarTests
             var archive = new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip");
             var release = new UpdateRelease("99.0.0", "v99.0.0", new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
                 archive, new Uri(archive.AbsoluteUri + ".sha256"), 123, null);
-            var handler = new InterruptedResponseHandler(interruptChecksum);
+            var handler = new InterruptedResponseHandler(interruptChecksum, resetConnection);
             using var client = new HttpClient(handler);
             var checks = 0;
             var window = new MainWindow([])
@@ -250,7 +297,17 @@ public sealed class SettingsSidebarTests
             }
         });
 
-    private sealed class InterruptedResponseHandler(bool interruptChecksum) : HttpMessageHandler
+    [Fact]
+    public async Task ConnectionResetDuringCancellationRemainsCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var client = new HttpClient(new InterruptedResponseHandler(false, true, cancellation.Cancel));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            UpdateService.CheckVersionAsync("1.0.0", client, cancellation.Token));
+    }
+
+    private sealed class InterruptedResponseHandler(bool interruptChecksum, bool resetConnection, Action? beforeFailure = null)
+        : HttpMessageHandler
     {
         public int Interruptions { get; private set; }
 
@@ -258,16 +315,22 @@ public sealed class SettingsSidebarTests
         {
             var completeArchive = interruptChecksum && request.RequestUri!.AbsolutePath.EndsWith(".zip", StringComparison.Ordinal);
             if (!completeArchive) Interruptions++;
-            HttpContent content = completeArchive ? new ByteArrayContent(new byte[123]) : new StreamContent(new InterruptedStream());
+            HttpContent content = completeArchive ? new ByteArrayContent(new byte[123])
+                : new StreamContent(new InterruptedStream(resetConnection, beforeFailure));
             content.Headers.ContentLength = 123;
             return Task.FromResult(new HttpResponseMessage { Content = content });
         }
     }
 
-    private sealed class InterruptedStream() : MemoryStream([42])
+    private sealed class InterruptedStream(bool resetConnection, Action? beforeFailure) : MemoryStream([42])
     {
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Position == 0 ? base.ReadAsync(buffer, cancellationToken) : throw new HttpIOException(HttpRequestError.ResponseEnded);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0) return base.ReadAsync(buffer, cancellationToken);
+            beforeFailure?.Invoke();
+            if (resetConnection) throw new IOException("Connection reset", new SocketException((int)SocketError.ConnectionReset));
+            throw new HttpIOException(HttpRequestError.ResponseEnded);
+        }
     }
 
     [Fact]

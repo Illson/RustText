@@ -451,16 +451,25 @@ public partial class MainWindow
     private static string UpdateErrorMessage(Exception error) =>
         IsUpdateTlsError(error) ? SecureConnectionMessage : Ui.TranslateLabel(error.Message);
 
-    private Task ShowUpdateConnectionErrorAsync(Exception error)
+    private async Task ShowUpdateConnectionErrorAsync(Exception error, bool inlineInSettings = false)
     {
-        if (_closed || _closing) return Task.CompletedTask;
-        var message = UpdateErrorMessage(error);
-        SetStatus(message);
-        // Settings already shows the failure inline alongside Retry and the manual download.
-        if (OwnedWindows.OfType<Window>().Any(window => window.IsDialog)) return Task.CompletedTask;
+        if (_closed || _closing) return;
+        SetStatus(UpdateErrorMessage(error));
+        while (OwnedWindows.OfType<Window>().FirstOrDefault(window => window.IsDialog) is { } modal)
+        {
+            // Only the settings dialog reports check failures inline. Don't interrupt an unrelated prompt.
+            if (inlineInSettings && modal == _workspace.SettingsDialog?.Dialog) return;
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
+            modal.Closed += OnClosed;
+            using var registration = _lifetime.Token.Register(() => closed.TrySetResult());
+            await closed.Task;
+            modal.Closed -= OnClosed;
+            if (_closed || _closing) return;
+        }
 
         var body = DialogPanel(
-            new TextBlock { Text = message, Foreground = FocusTheme.Warning, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = UpdateErrorMessage(error), Foreground = FocusTheme.Warning, TextWrapping = TextWrapping.Wrap },
             MutedText(Ui.Combine(Ui.Text("Последний выпуск"), "  ·  ", UpdateService.ArchiveName)));
         var dialog = Dialog(Ui.Text("Обновление RustText"), body, 480);
         body.Children.Add(new WrapPanel
@@ -468,7 +477,7 @@ public partial class MainWindow
             ItemSpacing = 8, LineSpacing = 6,
             Children = { ReleasePageButton(UpdateService.LatestReleasePage), FocusButton(Button(Ui.Text("Закрыть"), dialog.Close)) }
         });
-        return dialog.ShowDialog(this);
+        await dialog.ShowDialog(this);
     }
 
     internal Action<Uri> LaunchReleasePage { get; init; } = uri =>
