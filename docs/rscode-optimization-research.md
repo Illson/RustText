@@ -365,7 +365,7 @@
 [Очередь исследования](rscode-audit-queue.py) читает существующую SQLite **только для чтения** и выдаёт все записи, кроме явно отмеченных `fully_reviewed`; частично рассмотренные записи остаются в очереди. Сортировка по паре даты и SHA даёт стабильный курсор даже при совпадающем времени. Пример:
 
 ```powershell
-$auditDb = 'C:\Users\Invok\AppData\Local\Temp\opencode\rscode-audit-continue-20261217\round4\checkpoint-2569\audit.sqlite3'
+$auditDb = 'C:\Users\Invok\AppData\Local\Temp\opencode\rscode-audit-continue-20261217\round4\checkpoint-4080\audit.sqlite3'
 python docs/rscode-audit-queue.py --db $auditDb summary
 python docs/rscode-audit-queue.py --db $auditDb queue --limit 100
 python docs/rscode-audit-queue.py --db $auditDb queue --limit 100 --after-date '<date последней записи>' --after-sha '<sha последней записи>'
@@ -441,3 +441,5 @@ python "$auditRoot\build_audit.py"
 Далее проверены ещё 647 изменений по тем же критериям. В контрольной копии и журнале 3 542 полных и 180 частичных разбора; 171 486 коммитов ещё не рассмотрены, в очереди полного аудита остаются 171 666.
 
 Далее проверены ещё 859 изменений. В контрольной копии и журнале 4 401 полный и 180 частичных разборов; 170 627 коммитов ещё не рассмотрены, в очереди полного аудита остаются 170 807.
+
+Далее проверены ещё 1 511 изменений. В контрольной копии и журнале 5 912 полных и 180 частичных разборов; 169 116 коммитов ещё не рассмотрены, в очереди полного аудита остаются 169 296.
