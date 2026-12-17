@@ -73,6 +73,9 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly ShellActivityReader? _activityReader;
     private bool _running;
+    private bool _awaitingPowerShellStart;
+    private bool _additionalPowerShellInput;
+    private readonly DispatcherTimer _replayDelay = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly Border _sessionLight = new()
     {
         Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = FocusTheme.Success
@@ -133,6 +136,12 @@ internal sealed partial class ShellTab : Grid, IDisposable
         SizeChanged += (_, _) => UpdateShellName();
 
         _timer.Tick += (_, _) => ShowActivity();
+        _replayDelay.Tick += (_, _) =>
+        {
+            _replayDelay.Stop();
+            _additionalPowerShellInput = false;
+            _historyPanel?.UpdateActions();
+        };
         _activityReader = shell == ShellKind.PowerShell ? new ShellActivityReader() : null;
         _process = Start(shell, workingDirectory, _activityReader?.Prefix);
         _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
@@ -209,8 +218,20 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private void SetRunning(bool running)
     {
         _running = running;
+        _awaitingPowerShellStart = false;
+        // An extra line can be a reply (no activity frame) or another command.
+        // Allow consecutive end/start frames to arrive before re-enabling replay.
+        UpdateReplayDelay();
         _historyPanel?.UpdateActions();
         UpdateActivity();
+    }
+
+    private void UpdateReplayDelay()
+    {
+        _replayDelay.Stop();
+        if (_additionalPowerShellInput && !_sending && !_running && !_awaitingPowerShellStart
+            && !_sessionEnded && !_disposed)
+            _replayDelay.Start();
     }
 
     private void UpdateActivity()
@@ -503,6 +524,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private async Task SendPendingInputAsync()
     {
         _sending = true;
+        _replayDelay.Stop();
         UpdateInputButtons();
         var token = _lifetime.Token;
         try
@@ -530,11 +552,19 @@ internal sealed partial class ShellTab : Grid, IDisposable
                 // PowerShell reads one line per script. Leave single-line answers to stdin readers unchanged.
                 if (_shell == ShellKind.PowerShell && (payload[0] == '\0' || payload.AsSpan(..^1).Contains('\n')))
                     payload = "\0" + Convert.ToBase64String(Encoding.UTF8.GetBytes(input.Text)) + Environment.NewLine;
+                // The pipe can accept input before PowerShell reports the start of a command.
+                // Blank lines have no activity signal. Manual replies must stay available.
+                if (_shell == ShellKind.PowerShell && !string.IsNullOrWhiteSpace(input.Text))
+                {
+                    if (_running || _awaitingPowerShellStart) _additionalPowerShellInput = true;
+                    else _awaitingPowerShellStart = true;
+                }
                 await _process.StandardInput.WriteAsync(payload.AsMemory(), token);
             }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
         {
+            _awaitingPowerShellStart = _additionalPowerShellInput = false;
             if (!_disposed) AppendNotice(Ui.Format($"Не удалось отправить команду. {error.Message}"));
         }
         finally
@@ -542,6 +572,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
             if (!_disposed && _pendingInput.Count > 0) AppendNotice(Ui.Text("Не удалось отправить оставшийся ввод."));
             _pendingInput.Clear();
             _sending = false;
+            UpdateReplayDelay();
             if (!_disposed) UpdateInputButtons();
         }
     }
@@ -798,6 +829,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
         if (_disposed) return;
         _storage.ShellHistorySaved -= OnShellHistorySaved;
         _disposed = true;
+        _replayDelay.Stop();
         UpdateActivity();
         _pendingInput.Clear();
         _lifetime.Cancel();

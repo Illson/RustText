@@ -613,6 +613,62 @@ public sealed class ShellTabTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LateSaveInAnotherTabKeepsHistoryKeyboardNavigation(bool focusRun) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        foreach (var command in new[] { "echo oldest", "echo selected", "echo recent" })
+            await storage.RecordShellCommandAsync(ShellKind.Cmd, command, CancellationToken.None);
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            var first = await OpenCmdAsync(window);
+            var header = ActiveHeader(window);
+            var input = Assert.Single(first.GetLogicalDescendants().OfType<TextBox>());
+            input.Text = "echo draft";
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(first, "ShellHistory"));
+            var list = HistoryControl<ListBox>(first, "ShellHistoryList");
+            var second = await OpenCmdAsync(window);
+            // Hold the write until the user returns to the first tab and focuses a row.
+            var shared = typeof(MainWindow).GetField("_storage", Private)!.GetValue(window);
+            var gate = (SemaphoreSlim)typeof(StorageService).GetField("_shellHistoryGate", Private)!.GetValue(shared)!;
+            await gate.WaitAsync();
+            try
+            {
+                second.FocusInput();
+                Send(window, Assert.Single(second.GetLogicalDescendants().OfType<TextBox>()), "echo newest");
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+                await SelectHeaderAsync(window, header);
+                await HeadlessTests.WaitForAsync(() => first.HistorySearch!.IsFocused);
+                window.UpdateLayout();
+                Click(window, Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1)));
+                Assert.True(list.IsKeyboardFocusWithin);
+                if (focusRun) Assert.True(HistoryControl<Button>(first, "ShellHistoryRun").Focus());
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => list.ItemCount == 4);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            Assert.Equal("echo selected", HistoryControl<SelectableTextBlock>(first, "ShellHistoryText").Text);
+            window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, "");
+            window.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, "");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            Assert.Equal("echo oldest", input.Text);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.Equal("echo draft", input.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
     [Fact]
     public Task LateInitialReadDoesNotOverwriteANewerSave() => HeadlessTests.RunAsync(async profile =>
     {
@@ -837,9 +893,8 @@ public sealed class ShellTabTests
             window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, "");
             window.UpdateLayout();
             Click(window, HistoryControl<Button>(shell, "ShellHistoryRun"));
-            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("echo item-2"));
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("echo item-2") && input.Text == "draft");
             Assert.DoesNotContain("item-100", shell.Output.Text);
-            Assert.Equal("draft", input.Text);
             Assert.True(input.IsFocused);
         }
         finally { window.Close(); }
@@ -1090,9 +1145,93 @@ public sealed class ShellTabTests
         finally { window.Close(); }
     });
 
-    private static void Click(Window window, Button button)
+    [Theory]
+    [InlineData("ShellHistoryClose", "echo draft")]
+    [InlineData("ShellHistoryInsert", "echo saved")]
+    [InlineData("ShellHistoryRun", "echo draft")]
+    public Task HistoryClickIgnoresHeldEnter(string action, string expected) => HeadlessTests.RunAsync(async profile =>
     {
-        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        var storage = StorageService.OpenForTesting(profile);
+        var history = await storage.RecordShellCommandAsync(ShellKind.Cmd, "echo saved", CancellationToken.None);
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, history);
+        var window = new Window { Content = shell, Width = 850, Height = 350 };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            var open = HistoryControl<Button>(shell, "ShellHistory");
+            input.Text = "echo draft";
+            window.UpdateLayout();
+            Click(window, open);
+            window.UpdateLayout();
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            Click(window, HistoryControl<Button>(shell, action));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            await HeadlessTests.WaitForAsync(() => open.IsEnabled);
+            Assert.Equal(expected, input.Text);
+            Assert.True(input.IsFocused);
+            Assert.DoesNotContain("echo draft", shell.Output.Text);
+            if (action == "ShellHistoryRun") Assert.Contains("echo saved", shell.Output.Text);
+            else Assert.DoesNotContain("echo saved", shell.Output.Text);
+            Send(window, input, "echo next");
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("echo next"));
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PowerShellHistoryCannotReplayIntoPendingInputBeforeFirstPrompt(bool queued) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var history = await storage.RecordShellCommandAsync(ShellKind.PowerShell, "Write-Output saved", CancellationToken.None);
+        using var shell = new ShellTab(ShellKind.PowerShell, profile, 14, storage, history);
+        var window = new Window { Content = shell, Width = 850, Height = 350 };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            var open = HistoryControl<Button>(shell, "ShellHistory");
+            async Task<Button> OpenHistoryAsync()
+            {
+                await HeadlessTests.WaitForAsync(() => open.IsEnabled);
+                open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return HistoryControl<Button>(shell, "ShellHistoryRun");
+            }
+
+            shell.FocusInput();
+            // Open history in the same dispatcher turn, before PowerShell reports activity.
+            const string command = "[Console]::Write('waiting'); Write-Output ('answer-' + [Console]::ReadLine())";
+            if (queued) Send(window, input, "Start-Sleep -Milliseconds 200", RawInputModifiers.Control);
+            Send(window, input, command, RawInputModifiers.Control);
+            var run = await OpenHistoryAsync();
+            Assert.False(run.IsEnabled);
+            var enabledWhilePending = false;
+            run.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Button.IsEnabledProperty && run.IsEnabled) enabledWhilePending = true;
+            };
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("waiting"));
+            Assert.False(enabledWhilePending);
+            Assert.False(run.IsEnabled);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Send(window, input, "manual", RawInputModifiers.Control);
+            run = await OpenHistoryAsync();
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("answer-manual") && run.IsEnabled);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Send(window, input, "");
+            run = await OpenHistoryAsync();
+            await HeadlessTests.WaitForAsync(() => run.IsEnabled);
+            Assert.Equal(history, await storage.LoadShellHistoryAsync(ShellKind.PowerShell, CancellationToken.None));
+        }
+        finally { window.Close(); }
+    });
+
+    private static void Click(Window window, Control control)
+    {
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
     }

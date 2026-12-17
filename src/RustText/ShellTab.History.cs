@@ -192,6 +192,8 @@ internal sealed partial class ShellTab
         {
             // If the selected command was evicted, never silently arm a different command.
             _enterAction = null;
+            // Replacing ItemsSource removes the focused row. The filter also handles arrows and Enter.
+            if (_list.IsKeyboardFocusWithin) _search.Focus();
             Filter(shift >= 0 && _list.SelectedItem is int selected ? selected + shift : -1);
         }
 
@@ -219,9 +221,15 @@ internal sealed partial class ShellTab
 
         public void UpdateActions()
         {
-            _copy.IsEnabled = _list.SelectedIndex >= 0;
-            _insert.IsEnabled = _copy.IsEnabled && _shell._send.IsEnabled;
-            _run.IsEnabled = _insert.IsEnabled && !_shell._running;
+            var canCopy = _list.SelectedIndex >= 0;
+            var canInsert = canCopy && _shell._send.IsEnabled;
+            var canRun = canInsert && !_shell._running && !_shell._awaitingPowerShellStart
+                && !_shell._additionalPowerShellInput;
+            if ((_copy.IsFocused && !canCopy) || (_insert.IsFocused && !canInsert) || (_run.IsFocused && !canRun))
+                _search.Focus();
+            _copy.IsEnabled = canCopy;
+            _insert.IsEnabled = canInsert;
+            _run.IsEnabled = canRun;
         }
 
         private async Task CopyAsync()
@@ -242,15 +250,42 @@ internal sealed partial class ShellTab
             else ShowNotice(Ui.Text("Не удалось записать в буфер обмена"), FocusTheme.Warning);
         }
 
+        // A mouse click can close the panel and move focus before Enter is released.
+        // Observe the release on the window even if the user switches tabs.
+        private static void IgnoreEnterRepeats(Window window)
+        {
+            window.AddHandler(KeyDownEvent, SuppressRepeat, RoutingStrategies.Tunnel);
+            window.AddHandler(KeyUpEvent, OnRelease, RoutingStrategies.Tunnel, handledEventsToo: true);
+            window.Deactivated += Stop;
+
+            static void SuppressRepeat(object? sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter) e.Handled = true;
+            }
+
+            void OnRelease(object? sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter) Stop(sender, e);
+            }
+
+            void Stop(object? sender, EventArgs e)
+            {
+                window.RemoveHandler(KeyDownEvent, SuppressRepeat);
+                window.RemoveHandler(KeyUpEvent, OnRelease);
+                window.Deactivated -= Stop;
+            }
+        }
+
         private void OnHistoryKey(object? sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)
             {
-                // Closing on key down would route auto-repeat to the command field.
                 e.Handled = true;
+                if (e.RoutedEvent == KeyDownEvent && TopLevel.GetTopLevel(this) is Window window)
+                    IgnoreEnterRepeats(window);
                 var action = _search.IsFocused || _list.IsKeyboardFocusWithin ? _insert : e.Source as Button;
                 if (e.KeyModifiers != KeyModifiers.None) _enterAction = null;
-                else if (e.RoutedEvent == KeyDownEvent) _enterAction ??= action;
+                else if (e.RoutedEvent == KeyDownEvent) _enterAction = action;
                 else
                 {
                     var pressed = _enterAction;
