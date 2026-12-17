@@ -110,6 +110,8 @@ internal sealed class ShellTab : Grid, IDisposable
         SetAppearance(fontSize, wordWrap, font);
         _commands = new CommandColorizer(_output.Document);
         _output.TextArea.TextView.LineTransformers.Add(_commands);
+        Highlights = new SearchHighlights(_output) { ReplayWithoutResults = true };
+        _output.TextArea.TextView.BackgroundRenderers.Add(Highlights);
         SelectionAutoScroll.Attach(_output.TextArea);
         _output.AddHandler(ScrollViewer.ScrollChangedEvent, OnOutputScrollChanged);
         _output.Options.AllowScrollBelowDocument = false;
@@ -143,6 +145,8 @@ internal sealed class ShellTab : Grid, IDisposable
     }
 
     internal TextEditor Output => _output;
+    internal SearchHighlights Highlights { get; }
+    internal bool HasEarlierOutput { get; private set; }
     internal bool IsFollowingOutput => _output.SelectionLength == 0
         && _output.VerticalOffset >= _output.ExtentHeight - _output.ViewportHeight - 1;
 
@@ -457,7 +461,10 @@ internal sealed class ShellTab : Grid, IDisposable
         return Process.Start(info) ?? throw new InvalidOperationException(Ui.Text("Не удалось запустить оболочку."));
     }
 
-    public void FocusInput() => _input.Focus();
+    public void FocusInput()
+    {
+        if (!_input.Focus()) _output.Focus();
+    }
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
@@ -718,6 +725,7 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         var document = _output.Document;
         var excess = document.TextLength + text.Length - OutputLimit;
+        if (excess > 0) HasEarlierOutput = true;
         var view = _output.TextArea.TextView;
         var scroll = excess > 0 && !IsFollowingOutput ? view.FindAncestorOfType<ScrollViewer>() : null;
         // For a partial first line, trim whole wrapped rows from the existing layout.
@@ -750,6 +758,7 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        Highlights.Pattern = null;
         UpdateActivity();
         _pendingInput.Clear();
         _lifetime.Cancel();

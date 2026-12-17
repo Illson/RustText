@@ -1754,7 +1754,9 @@ public partial class MainWindow
         public ConsoleTextView? ConsoleText => Item.Content as ConsoleTextView;
         public string? ConsoleDisconnectStatus { get; set; }
         public TextEditor? Editor { get; set; }
-        public TextEditor? SearchEditor => EditorLogFilter is { } filter ? filter.SearchEditor : Editor ?? ConsoleText?.Editor;
+        public TextEditor? SearchEditor => EditorLogFilter is { } filter
+            ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;
+        public SearchHighlights? SearchHighlights => EditorLogFilter?.Highlights ?? Highlights ?? ConsoleText?.Highlights ?? Shell?.Highlights;
         public EditorLogFilter? EditorLogFilter { get; set; }
         public MultiCaretEditing? MultiCaret { get; set; }
         public LogView? Log { get; set; }

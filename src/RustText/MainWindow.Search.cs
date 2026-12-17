@@ -218,7 +218,8 @@ public partial class MainWindow
         _highlightPattern = null;
         _searchFocus = null;
         RefreshSearchHighlights();
-        (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
+        if (ActiveTab?.Shell is { } shell) shell.FocusInput();
+        else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
     }
 
     private void ClearWorkspaceSearchMatch()
@@ -323,7 +324,7 @@ public partial class MainWindow
         _findAll.IsEnabled = _searchTab?.Editor is { IsReadOnly: false };
         RefreshSearchHighlights();
         if (PanelHost.IsVisible && _searchTab is { } tab && !string.IsNullOrEmpty(_searchInput.Text)
-            && (_allTabs.IsChecked == true || (tab.Editor is not null || tab.ConsoleText is not null) && IsAutomaticSearchSize(tab)))
+            && (_allTabs.IsChecked == true || (tab.Editor is not null || tab.SearchEditor is not null) && IsAutomaticSearchSize(tab)))
             _searchDebounce.Start();
     }
 
@@ -470,7 +471,7 @@ public partial class MainWindow
                     continue;
                 }
 
-                incomplete |= tab.ConsoleText?.HasEarlierOutput == true;
+                incomplete |= tab.ConsoleText?.HasEarlierOutput == true || tab.Shell?.HasEarlierOutput == true;
                 var document = editor.Document;
                 var isActive = ReferenceEquals(tab, active);
                 var editorSnapshot = GetSearchSnapshot(document, isActive);
@@ -513,8 +514,7 @@ public partial class MainWindow
                 minimap?.SetSearchOffsets(result.MinimapOffsets);
                 if (isActive && ReferenceEquals(tab, ActiveTab))
                     _searchSnapshot = editorSnapshot.WithNavigationIndex(result, anchors);
-                var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
-                highlights?.SetResults(query, result, editorSnapshot.Text);
+                tab.SearchHighlights?.SetResults(query, result, editorSnapshot.Text);
                 total += result.Count;
                 incomplete |= result.TimedOut;
                 if (previewLimit > 0)
@@ -746,7 +746,7 @@ public partial class MainWindow
         {
             var filter = tab.EditorLogFilter;
             var editor = filter?.VisibleEditor ?? tab.SearchEditor;
-            var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
+            var highlights = tab.SearchHighlights;
             if (highlights is null || editor is null)
             {
                 continue;

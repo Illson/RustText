@@ -1155,6 +1155,93 @@ public sealed class WorkspaceTests
     });
 
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ShellSearchNavigatesOutputAndPreservesTheCommandDraft(bool powerShell) => HeadlessTests.RunAsync(async _ =>
+    {
+        const string server = "host-27.example.test";
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", powerShell ? ShellKind.PowerShell : ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            var command = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            shell.FocusInput();
+            // Ctrl+Enter keeps the command itself out of the transcript.
+            command.Text = powerShell
+                ? $"Write-Output 'Target: TERMSRV/{server}', 'Backup: {server}'"
+                : $"echo Target: TERMSRV/{server}&echo Backup: {server}";
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains($"Backup: {server}"));
+            command.Text = $"ping {server}";
+
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput(server);
+            var status = (TextBlock)Field(window, "_searchStatus");
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 2" && output.SelectedText == server);
+            Assert.True(((TextBox)Field(window, "_searchInput")).IsFocused);
+            Assert.Equal(output.Text.IndexOf(server, StringComparison.Ordinal), output.SelectionStart);
+            Assert.Equal(2, shell.Highlights.Ranges.Count);
+            Assert.Equal((output.SelectionStart, server.Length), shell.Highlights.Current);
+            Assert.True(output.IsReadOnly);
+            Assert.False(((Button)Field(window, "_findAll")).IsEnabled);
+
+            Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => output.SelectionStart == output.Text.LastIndexOf(server, StringComparison.Ordinal));
+            Press(window, Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => output.SelectionStart == output.Text.IndexOf(server, StringComparison.Ordinal));
+            ((TextBox)Field(window, "_replacement")).Text = "changed";
+            await CallAsync(window, "ReplaceAsync", true);
+            Assert.Equal(server, output.SelectedText);
+            Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+            Assert.Null(shell.Highlights.Pattern);
+            Assert.True(command.IsFocused);
+            Assert.Equal($"ping {server}", command.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ShellSearchAcrossTabsRejectsStaleOutputOffsets() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string server = "host-27.example.test";
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var tab = ActiveTab(window);
+            var shell = Read<ShellTab>(tab, "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            output.Document.Insert(output.Document.TextLength, $"Target: TERMSRV/{server}\n");
+            Invoke(window, "NewTab", "other");
+            var other = ActiveTab(window);
+            Invoke(window, "OpenSearchPanel", false);
+            ((TextBox)Field(window, "_searchInput")).Text = server;
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            Assert.Single(results.Items);
+
+            var burst = string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 250));
+            typeof(ShellTab).GetMethod("Append", Private)!.Invoke(shell, [burst + $"Latest: {server}\n"]);
+            Assert.DoesNotContain("TERMSRV/", output.Text);
+            results.SelectedIndex = 0;
+            var status = (TextBlock)Field(window, "_searchStatus");
+            Assert.Equal("Текст изменился. Повторите поиск.", status.Text);
+            Assert.Same(other, ActiveTab(window));
+            await CallAsync(window, "FindAsync");
+            Assert.Contains("неполные", status.Text);
+            results.SelectedIndex = 0;
+            Assert.Same(tab, ActiveTab(window));
+            Assert.Equal(server, output.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task SearchAllTabsIncludesAndOpensMatchingLogRows() => HeadlessTests.RunAsync(async profile =>
     {
