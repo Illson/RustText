@@ -184,6 +184,92 @@ public sealed class SettingsSidebarTests
             }
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task InterruptedUpdateResponseOffersManualDownloadOnlyForManualNetworkFailures(bool interruptChecksum) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var exe = Path.Combine(profile, "rusttext.exe");
+            await File.WriteAllTextAsync(exe, "original");
+            var archive = new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip");
+            var release = new UpdateRelease("99.0.0", "v99.0.0", new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+                archive, new Uri(archive.AbsoluteUri + ".sha256"), 123, null);
+            var handler = new InterruptedResponseHandler(interruptChecksum);
+            using var client = new HttpClient(handler);
+            var checks = 0;
+            var window = new MainWindow([])
+            {
+                FetchUpdateVersion = (version, token) => ++checks == 1
+                    ? UpdateService.CheckVersionAsync(version, client, token)
+                    : Task.FromResult(new UpdateCheckResult(release.Version, release)),
+                StageUpdate = (update, _, token) => UpdateService.StageAsync(update, exe, client, token),
+                LaunchReleasePage = _ => Assert.Fail("Opening the browser requires a click.")
+            };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                await CheckFallbackAsync(CallAsync(window, "CheckUpdatesAsync", true));
+                await CallAsync(window, "CheckUpdatesAsync", true);
+                var notice = window.FindControl<Border>("UpdateNotice")!;
+                Assert.True(notice.IsVisible);
+
+                await CallAsync(window, "HandleUpdateAsync", release, true);
+                Assert.Equal(2, handler.Interruptions);
+                Assert.Empty(window.OwnedWindows);
+
+                var download = CallAsync(window, "OpenUpdateNoticeAsync");
+                var notes = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                notes.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Скачать и перезапустить"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await CheckFallbackAsync(download);
+                Assert.Equal(3, handler.Interruptions);
+                Assert.True(notice.IsVisible);
+                Assert.Equal("original", await File.ReadAllTextAsync(exe));
+                Assert.Empty(Directory.GetDirectories(profile, ".rusttext-dotnet-update-*"));
+
+                // A missing installation is a local I/O error, even when the network is also unavailable.
+                File.Delete(exe);
+                await Assert.ThrowsAsync<FileNotFoundException>(() => CallAsync(window, "HandleUpdateAsync", release, true));
+
+                async Task CheckFallbackAsync(Task operation)
+                {
+                    await HeadlessTests.WaitForAsync(() => operation.IsCompleted || window.OwnedWindows.Count > 0);
+                    if (operation.IsCompleted) await operation;
+                    var error = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    Assert.Contains(error.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Скачать вручную с GitHub"));
+                    error.Close();
+                    await operation;
+                }
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(window);
+            }
+        });
+
+    private sealed class InterruptedResponseHandler(bool interruptChecksum) : HttpMessageHandler
+    {
+        public int Interruptions { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var completeArchive = interruptChecksum && request.RequestUri!.AbsolutePath.EndsWith(".zip", StringComparison.Ordinal);
+            if (!completeArchive) Interruptions++;
+            HttpContent content = completeArchive ? new ByteArrayContent(new byte[123]) : new StreamContent(new InterruptedStream());
+            content.Headers.ContentLength = 123;
+            return Task.FromResult(new HttpResponseMessage { Content = content });
+        }
+    }
+
+    private sealed class InterruptedStream() : MemoryStream([42])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Position == 0 ? base.ReadAsync(buffer, cancellationToken) : throw new HttpIOException(HttpRequestError.ResponseEnded);
+    }
+
     [Fact]
     public Task UpdateSettingsShowNewReleaseAndRestoreDismissedNoticeOnlyAfterManualCheck() =>
         HeadlessTests.RunAsync(async _ =>

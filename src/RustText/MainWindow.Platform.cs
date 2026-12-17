@@ -323,6 +323,10 @@ public partial class MainWindow
         }
     }
 
+    // With ResponseHeadersRead a broken response body raises HttpIOException. Keep local I/O errors separate.
+    private static bool IsUpdateConnectionError(Exception error) =>
+        error is HttpRequestException or HttpIOException or AuthenticationException or TimeoutException;
+
     private async Task CheckUpdatesAsync(bool manual)
     {
         if (_workspace.UpdateCheckInProgress || _workspace.UpdateHandling || !manual && !AutomaticUpdateChecksEnabled)
@@ -375,7 +379,7 @@ public partial class MainWindow
             if (result is null && !_closed && !_closing && (manual || AutomaticUpdateChecksEnabled))
                 _workspace.LastUpdateCheck = (DateTime.Now, null, IsUpdateTlsError(error));
             if (!manual) return;
-            if (error is not (HttpRequestException or AuthenticationException or TimeoutException)) throw;
+            if (!IsUpdateConnectionError(error)) throw;
             await ShowUpdateConnectionErrorAsync(error);
         }
         finally
@@ -448,7 +452,7 @@ public partial class MainWindow
             {
                 stage = await StageUpdate(release, ExecutablePath, _lifetime.Token);
             }
-            catch (Exception error) when (error is HttpRequestException or AuthenticationException or TimeoutException)
+            catch (Exception error) when (IsUpdateConnectionError(error))
             {
                 if (!automatic) await ShowUpdateConnectionErrorAsync(error);
                 return;
