@@ -457,14 +457,20 @@ public partial class MainWindow
         SetStatus(UpdateErrorMessage(error));
         while (OwnedWindows.OfType<Window>().FirstOrDefault(window => window.IsDialog) is { } modal)
         {
-            // Only the settings dialog reports check failures inline. Don't interrupt an unrelated prompt.
-            if (inlineInSettings && modal == _workspace.SettingsDialog?.Dialog) return;
-            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
-            modal.Closed += OnClosed;
-            using var registration = _lifetime.Token.Register(() => closed.TrySetResult());
-            await closed.Task;
-            modal.Closed -= OnClosed;
+            // Only the selected settings page is attached. Downloads always need their own dialog.
+            var updates = inlineInSettings && _workspace.SettingsDialog is { } settings && modal == settings.Dialog
+                ? settings.UpdatesPage : null;
+            if (updates is not null && TopLevel.GetTopLevel(updates) == modal) return;
+
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Resume(object? sender, EventArgs args) => ready.TrySetResult();
+            modal.Closed += Resume;
+            if (updates is not null) updates.AttachedToVisualTree += Resume;
+            using var registration = _lifetime.Token.Register(() => ready.TrySetResult());
+            await ready.Task;
+            modal.Closed -= Resume;
+            if (updates is not null) updates.AttachedToVisualTree -= Resume;
+            await _closeAttempt;
             if (_closed || _closing) return;
         }
 

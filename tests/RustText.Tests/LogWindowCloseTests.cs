@@ -4,10 +4,12 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Logs;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -135,6 +137,95 @@ public sealed class LogWindowCloseTests
     });
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public Task ManualUpdateFailureDuringPagePromptAppearsOnlyIfCloseIsCancelled(bool download, bool cancelClose) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "update.log");
+            await File.WriteAllTextAsync(path, "first row\n");
+            var release = new UpdateRelease("99.0.0", "v99.0.0",
+                new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+                new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+                null, 123, new string('a', 64));
+            var check = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stage = new TaskCompletionSource<StagedUpdate>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = await OpenLogWindowAsync(path, new MainWindow([])
+            {
+                FetchUpdateVersion = (_, _) => check.Task,
+                StageUpdate = (_, _, _) => stage.Task,
+                LaunchReleasePage = _ => Assert.Fail("Opening the browser requires a click.")
+            });
+            var log = Assert.IsType<LogView>(Property(ActiveTab(window), "Log"));
+            try
+            {
+                await InvokeTask(log, "TogglePageEditAsync");
+                PageEditor(log).TextArea.Focus();
+                window.KeyTextInput("!");
+                Assert.True(log.HasPendingEdit);
+
+                var operation = InvokeTask(window, "CheckUpdatesAsync", true);
+                var notice = window.FindControl<Border>("UpdateNotice")!;
+                if (download)
+                {
+                    check.SetResult(new UpdateCheckResult(release.Version, release));
+                    await operation;
+                    operation = InvokeTask(window, "OpenUpdateNoticeAsync");
+                    FindButton(Assert.Single(window.OwnedWindows), "Скачать и перезапустить")
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await HeadlessTests.WaitForAsync(() => !notice.IsVisible);
+                }
+
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.Title == "Изменения страницы"));
+                var prompt = Assert.Single(window.OwnedWindows);
+                var failure = new HttpRequestException(HttpRequestError.SecureConnectionError);
+                if (download) stage.SetException(failure);
+                else check.SetException(failure);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Same(prompt, Assert.Single(window.OwnedWindows));
+                FindButton(prompt, cancelClose ? "Отмена" : "Без сохранения").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!cancelClose)
+                {
+                    await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+                    await operation;
+                    Assert.Empty(window.OwnedWindows);
+                    return;
+                }
+
+                await HeadlessTests.WaitForAsync(() => !(bool)Field(window, "_closing")
+                    && (operation.IsCompleted || window.OwnedWindows.Count > 0));
+                Assert.Contains("SSL/TLS", window.FindControl<TextBlock>("StatusText")!.Text);
+                var error = Assert.Single(window.OwnedWindows);
+                Assert.True(FindButton(error, "Скачать вручную с GitHub").IsEnabled);
+                error.Close();
+                await operation;
+                Assert.True(log.HasPendingEdit);
+                Assert.Equal(download, notice.IsVisible);
+                if (!download)
+                {
+                    var show = InvokeTask(window, "ShowSettingsPageAsync", true);
+                    await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count > 0);
+                    var settings = Assert.Single(window.OwnedWindows);
+                    Assert.True(FindButton(settings, "Повторить").IsEnabled);
+                    settings.Close();
+                    await show;
+                }
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                if (window.IsVisible)
+                {
+                    log.DiscardPageEdits();
+                    await CloseWindowAsync(window);
+                }
+            }
+        });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task DeferredLogLoadCannotLosePageInputWhileWindowCloseWaitsForGate(bool closeBeforeClick) => HeadlessTests.RunAsync(async profile =>
@@ -208,9 +299,9 @@ public sealed class LogWindowCloseTests
         Assert.Equal(original, await File.ReadAllTextAsync(path));
     });
 
-    private static async Task<MainWindow> OpenLogWindowAsync(string path)
+    private static async Task<MainWindow> OpenLogWindowAsync(string path, MainWindow? window = null)
     {
-        var window = new MainWindow { Width = 900, Height = 700 };
+        window ??= new MainWindow { Width = 900, Height = 700 };
         window.Show();
         await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
         await InvokeTask(window, "OpenPathAsync", path, true, null);

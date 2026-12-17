@@ -375,6 +375,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is OperationCanceledException or AuthenticationException || IsUserError(error))
         {
+            if (manual) await _closeAttempt;
             if (result is null && !_closed && !_closing && (manual || AutomaticUpdateChecksEnabled))
                 _workspace.LastUpdateCheck = (DateTime.Now, null, IsUpdateTlsError(error));
             if (!manual) return;
@@ -453,7 +454,9 @@ public partial class MainWindow
             }
             catch (Exception error) when (IsUpdateConnectionError(error))
             {
-                if (!automatic) await ShowUpdateConnectionErrorAsync(error);
+                if (automatic) return;
+                await _closeAttempt;
+                await ShowUpdateConnectionErrorAsync(error);
                 return;
             }
             await using (stage)
