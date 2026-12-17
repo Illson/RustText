@@ -95,12 +95,31 @@ public partial class MainWindow
 
         _cancelSearch = SearchBar.Icon("■", Ui.Text("Остановить поиск"), CancelSearch);
         _cancelSearch.IsVisible = false;
+        var resultsToggle = SearchBar.ResultsToggle(_searchResults);
+        resultsToggle.Click += (_, _) =>
+        {
+            if (_searchResults.IsVisible) RevealShellHitAfterLayout(onlyIfVisible: true);
+        };
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
             SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
             SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
-            SearchBar.ResultsToggle(_searchResults));
+            resultsToggle);
         PanelHost.Child = new StackPanel { Spacing = 2, Children = { rows, footer, _searchResults } };
+
+        // A held Enter can outlive the search panel. Don't let auto-repeat submit a terminal draft.
+        var enterInSearch = false;
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            if (PanelHost.IsKeyboardFocusWithin) enterInSearch = true;
+            else if (enterInSearch && ActiveTab?.Shell?.IsKeyboardFocusWithin == true) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter) enterInSearch = false;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => enterInSearch = false;
 
         _searchInput.KeyDown += (_, e) =>
         {
@@ -151,8 +170,10 @@ public partial class MainWindow
                 return;
             }
 
+            var switchingShell = fromEditor.Tab.Shell is not null && !ReferenceEquals(ActiveTab, fromEditor.Tab);
             _searchFocus = (fromEditor.Tab, fromEditor.Hit);
             SelectText(fromEditor.Tab, fromEditor.Hit.Offset, fromEditor.Hit.Length, searchEditor: editor);
+            if (switchingShell) RevealShellHitAfterLayout(onlyIfVisible: false);
             RefreshSearchHighlights();
         };
 
@@ -353,6 +374,24 @@ public partial class MainWindow
         if (ToolbarHost.IsVisible && ReferenceEquals(tab, ActiveTab)) RefreshToolbar(tab);
         if (ReferenceEquals(tab, ActiveTab) && tab.Log is null || PanelHost.IsVisible && _allTabs.IsChecked == true)
             ScheduleSearch();
+    }
+
+    private void RevealShellHitAfterLayout(bool onlyIfVisible)
+    {
+        if (_searchFocus is not { Tab.Shell: { } shell } current || !ReferenceEquals(ActiveTab, current.Tab)) return;
+        var editor = shell.Output;
+        var area = editor.TextArea;
+        var view = area.TextView;
+        // Expanding the list should keep a visible hit in view without undoing a manual scroll.
+        if (onlyIfVisible && (!view.VisualLinesValid || view.GetVisualLine(area.Caret.Line) is null
+            || !new Rect(view.Bounds.Size).Intersects(area.Caret.CalculateCaretRectangle().Translate(-view.ScrollOffset))))
+            return;
+
+        var revision = current.Tab.Revision;
+        UpdateLayout();
+        if (_searchFocus == current && ReferenceEquals(ActiveTab, current.Tab) && current.Tab.Revision == revision
+            && editor.SelectionStart == current.Hit.Offset && editor.SelectionLength == current.Hit.Length)
+            ScrollToSearchHit(editor, current.Hit.Offset);
     }
 
     private void UpdateSearchResultsHeight()
