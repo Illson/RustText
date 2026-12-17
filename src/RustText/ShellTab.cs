@@ -463,7 +463,7 @@ internal sealed class ShellTab : Grid, IDisposable
 
     public void FocusInput()
     {
-        if (!_input.Focus()) _output.Focus();
+        if (!_input.Focus()) _output.TextArea.Focus();
     }
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)

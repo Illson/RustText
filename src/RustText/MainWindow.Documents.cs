@@ -1459,14 +1459,17 @@ public partial class MainWindow
         count = Math.Clamp(count, 0, editor.Document.TextLength - offset);
         if (ReferenceEquals(tab.Editor, editor)) tab.JsonFolding?.Reveal(offset);
         editor.Select(offset, count);
-        editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
-        if (focusEditor) editor.Focus();
+        if (searchEditor is null)
+            editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
         else
         {
-            // Measure the new lines before scrolling horizontally to an off-screen match.
+            // Reveal both ends. Scrolling only to the caret can hide the match on Shift+F3.
+            var location = editor.Document.GetLocation(offset);
+            editor.ScrollTo(location.Line, location.Column);
             editor.TextArea.TextView.EnsureVisualLines();
             editor.TextArea.Caret.BringCaretToView();
         }
+        if (focusEditor) editor.Focus();
     }
 
     private static Control LoadingSurface(CancellationTokenSource source, string message)

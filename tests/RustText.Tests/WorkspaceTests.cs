@@ -1204,6 +1204,79 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ShellSearchRevealsOffscreenMatchesInBothDirections(bool fromList) => HeadlessTests.RunAsync(async _ =>
+    {
+        const string marker = "probehost";
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            shell.SetAppearance(14, false, null);
+            shell.FocusInput();
+            var command = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            command.Text = $"echo {marker} one&echo {new string('x', 500)}{marker} two";
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains($"{marker} two") && output.Text.TrimEnd().EndsWith('>'));
+
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput(marker);
+            var results = (ListBox)Field(window, "_searchResults");
+            var first = output.Text.IndexOf(marker, StringComparison.Ordinal);
+            var second = output.Text.LastIndexOf(marker, StringComparison.Ordinal);
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 2 && output.SelectionStart == first);
+            if (fromList) results.SelectedIndex = 1;
+            else Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await AssertVisibleAsync(second);
+            Press(window, Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await AssertVisibleAsync(first);
+
+            async Task AssertVisibleAsync(int offset)
+            {
+                await HeadlessTests.WaitForAsync(() => output.SelectionStart == offset);
+                window.UpdateLayout();
+                Assert.Equal(marker, output.SelectedText);
+                var view = output.TextArea.TextView;
+                var start = new TextViewPosition(output.Document.GetLocation(offset));
+                var end = new TextViewPosition(output.Document.GetLocation(offset + marker.Length));
+                Assert.InRange(view.GetVisualPosition(start, VisualYPosition.LineMiddle).X - view.ScrollOffset.X, 0, view.Bounds.Width);
+                Assert.InRange(view.GetVisualPosition(end, VisualYPosition.LineMiddle).X - view.ScrollOffset.X, 0, view.Bounds.Width);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ShellSearchRestoresOutputFocusAfterExit() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+            var command = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            shell.FocusInput();
+            command.Text = "exit 0";
+            Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => !command.IsEnabled);
+
+            shell.Output.TextArea.Focus();
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput("exit");
+            await HeadlessTests.WaitForAsync(() => shell.Output.SelectedText == "exit");
+            Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+            Assert.Same(shell.Output.TextArea, window.FocusManager?.GetFocusedElement());
+            Assert.Equal("exit", shell.Output.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task ShellSearchAcrossTabsRejectsStaleOutputOffsets() => HeadlessTests.RunAsync(async _ =>
     {
