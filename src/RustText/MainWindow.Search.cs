@@ -62,7 +62,8 @@ public partial class MainWindow
         _wordOption = SearchBar.Option("«»", Ui.Text("Целое слово"));
         _allTabs = SearchBar.Option(Ui.Text("Все вкладки"), Ui.Text("Искать во всех вкладках"));
         _onlyCurrent = SearchBar.Option(Ui.Text("Только текущее"), Ui.Text("Подсвечивать только текущее совпадение"));
-        _searchResults = new ListBox { MaxHeight = 112 };
+        _searchResults = new ListBox();
+        SizeChanged += (_, _) => UpdateSearchResultsHeight();
         _searchStatus = SearchBar.Status();
 
         var rows = SearchBar.MakeRows();
@@ -123,6 +124,14 @@ public partial class MainWindow
                 Run(() => FindMatchesAsync(automatic: true));
         };
         Closed += (_, _) => CancelSearch();
+        // F3 and the terminal's End button can move the selection without changing the selected row.
+        _searchResults.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (_searchResults.SelectedItem is ListBoxItem { Tag: EditorSearchResult } item
+                && e.GetCurrentPoint(null).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed
+                && IsWithin(e.Source as Visual, item))
+                _searchResults.SelectedItem = null;
+        }, RoutingStrategies.Tunnel);
         _searchResults.SelectionChanged += (_, _) =>
         {
             ClearWorkspaceSearchMatch();
@@ -346,8 +355,15 @@ public partial class MainWindow
             ScheduleSearch();
     }
 
+    private void UpdateSearchResultsHeight()
+    {
+        // At minimum window height, reserve room for terminal output by showing one result row.
+        _searchResults.MaxHeight = ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112);
+    }
+
     private void RefreshSearchForActiveTab()
     {
+        UpdateSearchResultsHeight();
         if (PanelHost.IsVisible && !ReferenceEquals(_searchTab, ActiveTab) && _allTabs.IsChecked != true)
             ScheduleSearch();
         else
@@ -407,6 +423,10 @@ public partial class MainWindow
         long selectionRevision = 0;
         var initialFocus = selectAll || jumpToFirst ? FocusManager?.GetFocusedElement() as InputElement : null;
         var focusMoved = false;
+        (SearchHit Hit, long Revision)? firstShellHit = null;
+        bool CanJump(WorkTab tab, TextEditor editor, long revision) => !source.IsCancellationRequested
+            && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
+            && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor) && tab.Revision == revision;
         void OnLostFocus(object? sender, RoutedEventArgs args) => focusMoved = true;
         if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
         try
@@ -491,15 +511,13 @@ public partial class MainWindow
                 // A miss completes only the scan. A hit can be selected while the same pass keeps counting.
                 Task ready = first is null ? scan : Task.WhenAny(first.Task, scan);
                 await ready.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
-                if (first?.Task.IsCompletedSuccessfully == true && !source.IsCancellationRequested
-                    && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
-                    && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor)
-                    && tab.Revision == revision && ReferenceEquals(editor.Document.Version, editorSnapshot.Version)
-                    && SelectionUnchanged(editor))
+                if (first?.Task.IsCompletedSuccessfully == true && CanJump(tab, editor, revision)
+                    && ReferenceEquals(editor.Document.Version, editorSnapshot.Version) && SelectionUnchanged(editor))
                 {
                     var hit = await first.Task;
                     _searchFocus = (tab, hit);
                     SelectText(tab, hit.Offset, hit.Length, focusEditor: false, searchEditor: editor);
+                    if (tab.Shell is not null) firstShellHit = (hit, revision);
                     // Stopping the count skips the final refresh. Publish this hit now without
                     // starting a second viewport scan before the search index is available.
                     RefreshSearchHighlights(deferPattern: true);
@@ -551,6 +569,15 @@ public partial class MainWindow
             _searchStatus.Text = incomplete ? Ui.Format($"Найдено {total:N0} · результаты неполные") : Ui.Format($"Найдено {total:N0}");
             if (!preserveResults && total > results.Count)
                 ToolTip.SetTip(_searchStatus, Ui.Format($"В списке первые {results.Count:N0} совпадений"));
+            // The results list can shrink the terminal after the first scroll. Keep the user's selection and focus.
+            if (firstShellHit is { } pending && active is not null && target is not null
+                && _searchResults.IsVisible && results.Count > 0)
+            {
+                UpdateLayout();
+                if (CanJump(active, target, pending.Revision) && target.SelectionStart == pending.Hit.Offset
+                    && target.SelectionLength == pending.Hit.Length)
+                    ScrollToSearchHit(target, pending.Hit.Offset);
+            }
             if (!selectAll) return;
             if (!ReferenceEquals(ActiveTab, active) || active?.MultiCaret is not { } multiCaret || active.Revision != selectionRevision
                 || !ReferenceEquals(active.Editor, selectionEditor) || selectionEditor is not { IsReadOnly: false }

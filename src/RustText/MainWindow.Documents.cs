@@ -1461,17 +1461,19 @@ public partial class MainWindow
         editor.Select(offset, count);
         if (searchEditor is null)
             editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
-        else
-        {
-            // Reveal both ends. Scrolling only to the caret can hide the match on Shift+F3.
-            var location = editor.Document.GetLocation(offset);
-            editor.ScrollTo(location.Line, location.Column);
-            editor.TextArea.TextView.EnsureVisualLines();
-            editor.TextArea.Caret.BringCaretToView();
-        }
+        else ScrollToSearchHit(editor, offset);
         if (!focusEditor) return;
         if (tab.Shell is not null) editor.TextArea.Focus();
         else editor.Focus();
+    }
+
+    private static void ScrollToSearchHit(TextEditor editor, int offset)
+    {
+        // Reveal both ends. Scrolling only to the caret can hide the match on Shift+F3.
+        var location = editor.Document.GetLocation(offset);
+        editor.ScrollTo(location.Line, location.Column);
+        editor.TextArea.TextView.EnsureVisualLines();
+        editor.TextArea.Caret.BringCaretToView();
     }
 
     private static Control LoadingSurface(CancellationTokenSource source, string message)

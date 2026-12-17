@@ -1240,11 +1240,33 @@ public sealed class WorkspaceTests
             var first = output.Text.IndexOf(marker, StringComparison.Ordinal);
             var second = output.Text.LastIndexOf(marker, StringComparison.Ordinal);
             await HeadlessTests.WaitForAsync(() => results.ItemCount == 2 && output.SelectionStart == first);
-            if (fromList) results.SelectedIndex = 1;
+            if (fromList) ClickSecondResult();
             else Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
             await AssertVisibleAsync(second);
             Press(window, Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
             await AssertVisibleAsync(first);
+            if (fromList)
+            {
+                ClickSecondResult();
+                Assert.Equal(second, output.SelectionStart);
+                await AssertVisibleAsync(second);
+                Click(shell.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Content is string title && title.EndsWith("Конец", StringComparison.Ordinal)));
+                Assert.Equal(0, output.SelectionLength);
+                ClickSecondResult();
+                Assert.Equal(marker, output.SelectedText);
+                await AssertVisibleAsync(second);
+            }
+
+            void ClickSecondResult()
+            {
+                window.UpdateLayout();
+                var item = (ListBoxItem)results.Items[1]!;
+                var point = item.TranslatePoint(new Point(34, item.Bounds.Height / 2), window)!.Value;
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
 
             async Task AssertVisibleAsync(int offset)
             {
@@ -1257,6 +1279,74 @@ public sealed class WorkspaceTests
                 var end = new TextViewPosition(output.Document.GetLocation(offset + marker.Length));
                 Assert.InRange(view.GetVisualPosition(start, VisualYPosition.LineMiddle).X - view.ScrollOffset.X, 0, view.Bounds.Width);
                 Assert.InRange(view.GetVisualPosition(end, VisualYPosition.LineMiddle).X - view.ScrollOffset.X, 0, view.Bounds.Width);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    public Task ShellSearchKeepsFirstMatchVisibleWhenResultsResizeOutput(int hits, bool compact) => HeadlessTests.RunAsync(async profile =>
+    {
+        const string marker = "probehost";
+        if (compact) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            if (compact)
+            {
+                window.Width = 760;
+                window.Height = 360;
+            }
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.TrimEnd().EndsWith('>'));
+            shell.SetAppearance(14, false, null);
+            shell.FocusInput();
+            var input = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            input.Text = "for /L %i in (1,1,120) do @echo Line%i";
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains("Line120") && output.Text.TrimEnd().EndsWith('>'));
+            // A prompt on the next line leaves even a single hit under the expanding results list.
+            input.Text = $"echo {new string('x', 500)}{string.Join(" ", Enumerable.Repeat(marker, hits))}"
+                + (hits == 1 ? "&set /p answer=Continue?" : "");
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains(marker)
+                && output.Text.TrimEnd().EndsWith(hits == 1 ? "Continue?" : ">", StringComparison.Ordinal));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput(marker);
+            var results = (ListBox)Field(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == hits && output.SelectedText == marker);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True(((TextBox)Field(window, "_searchInput")).IsFocused);
+            Assert.Equal(output.Text.IndexOf(marker, StringComparison.Ordinal), output.SelectionStart);
+            var view = output.TextArea.TextView;
+            var start = new TextViewPosition(output.Document.GetLocation(output.SelectionStart));
+            var end = new TextViewPosition(output.Document.GetLocation(output.SelectionStart + marker.Length));
+            var topLeft = view.GetVisualPosition(start, VisualYPosition.LineTop) - view.ScrollOffset;
+            var bottomRight = view.GetVisualPosition(end, VisualYPosition.LineBottom) - view.ScrollOffset;
+            Assert.InRange(topLeft.X, 0, view.Bounds.Width);
+            Assert.InRange(topLeft.Y, 0, view.Bounds.Height);
+            Assert.InRange(bottomRight.X, 0, view.Bounds.Width);
+            Assert.InRange(bottomRight.Y, 0, view.Bounds.Height);
+            Assert.True(view.TranslatePoint(bottomRight, window)!.Value.Y <= window.FindControl<Border>("PanelHost")!.Bounds.Top);
+
+            if (compact)
+            {
+                Assert.True(window.FindControl<Border>("ToolbarHost")!.IsVisible);
+                var compactHeight = results.Bounds.Height;
+                Assert.InRange(compactHeight, 32, 48);
+                window.Height = 700;
+                await HeadlessTests.WaitForAsync(() => results.Bounds.Height > compactHeight);
+                window.Height = 360;
+                await HeadlessTests.WaitForAsync(() => results.Bounds.Height == compactHeight);
+                Invoke(window, "NewTab", "other");
+                Assert.Equal(112, results.MaxHeight);
             }
         }
         finally { await CloseAsync(window); }
