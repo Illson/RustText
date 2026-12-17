@@ -1469,7 +1469,9 @@ public partial class MainWindow
             editor.TextArea.TextView.EnsureVisualLines();
             editor.TextArea.Caret.BringCaretToView();
         }
-        if (focusEditor) editor.Focus();
+        if (!focusEditor) return;
+        if (tab.Shell is not null) editor.TextArea.Focus();
+        else editor.Focus();
     }
 
     private static Control LoadingSurface(CancellationTokenSource source, string message)

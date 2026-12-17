@@ -1200,6 +1200,16 @@ public sealed class WorkspaceTests
             Assert.Null(shell.Highlights.Pattern);
             Assert.True(command.IsFocused);
             Assert.Equal($"ping {server}", command.Text);
+
+            Press(window, Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+            Assert.Equal(command.Text, command.SelectedText);
+            Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => output.SelectionStart == output.Text.LastIndexOf(server, StringComparison.Ordinal));
+            Assert.Same(output.TextArea, window.FocusManager?.GetFocusedElement());
+            // AvaloniaEdit shares key bindings across headless dispatchers. Route Copy to the focused area.
+            ApplicationCommands.Copy.Execute(null, output.TextArea);
+            Assert.Equal(server, await window.Clipboard!.TryGetTextAsync());
+            Assert.Equal($"ping {server}", command.Text);
         }
         finally { await CloseAsync(window); }
     });
@@ -1241,6 +1251,7 @@ public sealed class WorkspaceTests
                 await HeadlessTests.WaitForAsync(() => output.SelectionStart == offset);
                 window.UpdateLayout();
                 Assert.Equal(marker, output.SelectedText);
+                Assert.True(output.TextArea.IsFocused);
                 var view = output.TextArea.TextView;
                 var start = new TextViewPosition(output.Document.GetLocation(offset));
                 var end = new TextViewPosition(output.Document.GetLocation(offset + marker.Length));
@@ -1311,6 +1322,7 @@ public sealed class WorkspaceTests
             results.SelectedIndex = 0;
             Assert.Same(tab, ActiveTab(window));
             Assert.Equal(server, output.SelectedText);
+            Assert.True(output.TextArea.IsFocused);
         }
         finally { await CloseAsync(window); }
     });
