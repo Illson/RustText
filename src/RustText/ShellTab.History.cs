@@ -153,7 +153,7 @@ internal sealed partial class ShellTab
             _insert.Click += (_, _) => Insert();
             _run.Click += (_, _) =>
             {
-                if (!_run.IsEnabled || SelectedCommand is not { } command) return;
+                if (!_run.IsEnabled || !_shell.CanReplayHistory || SelectedCommand is not { } command) return;
                 Close();
                 _shell.SubmitInput(record: true, historyCommand: command);
             };

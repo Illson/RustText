@@ -16,6 +16,7 @@ public sealed class ShellHistoryReadinessTests
     [InlineData(false, "")]
     [InlineData(true, "")]
     [InlineData(false, "cmd /D /Q <nul & ")]
+    [InlineData(false, "cmd /D /Q /K rem <nul & ")]
     [InlineData(false, "cmd /D /Q <nul\n")]
     public Task CmdCannotReplayIntoInteractiveInput(bool queued, string prefix) => HeadlessTests.RunAsync(async profile =>
     {
