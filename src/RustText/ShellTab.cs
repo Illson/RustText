@@ -74,9 +74,12 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private readonly ShellActivityReader _activityReader = new();
     private bool _running;
     private bool _initialCmdPrompt = true;
+    private string? _cmdBanner;
+    private string _cmdOutputTail = "";
+    private bool _ambiguousCmdPrompt;
     private long _unconfirmedLines;
 
-    private bool CanReplayHistory => !_running && _unconfirmedLines == 0;
+    private bool CanReplayHistory => !_running && !_ambiguousCmdPrompt && _unconfirmedLines == 0;
     private readonly Border _sessionLight = new()
     {
         Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = FocusTheme.Success
@@ -216,12 +219,42 @@ internal sealed partial class ShellTab : Grid, IDisposable
         UpdateActivity();
     }
 
+    private void CheckCmdBanner(string text)
+    {
+        // A nested interactive CMD inherits PROMPT and writes to the same stdout. Once
+        // another shell starts, its prompts cannot safely acknowledge the parent's input.
+        // Match the actual localized startup banner, even across pipe reads.
+        if (_ambiguousCmdPrompt) return;
+        var output = _cmdOutputTail + text;
+        if (_cmdBanner is null)
+        {
+            var first = output.IndexOf('\n');
+            var end = first < 0 ? -1 : output.IndexOf('\n', first + 1);
+            if (end < 0)
+            {
+                if (output.Length < 4096) _cmdOutputTail = output;
+                else _ambiguousCmdPrompt = true;
+                return;
+            }
+            _cmdBanner = output[..(end + 1)];
+            output = output[_cmdBanner.Length..];
+        }
+
+        if (output.Contains(_cmdBanner, StringComparison.Ordinal))
+        {
+            _ambiguousCmdPrompt = true;
+            _historyPanel?.UpdateActions();
+        }
+        _cmdOutputTail = output.Length < _cmdBanner.Length ? output : output[^_cmdBanner.Length..];
+    }
+
     private void OnInputProcessed()
     {
         // The first CMD prompt can arrive after the user has already queued input.
         if (_shell == ShellKind.Cmd && _initialCmdPrompt)
         {
             _initialCmdPrompt = false;
+            if (_cmdBanner is null) _ambiguousCmdPrompt = true;
             return;
         }
         if (_unconfirmedLines > 0) _unconfirmedLines--;
@@ -740,7 +773,11 @@ internal sealed partial class ShellTab : Grid, IDisposable
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_disposed) return;
-            if (activity != null) text = activity.Read(text, SetRunning, OnInputProcessed);
+            if (activity != null)
+            {
+                if (_shell == ShellKind.Cmd) CheckCmdBanner(text);
+                text = activity.Read(text, SetRunning, OnInputProcessed);
+            }
             if (text.Length != 0) Append(text);
         }, DispatcherPriority.Background, token);
     }

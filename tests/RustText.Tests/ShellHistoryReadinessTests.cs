@@ -16,6 +16,7 @@ public sealed class ShellHistoryReadinessTests
     [InlineData(false, "")]
     [InlineData(true, "")]
     [InlineData(false, "cmd /D /Q <nul & ")]
+    [InlineData(false, "cmd /D /Q <nul\n")]
     public Task CmdCannotReplayIntoInteractiveInput(bool queued, string prefix) => HeadlessTests.RunAsync(async profile =>
     {
         using var shell = new ShellTab(ShellKind.Cmd, profile, 14, StorageService.OpenForTesting(profile), ["echo replay"]);
@@ -52,7 +53,7 @@ public sealed class ShellHistoryReadinessTests
         {
             var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
             shell.FocusInput();
-            Send(window, input, "echo first\necho last");
+            Send(window, input, "echo first & echo middle\necho last");
             var run = await OpenHistoryAsync(shell);
             await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("last") && run.IsEnabled);
             run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
