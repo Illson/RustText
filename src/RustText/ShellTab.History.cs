@@ -23,6 +23,12 @@ internal sealed partial class ShellTab
         _historyPanel.Search.Focus();
     }
 
+    private void SuppressHistoryDoubleClick(object? sender, PointerPressedEventArgs e)
+    {
+        RemoveHandler(PointerPressedEvent, SuppressHistoryDoubleClick);
+        if (e.ClickCount > 1) e.Handled = true;
+    }
+
     internal TextBox? HistorySearch => _historyPanel?.Search;
 
     internal void FocusHistorySearch() => HistorySearch?.Focus();
@@ -87,13 +93,17 @@ internal sealed partial class ShellTab
             _search.InnerRightContent = _count;
             AutomationProperties.SetName(_search, _search.PlaceholderText!);
             AutomationProperties.SetName(_list, title.Text);
-            // Keep these controls away from the submit buttons beneath the panel on a double click.
-            var actions = new StackPanel
+            var actions = new WrapPanel
             {
-                Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 0, 0, 0),
+                ItemSpacing = 6, LineSpacing = 4,
                 Children = { _copy, _insert, _run, close }
             };
-            DockPanel.SetDock(actions, Dock.Right);
+            // Only a pointer release that closed history can expose the terminal to the second click.
+            actions.AddHandler(PointerReleasedEvent, (_, e) =>
+            {
+                if (shell._historyPanel is null && e.InitialPressMouseButton == MouseButton.Left)
+                    shell.AddHandler(PointerPressedEvent, shell.SuppressHistoryDoubleClick, RoutingStrategies.Tunnel);
+            }, RoutingStrategies.Bubble, handledEventsToo: true);
             Children.Add(new DockPanel { Margin = new Thickness(10, 7), Children = { title, actions, _search } });
 
             // Filter by the original index so duplicate commands keep their place when recalled.
@@ -120,6 +130,9 @@ internal sealed partial class ShellTab
                 _insert.Classes.Set("shell-compact", width < 550);
                 _run.Classes.Set("shell-compact", width < 440);
                 _count.IsVisible = width >= 360;
+                var narrow = width < 320;
+                DockPanel.SetDock(actions, narrow ? Dock.Bottom : Dock.Right);
+                actions.Margin = narrow ? new Thickness(0, 4, 0, 0) : new Thickness(8, 0, 0, 0);
                 var stacked = width < 620 && e.NewSize.Height >= 260;
                 if (body.ColumnDefinitions.Count == (stacked ? 1 : 2)) return;
                 body.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "2*,3*");
@@ -223,8 +236,7 @@ internal sealed partial class ShellTab
         {
             var canCopy = _list.SelectedIndex >= 0;
             var canInsert = canCopy && _shell._send.IsEnabled;
-            var canRun = canInsert && !_shell._running && !_shell._awaitingPowerShellStart
-                && !_shell._additionalPowerShellInput;
+            var canRun = canInsert && _shell.CanReplayHistory;
             if ((_copy.IsFocused && !canCopy) || (_insert.IsFocused && !canInsert) || (_run.IsFocused && !canRun))
                 _search.Focus();
             _copy.IsEnabled = canCopy;

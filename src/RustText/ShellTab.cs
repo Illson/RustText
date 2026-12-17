@@ -71,11 +71,12 @@ internal sealed partial class ShellTab : Grid, IDisposable
     };
     private readonly Stopwatch _duration = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    private readonly ShellActivityReader? _activityReader;
+    private readonly ShellActivityReader _activityReader = new();
     private bool _running;
-    private bool _awaitingPowerShellStart;
-    private bool _additionalPowerShellInput;
-    private readonly DispatcherTimer _replayDelay = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private bool _initialCmdPrompt = true;
+    private long _unconfirmedLines;
+
+    private bool CanReplayHistory => !_running && _unconfirmedLines == 0;
     private readonly Border _sessionLight = new()
     {
         Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = FocusTheme.Success
@@ -136,14 +137,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
         SizeChanged += (_, _) => UpdateShellName();
 
         _timer.Tick += (_, _) => ShowActivity();
-        _replayDelay.Tick += (_, _) =>
-        {
-            _replayDelay.Stop();
-            _additionalPowerShellInput = false;
-            _historyPanel?.UpdateActions();
-        };
-        _activityReader = shell == ShellKind.PowerShell ? new ShellActivityReader() : null;
-        _process = Start(shell, workingDirectory, _activityReader?.Prefix);
+        _process = Start(shell, workingDirectory, _activityReader.Prefix);
         _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         _input.TextChanged += (_, _) =>
         {
@@ -218,20 +212,20 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private void SetRunning(bool running)
     {
         _running = running;
-        _awaitingPowerShellStart = false;
-        // An extra line can be a reply (no activity frame) or another command.
-        // Allow consecutive end/start frames to arrive before re-enabling replay.
-        UpdateReplayDelay();
         _historyPanel?.UpdateActions();
         UpdateActivity();
     }
 
-    private void UpdateReplayDelay()
+    private void OnInputProcessed()
     {
-        _replayDelay.Stop();
-        if (_additionalPowerShellInput && !_sending && !_running && !_awaitingPowerShellStart
-            && !_sessionEnded && !_disposed)
-            _replayDelay.Start();
+        // The first CMD prompt can arrive after the user has already queued input.
+        if (_shell == ShellKind.Cmd && _initialCmdPrompt)
+        {
+            _initialCmdPrompt = false;
+            return;
+        }
+        if (_unconfirmedLines > 0) _unconfirmedLines--;
+        if (_unconfirmedLines == 0) _historyPanel?.UpdateActions();
     }
 
     private void UpdateActivity()
@@ -392,7 +386,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
         ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
         : Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
 
-    private static Process Start(ShellKind shell, string workingDirectory, string? activityPrefix)
+    private static Process Start(ShellKind shell, string workingDirectory, string activityPrefix)
     {
         var codePage = CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
         var encoding = shell == ShellKind.Cmd && codePage != Encoding.UTF8.CodePage
@@ -420,6 +414,9 @@ internal sealed partial class ShellTab : Grid, IDisposable
             if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 info.ArgumentList.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
             info.WindowStyle = ProcessWindowStyle.Hidden;
+            // CMD expands $E to ESC only when rendering its command prompt, not during set /p.
+            info.Environment.TryGetValue("PROMPT", out var prompt);
+            info.Environment["PROMPT"] = (string.IsNullOrEmpty(prompt) ? "$P$G" : prompt) + "$E" + activityPrefix[1..] + "R";
             info.ArgumentList.Add(CmdInputHost.Argument);
             info.ArgumentList.Add(encoding.CodePage.ToString(CultureInfo.InvariantCulture));
         }
@@ -432,6 +429,20 @@ internal sealed partial class ShellTab : Grid, IDisposable
                 New-Variable -Name rustTextActivity -Option Constant -Value (
                     [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $OutputEncoding))
                 $rustTextActivity.AutoFlush = $true
+                # A line can be a command or a reply read inside a script. Count both, but acknowledge
+                # them only when the host reaches its next prompt. Unobserved reads never enable replay.
+                class RustTextInput : System.IO.StreamReader {
+                    [long] $Lines
+                    RustTextInput() : base([Console]::OpenStandardInput(), [Console]::InputEncoding, $false) {}
+                    [string] ReadLine() {
+                        $line = ([IO.StreamReader]$this).ReadLine()
+                        if ($null -eq $line) { return [System.Management.Automation.Language.NullString]::Value }
+                        $this.Lines++
+                        return $line
+                    }
+                }
+                New-Variable -Name rustTextInput -Option Constant -Value ([RustTextInput]::new())
+                [Console]::SetIn($rustTextInput)
                 $ProgressPreference = "SilentlyContinue"
                 # Show error messages without source excerpts, which can contain private input.
                 # Leave the streams separate so native stderr still works with ErrorActionPreference=Stop.
@@ -460,6 +471,10 @@ internal sealed partial class ShellTab : Grid, IDisposable
                 function Invoke-RustTextCommand { Invoke-Expression $rustTextCommand }
                 while ($true) {
                     [Console]::Write("PS $($ExecutionContext.SessionState.Path.CurrentLocation)> ")
+                    while ($rustTextInput.Lines -gt 0) {
+                        $rustTextInput.Lines--
+                        $rustTextActivity.Write('{{activityPrefix}}R')
+                    }
                     $rustTextCommand = [Console]::ReadLine()
                     if ($null -eq $rustTextCommand) { break }
                     if ($rustTextCommand.Length -gt 0 -and $rustTextCommand[0] -eq [char]0) {
@@ -524,7 +539,6 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private async Task SendPendingInputAsync()
     {
         _sending = true;
-        _replayDelay.Stop();
         UpdateInputButtons();
         var token = _lifetime.Token;
         try
@@ -552,19 +566,14 @@ internal sealed partial class ShellTab : Grid, IDisposable
                 // PowerShell reads one line per script. Leave single-line answers to stdin readers unchanged.
                 if (_shell == ShellKind.PowerShell && (payload[0] == '\0' || payload.AsSpan(..^1).Contains('\n')))
                     payload = "\0" + Convert.ToBase64String(Encoding.UTF8.GetBytes(input.Text)) + Environment.NewLine;
-                // The pipe can accept input before PowerShell reports the start of a command.
-                // Blank lines have no activity signal. Manual replies must stay available.
-                if (_shell == ShellKind.PowerShell && !string.IsNullOrWhiteSpace(input.Text))
-                {
-                    if (_running || _awaitingPowerShellStart) _additionalPowerShellInput = true;
-                    else _awaitingPowerShellStart = true;
-                }
+                // Each CMD line or encoded PowerShell block needs its own acknowledgement.
+                // A prompt for an earlier submission must not release a later command.
+                _unconfirmedLines += payload.AsSpan().Count('\n');
                 await _process.StandardInput.WriteAsync(payload.AsMemory(), token);
             }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
         {
-            _awaitingPowerShellStart = _additionalPowerShellInput = false;
             if (!_disposed) AppendNotice(Ui.Format($"Не удалось отправить команду. {error.Message}"));
         }
         finally
@@ -572,7 +581,6 @@ internal sealed partial class ShellTab : Grid, IDisposable
             if (!_disposed && _pendingInput.Count > 0) AppendNotice(Ui.Text("Не удалось отправить оставшийся ввод."));
             _pendingInput.Clear();
             _sending = false;
-            UpdateReplayDelay();
             if (!_disposed) UpdateInputButtons();
         }
     }
@@ -732,7 +740,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_disposed) return;
-            if (activity != null) text = activity.Read(text, SetRunning);
+            if (activity != null) text = activity.Read(text, SetRunning, OnInputProcessed);
             if (text.Length != 0) Append(text);
         }, DispatcherPriority.Background, token);
     }
@@ -828,7 +836,6 @@ internal sealed partial class ShellTab : Grid, IDisposable
     {
         if (_disposed) return;
         _storage.ShellHistorySaved -= OnShellHistorySaved;
-        _replayDelay.Stop();
         _disposed = true;
         UpdateActivity();
         _pendingInput.Clear();

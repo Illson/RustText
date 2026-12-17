@@ -26,9 +26,11 @@ public sealed class ShellTabTests
         var reader = new ShellActivityReader();
         var states = new List<bool>();
         var output = new System.Text.StringBuilder();
-        var text = $"a\u001b[0m{reader.Prefix}Btext{reader.Prefix}E";
+        var acknowledgements = 0;
+        var text = $"a\u001b[0m{reader.Prefix}Btext{reader.Prefix}E{reader.Prefix}R";
         foreach (var character in text)
-            output.Append(reader.Read(character.ToString(), states.Add));
+            output.Append(reader.Read(character.ToString(), states.Add, () => acknowledgements++));
+        Assert.Equal(1, acknowledgements);
         output.Append(reader.Read($"{reader.Prefix}Bmore{reader.Prefix}E!\u001b]", states.Add));
         output.Append(reader.Finish());
         Assert.Equal([true, false, true, false], states);
@@ -476,10 +478,43 @@ public sealed class ShellTabTests
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("history-ok"));
+            Assert.True(input.IsFocused);
             Assert.Equal(draft, input.Text);
             Assert.DoesNotContain("unsent", shell.Output.Text);
             var saved = await storage.LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None);
             Assert.Equal(command, saved[0]);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task HistoryFilterAndActionsFitNarrowPane() => HeadlessTests.RunAsync(async profile =>
+    {
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, StorageService.OpenForTesting(profile), ["echo saved"]);
+        var window = new Window { Content = shell, Width = 380, Height = 450 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistory"));
+            window.UpdateLayout();
+            var search = HistoryControl<TextBox>(shell, "ShellHistorySearch");
+            window.KeyTextInput("saved");
+            foreach (var width in new[] { 205, 160, 380 })
+            {
+                shell.Width = width;
+                window.UpdateLayout();
+                Assert.Equal(width, shell.Bounds.Width);
+                Assert.Equal("saved", search.Text);
+                var scroll = Assert.Single(search.GetVisualDescendants().OfType<ScrollViewer>());
+                Assert.True(scroll.Viewport.Width >= 40);
+                foreach (var action in new[] { "Copy", "Insert", "Run", "Close" })
+                {
+                    var button = HistoryControl<Button>(shell, "ShellHistory" + action);
+                    var x = button.TranslatePoint(default, shell)!.Value.X;
+                    Assert.InRange(x, 0, width - button.Bounds.Width);
+                }
+            }
         }
         finally { window.Close(); }
     });
