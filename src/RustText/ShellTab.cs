@@ -828,8 +828,8 @@ internal sealed partial class ShellTab : Grid, IDisposable
     {
         if (_disposed) return;
         _storage.ShellHistorySaved -= OnShellHistorySaved;
-        _disposed = true;
         _replayDelay.Stop();
+        _disposed = true;
         UpdateActivity();
         _pendingInput.Clear();
         _lifetime.Cancel();
