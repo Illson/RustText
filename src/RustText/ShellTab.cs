@@ -99,6 +99,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private List<string> _history;
     private int _historyIndex = -1;
     private string? _historyDraft;
+    private string? _recalledText;
     private bool? _globalWrap;
     private bool _sending;
     private bool _elevating;
@@ -144,6 +145,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
         _send.Click += (_, _) => SubmitInput(record: true);
         _sendWithoutHistory.Click += (_, _) => SubmitInput(record: false);
         _runElevated.Click += RunElevated;
+        _storage.ShellHistorySaved += OnShellHistorySaved;
         UpdateInputButtons();
         _ = ObserveAsync();
     }
@@ -510,19 +512,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
                 if (input.Record && input.Text.Length <= StorageService.MaxShellHistoryEntryLength
                     && !string.IsNullOrWhiteSpace(input.Text))
                 {
-                    try
-                    {
-                        var updated = await _storage.RecordShellCommandAsync(_shell, input.Text, token);
-                        // Replaying a different command can move or evict the recalled entry.
-                        if (IsHistoryPreview)
-                        {
-                            var index = FindRecalledEntry(updated);
-                            if (index < 0) RecallCommand(-1);
-                            else _historyIndex = index;
-                        }
-                        else _historyIndex = -1;
-                        _history = updated;
-                    }
+                    try { await _storage.RecordShellCommandAsync(_shell, input.Text, token, this); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
                     {
                         if (!_disposed) AppendNotice(Ui.Format($"Не удалось сохранить историю терминала. {error.Message}"));
@@ -556,15 +546,45 @@ internal sealed partial class ShellTab : Grid, IDisposable
         }
     }
 
-    private bool IsHistoryPreview => _historyIndex >= 0 && _input.Text == _history[_historyIndex];
+    private bool IsHistoryPreview => _historyIndex >= 0 && _input.Text == _recalledText;
 
-    private int FindRecalledEntry(List<string> updated)
+    internal void SetInitialHistory(List<string> history)
     {
-        // Other tabs can prepend entries too. Match the retained history, not just the first equal command.
-        for (var shift = Math.Max(0, updated.Count - _history.Count); shift + _historyIndex < updated.Count; shift++)
+        // A save in another tab may have delivered a newer, always nonempty list while the file was read.
+        if (_history.Count != 0) return;
+        _history = history;
+        UpdateInputButtons();
+    }
+
+    private void OnShellHistorySaved(ShellKind shell, List<string> updated, object? source)
+    {
+        if (shell != _shell) return;
+        // Storage publishes in write order, potentially from a background thread.
+        Dispatcher.Post(() =>
+        {
+            if (_disposed) return;
+            var shift = IsHistoryPreview || _historyPanel is not null ? HistoryShift(updated) : 0;
+            if (IsHistoryPreview)
+            {
+                if (shift >= 0 && _historyIndex + shift < updated.Count) _historyIndex += shift;
+                else if (ReferenceEquals(source, this)) RecallCommand(-1);
+                // A different tab must never replace text the user could be about to submit.
+                else _historyIndex = updated.Count;
+            }
+            else _historyIndex = -1;
+            _history = updated;
+            _historyPanel?.Refresh(shift);
+            UpdateInputButtons();
+        });
+    }
+
+    private int HistoryShift(List<string> updated)
+    {
+        // Match the retained suffix so duplicate commands keep their original positions.
+        for (var shift = Math.Max(0, updated.Count - _history.Count); shift < updated.Count; shift++)
         {
             if (updated[shift] == _history[0] && updated.Skip(shift).SequenceEqual(_history.Take(updated.Count - shift)))
-                return shift + _historyIndex;
+                return shift;
         }
         return -1;
     }
@@ -573,7 +593,8 @@ internal sealed partial class ShellTab : Grid, IDisposable
     {
         if (!IsHistoryPreview) _historyDraft = _input.Text;
         _historyIndex = index;
-        _input.Text = index == -1 ? _historyDraft : _history[index];
+        _recalledText = index == -1 ? null : _history[index];
+        _input.Text = _recalledText ?? _historyDraft;
         _input.CaretIndex = _input.Text?.Length ?? 0;
     }
 
@@ -775,6 +796,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        _storage.ShellHistorySaved -= OnShellHistorySaved;
         _disposed = true;
         UpdateActivity();
         _pendingInput.Clear();

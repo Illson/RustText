@@ -487,6 +487,190 @@ public sealed class ShellTabTests
     private static T HistoryControl<T>(ShellTab shell, string name) where T : Control =>
         shell.GetLogicalDescendants().OfType<T>().Single(control => control.Name == name);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ReturningToOpenHistoryRestoresKeyboardNavigation(bool closeOther) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.RecordShellCommandAsync(ShellKind.Cmd, "echo saved-old", CancellationToken.None);
+        await storage.RecordShellCommandAsync(ShellKind.Cmd, "echo saved-new", CancellationToken.None);
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            var shell = await OpenCmdAsync(window);
+            var header = ActiveHeader(window);
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            input.Text = "echo draft";
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistory"));
+            var filter = HistoryControl<TextBox>(shell, "ShellHistorySearch");
+            window.KeyTextInput("sav");
+            Assert.Equal("sav", filter.Text);
+            Press(Key.N, PhysicalKey.N, RawInputModifiers.Control);
+            await HeadlessTests.WaitForAsync(() => !header.IsSelected);
+            if (closeOther) Press(Key.W, PhysicalKey.W, RawInputModifiers.Control);
+            else await SelectHeaderAsync(window, header);
+
+            await HeadlessTests.WaitForAsync(() => header.IsSelected && filter.IsFocused);
+            window.KeyTextInput("ed");
+            Assert.Equal("saved", filter.Text);
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Assert.Equal("echo saved-old", HistoryControl<SelectableTextBlock>(shell, "ShellHistoryText").Text);
+            if (closeOther)
+            {
+                Press(Key.Enter, PhysicalKey.Enter);
+                Assert.Equal("echo saved-old", input.Text);
+            }
+            Press(Key.Escape, PhysicalKey.Escape);
+            Assert.True(input.IsFocused);
+            Assert.Equal("echo draft", input.Text);
+            Assert.DoesNotContain("echo saved-old", shell.Output.Text);
+            Assert.DoesNotContain("echo draft", shell.Output.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+
+        void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPress(key, modifiers, physical, "");
+            window.KeyRelease(key, modifiers, physical, "");
+        }
+    });
+
+    private static TabItem ActiveHeader(MainWindow window)
+    {
+        var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+        return (TabItem)tab.GetType().GetProperty("Item")!.GetValue(tab)!;
+    }
+
+    private static async Task SelectHeaderAsync(MainWindow window, TabItem header)
+    {
+        var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, header);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await HeadlessTests.WaitForAsync(() => header.IsSelected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task HistoryReflectsCommandsSavedInAnotherTab(bool panelOpen) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        if (panelOpen) await storage.RecordShellCommandAsync(ShellKind.Cmd, "echo saved", CancellationToken.None);
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            var first = await OpenCmdAsync(window);
+            var header = ActiveHeader(window);
+            var input = Assert.Single(first.GetLogicalDescendants().OfType<TextBox>());
+            input.Text = "echo draft";
+            var open = HistoryControl<Button>(first, "ShellHistory");
+            window.UpdateLayout();
+            if (panelOpen)
+            {
+                Click(window, open);
+                HistoryControl<TextBox>(first, "ShellHistorySearch").Text = "echo";
+            }
+            else Assert.False(open.IsEnabled);
+
+            var second = await OpenCmdAsync(window);
+            Assert.NotSame(first, second);
+            second.FocusInput();
+            Assert.Single(second.GetLogicalDescendants().OfType<TextBox>()).Text = "echo newer";
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            await HeadlessTests.WaitForAsync(() => second.Output.Text.Contains("echo newer"));
+            await SelectHeaderAsync(window, header);
+            window.UpdateLayout();
+            Assert.True(open.IsEnabled);
+            if (!panelOpen) Click(window, open);
+            var list = HistoryControl<ListBox>(first, "ShellHistoryList");
+            var filter = HistoryControl<TextBox>(first, "ShellHistorySearch");
+            var preview = HistoryControl<SelectableTextBlock>(first, "ShellHistoryText");
+            Assert.Equal(panelOpen ? 2 : 1, list.ItemCount);
+            if (panelOpen)
+            {
+                Assert.Equal("echo", filter.Text);
+                Assert.Equal("echo saved", preview.Text);
+                Assert.Equal(1, list.SelectedIndex);
+            }
+            filter.Text = "newer";
+            Assert.Equal("echo newer", preview.Text);
+            Assert.Equal("echo draft", input.Text);
+            Assert.DoesNotContain("echo newer", first.Output.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Fact]
+    public Task LateInitialReadDoesNotOverwriteANewerSave() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, []);
+        var snapshot = await storage.LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None);
+        await storage.RecordShellCommandAsync(ShellKind.Cmd, "echo newer", CancellationToken.None);
+        var open = HistoryControl<Button>(shell, "ShellHistory");
+        await HeadlessTests.WaitForAsync(() => open.IsEnabled);
+        shell.SetInitialHistory(snapshot);
+        Assert.True(open.IsEnabled);
+        open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("echo newer", HistoryControl<SelectableTextBlock>(shell, "ShellHistoryText").Text);
+    });
+
+    [Fact]
+    public Task EvictionInAnotherTabCannotChangeTheInputOrArmAnotherCommand() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var commands = Enumerable.Range(1, 100).Select(i => $"echo item-{i}").ToList();
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "cmd-history.json"),
+            System.Text.Json.JsonSerializer.Serialize(commands));
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, commands);
+        var window = new Window { Content = shell, Width = 850, Height = 350 };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            input.Text = "echo draft";
+            var open = HistoryControl<Button>(shell, "ShellHistory");
+            window.UpdateLayout();
+            Click(window, open);
+            HistoryControl<ListBox>(shell, "ShellHistoryList").SelectedIndex = 99;
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistoryInsert"));
+            Assert.Equal("echo item-100", input.Text);
+            window.UpdateLayout();
+            Click(window, open);
+            var list = HistoryControl<ListBox>(shell, "ShellHistoryList");
+            list.SelectedIndex = 99;
+            foreach (var command in new[] { "echo new", "echo newer" })
+            {
+                await storage.RecordShellCommandAsync(ShellKind.Cmd, command, CancellationToken.None);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+                Assert.Equal("echo item-100", input.Text);
+                Assert.Equal(-1, list.SelectedIndex);
+                Assert.False(HistoryControl<Button>(shell, "ShellHistoryRun").IsEnabled);
+                Assert.False(HistoryControl<Button>(shell, "ShellHistoryInsert").IsEnabled);
+                Assert.True(string.IsNullOrEmpty(HistoryControl<SelectableTextBlock>(shell, "ShellHistoryText").Text));
+            }
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.Equal("echo item-100", input.Text);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.Equal("echo draft", input.Text);
+        }
+        finally { window.Close(); }
+    });
+
     private static async Task<ShellTab> OpenCmdAsync(MainWindow window)
     {
         await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", Private)!.GetValue(window)!);

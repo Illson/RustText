@@ -648,6 +648,8 @@ public partial class MainWindow : Window
 
         _active = tab.Group;
         tab.LastWorked = DateTimeOffset.Now;
+        if (tab.Shell?.HistorySearch is { } search)
+            QueueTabFocus(tab, null, () => tab.Shell?.HistorySearch == search ? search : null);
         if (tab.Deferred is not null && !tab.Loading && !tab.CheckingSession && !_mountingSessionTabs)
         {
             Run(() => OpenDeferredTabAsync(tab));

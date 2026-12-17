@@ -462,6 +462,8 @@ internal sealed class StorageService
         finally { _settingsGate.Release(); }
     }
 
+    internal event Action<ShellKind, List<string>, object?>? ShellHistorySaved;
+
     private string ShellHistoryPath(ShellKind shell) =>
         Path.Combine(_root, shell == ShellKind.Cmd ? "cmd-history.json" : "powershell-history.json");
 
@@ -479,7 +481,8 @@ internal sealed class StorageService
         return commands;
     }
 
-    internal async Task<List<string>> RecordShellCommandAsync(ShellKind shell, string command, CancellationToken token)
+    internal async Task<List<string>> RecordShellCommandAsync(ShellKind shell, string command, CancellationToken token,
+        object? source = null)
     {
         await _shellHistoryGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -489,6 +492,7 @@ internal sealed class StorageService
             commands.Insert(0, command);
             if (commands.Count > MaxShellHistoryEntries) commands.RemoveAt(MaxShellHistoryEntries);
             await WriteJsonAsync(ShellHistoryPath(shell), commands, StorageJsonContext.Default.ListString, token).ConfigureAwait(false);
+            ShellHistorySaved?.Invoke(shell, commands, source);
             return commands;
         }
         finally { _shellHistoryGate.Release(); }

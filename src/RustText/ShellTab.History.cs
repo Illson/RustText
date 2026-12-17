@@ -20,10 +20,12 @@ internal sealed partial class ShellTab
         // Tab navigation alone cannot prevent a global shortcut from focusing the covered command field.
         _session.IsEnabled = false;
         Children.Add(_historyPanel);
-        _historyPanel.FocusSearch();
+        _historyPanel.Search.Focus();
     }
 
-    internal void FocusHistorySearch() => _historyPanel?.FocusSearch();
+    internal TextBox? HistorySearch => _historyPanel?.Search;
+
+    internal void FocusHistorySearch() => HistorySearch?.Focus();
 
     internal void RevealOutput() => _historyPanel?.Close(focusOutput: true);
 
@@ -175,7 +177,7 @@ internal sealed partial class ShellTab
             return row;
         }
 
-        public void FocusSearch() => _search.Focus();
+        public TextBox Search => _search;
 
         public void SetAppearance(FontFamily font, double size)
         {
@@ -186,14 +188,23 @@ internal sealed partial class ShellTab
 
         private string? SelectedCommand => _list.SelectedItem is int index ? _shell._history[index] : null;
 
-        private void Filter()
+        public void Refresh(int shift)
+        {
+            // If the selected command was evicted, never silently arm a different command.
+            _enterAction = null;
+            Filter(shift >= 0 && _list.SelectedItem is int selected ? selected + shift : -1);
+        }
+
+        private void Filter(int? keepIndex = null)
         {
             var query = _search.Text ?? "";
             var history = _shell._history;
             var matches = Enumerable.Range(0, history.Count)
                 .Where(i => history[i].Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            _notice.IsVisible = false;
+            _list.SelectedIndex = -1;
             _list.ItemsSource = matches;
-            _list.SelectedIndex = matches.Length == 0 ? -1 : 0;
+            if (matches.Length > 0) _list.SelectedIndex = keepIndex is { } index ? Array.IndexOf(matches, index) : 0;
             _count.Text = query.Length == 0 ? history.Count.ToString() : $"{matches.Length} / {history.Count}";
             if (matches.Length == 0) ShowNotice(Ui.Text("Совпадений нет"), FocusTheme.Muted);
             UpdateActions();

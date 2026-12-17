@@ -23,16 +23,24 @@ public partial class MainWindow
         var session = SessionStorage;
         var folder = ActiveTab?.Path is { } path ? Path.GetDirectoryName(path) : null;
         if (!Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        List<string> history = [];
+        var terminal = new ShellTab(shell, folder!, _fontSize, _storage, [], _wordWrap, SelectedFont);
         string? historyError = null;
-        try { history = await _storage.LoadShellHistoryAsync(shell, _lifetime.Token); }
+        try { terminal.SetInitialHistory(await _storage.LoadShellHistoryAsync(shell, _lifetime.Token)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
             historyError = Ui.Format($"Не удалось прочитать историю терминала. {error.Message}");
         }
-        if (_closing || _closed || _workspaceSwitchPending || !ReferenceEquals(session, SessionStorage)) return;
+        catch
+        {
+            terminal.Dispose();
+            throw;
+        }
+        if (_closing || _closed || _workspaceSwitchPending || !ReferenceEquals(session, SessionStorage))
+        {
+            terminal.Dispose();
+            return;
+        }
 
-        var terminal = new ShellTab(shell, folder!, _fontSize, _storage, history, _wordWrap, SelectedFont);
         var tab = AddTab(select: false);
         tab.Shell = terminal;
         tab.IsTransient = true;
