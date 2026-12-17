@@ -17,10 +17,13 @@ internal sealed partial class ShellTab
     {
         if (_disposed || !_historyButton.IsEnabled || _historyPanel != null) return;
         _historyPanel = new HistoryPanel(this);
-        SetRowSpan(_historyPanel, 3);
+        // Tab navigation alone cannot prevent a global shortcut from focusing the covered command field.
+        _session.IsEnabled = false;
         Children.Add(_historyPanel);
         _historyPanel.FocusSearch();
     }
+
+    internal void FocusHistorySearch() => _historyPanel?.FocusSearch();
 
     private sealed class HistoryPanel : Grid
     {
@@ -266,6 +269,7 @@ internal sealed partial class ShellTab
         {
             _shell.Children.Remove(this);
             _shell._historyPanel = null;
+            _shell._session.IsEnabled = true;
             if (_shell._sessionEnded) _shell._historyButton.Focus();
             else _shell.FocusInput();
         }

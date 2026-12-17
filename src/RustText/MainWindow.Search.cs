@@ -212,6 +212,7 @@ public partial class MainWindow
         if (_searchSnapshot is not null) _lastNavigation = new(_searchSnapshot);
         _searchSnapshot = null;
         PanelHost.IsVisible = false;
+        ActiveTab?.Shell?.FocusHistorySearch();
         ClearWorkspaceSearchMatch();
         CancelSearch();
         ClearSearchResults();

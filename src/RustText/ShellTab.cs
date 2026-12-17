@@ -39,6 +39,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
     private readonly Button _historyButton = ActionButton("ShellHistory", Ui.Text("История команд"), "focus-quiet",
         "M1,2 V6 H5 M1,6 A7,7 0 1 1 2,12 M8,4 V8 L11,10");
     private HistoryPanel? _historyPanel;
+    private readonly Grid _session = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
     private readonly ToggleButton _wrap = new()
     {
         Content = Ui.Text("Перенос строк"), Classes = { "search-option" },
@@ -110,7 +111,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
         _shell = shell;
         _storage = storage;
         _history = history;
-        RowDefinitions = new RowDefinitions("Auto,*,Auto");
+        Children.Add(_session);
         Background = FocusTheme.Editor;
         SetAppearance(fontSize, wordWrap, font);
         _commands = new CommandColorizer(_output.Document);
@@ -122,12 +123,12 @@ internal sealed partial class ShellTab : Grid, IDisposable
         AutomationProperties.SetName(_output, Ui.Text("Текст консоли"));
         AutomationProperties.SetName(_input, _input.PlaceholderText!);
         var header = CreateHeader();
-        Children.Add(header);
+        _session.Children.Add(header);
         SetRow(_output, 1);
-        Children.Add(_output);
+        _session.Children.Add(_output);
         var composer = CreateComposer(header);
         SetRow(composer, 2);
-        Children.Add(composer);
+        _session.Children.Add(composer);
         SizeChanged += (_, _) => UpdateShellName();
 
         _timer.Tick += (_, _) => ShowActivity();
@@ -483,7 +484,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
 
     private void SubmitInput(bool record, string? historyCommand = null)
     {
-        if (_elevating || _disposed || _sessionEnded) return;
+        if (_historyPanel is not null || _elevating || _disposed || _sessionEnded) return;
         var text = (historyCommand ?? _input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _pendingInput.Enqueue((text, record));
         if (record && !string.IsNullOrWhiteSpace(text)) ShowLastCommand(text);
@@ -515,7 +516,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
                         // Replaying a different command can move or evict the recalled entry.
                         if (IsHistoryPreview)
                         {
-                            var index = updated.IndexOf(_history[_historyIndex]);
+                            var index = FindRecalledEntry(updated);
                             if (index < 0) RecallCommand(-1);
                             else _historyIndex = index;
                         }
@@ -557,6 +558,17 @@ internal sealed partial class ShellTab : Grid, IDisposable
 
     private bool IsHistoryPreview => _historyIndex >= 0 && _input.Text == _history[_historyIndex];
 
+    private int FindRecalledEntry(List<string> updated)
+    {
+        // Other tabs can prepend entries too. Match the retained history, not just the first equal command.
+        for (var shift = Math.Max(0, updated.Count - _history.Count); shift + _historyIndex < updated.Count; shift++)
+        {
+            if (updated[shift] == _history[0] && updated.Skip(shift).SequenceEqual(_history.Take(updated.Count - shift)))
+                return shift + _historyIndex;
+        }
+        return -1;
+    }
+
     private void RecallCommand(int index)
     {
         if (!IsHistoryPreview) _historyDraft = _input.Text;
@@ -572,7 +584,7 @@ internal sealed partial class ShellTab : Grid, IDisposable
 
     internal async Task RunElevatedAsync(Func<ShellKind, string, Func<string, Task>, CancellationToken, Task<int?>> run)
     {
-        if (_disposed || _sending || _elevating || _sessionEnded
+        if (_historyPanel is not null || _disposed || _sending || _elevating || _sessionEnded
             || _input.Text is not { } command || string.IsNullOrWhiteSpace(command)) return;
 
         _elevating = true;

@@ -488,6 +488,97 @@ public sealed class ShellTabTests
         shell.GetLogicalDescendants().OfType<T>().Single(control => control.Name == name);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ClosingWorkspaceSearchReturnsToHistoryWithoutSendingTheDraft(bool searchFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        const string saved = "echo saved";
+        const string draft = "echo hidden-draft";
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.RecordShellCommandAsync(ShellKind.Cmd, saved, CancellationToken.None);
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", Private)!.GetValue(window)!);
+            await (Task)typeof(MainWindow).GetMethod("OpenShellAsync", Private)!.Invoke(window, [ShellKind.Cmd])!;
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<ShellTab>().Any());
+            var shell = Assert.Single(window.GetVisualDescendants().OfType<ShellTab>());
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            input.Text = draft;
+            shell.FocusInput();
+            void OpenSearch()
+            {
+                window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+                window.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+                Assert.True(window.FindControl<Border>("PanelHost")!.IsVisible);
+            }
+
+            if (searchFirst) OpenSearch();
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistory"));
+            var filter = HistoryControl<TextBox>(shell, "ShellHistorySearch");
+            if (!searchFirst) OpenSearch();
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.True(filter.IsFocused);
+            Assert.False(input.Focus());
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            Assert.Equal(saved, input.Text);
+            Assert.True(input.IsFocused);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.Equal(draft, input.Text);
+            Assert.DoesNotContain(draft, shell.Output.Text);
+            Assert.Equal([saved], await storage.LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public Task ReplayPreservesTheRecalledOccurrenceOfADuplicate(int replayIndex) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        List<string> commands = ["echo A", "echo B", "echo C", "echo B", "echo D"];
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "cmd-history.json"),
+            System.Text.Json.JsonSerializer.Serialize(commands));
+        using var shell = new ShellTab(ShellKind.Cmd, profile, 14, storage, commands);
+        var window = new Window { Content = shell, Width = 850, Height = 350 };
+        window.Show();
+        try
+        {
+            var input = Assert.Single(shell.GetLogicalDescendants().OfType<TextBox>());
+            var open = HistoryControl<Button>(shell, "ShellHistory");
+            input.Text = "draft";
+            window.UpdateLayout();
+            Click(window, open);
+            HistoryControl<ListBox>(shell, "ShellHistoryList").SelectedIndex = 3;
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistoryInsert"));
+            Assert.Equal("echo B", input.Text);
+            window.UpdateLayout();
+            Click(window, open);
+            HistoryControl<ListBox>(shell, "ShellHistoryList").SelectedIndex = replayIndex;
+            window.UpdateLayout();
+            Click(window, HistoryControl<Button>(shell, "ShellHistoryRun"));
+            await HeadlessTests.WaitForAsync(() => open.IsEnabled && shell.Output.Text.Contains(commands[replayIndex]));
+            Assert.Equal("echo B", input.Text);
+            window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, "");
+            Assert.Equal("echo D", input.Text);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Assert.Equal("draft", input.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task HistoryEnterRecallsWithoutSubmittingAndReplayKeepsTheOriginalDraft(bool focusButton) => HeadlessTests.RunAsync(async profile =>
