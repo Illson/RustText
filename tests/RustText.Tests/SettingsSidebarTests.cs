@@ -188,6 +188,59 @@ public sealed class SettingsSidebarTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task KnownUpdateWaitsForRepeatedCheck(bool failure) => HeadlessTests.RunAsync(async _ =>
+    {
+        var release = new UpdateRelease("99.0.0", "v99.0.0",
+            new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+            new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+            null, 123, new string('a', 64));
+        var available = new UpdateCheckResult(release.Version, release);
+        var response = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checks = 0;
+        var window = new MainWindow([])
+        {
+            FetchUpdateVersion = (_, _) => ++checks == 1 ? Task.FromResult(available) : response.Task
+        };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            await CallAsync(window, "CheckUpdatesAsync", true);
+            var details = window.FindControl<Button>("UpdateNoticeDetails")!;
+            Assert.True(details.IsEffectivelyVisible && details.IsEnabled);
+
+            var check = CallAsync(window, "CheckUpdatesAsync", true);
+            Assert.False(details.IsEnabled);
+            var blocked = CallAsync(window, "OpenUpdateNoticeAsync");
+            Assert.Empty(window.OwnedWindows);
+            await blocked;
+
+            if (failure)
+            {
+                response.SetException(new HttpRequestException(HttpRequestError.SecureConnectionError));
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count > 0);
+                Assert.False(details.IsEnabled);
+                Assert.Single(window.OwnedWindows).Close();
+            }
+            else response.SetResult(available);
+            await check;
+
+            Assert.True(details.IsEffectivelyVisible && details.IsEnabled);
+            var open = CallAsync(window, "OpenUpdateNoticeAsync");
+            Assert.Single(window.OwnedWindows).Close();
+            await open;
+        }
+        finally
+        {
+            response.TrySetResult(available);
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task ManualUpdateFailureWaitsForAnotherDialogAndRespectsWindowClose(bool closeOwner) =>
         HeadlessTests.RunAsync(async _ =>
         {

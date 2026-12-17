@@ -136,20 +136,86 @@ public sealed class LogWindowCloseTests
         }
     });
 
+    private static UpdateRelease AvailableUpdate() => new("99.0.0", "v99.0.0",
+        new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+        new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+        null, 123, new string('a', 64));
+
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public Task ManualUpdateFailureDuringPagePromptAppearsOnlyIfCloseIsCancelled(bool download, bool cancelClose) =>
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ManualUpdateFailureKeepsSessionSaveError(bool download) => HeadlessTests.RunAsync(async profile =>
+    {
+        var check = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stage = new TaskCompletionSource<StagedUpdate>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new MainWindow([])
+        {
+            FetchUpdateVersion = (_, _) => check.Task,
+            StageUpdate = (_, _, _) => stage.Task
+        };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            Invoke(window, "NewTab", "first draft");
+            await InvokeTask(window, "SaveSessionAsync");
+            var directory = (string)Property(Property(window, "SessionStorage")!, "RootDirectory")!;
+            var latest = Path.Combine(directory, "session", "latest.json");
+            Assert.StartsWith(profile, latest);
+            Invoke(window, "NewTab", "second draft");
+            if (download) Invoke(window, "PresentUpdate", AvailableUpdate());
+            var operation = InvokeTask(window, download ? "OpenUpdateNoticeAsync" : "CheckUpdatesAsync",
+                download ? [] : [true]);
+            if (download)
+            {
+                FindButton(Assert.Single(window.OwnedWindows), "Скачать и перезапустить")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => !window.FindControl<Border>("UpdateNotice")!.IsVisible);
+            }
+
+            // Fail the checkpoint replacement after the network error has arrived.
+            using var block = File.Open(latest, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var gate = CloseGate(window);
+            await gate.WaitAsync();
+            try
+            {
+                window.Close();
+                Assert.True((bool)Field(window, "_closing"));
+                var error = new HttpRequestException(HttpRequestError.SecureConnectionError);
+                if (download) stage.SetException(error);
+                else check.SetException(error);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count > 0);
+            var warning = Assert.Single(window.OwnedWindows);
+            Assert.True(FindButton(warning, "Скачать вручную с GitHub").IsEnabled);
+            warning.Close();
+            await operation;
+            Assert.True(window.IsVisible);
+            Assert.Contains("Не удалось записать сессию", window.FindControl<TextBlock>("StatusText")!.Text);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            if (window.IsVisible) await CloseWindowAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    public Task ManualUpdateDuringPagePromptAppearsOnlyIfCloseIsCancelled(bool download, bool cancelClose, bool successfulCheck) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var path = Path.Combine(profile, "update.log");
             await File.WriteAllTextAsync(path, "first row\n");
-            var release = new UpdateRelease("99.0.0", "v99.0.0",
-                new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
-                new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
-                null, 123, new string('a', 64));
+            var release = AvailableUpdate();
             var check = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             var stage = new TaskCompletionSource<StagedUpdate>(TaskCreationOptions.RunContinuationsAsynchronously);
             var window = await OpenLogWindowAsync(path, new MainWindow([])
@@ -182,7 +248,8 @@ public sealed class LogWindowCloseTests
                 await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.Title == "Изменения страницы"));
                 var prompt = Assert.Single(window.OwnedWindows);
                 var failure = new HttpRequestException(HttpRequestError.SecureConnectionError);
-                if (download) stage.SetException(failure);
+                if (successfulCheck) check.SetResult(new UpdateCheckResult(release.Version, release));
+                else if (download) stage.SetException(failure);
                 else check.SetException(failure);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Assert.Same(prompt, Assert.Single(window.OwnedWindows));
@@ -197,6 +264,14 @@ public sealed class LogWindowCloseTests
 
                 await HeadlessTests.WaitForAsync(() => !(bool)Field(window, "_closing")
                     && (operation.IsCompleted || window.OwnedWindows.Count > 0));
+                if (successfulCheck)
+                {
+                    await operation;
+                    Assert.True(notice.IsVisible);
+                    Assert.NotEqual("Проверка обновлений…", window.FindControl<TextBlock>("StatusText")!.Text);
+                    Assert.Empty(window.OwnedWindows);
+                    return;
+                }
                 Assert.Contains("SSL/TLS", window.FindControl<TextBlock>("StatusText")!.Text);
                 var error = Assert.Single(window.OwnedWindows);
                 Assert.True(FindButton(error, "Скачать вручную с GitHub").IsEnabled);

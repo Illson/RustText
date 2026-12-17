@@ -451,10 +451,11 @@ public partial class MainWindow
     private static string UpdateErrorMessage(Exception error) =>
         IsUpdateTlsError(error) ? SecureConnectionMessage : Ui.TranslateLabel(error.Message);
 
-    private async Task ShowUpdateConnectionErrorAsync(Exception error, bool inlineInSettings = false)
+    private async Task ShowUpdateConnectionErrorAsync(Exception error, string pendingStatus, bool inlineInSettings = false)
     {
         if (_closed || _closing) return;
-        SetStatus(UpdateErrorMessage(error));
+        // A failed close can leave a more recent session-save warning in the status bar.
+        if (StatusText.Text == Ui.TranslateLabel(pendingStatus)) SetStatus(UpdateErrorMessage(error));
         while (OwnedWindows.OfType<Window>().FirstOrDefault(window => window.IsDialog) is { } modal)
         {
             // Only the selected settings page is attached. Downloads always need their own dialog.

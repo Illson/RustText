@@ -326,6 +326,14 @@ public partial class MainWindow
     private static bool IsUpdateConnectionError(Exception error) =>
         error is HttpRequestException or HttpIOException or AuthenticationException or TimeoutException;
 
+    private void SetUpdateCheckInProgress(bool value)
+    {
+        _workspace.UpdateCheckInProgress = value;
+        foreach (var window in _workspace.Windows)
+            window.UpdateNoticeDetails.IsEnabled = !value;
+        _workspace.RefreshUpdateSettings?.Invoke();
+    }
+
     private async Task CheckUpdatesAsync(bool manual)
     {
         if (_workspace.UpdateCheckInProgress || _workspace.UpdateHandling || !manual && !AutomaticUpdateChecksEnabled)
@@ -334,8 +342,7 @@ public partial class MainWindow
         }
 
         var checking = Ui.Text("Проверка обновлений…");
-        _workspace.UpdateCheckInProgress = true;
-        _workspace.RefreshUpdateSettings?.Invoke();
+        SetUpdateCheckInProgress(true);
         if (manual)
         {
             SetStatus(checking);
@@ -345,6 +352,7 @@ public partial class MainWindow
         try
         {
             result = await FetchUpdateVersion(CurrentUpdateVersion, _lifetime.Token);
+            if (manual) await _closeAttempt;
             if (_closed || _closing)
             {
                 return;
@@ -380,12 +388,11 @@ public partial class MainWindow
                 _workspace.LastUpdateCheck = (DateTime.Now, null, IsUpdateTlsError(error));
             if (!manual) return;
             if (!IsUpdateConnectionError(error)) throw;
-            await ShowUpdateConnectionErrorAsync(error, inlineInSettings: true);
+            await ShowUpdateConnectionErrorAsync(error, checking, inlineInSettings: true);
         }
         finally
         {
-            _workspace.UpdateCheckInProgress = false;
-            _workspace.RefreshUpdateSettings?.Invoke();
+            SetUpdateCheckInProgress(false);
         }
     }
 
@@ -400,6 +407,7 @@ public partial class MainWindow
     private void UpdateNoticePresent(UpdateRelease? release)
     {
         _availableUpdate = release;
+        UpdateNoticeDetails.IsEnabled = !_workspace.UpdateCheckInProgress;
         UpdateNoticeText.Text = release is null ? null : Ui.Format($"Обновление {release.Version}");
         AutomationProperties.SetName(UpdateNoticeDetails, UpdateNoticeText.Text ?? Ui.Text("Проверить обновления"));
         UpdateNotice.IsVisible = release is not null;
@@ -420,7 +428,7 @@ public partial class MainWindow
 
     private Task ShowReleaseHistoryAsync() => ShowUpdateDialogAsync(this, null);
 
-    private Task OpenUpdateNoticeAsync() => _availableUpdate is { } release
+    private Task OpenUpdateNoticeAsync() => !_workspace.UpdateCheckInProgress && _availableUpdate is { } release
         ? HandleUpdateAsync(release, automatic: false) : Task.CompletedTask;
 
     private async Task HandleUpdateAsync(UpdateRelease release, bool automatic)
@@ -435,6 +443,7 @@ public partial class MainWindow
         _workspace.RefreshUpdateSettings?.Invoke();
         try
         {
+            var downloading = Ui.Text("Скачивание и проверка архива…");
             if (!automatic)
             {
                 if (!await ShowUpdateDialogAsync(this, release))
@@ -444,7 +453,7 @@ public partial class MainWindow
                 }
 
                 UpdateNotice.IsVisible = false;
-                SetStatus(Ui.Text("Скачивание и проверка архива…"));
+                SetStatus(downloading);
             }
 
             StagedUpdate stage;
@@ -456,7 +465,7 @@ public partial class MainWindow
             {
                 if (automatic) return;
                 await _closeAttempt;
-                await ShowUpdateConnectionErrorAsync(error);
+                await ShowUpdateConnectionErrorAsync(error, downloading);
                 return;
             }
             await using (stage)
