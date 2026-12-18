@@ -46,6 +46,13 @@ function Stop-ProcessTree([System.Diagnostics.Process]$Process) {
     }
 }
 
+function Get-XmlChildText([System.Xml.XmlNode]$Node, [string]$LocalName) {
+    if ($null -eq $Node) { return '' }
+    $child = $Node.SelectSingleNode("*[local-name()='$LocalName']")
+    if ($null -eq $child) { return '' }
+    return [string]$child.InnerText
+}
+
 function Remove-TempDirectory([string]$Directory, [string]$Root) {
     $full = [System.IO.Path]::GetFullPath($Directory)
     if (-not $full.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -or $full -eq $Root) {
@@ -119,107 +126,135 @@ try {
         $methods[$method]++
     }
 
-    # Split large classes by method so heavy UI classes such as WorkspaceTests
-    # can be distributed across shards instead of dictating the wall time.
-    $buckets = New-Object System.Collections.Generic.List[object]
-    foreach ($class in ($classMethods.Keys | Sort-Object)) {
-        $methods = $classMethods[$class]
-        $classCount = 0
-        foreach ($count in $methods.Values) { $classCount += [int]$count }
-        $methodNames = @($methods.Keys | Sort-Object)
-        $hasPrefixCollision = $false
-        for ($i = 0; $i -lt $methodNames.Count; $i++) {
-            for ($j = 0; $j -lt $methodNames.Count; $j++) {
-                if ($i -ne $j -and $methodNames[$j].StartsWith($methodNames[$i], [StringComparison]::Ordinal)) {
-                    $hasPrefixCollision = $true
-                }
-            }
-        }
-
-        if ($classCount -lt 20 -or $hasPrefixCollision) {
-            $bucket = [pscustomobject]@{
-                Tokens = New-Object System.Collections.Generic.List[string]
-                Count = $classCount
-                Indices = New-Object 'System.Collections.Generic.HashSet[int]'
-            }
-            $classToken = $class + '.'
-            [void]$bucket.Tokens.Add($classToken)
-            for ($index = 0; $index -lt $expected.Count; $index++) {
-                if ($expected[$index].IndexOf($classToken, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                    [void]$bucket.Indices.Add($index)
-                }
-            }
-            [void]$buckets.Add($bucket)
-        } else {
-            foreach ($method in $methodNames) {
-                $token = $class + '.' + $method
-                $bucket = [pscustomobject]@{
-                    Tokens = New-Object System.Collections.Generic.List[string]
-                    Count = [int]$methods[$method]
-                    Indices = New-Object 'System.Collections.Generic.HashSet[int]'
-                }
-                [void]$bucket.Tokens.Add($token)
-                for ($index = 0; $index -lt $expected.Count; $index++) {
-                    if ($expected[$index].IndexOf($token, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                        [void]$bucket.Indices.Add($index)
+    $shardCount = 0
+    $shardFilters = @()
+    if ($Shards -eq 1) {
+        # With one shard every discovered test must run; no token filter is needed.
+        $shardCount = 1
+        $shardFilters = @($(if ($Filter) { $Filter } else { '' }))
+    } else {
+        # More sharding allows finer buckets because each filter stays shorter.
+        # Keep every --filter argument safely below the Windows command-line limit.
+        $maxFilterLength = 24000
+        $candidateThresholds = if ($Shards -ge 5) { @(1, 20, 80, [int]::MaxValue) } else { @(80, [int]::MaxValue) }
+        foreach ($splitThreshold in $candidateThresholds) {
+            # Split classes by method so heavy UI tests can be distributed across shards.
+            $buckets = New-Object System.Collections.Generic.List[object]
+            foreach ($class in ($classMethods.Keys | Sort-Object)) {
+                $methods = $classMethods[$class]
+                $classCount = 0
+                foreach ($count in $methods.Values) { $classCount += [int]$count }
+                $methodNames = @($methods.Keys | Sort-Object)
+                $hasPrefixCollision = $false
+                for ($i = 0; $i -lt $methodNames.Count; $i++) {
+                    for ($j = 0; $j -lt $methodNames.Count; $j++) {
+                        if ($i -ne $j -and $methodNames[$j].StartsWith($methodNames[$i], [StringComparison]::Ordinal)) {
+                            $hasPrefixCollision = $true
+                        }
                     }
                 }
-                [void]$buckets.Add($bucket)
-            }
-        }
-    }
 
-    # Merge buckets if filter tokens overlap by substring (for example, prefix-like names).
-    $merged = $true
-    while ($merged) {
-        $merged = $false
-        for ($i = 0; $i -lt $buckets.Count -and -not $merged; $i++) {
-            for ($j = $i + 1; $j -lt $buckets.Count; $j++) {
-                $overlap = $false
-                foreach ($item in $buckets[$i].Indices) {
-                    if ($buckets[$j].Indices.Contains($item)) { $overlap = $true; break }
+                if ($classCount -lt $splitThreshold -or $hasPrefixCollision) {
+                    $bucket = [pscustomobject]@{
+                        Tokens = New-Object System.Collections.Generic.List[string]
+                        Count = $classCount
+                        Indices = New-Object 'System.Collections.Generic.HashSet[int]'
+                    }
+                    $classToken = $class + '.'
+                    [void]$bucket.Tokens.Add($classToken)
+                    for ($index = 0; $index -lt $expected.Count; $index++) {
+                        if ($expected[$index].IndexOf($classToken, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                            [void]$bucket.Indices.Add($index)
+                        }
+                    }
+                    [void]$buckets.Add($bucket)
+                } else {
+                    foreach ($method in $methodNames) {
+                        $token = $class + '.' + $method
+                        $bucket = [pscustomobject]@{
+                            Tokens = New-Object System.Collections.Generic.List[string]
+                            Count = [int]$methods[$method]
+                            Indices = New-Object 'System.Collections.Generic.HashSet[int]'
+                        }
+                        [void]$bucket.Tokens.Add($token)
+                        for ($index = 0; $index -lt $expected.Count; $index++) {
+                            if ($expected[$index].IndexOf($token, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                                [void]$bucket.Indices.Add($index)
+                            }
+                        }
+                        [void]$buckets.Add($bucket)
+                    }
                 }
-                if (-not $overlap) { continue }
-                foreach ($token in $buckets[$j].Tokens) {
-                    if (-not $buckets[$i].Tokens.Contains($token)) { [void]$buckets[$i].Tokens.Add($token) }
+            }
+
+            # Merge buckets if filter tokens overlap by substring (for example, prefix-like names).
+            $merged = $true
+            while ($merged) {
+                $merged = $false
+                for ($i = 0; $i -lt $buckets.Count -and -not $merged; $i++) {
+                    for ($j = $i + 1; $j -lt $buckets.Count; $j++) {
+                        $overlap = $false
+                        foreach ($item in $buckets[$i].Indices) {
+                            if ($buckets[$j].Indices.Contains($item)) { $overlap = $true; break }
+                        }
+                        if (-not $overlap) { continue }
+                        foreach ($token in $buckets[$j].Tokens) {
+                            if (-not $buckets[$i].Tokens.Contains($token)) { [void]$buckets[$i].Tokens.Add($token) }
+                        }
+                        foreach ($item in $buckets[$j].Indices) { [void]$buckets[$i].Indices.Add($item) }
+                        $buckets[$i].Count = $buckets[$i].Indices.Count
+                        $buckets.RemoveAt($j)
+                        $merged = $true
+                        break
+                    }
                 }
-                foreach ($item in $buckets[$j].Indices) { [void]$buckets[$i].Indices.Add($item) }
-                $buckets[$i].Count = $buckets[$i].Indices.Count
-                $buckets.RemoveAt($j)
-                $merged = $true
+            }
+
+            $covered = New-Object 'System.Collections.Generic.HashSet[int]'
+            foreach ($bucket in $buckets) {
+                foreach ($item in $bucket.Indices) { [void]$covered.Add($item) }
+            }
+            if ($covered.Count -ne $expected.Count) {
+                throw "Internal test partition error: expected $($expected.Count) tests, mapped $($covered.Count)."
+            }
+
+            # Greedy balance by test count gives new classes the same automatic placement.
+            $shardCount = [Math]::Min($Shards, $buckets.Count)
+            $shardBuckets = @()
+            for ($index = 0; $index -lt $shardCount; $index++) { $shardBuckets += ,@() }
+            $shardCounts = New-Object int[] $shardCount
+            foreach ($bucket in ($buckets | Sort-Object @{ Expression = 'Count'; Descending = $true }, @{ Expression = { $_.Tokens[0] }; Descending = $false })) {
+                $best = 0
+                for ($index = 1; $index -lt $shardCount; $index++) {
+                    if ($shardCounts[$index] -lt $shardCounts[$best]) { $best = $index }
+                }
+                $shardBuckets[$best] += $bucket
+                $shardCounts[$best] += $bucket.Count
+            }
+
+            $shardFilters = @()
+            if ($shardCount -eq 1) {
+                $shardFilters = @($(if ($Filter) { $Filter } else { '' }))
                 break
             }
+            for ($index = 0; $index -lt $shardCount; $index++) {
+                $tokens = @($shardBuckets[$index] | ForEach-Object { $_.Tokens } | Sort-Object -Unique)
+                $tokenFilter = ($tokens | ForEach-Object { 'FullyQualifiedName~' + $_ }) -join '|'
+                $shardFilter = if ($Filter) { '(' + $Filter + ')&(' + $tokenFilter + ')' } else { $tokenFilter }
+                $shardFilters += $shardFilter
+            }
+
+            $longestFilter = 0
+            foreach ($shardFilter in $shardFilters) {
+                if ($shardFilter.Length -gt $longestFilter) { $longestFilter = $shardFilter.Length }
+            }
+            if ($longestFilter -le $maxFilterLength) { break }
         }
-    }
-
-    $covered = New-Object 'System.Collections.Generic.HashSet[int]'
-    foreach ($bucket in $buckets) {
-        foreach ($item in $bucket.Indices) { [void]$covered.Add($item) }
-    }
-    if ($covered.Count -ne $expected.Count) {
-        throw "Internal test partition error: expected $($expected.Count) tests, mapped $($covered.Count)."
-    }
-
-    # Greedy balance by test count gives new classes the same automatic placement.
-    $shardCount = [Math]::Min($Shards, $buckets.Count)
-    $shardBuckets = @()
-    for ($index = 0; $index -lt $shardCount; $index++) { $shardBuckets += ,@() }
-    $shardCounts = New-Object int[] $shardCount
-    foreach ($bucket in ($buckets | Sort-Object @{ Expression = 'Count'; Descending = $true }, @{ Expression = { $_.Tokens[0] }; Descending = $false })) {
-        $best = 0
-        for ($index = 1; $index -lt $shardCount; $index++) {
-            if ($shardCounts[$index] -lt $shardCounts[$best]) { $best = $index }
+        foreach ($shardFilter in $shardFilters) {
+            if ($shardFilter.Length -gt 30000) {
+                throw "Shard filter is too long for the Windows command line ($($shardFilter.Length) characters)."
+            }
         }
-        $shardBuckets[$best] += $bucket
-        $shardCounts[$best] += $bucket.Count
-    }
-
-    $shardFilters = @()
-    for ($index = 0; $index -lt $shardCount; $index++) {
-        $tokens = @($shardBuckets[$index] | ForEach-Object { $_.Tokens } | Sort-Object -Unique)
-        $tokenFilter = ($tokens | ForEach-Object { 'FullyQualifiedName~' + $_ }) -join '|'
-        $shardFilter = if ($Filter) { '(' + $Filter + ')&(' + $tokenFilter + ')' } else { $tokenFilter }
-        $shardFilters += $shardFilter
     }
 
     Write-Host "Discovered $($expected.Count) tests; starting $shardCount parallel shard(s)."
@@ -228,9 +263,9 @@ try {
     for ($index = 0; $index -lt $shardCount; $index++) {
         $shardDir = Join-Path $tempDir ('shard-' + ($index + 1))
         New-Item -ItemType Directory -Path $shardDir -Force | Out-Null
-        $arguments = @(
-            'test', $solution, '-c', $Configuration, '--no-build', '--no-restore', '--nologo',
-            '--filter', $shardFilters[$index],
+        $arguments = @('test', $solution, '-c', $Configuration, '--no-build', '--no-restore', '--nologo')
+        if ($shardFilters[$index]) { $arguments += @('--filter', $shardFilters[$index]) }
+        $arguments += @(
             '--results-directory', $shardDir,
             '--logger', 'trx;LogFileName=result.trx',
             '--logger', 'console;verbosity=minimal'
@@ -270,7 +305,11 @@ try {
     while ($true) {
         $running = $false
         foreach ($entry in $processes) {
-            if (-not $entry.Process.HasExited) { $running = $true }
+            if ($entry.Process.HasExited) {
+                if ($entry.Watch.IsRunning) { $entry.Watch.Stop() }
+            } else {
+                $running = $true
+            }
         }
         if (-not $running) { break }
         Start-Sleep -Milliseconds 100
@@ -279,7 +318,7 @@ try {
 
     foreach ($entry in $processes) {
         $entry.Process.WaitForExit()
-        $entry.Watch.Stop()
+        if ($entry.Watch.IsRunning) { $entry.Watch.Stop() }
         $entry.ExitCode = $entry.Process.ExitCode
         [System.IO.File]::WriteAllText($entry.OutLog, $entry.OutTask.GetAwaiter().GetResult())
         [System.IO.File]::WriteAllText($entry.ErrLog, $entry.ErrTask.GetAwaiter().GetResult())
@@ -296,12 +335,13 @@ try {
     foreach ($entry in $processes) {
         $trxPath = Join-Path $entry.Dir 'result.trx'
         if (Test-Path -LiteralPath $trxPath) {
-            [xml]$trx = Get-Content -LiteralPath $trxPath -Raw -Encoding UTF8
-            $results = @($trx.TestRun.Results.UnitTestResult)
+            [xml]$trx = [System.IO.File]::ReadAllText($trxPath, [System.Text.Encoding]::UTF8)
+            $results = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='Results']/*[local-name()='UnitTestResult']"))
             foreach ($result in $results) {
                 $entry.Total++
                 $totalExecuted++
-                $outcome = [string]$result.outcome
+                $outcome = [string]$result.GetAttribute('outcome')
+                $testName = [string]$result.GetAttribute('testName')
                 if ($outcome -eq 'Passed') {
                     $entry.Passed++
                     $totalPassed++
@@ -312,20 +352,27 @@ try {
                     $entry.Failed++
                     $totalFailed++
                     $message = ''
-                    if ($result.Output -and $result.Output.ErrorInfo) {
-                        $message = [string]$result.Output.ErrorInfo.Message
-                        $stack = [string]$result.Output.ErrorInfo.StackTrace
+                    $output = $result.SelectSingleNode("*[local-name()='Output']")
+                    $errorInfo = if ($null -ne $output) { $output.SelectSingleNode("*[local-name()='ErrorInfo']") } else { $null }
+                    if ($null -ne $errorInfo) {
+                        $message = Get-XmlChildText $errorInfo 'Message'
+                        $stack = Get-XmlChildText $errorInfo 'StackTrace'
                         if ($stack) { $message = (($message, $stack | Where-Object { $_ }) -join "`n") }
                     }
-                    $detail = "FAIL [shard $($entry.Index)] $($result.testName)"
+                    if (-not $message -and $null -ne $output) {
+                        $stdout = Get-XmlChildText $output 'StdOut'
+                        $stderr = Get-XmlChildText $output 'StdErr'
+                        $message = (@($stdout, $stderr) | Where-Object { $_ }) -join "`n"
+                    }
+                    $detail = "FAIL [shard $($entry.Index)] $testName"
                     if ($message) {
                         $detail += "`n  " + ($message -replace "`r?`n", "`n  ")
                     }
                     [void]$entry.Failures.Add($detail)
                 }
-                $testId = [string]$result.testId
+                $testId = [string]$result.GetAttribute('testId')
                 if ($testId -and -not $allIds.Add($testId)) {
-                    [void]$duplicateIds.Add("[$($entry.Index)] $($result.testName) ($testId)")
+                    [void]$duplicateIds.Add("[$($entry.Index)] $testName ($testId)")
                 }
             }
         }
