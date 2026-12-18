@@ -19,6 +19,9 @@ internal sealed class StorageService
     private readonly bool _hasProfileOverride;
     private readonly SemaphoreSlim _settingsGate = new(1, 1);
     private readonly SemaphoreSlim _recentGate = new(1, 1);
+    private const int MaxSearchHistoryEntries = 200;
+    private const int MaxSearchHistoryPatternLength = 4096;
+    private readonly SemaphoreSlim _searchHistoryGate = new(1, 1);
     private readonly SemaphoreSlim _shellHistoryGate = new(1, 1);
     private readonly Dictionary<string, (long Length, long LastWriteTicks)> _verifiedBackupFiles = new(StringComparer.OrdinalIgnoreCase);
     private SessionState? _cachedSession;
@@ -460,6 +463,39 @@ internal sealed class StorageService
                 StorageJsonContext.Default.UserSettings, cancellationToken).ConfigureAwait(false);
         }
         finally { _settingsGate.Release(); }
+    }
+
+    internal async Task<List<SearchHistoryEntry>> LoadSearchHistoryAsync(CancellationToken token)
+    {
+        var path = Path.Combine(_root, "search-history.json");
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var history = await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.ListSearchHistoryEntry, token)
+                .ConfigureAwait(false) ?? [];
+            return history.Where(entry => entry?.Pattern is { Length: > 0 and <= MaxSearchHistoryPatternLength })
+                .Take(MaxSearchHistoryEntries).ToList();
+        }
+        catch (FileNotFoundException) { return []; }
+    }
+
+    internal async Task RecordSearchAsync(SearchHistoryEntry entry, CancellationToken token)
+    {
+        if (entry.Pattern.Length is 0 or > MaxSearchHistoryPatternLength) return;
+        await _searchHistoryGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var history = await LoadSearchHistoryAsync(token).ConfigureAwait(false);
+            if (history.Count > 0 && history[0] == entry) return;
+            history.RemoveAll(item => string.Equals(item.Path, entry.Path, StringComparison.OrdinalIgnoreCase)
+                && item.Pattern == entry.Pattern && item.IsRegex == entry.IsRegex && item.MatchCase == entry.MatchCase
+                && item.WholeWord == entry.WholeWord);
+            history.Insert(0, entry);
+            if (history.Count > MaxSearchHistoryEntries) history.RemoveAt(MaxSearchHistoryEntries);
+            await WriteJsonAsync(Path.Combine(_root, "search-history.json"), history,
+                StorageJsonContext.Default.ListSearchHistoryEntry, token).ConfigureAwait(false);
+        }
+        finally { _searchHistoryGate.Release(); }
     }
 
     internal event Action<ShellKind, List<string>, object?>? ShellHistorySaved;

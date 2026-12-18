@@ -2,12 +2,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
 
 namespace RustText.Demo.Platform;
 
@@ -30,7 +28,7 @@ internal static partial class ElevatedShellCommand
             throw new ArgumentException(Ui.Text("Введите команду размером до 3072 байт."));
 
         var pipeId = Guid.NewGuid().ToString("N");
-        using var server = CreateOutputServer(PipePrefix + pipeId);
+        using var server = WindowsElevation.CreatePipe(PipePrefix + pipeId, PipeDirection.In);
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var closeOnCancel = cancellationToken.Register(server.Dispose);
         var connected = server.WaitForConnectionAsync(connection.Token);
@@ -50,7 +48,7 @@ internal static partial class ElevatedShellCommand
                 throw new IOException(Ui.Text("Повышенный процесс не подключился для передачи вывода."));
             }
 
-            if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out var clientId) || clientId != worker.Id)
+            if (!WindowsElevation.GetNamedPipeClientProcessId(server.SafePipeHandle, out var clientId) || clientId != worker.Id)
                 throw new IOException(Ui.Text("Подключился неизвестный процесс."));
 
             using var reader = new StreamReader(server, Utf8, detectEncodingFromByteOrderMarks: false);
@@ -83,36 +81,13 @@ internal static partial class ElevatedShellCommand
 
     private static ProcessStartInfo CreateWorkerStartInfo(ShellKind shell, string command, string pipeId)
     {
-        var executable = Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь RustText недоступен."));
-        var info = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = true,
-            Verb = "runas",
-            WorkingDirectory = Environment.SystemDirectory
-        };
-        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            info.ArgumentList.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
+        var info = WindowsElevation.CreateStartInfo();
         info.ArgumentList.Add(WorkerArgument);
         info.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
         info.ArgumentList.Add(pipeId);
         info.ArgumentList.Add(shell == ShellKind.Cmd ? "cmd" : "powershell");
         info.ArgumentList.Add(Convert.ToBase64String(Utf8.GetBytes(command)));
         return info;
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static NamedPipeServerStream CreateOutputServer(string name)
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        var user = identity.User ?? throw new IOException(Ui.Text("Не удалось определить учётную запись Windows."));
-        var security = new PipeSecurity();
-        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
-            PipeAccessRights.FullControl, AccessControlType.Deny));
-        security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
-        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-            PipeAccessRights.FullControl, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(name, PipeDirection.In, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 4096, 0, security);
     }
 
     public static int? TryRunWorker(string[] args)
@@ -136,7 +111,7 @@ internal static partial class ElevatedShellCommand
             using var client = new NamedPipeClientStream(".", PipePrefix + pipeId, PipeDirection.Out,
                 PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             client.Connect(checked((int)ConnectionTimeout.TotalMilliseconds));
-            if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out var serverId) || serverId != ownerId)
+            if (!WindowsElevation.GetNamedPipeServerProcessId(client.SafePipeHandle, out var serverId) || serverId != ownerId)
                 return WorkerError;
 
             using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
@@ -273,12 +248,4 @@ internal static partial class ElevatedShellCommand
             } finally { $child.Dispose() }
             """;
     }
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint processId);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
 }

@@ -206,14 +206,20 @@ internal sealed partial class LogView : UserControl, IDisposable
     private long?[] _displaySourceLineNumbers = [];
 
     private readonly ConsoleCapture? _console;
+    private readonly Action<SearchOptions>? _recordSearch;
+    private readonly Action<TextBox, ToggleButton, ToggleButton, ToggleButton>? _showSearchHistory;
     internal bool IsConsole => _console is not null;
 
     public LogView(string path, TextEncodingKind? encoding = null, LogTabState? state = null,
-        string? draftName = null, long? draftLineCount = null, ConsoleCapture? console = null, SavedPage? savedPage = null)
+        string? draftName = null, long? draftLineCount = null, ConsoleCapture? console = null, SavedPage? savedPage = null,
+        Action<SearchOptions>? recordSearch = null,
+        Action<TextBox, ToggleButton, ToggleButton, ToggleButton>? showSearchHistory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = System.IO.Path.GetFullPath(path);
         _console = console;
+        _recordSearch = recordSearch;
+        _showSearchHistory = showSearchHistory;
         _isDraft = draftName is not null;
         EditsPagesByDefault = state?.EditPages ?? _isDraft;
         _savedLineCount = draftLineCount;
@@ -779,7 +785,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         root.SizeChanged += (_, e) => searchResults.MaxHeight = Math.Clamp(e.NewSize.Height / 8, 32, 48);
         _cancelSearchButton = SearchBar.Icon("■", Ui.Text("Остановить поиск"), StopSearch);
-        _searchPanel.Children.Add(SearchBar.Footer(_searchStatusText, _cancelSearchButton, SearchBar.ResultsToggle(searchResults)));
+        var searchActions = new List<Control> { _cancelSearchButton, SearchBar.ResultsToggle(searchResults) };
+        if (_showSearchHistory is not null)
+            searchActions.Insert(0, SearchBar.Command(Ui.Text("История поиска"),
+                () => _showSearchHistory(_searchBox, _regexBox, _caseBox, _wholeWordBox)));
+        _searchPanel.Children.Add(SearchBar.Footer(_searchStatusText, searchActions.ToArray()));
         _searchPanel.Children.Add(searchResults);
         var searchFrame = new Border
         {
@@ -940,7 +950,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();
-            await SearchAsync(false, jumpToFirst: true);
+            await SearchCoreAsync(false, jumpToFirst: true, record: true);
         };
         _moreButton.Click += async (_, _) => await SearchAsync(true);
         _searchBox.PropertyChanged += (_, e) =>
@@ -964,7 +974,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await SearchAsync(false, jumpToFirst: true);
+                await SearchCoreAsync(false, jumpToFirst: true, record: true);
             }
         };
         _logText.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
@@ -1479,7 +1489,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         return notice is null ? status : Ui.Format($"{status} · {Ui.TranslateLabel(notice)}");
     }
 
-    private async Task SearchAsync(bool continueSearch, bool jumpToFirst = false)
+    private Task SearchAsync(bool continueSearch, bool jumpToFirst = false) =>
+        SearchCoreAsync(continueSearch, jumpToFirst, record: false);
+
+    private async Task SearchCoreAsync(bool continueSearch, bool jumpToFirst, bool record)
     {
         _searchDebounce.Stop();
         var query = _searchBox.Text ?? string.Empty;
@@ -1513,7 +1526,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             var snapshot = continueSearch ? _searchSnapshot ?? CaptureSearchSnapshot() : CaptureSearchSnapshot();
             _searchSnapshot = snapshot;
-            var result = await SearchSnapshotAsync(snapshot, new SearchOptions(query, regex, caseSensitive, wholeWord),
+            var options = new SearchOptions(query, regex, caseSensitive, wholeWord);
+            if (record) _recordSearch?.Invoke(options);
+            var result = await SearchSnapshotAsync(snapshot, options,
                 continueSearch ? _searchCursor : null, SearchResultsPerPage, token, long.MaxValue);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration) return;
             if (!IsSearchSnapshotCurrent(snapshot) || result.FileChanged)

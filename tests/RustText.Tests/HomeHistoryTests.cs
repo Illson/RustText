@@ -20,6 +20,41 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class HomeHistoryTests
 {
+    [Theory]
+    [InlineData(TextEncodingKind.Utf8)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    [InlineData(TextEncodingKind.Windows1251)]
+    public async Task HomeSearchFindsContentAndTreatsExtensionIndependently(TextEncodingKind encoding)
+    {
+        using var profile = new TempDirectory();
+        var path = Path.Combine(profile.Path, "sample.JSON");
+        await DocumentFiles.SaveAsync(path, "{\"name\":\"Нужная строка\"}\n", encoding, LineEndingKind.CrLf, null);
+        Assert.True(MainWindow.MatchesHistoryExtension(path, ".json"));
+        Assert.True(MainWindow.MatchesHistoryExtension(path, "JSON"));
+        Assert.False(MainWindow.MatchesHistoryExtension(path, "js"));
+        var savedEncoding = encoding == TextEncodingKind.Windows1251 ? encoding : (TextEncodingKind?)null;
+        Assert.Equal((true, false), MainWindow.SearchHistoryFile(path, "нужная строка", CancellationToken.None, savedEncoding));
+        Assert.Equal((false, false), MainWindow.SearchHistoryFile(path, "sample", CancellationToken.None));
+        Assert.Throws<OperationCanceledException>(() => MainWindow.SearchHistoryFile(path, "строка", new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task SearchHistoryKeepsFileScopeAndFlagsAcrossProfileReopen()
+    {
+        using var profile = new TempDirectory();
+        var storage = StorageService.OpenForTesting(profile.Path);
+        var a = new SearchHistoryEntry(Path.Combine(profile.Path, "a.txt"), "find", false, false, false);
+        var b = new SearchHistoryEntry(Path.Combine(profile.Path, "b.txt"), "find", true, true, false);
+        var global = new SearchHistoryEntry(null, "find", false, false, true);
+        await storage.RecordSearchAsync(a, CancellationToken.None);
+        await storage.RecordSearchAsync(b, CancellationToken.None);
+        await storage.RecordSearchAsync(global, CancellationToken.None);
+        await storage.RecordSearchAsync(a, CancellationToken.None);
+
+        var reopened = StorageService.OpenForTesting(profile.Path);
+        Assert.Equal(new[] { a, global, b }, await reopened.LoadSearchHistoryAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task RecentFileErrorsUseTheLanguageAtDisplayTime()
     {

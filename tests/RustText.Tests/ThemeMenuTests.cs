@@ -29,6 +29,34 @@ public sealed class ThemeMenuTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task ToolsPopupUsesTheCurrentPalette() => HeadlessTests.RunAsync(async _ =>
+    {
+        var previous = FocusTheme.Current;
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", Private)!.GetValue(window)!);
+            var menu = window.FindControl<Menu>("TopMenu")!;
+            var tools = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Classes.Contains("tools-menu"));
+            tools.ApplyTemplate();
+            var popup = Assert.IsType<Popup>(tools.GetVisualDescendants().Single(element => element is Popup));
+            var border = Assert.IsType<Border>(popup.Child);
+            FocusTheme.Apply(AppTheme.Neon);
+            Assert.Same(FocusTheme.Panel, border.Background);
+            var color = ((SolidColorBrush)border.Background!).Color;
+            FocusTheme.Apply(AppTheme.Saturn);
+            Assert.NotEqual(color, ((SolidColorBrush)border.Background!).Color);
+            Assert.Equal(new CornerRadius(8), border.CornerRadius);
+        }
+        finally
+        {
+            FocusTheme.Apply(previous);
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task LastStarStaysVisibleUntilTheEdgeReachesIt() => HeadlessTests.RunAsync(_ =>
     {
         var sky = new TitleSky();

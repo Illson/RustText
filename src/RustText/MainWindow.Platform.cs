@@ -82,11 +82,11 @@ public partial class MainWindow
         UpdateNoticePresent(ShouldPresentBackgroundUpdate(release, _workspace.DismissedUpdateVersion) ? release : null);
     }
 
-    private async Task RegisterAssociationsAsync()
+    private async Task RegisterAssociationsAsync(Window owner)
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var extensions = await ChooseFileAssociationsAsync(this, FileAssociations.ReadSelectedExtensions());
+        var extensions = await ChooseFileAssociationsAsync(owner, FileAssociations.ReadSelectedExtensions());
         if (extensions is null) return;
         FileAssociations.RegisterAndOpenDefaultAppsSettings(ExecutablePath, extensions, Settings.Language);
         SetStatus(Ui.Text("Выберите приложение по умолчанию в параметрах Windows."));
@@ -150,12 +150,67 @@ public partial class MainWindow
         var versions = VersionStore();
         var items = await versions.ListAsync(path, _lifetime.Token);
         var list = new ListBox { MinHeight = 110, MaxHeight = 230 };
+        var snapshot = editor.Document.CreateSnapshot();
+        var comparisonText = new Lazy<string>(() => snapshot.Text);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var comparisonGate = new SemaphoreSlim(1);
+        var diffGate = new SemaphoreSlim(1);
         foreach (var version in items)
         {
             var when = DateTimeOffset.FromUnixTimeMilliseconds(version.CapturedMillis).LocalDateTime;
             var source = version.IsLegacy ? " · Rust" : string.Empty;
             var encoding = version.Encoding is { } value ? $" · {value}" : Ui.Text(" · кодировка неизвестна");
-            list.Items.Add(new ListBoxItem { Content = Ui.Format($"{when:g} · {version.Bytes:N0} байт{encoding}{source}"), Tag = version });
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10 };
+            var title = new TextBlock
+            {
+                Text = Ui.Format($"{when:g} · {version.Bytes:N0} байт{encoding}{source}"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var added = new TextBlock { Foreground = FocusTheme.Success, Text = "—" };
+            var removed = new TextBlock { Foreground = FocusTheme.Danger, Text = "—" };
+            Grid.SetColumn(added, 1);
+            Grid.SetColumn(removed, 2);
+            row.Children.Add(title);
+            row.Children.Add(added);
+            row.Children.Add(removed);
+            var item = new ListBoxItem
+            {
+                Content = row, Tag = version, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
+            };
+            if (version.Encoding is { } storedEncoding)
+            {
+                var computed = false;
+                CancellationTokenSource? visible = null;
+                item.AttachedToVisualTree += async (_, _) =>
+                {
+                    if (computed || lifetime.IsCancellationRequested) return;
+                    using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                    visible = pending;
+                    try
+                    {
+                        var counts = await CountChangesAsync(version, storedEncoding, pending.Token);
+                        if (pending.IsCancellationRequested) return;
+                        var approximation = counts.Exact ? "" : "≈";
+                        added.Text = $"{approximation}+{LineNumbers.Format(counts.Added)}";
+                        removed.Text = $"{approximation}−{LineNumbers.Format(counts.Removed)}";
+                        AutomationProperties.SetName(added, Ui.Format($"Добавлено строк: {counts.Added:N0}"));
+                        AutomationProperties.SetName(removed, Ui.Format($"Удалено строк: {counts.Removed:N0}"));
+                        computed = true;
+                    }
+                    catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+                    catch (Exception error) when (IsUserError(error))
+                    {
+                        ToolTip.SetTip(row, error.Message);
+                        computed = true;
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(visible, pending)) visible = null;
+                    }
+                };
+                item.DetachedFromVisualTree += (_, _) => visible?.Cancel();
+            }
+            list.Items.Add(item);
         }
 
         var preview = new TextBox
@@ -189,7 +244,7 @@ public partial class MainWindow
             diffScroll.IsVisible = showDiff;
             if (showDiff)
             {
-                RenderVersionDiff(diffPreview, editor.Text, displayedDiffText!);
+                RenderVersionDiff(diffPreview, VersionDiff.Compare(comparisonText.Value, displayedDiffText!));
                 diffScroll.ScrollToHome();
             }
         }
@@ -197,6 +252,7 @@ public partial class MainWindow
         var body = DialogPanel(new TextBlock { Text = path, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
             list, compare, diffLegend, hexHint, preview, diffScroll);
         var dialog = Dialog(Ui.Text("Версии файла"), body, 760);
+        dialog.Closed += (_, _) => lifetime.Cancel();
         var restoreButton = Button(Ui.Text("Восстановить в редакторе"), () => Run(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
         list.SelectionChanged += (_, _) => Run(async () =>
@@ -207,8 +263,8 @@ public partial class MainWindow
             preview.Text = null;
             RefreshVersionPreview();
             if (list.SelectedItem is not ListBoxItem { Tag: VersionSnapshot selected } item) return;
-            var bytes = await versions.ReadAsync(path, selected, _lifetime.Token);
-            if (!ReferenceEquals(list.SelectedItem, item)) return;
+            var bytes = await ReadVersionAsync(selected, lifetime.Token);
+            if (lifetime.IsCancellationRequested || !ReferenceEquals(list.SelectedItem, item)) return;
             if (selected.Encoding is { } encoding)
             {
                 try
@@ -226,13 +282,37 @@ public partial class MainWindow
             preview.Text = Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 256)));
         });
 
+        async Task<byte[]> ReadVersionAsync(VersionSnapshot version, CancellationToken token)
+        {
+            await comparisonGate.WaitAsync(token);
+            try { return await versions.ReadAsync(path, version, token); }
+            finally { comparisonGate.Release(); }
+        }
+
+        async Task<(int Added, int Removed, bool Exact)> CountChangesAsync(VersionSnapshot version, TextEncodingKind encoding,
+            CancellationToken token)
+        {
+            await diffGate.WaitAsync(token);
+            try
+            {
+                var bytes = await ReadVersionAsync(version, token);
+                return await Task.Run(() =>
+                {
+                    var text = DocumentFiles.DecodeSnapshot(bytes, encoding).Text;
+                    VersionDiff.Compare(comparisonText.Value, text, out var counts);
+                    return counts;
+                }, token);
+            }
+            finally { diffGate.Release(); }
+        }
+
         async Task RestoreVersionAsync()
         {
             if (list.SelectedItem is ListBoxItem { Tag: VersionSnapshot selected } && _tabs.ContainsKey(active.Id))
             {
                 if (selected.Encoding is not { } encoding)
                     throw new IOException(Ui.Text("Кодировка старой версии неизвестна. Выберите другую версию."));
-                var bytes = await versions.ReadAsync(path, selected, _lifetime.Token);
+                var bytes = await ReadVersionAsync(selected, lifetime.Token);
                 var revision = active.Revision;
                 var expected = active.Stamp ?? throw new IOException(Ui.Text("Перечитайте исходный файл перед восстановлением."));
                 if (await DocumentFiles.GetStampAsync(path, _lifetime.Token) != expected)
@@ -240,7 +320,9 @@ public partial class MainWindow
                     throw new IOException(Ui.Text("Исходный файл изменился на диске. Откройте его заново."));
                 }
 
-                await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, _lifetime.Token);
+                await comparisonGate.WaitAsync(lifetime.Token);
+                try { await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, lifetime.Token); }
+                finally { comparisonGate.Release(); }
                 var snapshot = DocumentFiles.DecodeSnapshot(bytes, encoding);
                 if (await DocumentFiles.GetStampAsync(path, _lifetime.Token) != expected || active.Revision != revision)
                 {
@@ -258,9 +340,8 @@ public partial class MainWindow
         await dialog.ShowDialog(this);
     }
 
-    private static void RenderVersionDiff(TextBlock target, string currentText, string snapshotText)
+    private static void RenderVersionDiff(TextBlock target, IReadOnlyList<VersionDiffLine> lines)
     {
-        var lines = VersionDiff.Compare(currentText, snapshotText);
         var numberWidth = LineNumbers.Format(lines.Max(line => line.LineNumber ?? 0)).Length;
         (string Text, IBrush Foreground) FormatLine(VersionDiffLine line)
         {

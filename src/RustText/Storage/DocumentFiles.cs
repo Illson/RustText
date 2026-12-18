@@ -163,12 +163,15 @@ public static class DocumentFiles
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(text);
         var bytes = Encode(text, encoding, lineEnding, originalLineEndings);
-        return await SaveCoreAsync(path, expectedStamp, async output =>
+        return await SaveBytesAsync(path, bytes, expectedStamp, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static Task<FileStamp> SaveBytesAsync(string path, ReadOnlyMemory<byte> bytes, FileStamp? expectedStamp,
+        CancellationToken cancellationToken) => SaveCoreAsync(path, expectedStamp, async output =>
         {
             await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-            return Convert.ToHexString(SHA256.HashData(bytes));
-        }, cancellationToken, bufferSize: 64 * 1024).ConfigureAwait(false);
-    }
+            return Convert.ToHexString(SHA256.HashData(bytes.Span));
+        }, cancellationToken, bufferSize: 64 * 1024);
 
     internal static async Task<(FileStamp Stamp, bool ValidUtf8)> SaveSnapshotAsync(string path, TextReader reader,
         TextEncodingKind encoding, LineEndingKind ending, FileStamp? expectedStamp,

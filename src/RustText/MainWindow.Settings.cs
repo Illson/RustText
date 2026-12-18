@@ -233,6 +233,12 @@ public partial class MainWindow
         layout.Children.Add(footerBar);
 
         var dialog = SettingsControl(Dialog(Ui.Text("Настройки"), layout, 690, scrollContent: false), "SettingsDialog");
+        if (OperatingSystem.IsWindows())
+        {
+            var associations = SettingsControl(FocusButton(Button(Ui.Text("Настроить открытие файлов в Windows…"),
+                () => Run(() => RegisterAssociationsAsync(dialog)))), "SettingsFileAssociations");
+            files.Children.Add(associations);
+        }
         dialog.SizeToContent = SizeToContent.Manual;
         dialog.MinWidth = 570;
         dialog.MinHeight = 340;

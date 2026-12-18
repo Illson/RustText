@@ -411,7 +411,8 @@ public sealed class VersionTests
     [Fact]
     public void Compare_IdenticalCurrentAndSnapshotReportsNoDifferences()
     {
-        var diff = VersionDiff.Compare("same\ntext", "same\ntext");
+        var diff = VersionDiff.Compare("same\ntext", "same\ntext", out var summary);
+        Assert.Equal((0, 0, true), summary);
 
         Assert.Contains(diff, item => item.Kind == VersionDiffKind.Info && item.Text == "Отличий нет.");
         Assert.DoesNotContain(diff, item => item.Kind is VersionDiffKind.Added or VersionDiffKind.Removed);
@@ -483,7 +484,11 @@ public sealed class VersionTests
             await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
             var dialog = Assert.Single(window.OwnedWindows);
             var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
-            list.SelectedItem = Assert.Single(list.Items);
+            var savedVersion = Assert.IsType<ListBoxItem>(Assert.Single(list.Items));
+            await HeadlessTests.WaitForAsync(() => savedVersion.GetVisualDescendants().OfType<TextBlock>()
+                .Any(block => block.Text == "+4"));
+            Assert.Contains(savedVersion.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "−4");
+            list.SelectedItem = savedVersion;
             var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
             await HeadlessTests.WaitForAsync(() => compare.IsEnabled);
             compare.IsChecked = true;
@@ -960,4 +965,61 @@ public sealed class VersionTests
     private static object? Property(object target, string name, BindingFlags binding = BindingFlags.Instance | BindingFlags.Public) =>
         target.GetType().GetProperty(name, binding)!.GetValue(target);
     private static T Read<T>(object target, string name) => (T)Property(target, name)!;
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ProtectedSaveKeepsTheEditorAndOtherTabsWhenUacCompletes(bool approve) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "hosts-fixture.txt");
+        var other = Path.Combine(profile, "other.txt");
+        await File.WriteAllTextAsync(path, "old");
+        await File.WriteAllTextAsync(other, "another tab");
+        var calls = 0;
+        var window = new MainWindow([other, path])
+        {
+            SaveWithUac = async (target, expected, bytes, token) =>
+            {
+                calls++;
+                Assert.Equal(path, target);
+                Assert.Equal("new", Encoding.UTF8.GetString(bytes));
+                return approve ? await DocumentFiles.SaveBytesAsync(target, bytes, expected, token) : null;
+            }
+        };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            await HeadlessTests.WaitForAsync(() => Property(ActiveTab(window), "Path") is string target
+                && target == path && Property(ActiveTab(window), "Editor") is TextEditor);
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            editor.Document.Replace(0, editor.Document.TextLength, "new");
+            var expected = await DocumentFiles.GetStampAsync(path);
+            var save = CallAsync(window, "ConfirmElevatedSaveAsync", tab, path, editor.Document.CreateSnapshot(),
+                Property(tab, "Format"), expected, Property(tab, "Revision"));
+
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(window.OwnedWindows);
+            var confirm = dialog.GetVisualDescendants().OfType<Button>()
+                .Single(button => Equals(button.Content, "Сохранить от имени администратора"));
+            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await save;
+            Assert.Equal(1, calls);
+            Assert.Equal(approve ? "new" : "old", await File.ReadAllTextAsync(path));
+            Assert.Equal("new", editor.Text);
+            Assert.Same(tab, ActiveTab(window));
+            Assert.Equal(2, ((System.Collections.IDictionary)Field(window, "_tabs")).Count);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public void DiffCountsChangesBeyondPreviewLimit()
+    {
+        var current = string.Join('\n', Enumerable.Repeat("added", 2501).Append("common"));
+        var lines = VersionDiff.Compare(current, "removed\ncommon", out var summary);
+
+        Assert.Equal((2501, 1, true), summary);
+        Assert.DoesNotContain(lines, line => line.Kind == VersionDiffKind.Removed);
+    }
 }

@@ -343,6 +343,15 @@
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Muted}" />
             <Setter Property="Padding" Value="9,5" />
         </Style>
+        <Style Selector="MenuItem.tools-menu > MenuItem:not(:separator)">
+            <Setter Property="MinWidth" Value="218" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="MenuItem.tools-menu MenuItem /template/ Border#PART_LayoutRoot">
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
         <Style Selector="Button.focus-quiet, Button.focus-icon, ToggleButton.focus-icon">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />

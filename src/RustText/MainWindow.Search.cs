@@ -102,6 +102,8 @@ public partial class MainWindow
         };
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
+            SearchBar.Command(Ui.Text("История поиска"), () => Run(() => ShowSearchHistoryAsync(
+                ActiveTab?.Path, _searchInput, _regexOption, _caseOption, _wordOption))),
             SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
             SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
             resultsToggle);
@@ -440,6 +442,7 @@ public partial class MainWindow
 
         var active = ActiveTab;
         var allTabs = _allTabs.IsChecked == true;
+        if (!automatic) RecordSearch(allTabs && !selectAll ? null : active?.Path, options);
         var jumpToFirst = !selectAll && _searchInput.IsFocused;
         var candidates = allTabs && !selectAll ? _tabs.Values.ToArray() : active is { } selected ? [selected] : [];
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

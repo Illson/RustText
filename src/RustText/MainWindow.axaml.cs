@@ -341,14 +341,16 @@ public partial class MainWindow : Window
         var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
         logMode.ToggleType = MenuItemToggleType.CheckBox;
         var reveal = Command(Ui.Text("Показать в Проводнике"), () => RevealTab(tab));
+        var gitHistory = Command(Ui.Text("История Git файла…"), () => Run(() => ShowGitHistoryAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
         var context = CreateTabCloseMenu(tab,
             Command(Ui.Text("Переименовать вкладку…"), () => Run(() => RenameTabAsync(tab))),
-            reveal, copyPath, filter, saveCopy, logMode, autoRefresh, moveWindow);
+            reveal, copyPath, gitHistory, filter, saveCopy, logMode, autoRefresh, moveWindow);
         context.Opening += (_, _) =>
         {
             reveal.IsVisible = copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            gitHistory.IsVisible = tab.Path is not null && !tab.IsTransient;
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;

@@ -842,7 +842,10 @@ public partial class MainWindow
         LogView.SavedPage? savedPage = null)
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
-            draftName, draftLineCount, console, savedPage)
+            draftName, draftLineCount, console, savedPage,
+            recordSearch: options => RecordSearch(tab.Path, options),
+            showSearchHistory: (input, regex, matchCase, word) =>
+                Run(() => ShowSearchHistoryAsync(tab.Path, input, regex, matchCase, word)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
@@ -1099,16 +1102,27 @@ public partial class MainWindow
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
         FileStamp stamp;
         var validUtf8 = false;
-        if (savedText.TextLength >= 64 * 1024)
+        try
         {
-            using var reader = savedText.CreateReader();
-            (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
-                expected, format.MixedEndings, _lifetime.Token);
+            if (savedText.TextLength >= 64 * 1024)
+            {
+                using var reader = savedText.CreateReader();
+                (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
+                    expected, format.MixedEndings, _lifetime.Token);
+            }
+            else
+            {
+                stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
+                    format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+            }
         }
-        else
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && !WindowsElevation.IsAdministrator()
+            && expected is not null && savedText.TextLength <= DocumentFiles.MaximumDocumentBytes
+            && ElevatedDocumentSave.IsLocalPath(path))
         {
-            stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
-                format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+            var elevated = await ConfirmElevatedSaveAsync(tab, path, savedText, format, expected, revision);
+            if (elevated is null) return;
+            stamp = elevated;
         }
         var views = DocumentViews(tab);
         if (changedPath)
