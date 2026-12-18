@@ -28,6 +28,17 @@ public partial class MainWindow
     {
         var close = TabMenuButton("TabMenuClose", Ui.Text("Закрыть вкладку"), "M 4,4 L 12,12 M 12,4 L 4,12",
             () => Run(() => CloseTabAsync(tab)), context);
+        var pin = new ToggleButton
+        {
+            Content = TabMenuIcon("M 3,2 L 9,2 M 4,2 L 4,6 L 2,8 L 10,8 L 8,6 L 8,2 M 6,8 L 6,11"),
+            IsChecked = tab.IsPinned
+        };
+        PrepareTabMenuAction(pin, "TabMenuPin", Ui.Text("Закрепить вкладку"));
+        pin.Click += (_, _) =>
+        {
+            context.Close();
+            Run(() => ToggleTabPinAsync(tab));
+        };
         var reveal = TabMenuButton("TabMenuReveal", Ui.Text("Показать в Проводнике"),
             "M 2.5,4.5 H 6 L 7.5,6 H 13.5 V 12.5 H 2.5 Z", () => RevealTab(tab), context);
         var rename = TabMenuButton("TabMenuRename", Ui.Text("Переименовать вкладку…"),
@@ -53,7 +64,7 @@ public partial class MainWindow
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { close, reveal, rename, color, autoRefresh }
+            Children = { close, pin, reveal, rename, color, autoRefresh }
         };
         var item = new MenuItem
         {
@@ -65,6 +76,12 @@ public partial class MainWindow
         context.Opening += (_, _) =>
         {
             close.IsEnabled = TabCloseEnabled(tab);
+            pin.IsVisible = !tab.IsTransient;
+            pin.IsEnabled = TabCloseEnabled(tab);
+            pin.IsChecked = tab.IsPinned;
+            var pinLabel = tab.IsPinned ? Ui.Text("Открепить вкладку") : Ui.Text("Закрепить вкладку");
+            AutomationProperties.SetName(pin, pinLabel);
+            ToolTip.SetTip(pin, pinLabel);
             reveal.IsVisible = !tab.IsTransient && tab.Path is not null;
             rename.IsVisible = !tab.IsTransient;
             rename.IsEnabled = !tab.Closing && !tab.CheckingSession;
@@ -112,11 +129,10 @@ public partial class MainWindow
 
     private ContextMenu CreateTabCloseMenu(WorkTab tab, params MenuItem[] documentCommands)
     {
-        var pin = Command(Ui.Text("Закрепить вкладку"), () => Run(() => ToggleTabPinAsync(tab)));
         var actions = TabCloseCommands.Select(command =>
             Command(Ui.TranslateLabel(command.Label), () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
         var closeGroup = MenuGroup(Ui.Text("Закрытие вкладок"), actions);
-        var context = new ContextMenu { Items = { closeGroup, pin } };
+        var context = new ContextMenu { Items = { closeGroup } };
         if (documentCommands.Length > 0)
         {
             context.Items.Add(new Separator());
@@ -126,10 +142,6 @@ public partial class MainWindow
         context.Opening += (_, _) =>
         {
             var available = CanStartTabBatch() && IsOpenTab(tab);
-            pin.IsVisible = !tab.IsTransient;
-            pin.IsEnabled = TabCloseEnabled(tab);
-            pin.Header = tab.IsPinned ? Ui.Text("Открепить вкладку") : Ui.Text("Закрепить вкладку");
-
             var canCloseBatch = available && !_tabs.Values.Any(candidate => candidate.Closing);
             if (canCloseBatch)
             {

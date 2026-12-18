@@ -38,10 +38,10 @@ public sealed class MainWindowTabCloseMenuTests
             var strip = Assert.IsType<StackPanel>(stripItem.Header);
             Assert.Equal(Orientation.Horizontal, strip.Orientation);
             var actions = strip.Children.ToArray();
-            Assert.Equal(new[] { "TabMenuClose", "TabMenuReveal", "TabMenuRename", "TabMenuColor", "TabMenuAutoRefresh" },
-                actions.Select(AutomationProperties.GetAutomationId));
-            Assert.Equal(new[] { "Закрыть вкладку", "Показать в Проводнике", "Переименовать вкладку…",
-                "Применить цвет к вкладке", "Автообновление с диска" },
+            Assert.Equal(new[] { "TabMenuClose", "TabMenuPin", "TabMenuReveal", "TabMenuRename", "TabMenuColor",
+                "TabMenuAutoRefresh" }, actions.Select(AutomationProperties.GetAutomationId));
+            Assert.Equal(new[] { "Закрыть вкладку", "Закрепить вкладку", "Показать в Проводнике",
+                "Переименовать вкладку…", "Применить цвет к вкладке", "Автообновление с диска" },
                 actions.Select(action => ToolTip.GetTip(action)));
             foreach (var action in actions)
             {
@@ -113,7 +113,7 @@ public sealed class MainWindowTabCloseMenuTests
             window = await OpenWindowAsync();
             pinned = FileTab(window, pinnedPath);
             var menu = OpenMenu(window, pinned);
-            Assert.True(FindItem(menu, "Открепить вкладку").IsEnabled);
+            Assert.True(FindTabAction(menu, "Открепить вкладку").IsEnabled);
             menu.Close();
 
             ClickClose(OpenMenu(window, FileTab(window, otherPath)), CloseUnpinned);
