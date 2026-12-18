@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Authentication;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -18,6 +19,8 @@ public partial class MainWindow
     private UpdateRelease? _availableUpdate;
     internal Func<string, CancellationToken, Task<UpdateCheckResult>> FetchUpdateVersion { get; init; } =
         UpdateService.CheckVersionAsync;
+    internal Func<UpdateRelease, string, CancellationToken, Task<StagedUpdate>> StageUpdate { get; init; } =
+        UpdateService.StageAsync;
 
     private static string CurrentUpdateVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
     private static string ExecutablePath => Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен."));
@@ -320,6 +323,17 @@ public partial class MainWindow
         }
     }
 
+    private static bool IsUpdateConnectionError(Exception error) =>
+        error is HttpRequestException or HttpIOException or AuthenticationException or TimeoutException;
+
+    private void SetUpdateCheckInProgress(bool value)
+    {
+        _workspace.UpdateCheckInProgress = value;
+        foreach (var window in _workspace.Windows)
+            window.UpdateNoticeDetails.IsEnabled = !value;
+        _workspace.RefreshUpdateSettings?.Invoke();
+    }
+
     private async Task CheckUpdatesAsync(bool manual)
     {
         if (_workspace.UpdateCheckInProgress || _workspace.UpdateHandling || !manual && !AutomaticUpdateChecksEnabled)
@@ -328,8 +342,7 @@ public partial class MainWindow
         }
 
         var checking = Ui.Text("Проверка обновлений…");
-        _workspace.UpdateCheckInProgress = true;
-        _workspace.RefreshUpdateSettings?.Invoke();
+        SetUpdateCheckInProgress(true);
         if (manual)
         {
             SetStatus(checking);
@@ -339,13 +352,14 @@ public partial class MainWindow
         try
         {
             result = await FetchUpdateVersion(CurrentUpdateVersion, _lifetime.Token);
+            if (manual) await _closeAttempt;
             if (_closed || _closing)
             {
                 return;
             }
 
             if (!manual && !AutomaticUpdateChecksEnabled) return;
-            _workspace.LastUpdateCheck = (DateTime.Now, result);
+            _workspace.LastUpdateCheck = (DateTime.Now, result, false);
             var release = result.AvailableUpdate;
             if (!manual && !ShouldPresentBackgroundUpdate(release, _workspace.DismissedUpdateVersion))
             {
@@ -367,16 +381,18 @@ public partial class MainWindow
                 await HandleUpdateAsync(release, automatic: true);
             }
         }
-        catch (Exception error) when (error is OperationCanceledException || IsUserError(error))
+        catch (Exception error) when (error is OperationCanceledException or AuthenticationException || IsUserError(error))
         {
+            if (manual) await _closeAttempt;
             if (result is null && !_closed && !_closing && (manual || AutomaticUpdateChecksEnabled))
-                _workspace.LastUpdateCheck = (DateTime.Now, null);
-            if (manual) throw;
+                _workspace.LastUpdateCheck = (DateTime.Now, null, IsUpdateTlsError(error));
+            if (!manual) return;
+            if (!IsUpdateConnectionError(error)) throw;
+            await ShowUpdateConnectionErrorAsync(error, checking, inlineInSettings: true);
         }
         finally
         {
-            _workspace.UpdateCheckInProgress = false;
-            _workspace.RefreshUpdateSettings?.Invoke();
+            SetUpdateCheckInProgress(false);
         }
     }
 
@@ -391,6 +407,7 @@ public partial class MainWindow
     private void UpdateNoticePresent(UpdateRelease? release)
     {
         _availableUpdate = release;
+        UpdateNoticeDetails.IsEnabled = !_workspace.UpdateCheckInProgress;
         UpdateNoticeText.Text = release is null ? null : Ui.Format($"Обновление {release.Version}");
         AutomationProperties.SetName(UpdateNoticeDetails, UpdateNoticeText.Text ?? Ui.Text("Проверить обновления"));
         UpdateNotice.IsVisible = release is not null;
@@ -411,7 +428,7 @@ public partial class MainWindow
 
     private Task ShowReleaseHistoryAsync() => ShowUpdateDialogAsync(this, null);
 
-    private Task OpenUpdateNoticeAsync() => _availableUpdate is { } release
+    private Task OpenUpdateNoticeAsync() => !_workspace.UpdateCheckInProgress && _availableUpdate is { } release
         ? HandleUpdateAsync(release, automatic: false) : Task.CompletedTask;
 
     private async Task HandleUpdateAsync(UpdateRelease release, bool automatic)
@@ -426,6 +443,7 @@ public partial class MainWindow
         _workspace.RefreshUpdateSettings?.Invoke();
         try
         {
+            var downloading = Ui.Text("Скачивание и проверка архива…");
             if (!automatic)
             {
                 if (!await ShowUpdateDialogAsync(this, release))
@@ -435,12 +453,26 @@ public partial class MainWindow
                 }
 
                 UpdateNotice.IsVisible = false;
-                SetStatus(Ui.Text("Скачивание и проверка архива…"));
+                SetStatus(downloading);
             }
 
-            await using var stage = await UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token);
-            if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
-            await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
+            StagedUpdate stage;
+            try
+            {
+                stage = await StageUpdate(release, ExecutablePath, _lifetime.Token);
+            }
+            catch (Exception error) when (IsUpdateConnectionError(error))
+            {
+                if (automatic) return;
+                await _closeAttempt;
+                await ShowUpdateConnectionErrorAsync(error, downloading);
+                return;
+            }
+            await using (stage)
+            {
+                if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
+                await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
+            }
         }
         finally
         {

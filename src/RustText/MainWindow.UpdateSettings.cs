@@ -56,7 +56,8 @@ public partial class MainWindow
         {
             if (_workspace.SettingsDialog is { } settings) Run(() => ShowUpdateDialogAsync(settings.Dialog, null));
         })), "SettingsUpdateHistory");
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { check, history } };
+        var manual = SettingsControl(ReleasePageButton(UpdateService.LatestReleasePage), "SettingsManualDownload");
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { check, history, manual } };
         var hint = SettingsControl(new TextBlock
         {
             Text = Ui.Text("Закройте настройки и нажмите на номер обновления в главном окне."),
@@ -88,6 +89,7 @@ public partial class MainWindow
             {
                 _ when checking => Ui.Text("Проверка обновлений…"),
                 null => Ui.Text("Проверка ещё не выполнялась"),
+                { SecureConnectionError: true } => SecureConnectionMessage,
                 { Result: null } => Ui.Text("Не удалось проверить обновления"),
                 { } completed => UpdateResultLabel(completed.Result)
             };

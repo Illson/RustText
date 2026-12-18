@@ -21,7 +21,8 @@ public static partial class UpdateService
     private const string ReleaseHistoryApiUrl = "https://api.github.com/repos/Illson/RustText/releases";
     private const string ReleasePagePrefix = "https://github.com/Illson/RustText/releases/tag/";
     private const string AssetPrefix = "https://github.com/Illson/RustText/releases/download/";
-    private const string ArchiveName = "RustText.NET-win-x64.zip";
+    internal static readonly Uri LatestReleasePage = new("https://github.com/Illson/RustText/releases/latest");
+    internal const string ArchiveName = "RustText.NET-win-x64.zip";
     private const string ChecksumName = ArchiveName + ".sha256";
     private const string HelperSwitch = "--rusttext-apply-dotnet-bundle";
     private const string StageDirectoryPrefix = ".rusttext-dotnet-update-";
@@ -599,6 +600,18 @@ public static partial class UpdateService
         }
     }
 
+    private static async ValueTask<int> ReadResponseAsync(Stream input, Memory<byte> buffer, CancellationToken token)
+    {
+        try { return await input.ReadAsync(buffer, token).ConfigureAwait(false); }
+        catch (IOException error)
+        {
+            // A TCP reset can surface as a plain IOException. Only wrap reads from the HTTP body.
+            token.ThrowIfCancellationRequested();
+            if (error is HttpIOException) throw;
+            throw new HttpRequestException(error.Message, error);
+        }
+    }
+
     private static async Task<byte[]> GetLimitedBytesAsync(
         HttpClient client,
         Uri uri,
@@ -612,7 +625,7 @@ public static partial class UpdateService
         var buffer = new byte[16 * 1024];
         while (true)
         {
-            var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            var read = await ReadResponseAsync(input, buffer, cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 break;
@@ -645,7 +658,7 @@ public static partial class UpdateService
         long total = 0;
         while (true)
         {
-            var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            var read = await ReadResponseAsync(input, buffer, cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 break;

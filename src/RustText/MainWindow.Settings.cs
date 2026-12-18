@@ -264,7 +264,7 @@ public partial class MainWindow
         var originalLanguage = Ui.Language;
         var saved = false;
         var previous = Settings;
-        _workspace.SettingsDialog = (dialog, () => sections.SelectedIndex = updatesIndex);
+        _workspace.SettingsDialog = (dialog, updates, () => sections.SelectedIndex = updatesIndex);
         language.SelectionChanged += PreviewLanguage;
         try
         {

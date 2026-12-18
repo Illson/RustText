@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private Group _active;
     private bool _home;
     private bool _closing;
+    private Task _closeAttempt = Task.CompletedTask;
     private bool _closed;
     private bool _restartingForUpdate;
     private bool _restoreFinished;
@@ -732,6 +733,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        // A page prompt or a failed session save can still leave this window open.
+        var closeAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _closeAttempt = closeAttempt.Task;
         _closing = true;
         foreach (var tab in _tabs.Values)
             tab.Log?.SetWindowCloseInputBlocked(true);
@@ -826,6 +830,7 @@ public partial class MainWindow : Window
             foreach (var (editor, wasEnabled) in closingEditors) editor.IsEnabled = wasEnabled;
             if (switchGateHeld) _workspace.WorkspaceSwitchGate.Release();
             if (closeGateHeld) _workspace.CloseGate.Release();
+            closeAttempt.SetResult();
         }
     }
 
