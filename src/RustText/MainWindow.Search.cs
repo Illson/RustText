@@ -62,7 +62,8 @@ public partial class MainWindow
         _wordOption = SearchBar.Option("«»", Ui.Text("Целое слово"));
         _allTabs = SearchBar.Option(Ui.Text("Все вкладки"), Ui.Text("Искать во всех вкладках"));
         _onlyCurrent = SearchBar.Option(Ui.Text("Только текущее"), Ui.Text("Подсвечивать только текущее совпадение"));
-        _searchResults = new ListBox { MaxHeight = 112 };
+        _searchResults = new ListBox();
+        SizeChanged += (_, _) => UpdateSearchResultsHeight();
         _searchStatus = SearchBar.Status();
 
         var rows = SearchBar.MakeRows();
@@ -94,12 +95,31 @@ public partial class MainWindow
 
         _cancelSearch = SearchBar.Icon("■", Ui.Text("Остановить поиск"), CancelSearch);
         _cancelSearch.IsVisible = false;
+        var resultsToggle = SearchBar.ResultsToggle(_searchResults);
+        resultsToggle.Click += (_, _) =>
+        {
+            if (_searchResults.IsVisible) RevealShellHitAfterLayout(onlyIfVisible: true);
+        };
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
             SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
             SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
-            SearchBar.ResultsToggle(_searchResults));
+            resultsToggle);
         PanelHost.Child = new StackPanel { Spacing = 2, Children = { rows, footer, _searchResults } };
+
+        // A held Enter can outlive the search panel. Don't let auto-repeat submit a terminal draft.
+        var enterInSearch = false;
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            if (PanelHost.IsKeyboardFocusWithin) enterInSearch = true;
+            else if (enterInSearch && ActiveTab?.Shell?.IsKeyboardFocusWithin == true) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter) enterInSearch = false;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => enterInSearch = false;
 
         _searchInput.KeyDown += (_, e) =>
         {
@@ -123,6 +143,14 @@ public partial class MainWindow
                 Run(() => FindMatchesAsync(automatic: true));
         };
         Closed += (_, _) => CancelSearch();
+        // F3 and the terminal's End button can move the selection without changing the selected row.
+        _searchResults.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (_searchResults.SelectedItem is ListBoxItem { Tag: EditorSearchResult } item
+                && e.GetCurrentPoint(null).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed
+                && IsWithin(e.Source as Visual, item))
+                _searchResults.SelectedItem = null;
+        }, RoutingStrategies.Tunnel);
         _searchResults.SelectionChanged += (_, _) =>
         {
             ClearWorkspaceSearchMatch();
@@ -142,8 +170,10 @@ public partial class MainWindow
                 return;
             }
 
+            var switchingShell = fromEditor.Tab.Shell is not null && !ReferenceEquals(ActiveTab, fromEditor.Tab);
             _searchFocus = (fromEditor.Tab, fromEditor.Hit);
             SelectText(fromEditor.Tab, fromEditor.Hit.Offset, fromEditor.Hit.Length, searchEditor: editor);
+            if (switchingShell) RevealShellHitAfterLayout(onlyIfVisible: false);
             RefreshSearchHighlights();
         };
 
@@ -218,7 +248,8 @@ public partial class MainWindow
         _highlightPattern = null;
         _searchFocus = null;
         RefreshSearchHighlights();
-        (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
+        if (ActiveTab?.Shell is { } shell) shell.FocusInput();
+        else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
     }
 
     private void ClearWorkspaceSearchMatch()
@@ -323,7 +354,7 @@ public partial class MainWindow
         _findAll.IsEnabled = _searchTab?.Editor is { IsReadOnly: false };
         RefreshSearchHighlights();
         if (PanelHost.IsVisible && _searchTab is { } tab && !string.IsNullOrEmpty(_searchInput.Text)
-            && (_allTabs.IsChecked == true || (tab.Editor is not null || tab.ConsoleText is not null) && IsAutomaticSearchSize(tab)))
+            && (_allTabs.IsChecked == true || (tab.Editor is not null || tab.SearchEditor is not null) && IsAutomaticSearchSize(tab)))
             _searchDebounce.Start();
     }
 
@@ -345,8 +376,33 @@ public partial class MainWindow
             ScheduleSearch();
     }
 
+    private void RevealShellHitAfterLayout(bool onlyIfVisible)
+    {
+        if (_searchFocus is not { Tab.Shell: { } shell } current || !ReferenceEquals(ActiveTab, current.Tab)) return;
+        var editor = shell.Output;
+        var area = editor.TextArea;
+        var view = area.TextView;
+        // Expanding the list should keep a visible hit in view without undoing a manual scroll.
+        if (onlyIfVisible && (!view.VisualLinesValid || view.GetVisualLine(area.Caret.Line) is null
+            || !new Rect(view.Bounds.Size).Intersects(area.Caret.CalculateCaretRectangle().Translate(-view.ScrollOffset))))
+            return;
+
+        var revision = current.Tab.Revision;
+        UpdateLayout();
+        if (_searchFocus == current && ReferenceEquals(ActiveTab, current.Tab) && current.Tab.Revision == revision
+            && editor.SelectionStart == current.Hit.Offset && editor.SelectionLength == current.Hit.Length)
+            ScrollToSearchHit(editor, current.Hit.Offset);
+    }
+
+    private void UpdateSearchResultsHeight()
+    {
+        // At minimum window height, reserve room for terminal output by showing one result row.
+        _searchResults.MaxHeight = ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112);
+    }
+
     private void RefreshSearchForActiveTab()
     {
+        UpdateSearchResultsHeight();
         if (PanelHost.IsVisible && !ReferenceEquals(_searchTab, ActiveTab) && _allTabs.IsChecked != true)
             ScheduleSearch();
         else
@@ -406,6 +462,10 @@ public partial class MainWindow
         long selectionRevision = 0;
         var initialFocus = selectAll || jumpToFirst ? FocusManager?.GetFocusedElement() as InputElement : null;
         var focusMoved = false;
+        (SearchHit Hit, long Revision)? firstShellHit = null;
+        bool CanJump(WorkTab tab, TextEditor editor, long revision) => !source.IsCancellationRequested
+            && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
+            && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor) && tab.Revision == revision;
         void OnLostFocus(object? sender, RoutedEventArgs args) => focusMoved = true;
         if (initialFocus is not null) initialFocus.LostFocus += OnLostFocus;
         try
@@ -470,7 +530,7 @@ public partial class MainWindow
                     continue;
                 }
 
-                incomplete |= tab.ConsoleText?.HasEarlierOutput == true;
+                incomplete |= tab.ConsoleText?.HasEarlierOutput == true || tab.Shell?.HasEarlierOutput == true;
                 var document = editor.Document;
                 var isActive = ReferenceEquals(tab, active);
                 var editorSnapshot = GetSearchSnapshot(document, isActive);
@@ -490,15 +550,13 @@ public partial class MainWindow
                 // A miss completes only the scan. A hit can be selected while the same pass keeps counting.
                 Task ready = first is null ? scan : Task.WhenAny(first.Task, scan);
                 await ready.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
-                if (first?.Task.IsCompletedSuccessfully == true && !source.IsCancellationRequested
-                    && !focusMoved && _searchInput.IsFocused && _editorNavigation is null
-                    && ReferenceEquals(tab, ActiveTab) && ReferenceEquals(tab.SearchEditor, editor)
-                    && tab.Revision == revision && ReferenceEquals(editor.Document.Version, editorSnapshot.Version)
-                    && SelectionUnchanged(editor))
+                if (first?.Task.IsCompletedSuccessfully == true && CanJump(tab, editor, revision)
+                    && ReferenceEquals(editor.Document.Version, editorSnapshot.Version) && SelectionUnchanged(editor))
                 {
                     var hit = await first.Task;
                     _searchFocus = (tab, hit);
                     SelectText(tab, hit.Offset, hit.Length, focusEditor: false, searchEditor: editor);
+                    if (tab.Shell is not null) firstShellHit = (hit, revision);
                     // Stopping the count skips the final refresh. Publish this hit now without
                     // starting a second viewport scan before the search index is available.
                     RefreshSearchHighlights(deferPattern: true);
@@ -513,8 +571,7 @@ public partial class MainWindow
                 minimap?.SetSearchOffsets(result.MinimapOffsets);
                 if (isActive && ReferenceEquals(tab, ActiveTab))
                     _searchSnapshot = editorSnapshot.WithNavigationIndex(result, anchors);
-                var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
-                highlights?.SetResults(query, result, editorSnapshot.Text);
+                tab.SearchHighlights?.SetResults(query, result, editorSnapshot.Text);
                 total += result.Count;
                 incomplete |= result.TimedOut;
                 if (previewLimit > 0)
@@ -551,6 +608,15 @@ public partial class MainWindow
             _searchStatus.Text = incomplete ? Ui.Format($"Найдено {total:N0} · результаты неполные") : Ui.Format($"Найдено {total:N0}");
             if (!preserveResults && total > results.Count)
                 ToolTip.SetTip(_searchStatus, Ui.Format($"В списке первые {results.Count:N0} совпадений"));
+            // The results list can shrink the terminal after the first scroll. Keep the user's selection and focus.
+            if (firstShellHit is { } pending && active is not null && target is not null
+                && _searchResults.IsVisible && results.Count > 0)
+            {
+                UpdateLayout();
+                if (CanJump(active, target, pending.Revision) && target.SelectionStart == pending.Hit.Offset
+                    && target.SelectionLength == pending.Hit.Length)
+                    ScrollToSearchHit(target, pending.Hit.Offset);
+            }
             if (!selectAll) return;
             if (!ReferenceEquals(ActiveTab, active) || active?.MultiCaret is not { } multiCaret || active.Revision != selectionRevision
                 || !ReferenceEquals(active.Editor, selectionEditor) || selectionEditor is not { IsReadOnly: false }
@@ -746,7 +812,7 @@ public partial class MainWindow
         {
             var filter = tab.EditorLogFilter;
             var editor = filter?.VisibleEditor ?? tab.SearchEditor;
-            var highlights = filter?.Highlights ?? tab.Highlights ?? tab.ConsoleText?.Highlights;
+            var highlights = tab.SearchHighlights;
             if (highlights is null || editor is null)
             {
                 continue;

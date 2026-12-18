@@ -1459,14 +1459,21 @@ public partial class MainWindow
         count = Math.Clamp(count, 0, editor.Document.TextLength - offset);
         if (ReferenceEquals(tab.Editor, editor)) tab.JsonFolding?.Reveal(offset);
         editor.Select(offset, count);
-        editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
-        if (focusEditor) editor.Focus();
-        else
-        {
-            // Measure the new lines before scrolling horizontally to an off-screen match.
-            editor.TextArea.TextView.EnsureVisualLines();
-            editor.TextArea.Caret.BringCaretToView();
-        }
+        if (searchEditor is null)
+            editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
+        else ScrollToSearchHit(editor, offset);
+        if (!focusEditor) return;
+        if (tab.Shell is not null) editor.TextArea.Focus();
+        else editor.Focus();
+    }
+
+    private static void ScrollToSearchHit(TextEditor editor, int offset)
+    {
+        // Reveal both ends. Scrolling only to the caret can hide the match on Shift+F3.
+        var location = editor.Document.GetLocation(offset);
+        editor.ScrollTo(location.Line, location.Column);
+        editor.TextArea.TextView.EnsureVisualLines();
+        editor.TextArea.Caret.BringCaretToView();
     }
 
     private static Control LoadingSurface(CancellationTokenSource source, string message)
@@ -1754,7 +1761,9 @@ public partial class MainWindow
         public ConsoleTextView? ConsoleText => Item.Content as ConsoleTextView;
         public string? ConsoleDisconnectStatus { get; set; }
         public TextEditor? Editor { get; set; }
-        public TextEditor? SearchEditor => EditorLogFilter is { } filter ? filter.SearchEditor : Editor ?? ConsoleText?.Editor;
+        public TextEditor? SearchEditor => EditorLogFilter is { } filter
+            ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;
+        public SearchHighlights? SearchHighlights => EditorLogFilter?.Highlights ?? Highlights ?? ConsoleText?.Highlights ?? Shell?.Highlights;
         public EditorLogFilter? EditorLogFilter { get; set; }
         public MultiCaretEditing? MultiCaret { get; set; }
         public LogView? Log { get; set; }

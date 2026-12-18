@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using AvaloniaEdit;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
@@ -35,6 +36,7 @@ public partial class MainWindow
         var terminal = new ShellTab(shell, folder!, _fontSize, _storage, history, _wordWrap, SelectedFont);
         var tab = AddTab(select: false);
         tab.Shell = terminal;
+        TrackOutputChanges(tab, terminal.Output, terminal.Highlights);
         tab.IsTransient = true;
         tab.CustomTitle = shell == ShellKind.Cmd ? "CMD" : "PowerShell";
         tab.Item.Content = terminal;
@@ -43,7 +45,7 @@ public partial class MainWindow
         if (historyError is not null) SetStatus(historyError);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(ActiveTab, tab)) terminal.FocusInput();
+            if (ReferenceEquals(ActiveTab, tab) && !PanelHost.IsKeyboardFocusWithin) terminal.FocusInput();
         });
     }
 
@@ -126,26 +128,31 @@ public partial class MainWindow
         }
     }
 
+    private void TrackOutputChanges(WorkTab tab, TextEditor editor, SearchHighlights highlights)
+    {
+        editor.Document.Changed += (_, change) =>
+        {
+            tab.Revision++;
+            // An old version keeps the changes, including output trimmed from the console.
+            if (_searchSnapshot?.Version.BelongsToSameDocumentAs(editor.Document.Version) == true)
+                _searchSnapshot = null;
+            // Appending can change a lookahead or the word boundary at the old end.
+            if (_searchFocus is { } focus && ReferenceEquals(focus.Tab, tab)
+                && (change.RemovalLength > 0 || _regexOption.IsChecked == true
+                    || (_wordOption.IsChecked == true && focus.Hit.Offset + focus.Hit.Length == change.Offset)))
+            {
+                _searchFocus = null;
+                highlights.Current = null;
+            }
+        };
+    }
+
     private void ToggleConsoleLogMode(WorkTab tab, ConsoleCapture capture)
     {
         if (tab.Log is { } log)
         {
             var view = new ConsoleTextView(capture.Path, _fontSize, log.WordWrap, SelectedFont);
-            view.Editor.Document.Changed += (_, change) =>
-            {
-                tab.Revision++;
-                // An old version keeps the changes, including output trimmed from the console.
-                if (_searchSnapshot?.Version.BelongsToSameDocumentAs(view.Editor.Document.Version) == true)
-                    _searchSnapshot = null;
-                // Appending can change a lookahead or the word boundary at the old end.
-                if (_searchFocus is { } focus && ReferenceEquals(focus.Tab, tab)
-                    && (change.RemovalLength > 0 || _regexOption.IsChecked == true
-                        || (_wordOption.IsChecked == true && focus.Hit.Offset + focus.Hit.Length == change.Offset)))
-                {
-                    _searchFocus = null;
-                    view.Highlights.Current = null;
-                }
-            };
+            TrackOutputChanges(tab, view.Editor, view.Highlights);
             if (tab.ConsoleDisconnectStatus is { } status) view.ReportDisconnected(status);
             log.Close();
             tab.Log = null;

@@ -496,6 +496,8 @@ public sealed class ShellTabTests
 
             Click(window, enter);
             Assert.Empty(input.Text);
+            // The input clears immediately. The command appears in the output after the history write finishes.
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("# draft"));
 
             void AssertOutputVisible()
             {

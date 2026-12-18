@@ -35,6 +35,7 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 ## What you can do
 
 - **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
+- **Search terminal output.** In CMD or PowerShell, press `Ctrl+F` to find text and `F3` or `Shift+F3` to move between matches.
 - **Keep workspaces and unsaved tabs:** restore layout and drafts, reopen closed untitled notes, and compare or restore local file versions.
 - **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known. For logs of 128 MiB or more, start indexing on demand. RustText can reuse a saved index when Windows confirms the file version.
 - **Run terminal commands.** Paste a multiline PowerShell script and press `Enter` to run it as a single block. Commands are highlighted above their output. Select the last command above the input field to read or copy it. Use `↑` and `↓` or **Full history** to recall commands, and `Ctrl+Enter` to skip history. **Run as administrator** accepts multiline PowerShell and CMD input. Long PowerShell and elevated commands show an activity bar and elapsed time. Scroll up to pause automatic scrolling or select **End** to follow new output.

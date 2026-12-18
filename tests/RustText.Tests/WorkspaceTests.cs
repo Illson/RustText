@@ -1158,6 +1158,352 @@ public sealed class WorkspaceTests
     });
 
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ShellSearchNavigatesOutputAndPreservesTheCommandDraft(bool powerShell) => HeadlessTests.RunAsync(async _ =>
+    {
+        const string server = "host-27.example.test";
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", powerShell ? ShellKind.PowerShell : ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            var command = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            shell.FocusInput();
+            // Ctrl+Enter keeps the command itself out of the transcript.
+            command.Text = powerShell
+                ? $"Write-Output 'Target: TERMSRV/{server}', 'Backup: {server}'"
+                : $"echo Target: TERMSRV/{server}&echo Backup: {server}";
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains($"Backup: {server}"));
+            command.Text = $"ping {server}";
+
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput(server);
+            var status = (TextBlock)Field(window, "_searchStatus");
+            await HeadlessTests.WaitForAsync(() => status.Text == "Найдено 2" && output.SelectedText == server);
+            Assert.True(((TextBox)Field(window, "_searchInput")).IsFocused);
+            Assert.Equal(output.Text.IndexOf(server, StringComparison.Ordinal), output.SelectionStart);
+            Assert.Equal(2, shell.Highlights.Ranges.Count);
+            Assert.Equal((output.SelectionStart, server.Length), shell.Highlights.Current);
+            Assert.True(output.IsReadOnly);
+            Assert.False(((Button)Field(window, "_findAll")).IsEnabled);
+
+            Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => output.SelectionStart == output.Text.LastIndexOf(server, StringComparison.Ordinal));
+            Press(window, Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => output.SelectionStart == output.Text.IndexOf(server, StringComparison.Ordinal));
+            ((TextBox)Field(window, "_replacement")).Text = "changed";
+            await CallAsync(window, "ReplaceAsync", true);
+            Assert.Equal(server, output.SelectedText);
+            Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+            Assert.Null(shell.Highlights.Pattern);
+            Assert.True(command.IsFocused);
+            Assert.Equal($"ping {server}", command.Text);
+
+            Press(window, Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+            Assert.Equal(command.Text, command.SelectedText);
+            Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await HeadlessTests.WaitForAsync(() => output.SelectionStart == output.Text.LastIndexOf(server, StringComparison.Ordinal));
+            Assert.Same(output.TextArea, window.FocusManager?.GetFocusedElement());
+            // AvaloniaEdit shares key bindings across headless dispatchers. Route Copy to the focused area.
+            ApplicationCommands.Copy.Execute(null, output.TextArea);
+            Assert.Equal(server, await window.Clipboard!.TryGetTextAsync());
+            Assert.Equal($"ping {server}", command.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ShellSearchRevealsOffscreenMatchesInBothDirections(bool fromList) => HeadlessTests.RunAsync(async _ =>
+    {
+        const string marker = "probehost";
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            shell.SetAppearance(14, false, null);
+            shell.FocusInput();
+            var command = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            command.Text = $"echo {marker} one&echo {new string('x', 500)}{marker} two";
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains($"{marker} two") && output.Text.TrimEnd().EndsWith('>'));
+
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput(marker);
+            var results = (ListBox)Field(window, "_searchResults");
+            var first = output.Text.IndexOf(marker, StringComparison.Ordinal);
+            var second = output.Text.LastIndexOf(marker, StringComparison.Ordinal);
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 2 && output.SelectionStart == first);
+            if (fromList) ClickSecondResult();
+            else Press(window, Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await AssertVisibleAsync(second);
+            Press(window, Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await AssertVisibleAsync(first);
+            if (fromList)
+            {
+                ClickSecondResult();
+                Assert.Equal(second, output.SelectionStart);
+                await AssertVisibleAsync(second);
+                Click(shell.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Content is string title && title.EndsWith("Конец", StringComparison.Ordinal)));
+                Assert.Equal(0, output.SelectionLength);
+                ClickSecondResult();
+                Assert.Equal(marker, output.SelectedText);
+                await AssertVisibleAsync(second);
+            }
+
+            void ClickSecondResult()
+            {
+                window.UpdateLayout();
+                var item = (ListBoxItem)results.Items[1]!;
+                var point = item.TranslatePoint(new Point(34, item.Bounds.Height / 2), window)!.Value;
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+
+            async Task AssertVisibleAsync(int offset)
+            {
+                await HeadlessTests.WaitForAsync(() => output.SelectionStart == offset);
+                window.UpdateLayout();
+                Assert.Equal(marker, output.SelectedText);
+                Assert.True(output.TextArea.IsFocused);
+                var view = output.TextArea.TextView;
+                var start = new TextViewPosition(output.Document.GetLocation(offset));
+                var end = new TextViewPosition(output.Document.GetLocation(offset + marker.Length));
+                Assert.InRange(view.GetVisualPosition(start, VisualYPosition.LineMiddle).X - view.ScrollOffset.X, 0, view.Bounds.Width);
+                Assert.InRange(view.GetVisualPosition(end, VisualYPosition.LineMiddle).X - view.ScrollOffset.X, 0, view.Bounds.Width);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(1, false, "automatic")]
+    [InlineData(4, false, "automatic")]
+    [InlineData(4, true, "automatic")]
+    [InlineData(4, false, "otherTab")]
+    [InlineData(4, false, "expand")]
+    [InlineData(4, false, "scrollAway")]
+    public Task ShellSearchKeepsFirstMatchVisibleWhenResultsResizeOutput(int hits, bool compact, string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        const string marker = "probehost";
+        if (compact) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            if (compact)
+            {
+                window.Width = 760;
+                window.Height = 360;
+            }
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.TrimEnd().EndsWith('>'));
+            shell.SetAppearance(14, false, null);
+            shell.FocusInput();
+            var input = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            input.Text = "for /L %i in (1,1,120) do @echo Line%i";
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains("Line120") && output.Text.TrimEnd().EndsWith('>'));
+            // A prompt on the next line leaves even a single hit under the expanding results list.
+            input.Text = $"echo {new string('x', 500)}{string.Join(" ", Enumerable.Repeat(marker, hits))}"
+                + (hits == 1 ? "&set /p answer=Continue?" : "");
+            Press(window, Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains(marker)
+                && output.Text.TrimEnd().EndsWith(hits == 1 ? "Continue?" : ">", StringComparison.Ordinal));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+
+            if (action == "otherTab")
+            {
+                Invoke(window, "NewTab", "other");
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            }
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            var results = (ListBox)Field(window, "_searchResults");
+            var toggle = window.FindControl<Border>("PanelHost")!.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Content is string label && label.StartsWith("Список", StringComparison.Ordinal));
+            if (action is "expand" or "scrollAway") Click(toggle);
+            if (action == "otherTab") ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            window.KeyTextInput(marker);
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == hits);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            if (action == "otherTab")
+            {
+                ClickAtCenter(window, Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0)));
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.True(output.TextArea.IsFocused);
+            }
+            else Assert.True(((TextBox)Field(window, "_searchInput")).IsFocused);
+            if (action is "expand" or "scrollAway")
+            {
+                Assert.False(results.IsVisible);
+                Assert.Equal(marker, output.SelectedText);
+                if (action == "scrollAway")
+                {
+                    window.MouseWheel(output.TranslatePoint(new Point(120, 100), window)!.Value, new Vector(0, 100));
+                    window.UpdateLayout();
+                    Assert.InRange(output.VerticalOffset, 0, 1);
+                }
+                ClickAtCenter(window, toggle);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.True(results.IsVisible);
+                Assert.True(toggle.IsFocused);
+                if (action == "scrollAway")
+                {
+                    Assert.InRange(output.VerticalOffset, 0, 1);
+                    return;
+                }
+            }
+            Assert.Equal(marker, output.SelectedText);
+            Assert.Equal(output.Text.IndexOf(marker, StringComparison.Ordinal), output.SelectionStart);
+            var view = output.TextArea.TextView;
+            var start = new TextViewPosition(output.Document.GetLocation(output.SelectionStart));
+            var end = new TextViewPosition(output.Document.GetLocation(output.SelectionStart + marker.Length));
+            var topLeft = view.GetVisualPosition(start, VisualYPosition.LineTop) - view.ScrollOffset;
+            var bottomRight = view.GetVisualPosition(end, VisualYPosition.LineBottom) - view.ScrollOffset;
+            Assert.InRange(topLeft.X, 0, view.Bounds.Width);
+            Assert.InRange(topLeft.Y, 0, view.Bounds.Height);
+            Assert.InRange(bottomRight.X, 0, view.Bounds.Width);
+            Assert.InRange(bottomRight.Y, 0, view.Bounds.Height);
+            Assert.True(view.TranslatePoint(bottomRight, window)!.Value.Y <= window.FindControl<Border>("PanelHost")!.Bounds.Top);
+
+            if (compact)
+            {
+                Assert.True(window.FindControl<Border>("ToolbarHost")!.IsVisible);
+                var compactHeight = results.Bounds.Height;
+                Assert.InRange(compactHeight, 32, 48);
+                window.Height = 700;
+                await HeadlessTests.WaitForAsync(() => results.Bounds.Height > compactHeight);
+                window.Height = 360;
+                await HeadlessTests.WaitForAsync(() => results.Bounds.Height == compactHeight);
+                Invoke(window, "NewTab", "other");
+                Assert.Equal(112, results.MaxHeight);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task ShellSearchClosingDuringEnterPreservesDraft(bool mouse, bool releaseFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.TrimEnd().EndsWith('>'));
+            var input = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            shell.FocusInput();
+            input.Text = "echo draft";
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput("not-present");
+            Assert.True(((TextBox)Field(window, "_searchInput")).IsFocused);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            if (releaseFirst) window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            if (mouse)
+                ClickAtCenter(window, window.FindControl<Border>("PanelHost")!.GetVisualDescendants()
+                    .OfType<Button>().Single(button => Equals(button.Content, "×")));
+            else Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+            Assert.True(input.IsFocused);
+            if (!releaseFirst) Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+            Assert.Equal("echo draft", input.Text);
+            Assert.DoesNotContain("echo draft", shell.Output.Text);
+            Assert.Empty(await StorageService.OpenForTesting(profile).LoadShellHistoryAsync(ShellKind.Cmd, CancellationToken.None));
+
+            Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains("echo draft"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private static void ClickAtCenter(Window window, Control control)
+    {
+        window.UpdateLayout();
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
+
+    [Fact]
+    public Task ShellSearchRestoresOutputFocusAfterExit() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var shell = Read<ShellTab>(ActiveTab(window), "Shell");
+            await HeadlessTests.WaitForAsync(() => shell.Output.Text.Contains('>'));
+            var command = Assert.Single(shell.GetVisualDescendants().OfType<TextBox>());
+            shell.FocusInput();
+            command.Text = "exit 0";
+            Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+            await HeadlessTests.WaitForAsync(() => !command.IsEnabled);
+
+            shell.Output.TextArea.Focus();
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyTextInput("exit");
+            await HeadlessTests.WaitForAsync(() => shell.Output.SelectedText == "exit");
+            Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+            Assert.Same(shell.Output.TextArea, window.FocusManager?.GetFocusedElement());
+            Assert.Equal("exit", shell.Output.SelectedText);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ShellSearchAcrossTabsRejectsStaleOutputOffsets() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string server = "host-27.example.test";
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenShellAsync", ShellKind.Cmd);
+            var tab = ActiveTab(window);
+            var shell = Read<ShellTab>(tab, "Shell");
+            var output = shell.Output;
+            await HeadlessTests.WaitForAsync(() => output.Text.Contains('>'));
+            output.Document.Insert(output.Document.TextLength, $"Target: TERMSRV/{server}\n");
+            Invoke(window, "NewTab", "other");
+            var other = ActiveTab(window);
+            Invoke(window, "OpenSearchPanel", false);
+            ((TextBox)Field(window, "_searchInput")).Text = server;
+            ((ToggleButton)Field(window, "_allTabs")).IsChecked = true;
+            await CallAsync(window, "FindAsync");
+            var results = (ListBox)Field(window, "_searchResults");
+            Assert.Single(results.Items);
+
+            var burst = string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 250));
+            typeof(ShellTab).GetMethod("Append", Private)!.Invoke(shell, [burst + $"Latest: {server}\n"]);
+            Assert.DoesNotContain("TERMSRV/", output.Text);
+            results.SelectedIndex = 0;
+            var status = (TextBlock)Field(window, "_searchStatus");
+            Assert.Equal("Текст изменился. Повторите поиск.", status.Text);
+            Assert.Same(other, ActiveTab(window));
+            await CallAsync(window, "FindAsync");
+            Assert.Contains("неполные", status.Text);
+            results.SelectedIndex = 0;
+            Assert.Same(tab, ActiveTab(window));
+            Assert.Equal(server, output.SelectedText);
+            Assert.True(output.TextArea.IsFocused);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task SearchAllTabsIncludesAndOpensMatchingLogRows() => HeadlessTests.RunAsync(async profile =>
     {
