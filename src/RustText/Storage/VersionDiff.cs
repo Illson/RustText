@@ -13,16 +13,20 @@ internal static class VersionDiff
 
     // Added and context line numbers refer to the current text; removed line numbers refer to the snapshot.
     internal static IReadOnlyList<VersionDiffLine> Compare(string currentText, string snapshotText) =>
-        Compare(currentText, snapshotText, out _);
+        Compare(currentText, snapshotText, out _, includeEditorEndRow: true);
 
     internal static IReadOnlyList<VersionDiffLine> Compare(string currentText, string snapshotText,
-        out (int Added, int Removed, bool Exact) summary)
+        out (int Added, int Removed, bool Exact) summary) =>
+        Compare(currentText, snapshotText, out summary, includeEditorEndRow: false);
+
+    private static IReadOnlyList<VersionDiffLine> Compare(string currentText, string snapshotText,
+        out (int Added, int Removed, bool Exact) summary, bool includeEditorEndRow)
     {
         ArgumentNullException.ThrowIfNull(currentText);
         ArgumentNullException.ThrowIfNull(snapshotText);
 
-        var current = currentText.Split('\n');
-        var snapshot = snapshotText.Split('\n');
+        var current = SplitLines(currentText, includeEditorEndRow);
+        var snapshot = SplitLines(snapshotText, includeEditorEndRow);
         var prefix = 0;
         while (prefix < current.Length && prefix < snapshot.Length
             && string.Equals(current[prefix], snapshot[prefix], StringComparison.Ordinal)) prefix++;
@@ -71,6 +75,12 @@ internal static class VersionDiff
         return output.Lines;
     }
 
+    private static ReadOnlySpan<string> SplitLines(string text, bool includeEditorEndRow)
+    {
+        var lines = text.Split('\n').AsSpan();
+        return !includeEditorEndRow && (text.Length == 0 || text[^1] == '\n') ? lines[..^1] : lines;
+    }
+
     private sealed class DiffOutput(int capacity)
     {
         internal List<VersionDiffLine> Lines { get; } = new(capacity);
@@ -79,7 +89,7 @@ internal static class VersionDiff
         internal bool Exact { get; set; } = true;
     }
 
-    private static void AddCommonContext(DiffOutput output, string[] lines, int start, int count)
+    private static void AddCommonContext(DiffOutput output, ReadOnlySpan<string> lines, int start, int count)
     {
         const int contextCount = 3;
         if (count <= contextCount * 2)
@@ -93,7 +103,8 @@ internal static class VersionDiff
         for (var index = start + count - contextCount; index < start + count; index++) AddLine(output, VersionDiffKind.Context, lines, index);
     }
 
-    private static void AppendLcsDiff(string[] current, string[] snapshot, int start, int currentLength, int snapshotLength, DiffOutput output)
+    private static void AppendLcsDiff(ReadOnlySpan<string> current, ReadOnlySpan<string> snapshot, int start,
+        int currentLength, int snapshotLength, DiffOutput output)
     {
         var lcs = new int[currentLength + 1, snapshotLength + 1];
         for (var i = currentLength - 1; i >= 0; i--)
@@ -135,7 +146,7 @@ internal static class VersionDiff
         while (snapshotIndex < snapshotLength) AddLine(output, VersionDiffKind.Removed, snapshot, start + snapshotIndex++);
     }
 
-    private static bool TryAppendSparseDiff(string[] current, string[] snapshot, int start,
+    private static bool TryAppendSparseDiff(ReadOnlySpan<string> current, ReadOnlySpan<string> snapshot, int start,
         int currentLength, int snapshotLength, DiffOutput output)
     {
         if (Math.Abs(currentLength - snapshotLength) > MaxSparseEdits) return false;
@@ -176,7 +187,7 @@ internal static class VersionDiff
     private static bool TakesSnapshotLine(int[] previous, int path) =>
         path == 0 || path < previous.Length && previous[path - 1] < previous[path];
 
-    private static void AppendSparseDiff(string[] current, string[] snapshot, int start,
+    private static void AppendSparseDiff(ReadOnlySpan<string> current, ReadOnlySpan<string> snapshot, int start,
         int currentLength, int snapshotLength, List<int[]> trace, DiffOutput output)
     {
         var edits = new (int CurrentIndex, int SnapshotIndex, bool Removed)[trace.Count];
@@ -207,7 +218,7 @@ internal static class VersionDiff
         AddCommonContext(output, current, start + contextStart, currentLength - contextStart);
     }
 
-    private static void AddLine(DiffOutput output, VersionDiffKind kind, string[] source, int index) =>
+    private static void AddLine(DiffOutput output, VersionDiffKind kind, ReadOnlySpan<string> source, int index) =>
         Add(output, kind, source[index], index + 1);
 
     private static void Add(DiffOutput output, VersionDiffKind kind, string text, int? lineNumber = null)

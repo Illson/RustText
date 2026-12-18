@@ -13,12 +13,17 @@ internal sealed class SearchHistorySeries
     {
         var previous = input.Text ?? "";
         var paste = false;
-        input.AddHandler(TextBox.PastingFromClipboardEvent, (_, _) => paste = true);
+        var replaceAll = false;
+        input.AddHandler(TextBox.PastingFromClipboardEvent, (_, _) =>
+        {
+            paste = true;
+            replaceAll = Math.Abs(input.SelectionEnd - input.SelectionStart) == previous.Length;
+        });
         input.PropertyChanged += (_, change) =>
         {
             if (change.Property != TextBox.TextProperty) return;
             var next = input.Text ?? "";
-            if (next.Length == 0 || paste && !next.StartsWith(previous, StringComparison.Ordinal)) Reset();
+            if (next.Length == 0 || paste && (replaceAll || !next.StartsWith(previous, StringComparison.Ordinal))) Reset();
             previous = next;
             paste = false;
         };

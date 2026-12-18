@@ -1072,4 +1072,18 @@ public sealed class VersionTests
         Assert.Equal((2501, 1, true), summary);
         Assert.DoesNotContain(lines, line => line.Kind == VersionDiffKind.Removed);
     }
+
+    [Theory]
+    [InlineData("first", "", 1, 0)]
+    [InlineData("first\n", "", 1, 0)]
+    [InlineData("", "first", 0, 1)]
+    [InlineData("first\n", "first", 0, 0)]
+    [InlineData("first\n\n", "first\n", 1, 0)]
+    public void DiffCountsRealLinesRatherThanTheEmptyRowAfterEndOfFile(
+        string current, string snapshot, int added, int removed)
+    {
+        VersionDiff.Compare(current, snapshot, out var summary);
+
+        Assert.Equal((added, removed, true), summary);
+    }
 }

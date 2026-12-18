@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
@@ -5,7 +6,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using RustText.Demo.Editor;
-using RustText.Demo.Logs;
 
 namespace RustText.Demo;
 
@@ -288,21 +288,45 @@ public partial class MainWindow
         TextEncodingKind? savedEncoding = null)
     {
         token.ThrowIfCancellationRequested();
-        using var file = LogDataReader.Open(path);
-        var encoding = LogDataReader.DetectEncoding(file, savedEncoding);
-        var reader = new LogDataReader(file, encoding);
+        using var file = DocumentFiles.OpenForRead(path);
         var limit = file.Length;
-        var options = new SearchOptions(query, false, false, false);
-        LogSearchCursor? cursor = new(reader.PreambleLength, 0);
-        var partial = false;
-        while (cursor is not null)
+        const int chunkBytes = 16 * 1024;
+        Span<byte> bytes = stackalloc byte[chunkBytes];
+        var prefixLength = (int)Math.Min(3, limit);
+        var prefixRead = file.ReadAtLeast(bytes[..prefixLength], prefixLength, throwOnEndOfStream: false);
+        var prefix = bytes[..prefixRead];
+        var kind = savedEncoding ?? DocumentFiles.EncodingFromPreamble(prefix);
+        file.Position = DocumentFiles.PreambleLength(prefix, kind);
+        var remaining = limit - file.Position;
+        if (remaining == 0 || query.AsSpan().ContainsAny('\r', '\n')) return (false, file.Length < limit);
+
+        var matcher = new TextMatcher(new SearchOptions(query, false, false, false), multiline: false);
+        var encoding = DocumentFiles.GetEncoding(kind, strict: false);
+        var decoder = encoding.GetDecoder();
+        var buffer = ArrayPool<char>.Shared.Rent(checked(encoding.GetMaxCharCount(chunkBytes) + query.Length - 1));
+        try
         {
-            var page = reader.Search(options, cursor, limit, null, 1, 16 * 1024 * 1024, token);
-            if (page.Hits.Count > 0) return (true, false);
-            partial |= page.Message is not null || page.FileChanged;
-            cursor = page.NextCursor;
+            var carry = 0;
+            while (remaining > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                var read = file.Read(bytes[..(int)Math.Min(chunkBytes, remaining)]);
+                token.ThrowIfCancellationRequested();
+                if (read == 0) break;
+                remaining -= read;
+                var count = decoder.GetChars(bytes[..read], buffer.AsSpan(carry), flush: remaining == 0);
+                var text = buffer.AsSpan(0, carry + count);
+                if (matcher.Enumerate(text).MoveNext()) return (true, false);
+                // Only starts within this suffix can match across the next chunk boundary.
+                carry = Math.Min(text.Length, query.Length - 1);
+                text[^carry..].CopyTo(buffer);
+            }
+            return (false, remaining != 0 || file.Length < limit);
         }
-        return (false, partial || file.Length < limit);
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
+        }
     }
 
     private static void FillHistory<T>(HistoryPanel panel, IReadOnlyList<T> items, Func<T, Control> row)

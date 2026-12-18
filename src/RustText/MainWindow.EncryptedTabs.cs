@@ -138,6 +138,13 @@ public partial class MainWindow
 
             foreach (var (owner, tab) in views)
             {
+                if (ReferenceEquals(owner.ActiveTab, tab) || ReferenceEquals(owner._searchTab, tab))
+                {
+                    var undoEnabled = owner._searchInput.IsUndoEnabled;
+                    owner._searchInput.IsUndoEnabled = false;
+                    owner._searchInput.Text = "";
+                    owner._searchInput.IsUndoEnabled = undoEnabled;
+                }
                 var hidden = owner._workspaceViews.Values.FirstOrDefault(view =>
                     ReferenceEquals(view.Tabs.GetValueOrDefault(tab.Id), tab));
                 var storage = hidden?.Storage ?? owner.SessionStorage;
@@ -145,6 +152,10 @@ public partial class MainWindow
                 owner.RemoveTab(tab, hidden?.Tabs);
                 if (hidden is null && owner._tabs.Count == 0) emptyWindows.Add(owner);
             }
+
+            await TryCleanupAsync(() => _storage.RemoveSearchHistoryAsync(
+                views.Select(view => view.Tab.Path).OfType<string>().Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                views.Select(view => view.Tab.SearchDraftId).ToHashSet(), token));
 
             foreach (var (storage, ids) in affected.ToArray())
             {

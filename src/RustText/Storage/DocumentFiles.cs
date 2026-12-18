@@ -17,13 +17,28 @@ public sealed record FileStamp(long Length, DateTime LastWriteUtc, string Sha256
         return await CaptureAsync(stream, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<FileStamp> CaptureAsync(FileStream stream, CancellationToken cancellationToken)
+    internal static async Task<FileStamp> CaptureAsync(FileStream stream, CancellationToken cancellationToken, Action? reportProgress = null)
     {
         var length = stream.Length;
         var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
         stream.Position = 0;
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
+        var hash = Convert.ToHexString(reportProgress is null
+            ? await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)
+            : await HashWithProgressAsync(stream, cancellationToken, reportProgress).ConfigureAwait(false));
         return new(length, modified, hash);
+    }
+
+    private static async Task<byte[]> HashWithProgressAsync(FileStream stream, CancellationToken token, Action reportProgress)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
+        {
+            hash.AppendData(buffer.AsSpan(0, read));
+            reportProgress();
+        }
+        return hash.GetHashAndReset();
     }
 }
 
@@ -168,11 +183,18 @@ public static class DocumentFiles
     }
 
     internal static Task<FileStamp> SaveBytesAsync(string path, ReadOnlyMemory<byte> bytes, FileStamp? expectedStamp,
-        CancellationToken cancellationToken, Action<SafeFileHandle>? validateStage = null, bool preserveMetadata = false) => SaveCoreAsync(path, expectedStamp, async output =>
+        CancellationToken cancellationToken, Action<SafeFileHandle>? validateStage = null, bool preserveMetadata = false,
+        Action? reportProgress = null) => SaveCoreAsync(path, expectedStamp, async output =>
         {
+            if (reportProgress is not null)
+            {
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                await WriteAndHashAsync(output, bytes, hash, cancellationToken, reportProgress).ConfigureAwait(false);
+                return Convert.ToHexString(hash.GetHashAndReset());
+            }
             await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             return Convert.ToHexString(SHA256.HashData(bytes.Span));
-        }, cancellationToken, bufferSize: 64 * 1024, preserveMetadata, validateStage);
+        }, cancellationToken, bufferSize: 64 * 1024, preserveMetadata, validateStage, reportProgress);
 
     internal static async Task<(FileStamp Stamp, bool ValidUtf8)> SaveSnapshotAsync(string path, TextReader reader,
         TextEncodingKind encoding, LineEndingKind ending, FileStamp? expectedStamp,
@@ -238,7 +260,7 @@ public static class DocumentFiles
     }
 
     internal static Task<FileStamp> SaveRangeAsync(string path, long from, long to, ReadOnlyMemory<byte> replacement,
-        FileStamp expected, CancellationToken token, Action<SafeFileHandle>? validateStage = null)
+        FileStamp expected, CancellationToken token, Action<SafeFileHandle>? validateStage = null, Action? reportProgress = null)
     {
         if (from < 0 || to < from || to > expected.Length) throw new ArgumentOutOfRangeException(nameof(from));
 
@@ -254,8 +276,7 @@ public static class DocumentFiles
             var buffer = new byte[64 * 1024];
             await CopyAsync(from, write: true).ConfigureAwait(false);
             await CopyAsync(to - from, write: false).ConfigureAwait(false);
-            await output.WriteAsync(replacement, token).ConfigureAwait(false);
-            hash.AppendData(replacement.Span);
+            await WriteAndHashAsync(output, replacement, hash, token, reportProgress).ConfigureAwait(false);
             await CopyAsync(expected.Length - to, write: true).ConfigureAwait(false);
             if (Convert.ToHexString(original.GetHashAndReset()) != expected.Sha256)
                 throw new IOException(Ui.Text("Файл изменился на диске. Обновите страницу перед сохранением."));
@@ -274,9 +295,23 @@ public static class DocumentFiles
                         hash.AppendData(chunk.Span);
                     }
                     remaining -= chunk.Length;
+                    reportProgress?.Invoke();
                 }
             }
-        }, token, bufferSize: 64 * 1024, preserveMetadata: true, validateStage);
+        }, token, bufferSize: 64 * 1024, preserveMetadata: true, validateStage, reportProgress);
+    }
+
+    private static async Task WriteAndHashAsync(FileStream output, ReadOnlyMemory<byte> bytes, IncrementalHash hash,
+        CancellationToken token, Action? reportProgress)
+    {
+        while (!bytes.IsEmpty)
+        {
+            var chunk = bytes[..Math.Min(bytes.Length, 64 * 1024)];
+            await output.WriteAsync(chunk, token).ConfigureAwait(false);
+            hash.AppendData(chunk.Span);
+            bytes = bytes[chunk.Length..];
+            reportProgress?.Invoke();
+        }
     }
 
     private const string RecoveryCopyKey = "RustText.RecoveryCopy";
@@ -297,7 +332,7 @@ public static class DocumentFiles
 
     private static async Task<FileStamp> SaveCoreAsync(string path, FileStamp? expectedStamp,
         Func<FileStream, Task<string>> write, CancellationToken cancellationToken, int bufferSize, bool preserveMetadata = false,
-        Action<SafeFileHandle>? validateStage = null)
+        Action<SafeFileHandle>? validateStage = null, Action? reportProgress = null)
     {
         var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
@@ -319,7 +354,8 @@ public static class DocumentFiles
             }
             cancellationToken.ThrowIfCancellationRequested();
             var stamp = new FileStamp(length, File.GetLastWriteTimeUtc(temporary), hash);
-            await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken, preserveMetadata).ConfigureAwait(false);
+            await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken, preserveMetadata, reportProgress)
+                .ConfigureAwait(false);
             return stamp;
         }
         finally
@@ -333,7 +369,7 @@ public static class DocumentFiles
     }
 
     internal static async Task CommitStagedSaveAsync(string staged, string target, FileStamp? expectedStamp, CancellationToken token,
-        bool preserveMetadata = false)
+        bool preserveMetadata = false, Action? reportProgress = null)
     {
         token.ThrowIfCancellationRequested();
         if (expectedStamp is null)
@@ -345,20 +381,26 @@ public static class DocumentFiles
         using var publishLock = AcquireSaveLock(target);
         await using var guard = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
             64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var current = await FileStamp.CaptureAsync(guard, token).ConfigureAwait(false);
+        var current = await FileStamp.CaptureAsync(guard, token, reportProgress).ConfigureAwait(false);
         if (current != expectedStamp)
             throw new IOException(Ui.Text("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения."));
         token.ThrowIfCancellationRequested();
-        PublishReplacement(staged, target, backup =>
+        await PublishReplacementAsync(staged, target, async backup =>
         {
-            using var replaced = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                64 * 1024, FileOptions.SequentialScan);
-            return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc
-                && Convert.ToHexString(SHA256.HashData(replaced)) == current.Sha256;
-        }, ignoreMetadataErrors: !preserveMetadata);
+            await using var replaced = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            // After publication, finish checking the displaced file even if the caller disconnects.
+            return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc &&
+                await FileStamp.CaptureAsync(replaced, CancellationToken.None, reportProgress).ConfigureAwait(false) == current;
+        }, ignoreMetadataErrors: !preserveMetadata).ConfigureAwait(false);
     }
 
-    internal static void PublishReplacement(string staged, string target, Func<string, bool> matchesExpected, bool ignoreMetadataErrors = false)
+    internal static void PublishReplacement(string staged, string target, Func<string, bool> matchesExpected, bool ignoreMetadataErrors = false) =>
+        PublishReplacementAsync(staged, target, backup => Task.FromResult(matchesExpected(backup)), ignoreMetadataErrors)
+            .GetAwaiter().GetResult();
+
+    private static async Task PublishReplacementAsync(string staged, string target, Func<string, Task<bool>> matchesExpected,
+        bool ignoreMetadataErrors)
     {
         var backup = Path.Combine(Path.GetDirectoryName(target)!, $".rusttext-replaced-{Guid.NewGuid():N}.bak");
         try { File.Replace(staged, target, backup, ignoreMetadataErrors); }
@@ -372,7 +414,7 @@ public static class DocumentFiles
         // Another editor can rename the target while the original is open. Verify what was actually replaced.
         try
         {
-            if (!matchesExpected(backup)) throw new IOException(Ui.Text("Файл изменился во время замены."));
+            if (!await matchesExpected(backup).ConfigureAwait(false)) throw new IOException(Ui.Text("Файл изменился во время замены."));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

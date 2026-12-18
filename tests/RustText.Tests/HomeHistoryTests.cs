@@ -39,6 +39,21 @@ public sealed class HomeHistoryTests
     }
 
     [Fact]
+    public async Task HomeSearchFindsContentOnAnOversizedJsonLine()
+    {
+        using var profile = new TempDirectory();
+        var path = Path.Combine(profile.Path, "minified.json");
+        const string prefix = "{\"name\":\"";
+        const string marker = "key:Нужная строка";
+        // Split both the marker and its first Cyrillic character at a read boundary.
+        var padding = new string('x', 2 * 1024 * 1024 - prefix.Length - "key:".Length - 1);
+        await File.WriteAllTextAsync(path, prefix + padding + marker + "\"}");
+
+        Assert.Equal((true, false), MainWindow.SearchHistoryFile(path, "KEY:нужная строка", CancellationToken.None));
+        Assert.Equal((false, false), MainWindow.SearchHistoryFile(path, "нет совпадений", CancellationToken.None));
+    }
+
+    [Fact]
     public Task NewHomeSearchStartsBeforeThePreviousSearchFinishesCancelling() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "second.txt");

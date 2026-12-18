@@ -455,8 +455,8 @@ public partial class MainWindow
 
         var active = ActiveTab;
         var allTabs = _allTabs.IsChecked == true;
-        if (active is not null && _searchHistorySeries.Record(options, submitted: !automatic) is { } series)
-            RecordSearch(allTabs && !selectAll ? null : active, options, series);
+        if (active is { Closing: false } && _searchHistorySeries.Record(options, submitted: !automatic) is { } series)
+            RecordSearch(active, options, series, allTabs: allTabs && !selectAll);
         var jumpToFirst = !selectAll && _searchInput.IsFocused;
         var candidates = allTabs && !selectAll ? _tabs.Values.ToArray() : active is { } selected ? [selected] : [];
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -689,6 +689,8 @@ public partial class MainWindow
             return;
         }
         var query = _highlightPattern ?? TextOperations.BuildRegex(options);
+        if (!tab.Closing && _searchHistorySeries.Record(options, submitted: false) is { } series)
+            RecordSearch(tab, options, series, allTabs: _allTabs.IsChecked == true);
         _highlightPattern = query;
         var initialSelection = editor.TextArea.Selection;
         var selection = MultiCaretEditing.Primary(editor.TextArea);

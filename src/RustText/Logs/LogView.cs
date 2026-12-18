@@ -954,7 +954,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();
-            await SearchCoreAsync(false, jumpToFirst: true, record: true);
+            await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
         };
         _moreButton.Click += async (_, _) => await SearchAsync(true);
         _searchHistorySeries.Observe(_searchBox);
@@ -970,7 +970,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (_busy) return;
             _searchDebounce.Stop();
             if (!_searchPanel.IsVisible || PageNavigationBlocked) return;
-            if (_file.Length < TextOperations.AutomaticSearchMaxBytes) await SearchCoreAsync(false, jumpToFirst: true, record: true, submitted: false);
+            if (_file.Length < TextOperations.AutomaticSearchMaxBytes) await SearchAsync(false, jumpToFirst: true);
             else ScheduleSearch();
         };
         _timeButton.Click += async (_, _) => await JumpToTimeAsync();
@@ -979,7 +979,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await SearchCoreAsync(false, jumpToFirst: true, record: true);
+                await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
             }
         };
         _logText.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
@@ -1495,9 +1495,9 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private Task SearchAsync(bool continueSearch, bool jumpToFirst = false) =>
-        SearchCoreAsync(continueSearch, jumpToFirst, record: false);
+        SearchCoreAsync(continueSearch, jumpToFirst, submitted: false);
 
-    private async Task SearchCoreAsync(bool continueSearch, bool jumpToFirst, bool record, bool submitted = true)
+    private async Task SearchCoreAsync(bool continueSearch, bool jumpToFirst, bool submitted)
     {
         _searchDebounce.Stop();
         var query = _searchBox.Text ?? string.Empty;
@@ -1533,7 +1533,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             _searchSnapshot = snapshot;
             var options = new SearchOptions(query, regex, caseSensitive, wholeWord);
             // The log scanner validates the same options. Keep invalid expressions out of history.
-            if (record && _recordSearch is { } remember)
+            if (!continueSearch && _recordSearch is { } remember)
             {
                 if (options.IsRegex) _ = TextOperations.BuildRegex(options);
                 if (_searchHistorySeries.Record(options, submitted) is { } series) remember(options, series);

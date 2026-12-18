@@ -1750,7 +1750,7 @@ public partial class MainWindow
     private sealed class WorkTab(long id, Group group)
     {
         public long Id { get; } = id;
-        public Guid SearchDraftId { get; } = Guid.NewGuid();
+        public Guid SearchDraftId { get; set; } = Guid.NewGuid();
         public Group Group { get; set; } = group;
         public TabItem Item { get; } = new();
         public ProxyCheckerView? ProxyChecker => Item.Content as ProxyCheckerView;

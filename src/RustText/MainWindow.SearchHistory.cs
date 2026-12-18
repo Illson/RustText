@@ -7,14 +7,17 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private void RecordSearch(WorkTab? tab, SearchOptions options, Guid series)
+    private void RecordSearch(WorkTab tab, SearchOptions options, Guid series, bool allTabs = false)
     {
+        if (tab.Closing) return;
+        var path = allTabs ? null : tab.Path;
+        Guid? draftId = !allTabs && path is null ? tab.SearchDraftId : null;
         Run(async () =>
         {
             try
             {
-                await _storage.RecordSearchAsync(new(tab?.Path, options.Pattern, options.IsRegex, options.MatchCase, options.WholeWord,
-                    tab is { Path: null } ? tab.SearchDraftId : null, series), CancellationToken.None);
+                await _storage.RecordSearchAsync(new(path, options.Pattern, options.IsRegex, options.MatchCase, options.WholeWord,
+                    draftId, series) { OriginTabId = tab.SearchDraftId }, CancellationToken.None);
             }
             catch (Exception error) when (IsUserError(error))
             {

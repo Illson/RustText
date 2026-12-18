@@ -21,7 +21,8 @@ internal static partial class ElevatedDocumentSave
     private const int MaximumPayload = (int)DocumentFiles.MaximumDocumentBytes * 4;
     private const int StampResponseLength = 1 + 2 * sizeof(long) + 32;
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan SaveTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan InactivityTimeout = TimeSpan.FromMinutes(5);
+    private const int TransferChunkSize = 1024 * 1024;
 
     internal static string? LocalFullPath(string path)
     {
@@ -45,10 +46,14 @@ internal static partial class ElevatedDocumentSave
             throw new IOException(Ui.Text("Этот файл нельзя сохранить через UAC."));
 
         var id = Guid.NewGuid().ToString("N");
-        using var pipe = WindowsElevation.CreatePipe(PipePrefix + id, PipeDirection.InOut);
+        using var identity = WindowsIdentity.GetCurrent();
+        var callerSid = identity.User ?? throw new IOException(Ui.Text("Не удалось определить учётную запись Windows."));
+        using var pipe = new NamedPipeClientStream(".", PipePrefix + id, PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification, HandleInheritability.None);
         var info = WindowsElevation.CreateStartInfo();
         info.ArgumentList.Add(WorkerArgument);
         info.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        info.ArgumentList.Add(callerSid.Value);
         info.ArgumentList.Add(id);
         info.ArgumentList.Add(path);
         info.ArgumentList.Add(Argument(request.Expected?.Length));
@@ -61,32 +66,31 @@ internal static partial class ElevatedDocumentSave
         {
             using var worker = await Task.Run(() => Process.Start(info), token).ConfigureAwait(false)
                 ?? throw new IOException(Ui.Text("Не удалось запустить сохранение от имени администратора."));
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(ConnectionTimeout);
-            try { await pipe.WaitForConnectionAsync(deadline.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            try { await pipe.ConnectAsync((int)ConnectionTimeout.TotalMilliseconds, token).ConfigureAwait(false); }
+            catch (TimeoutException error)
             {
-                throw new IOException(Ui.Text("Не удалось подключиться к процессу сохранения."));
+                throw new IOException(Ui.Text("Не удалось подключиться к процессу сохранения."), error);
             }
 
-            if (!WindowsElevation.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var client) || client != worker.Id)
+            if (!WindowsElevation.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var server) || server != worker.Id)
                 throw new IOException(Ui.Text("Подключился неизвестный процесс."));
 
-            token.ThrowIfCancellationRequested();
-            deadline.CancelAfter(SaveTimeout);
-            var exchange = deadline.Token;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(InactivityTimeout);
             var header = new byte[4];
             byte[] result;
             try
             {
                 BinaryPrimitives.WriteInt32LittleEndian(header, request.Payload.Length);
-                await pipe.WriteAsync(header, exchange).ConfigureAwait(false);
-                await pipe.WriteAsync(request.Payload, exchange).ConfigureAwait(false);
-                await pipe.ReadExactlyAsync(header, exchange).ConfigureAwait(false);
-                var length = BinaryPrimitives.ReadInt32LittleEndian(header);
-                if (length is < 1 or > 4096) throw InvalidResponse();
-                result = new byte[length];
-                await pipe.ReadExactlyAsync(result, exchange).ConfigureAwait(false);
+                await pipe.WriteAsync(header, deadline.Token).ConfigureAwait(false);
+                for (var offset = 0; offset < request.Payload.Length;)
+                {
+                    var chunk = request.Payload.AsMemory(offset, Math.Min(TransferChunkSize, request.Payload.Length - offset));
+                    await pipe.WriteAsync(chunk, deadline.Token).ConfigureAwait(false);
+                    offset += chunk.Length;
+                    deadline.CancelAfter(InactivityTimeout);
+                }
+                result = await ReadResponseAsync(pipe, deadline, InactivityTimeout).ConfigureAwait(false);
             }
             catch (OperationCanceledException error) when (!token.IsCancellationRequested)
             {
@@ -114,11 +118,31 @@ internal static partial class ElevatedDocumentSave
         static IOException InvalidResponse() => new(Ui.Text("Процесс сохранения вернул неверный ответ."));
     }
 
+    internal static async Task<byte[]> ReadResponseAsync(Stream pipe, CancellationTokenSource deadline, TimeSpan inactivity)
+    {
+        deadline.CancelAfter(inactivity);
+        var header = new byte[4];
+        int length;
+        do
+        {
+            await pipe.ReadExactlyAsync(header, deadline.Token).ConfigureAwait(false);
+            length = BinaryPrimitives.ReadInt32LittleEndian(header);
+            // A zero-length frame means the worker made progress; only the final frame carries a body.
+            deadline.CancelAfter(inactivity);
+        } while (length == 0);
+
+        if (length is < 1 or > 4096)
+            throw new IOException(Ui.Text("Процесс сохранения вернул неверный ответ."));
+        var result = new byte[length];
+        await pipe.ReadExactlyAsync(result, deadline.Token).ConfigureAwait(false);
+        return result;
+    }
+
     internal static int? TryRunWorker(string[] args)
     {
         if (args.Length == 0 || args[0] != WorkerArgument) return null;
         if (!OperatingSystem.IsWindows() || !WindowsElevation.IsAdministrator()
-            || args is not [_, var owner, var id, var path, var size, var modified, var hash, var from, var to]
+            || args is not [_, var owner, var sid, var id, var path, var size, var modified, var hash, var from, var to]
             || !uint.TryParse(owner, NumberStyles.None, CultureInfo.InvariantCulture, out var ownerId) || ownerId == 0
             || !Guid.TryParseExact(id, "N", out _))
             return 1;
@@ -140,39 +164,49 @@ internal static partial class ElevatedDocumentSave
             range = new(start, end);
         }
 
-        try { return SaveFromPipeAsync(ownerId, id, path, expected, range).GetAwaiter().GetResult(); }
+        try { return SaveFromPipeAsync(ownerId, new SecurityIdentifier(sid), id, path, expected, range).GetAwaiter().GetResult(); }
         catch (Exception error) when (error is IOException or TimeoutException or UnauthorizedAccessException
-            or ArgumentException or OperationCanceledException) { return 1; }
+            or ArgumentException or OperationCanceledException or Win32Exception) { return 1; }
 
         static bool TryParse(string value, out long result) =>
             long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out result);
     }
 
     [SupportedOSPlatform("windows")]
-    private static async Task<int> SaveFromPipeAsync(uint owner, string id, string path, FileStamp? expected, Range? range)
+    private static async Task<int> SaveFromPipeAsync(uint owner, SecurityIdentifier sid, string id, string path,
+        FileStamp? expected, Range? range)
     {
-        using var pipe = new NamedPipeClientStream(".", PipePrefix + id, PipeDirection.InOut,
-            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
-        using var deadline = new CancellationTokenSource(SaveTimeout);
-        await pipe.ConnectAsync((int)ConnectionTimeout.TotalMilliseconds, deadline.Token).ConfigureAwait(false);
-        if (!WindowsElevation.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var server) || server != owner) return 1;
+        using var pipe = WindowsElevation.CreateProtectedSavePipe(PipePrefix + id, sid);
+        using var deadline = new CancellationTokenSource(ConnectionTimeout);
+        await pipe.WaitForConnectionAsync(deadline.Token).ConfigureAwait(false);
+        if (!WindowsElevation.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var client) || client != owner) return 1;
 
+        deadline.CancelAfter(InactivityTimeout);
         var header = new byte[4];
         await pipe.ReadExactlyAsync(header, deadline.Token).ConfigureAwait(false);
+        using var caller = WindowsElevation.GetPipeCallerToken(pipe, owner);
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
         if (length is < 0 or > MaximumPayload) return 1;
         var payload = new byte[length];
-        await pipe.ReadExactlyAsync(payload, deadline.Token).ConfigureAwait(false);
+        for (var offset = 0; offset < payload.Length;)
+        {
+            var chunk = payload.AsMemory(offset, Math.Min(TransferChunkSize, payload.Length - offset));
+            await pipe.ReadExactlyAsync(chunk, deadline.Token).ConfigureAwait(false);
+            offset += chunk.Length;
+            deadline.CancelAfter(InactivityTimeout);
+        }
 
         using var monitorLifetime = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
         var monitor = MonitorClientAsync();
+        var lastProgress = Stopwatch.GetTimestamp();
+        var progress = new byte[4];
         try
         {
             byte[] response;
             try
             {
-                using var caller = OpenCallerToken(owner);
-                var stamp = await SaveValidatedAsync(new(path, expected, payload, range), deadline.Token, caller).ConfigureAwait(false);
+                var stamp = await SaveValidatedAsync(new(path, expected, payload, range), deadline.Token, caller, ReportProgress)
+                    .ConfigureAwait(false);
                 response = new byte[StampResponseLength];
                 BinaryPrimitives.WriteInt64LittleEndian(response.AsSpan(1), stamp.LastWriteUtc.Ticks);
                 BinaryPrimitives.WriteInt64LittleEndian(response.AsSpan(9), stamp.Length);
@@ -196,6 +230,16 @@ internal static partial class ElevatedDocumentSave
             await monitor.ConfigureAwait(false);
         }
 
+        void ReportProgress()
+        {
+            if (deadline.IsCancellationRequested || Stopwatch.GetElapsedTime(lastProgress) < TimeSpan.FromSeconds(1)) return;
+            deadline.CancelAfter(InactivityTimeout);
+            try { pipe.WriteAsync(progress.AsMemory(), deadline.Token).AsTask().GetAwaiter().GetResult(); }
+            catch (IOException) { deadline.Cancel(); }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            lastProgress = Stopwatch.GetTimestamp();
+        }
+
         async Task MonitorClientAsync()
         {
             try { _ = await pipe.ReadAsync(new byte[1], monitorLifetime.Token).ConfigureAwait(false); }
@@ -206,7 +250,8 @@ internal static partial class ElevatedDocumentSave
         }
     }
 
-    internal static async Task<FileStamp> SaveValidatedAsync(Request request, CancellationToken token, SafeAccessTokenHandle? caller = null)
+    internal static async Task<FileStamp> SaveValidatedAsync(Request request, CancellationToken token,
+        SafeAccessTokenHandle? caller = null, Action? reportProgress = null)
     {
         var path = request.Path;
         if (!OperatingSystem.IsWindows() || !string.Equals(path, LocalFullPath(path), StringComparison.OrdinalIgnoreCase))
@@ -262,8 +307,10 @@ internal static partial class ElevatedDocumentSave
             Action<SafeFileHandle>? checkStage = caller is null ? null : staged =>
                 RequireProtectedPath(staged, caller, AddFile | AppendData | WriteAttributes | WriteDac | WriteOwner | Delete);
             return request.Page is { } page && request.Expected is { } expected
-                ? await DocumentFiles.SaveRangeAsync(path, page.From, page.To, request.Payload, expected, token, checkStage).ConfigureAwait(false)
-                : await DocumentFiles.SaveBytesAsync(path, request.Payload, request.Expected, token, checkStage, preserveMetadata: true).ConfigureAwait(false);
+                ? await DocumentFiles.SaveRangeAsync(path, page.From, page.To, request.Payload, expected, token, checkStage,
+                    reportProgress).ConfigureAwait(false)
+                : await DocumentFiles.SaveBytesAsync(path, request.Payload, request.Expected, token, checkStage, preserveMetadata: true,
+                    reportProgress).ConfigureAwait(false);
         }
         finally
         {
@@ -281,22 +328,6 @@ internal static partial class ElevatedDocumentSave
     {
         var error = Marshal.GetLastPInvokeError();
         return new IOException($"{path}: {new Win32Exception(error).Message}", unchecked((int)0x80070000) | error);
-    }
-
-    private static SafeAccessTokenHandle OpenCallerToken(uint processId)
-    {
-        const uint queryProcess = 0x1000;
-        const uint queryAndDuplicateToken = 0x000a;
-        const int impersonationLevel = 2;
-        using var process = OpenProcess(queryProcess, 0, processId);
-        if (process.IsInvalid || !OpenProcessToken(process, queryAndDuplicateToken, out var primary))
-            throw new IOException(Ui.Text("Подключился неизвестный процесс."));
-        using (primary)
-        {
-            if (!DuplicateToken(primary, impersonationLevel, out var caller))
-                throw new IOException(Ui.Text("Подключился неизвестный процесс."));
-            return caller;
-        }
     }
 
     // Reject paths that the requesting account could redirect, or where it could
@@ -343,17 +374,6 @@ internal static partial class ElevatedDocumentSave
     [LibraryImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetAttributeTagInfo(SafeFileHandle handle, int informationClass, out ulong information, uint size);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial SafeProcessHandle OpenProcess(uint access, int inherit, uint processId);
-
-    [LibraryImport("advapi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
-
-    [LibraryImport("advapi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool DuplicateToken(SafeAccessTokenHandle primary, int level, out SafeAccessTokenHandle token);
 
     [LibraryImport("advapi32.dll")]
     private static partial uint GetSecurityInfo(SafeFileHandle handle, uint objectType, uint requested, IntPtr owner,

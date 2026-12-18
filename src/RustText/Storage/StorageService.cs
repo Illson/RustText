@@ -486,7 +486,7 @@ internal sealed class StorageService
         }
     }
 
-    private async Task<List<SearchHistoryEntry>> ReadSearchHistoryCoreAsync(CancellationToken token)
+    private async Task<List<SearchHistoryEntry>> ReadSearchHistoryCoreAsync(CancellationToken token, bool recoverCorrupt = true)
     {
         var path = Path.Combine(_root, "search-history.json");
         try
@@ -504,8 +504,14 @@ internal sealed class StorageService
             }
             return valid;
         }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or JsonException)
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
+            return [];
+        }
+        catch (JsonException error)
+        {
+            if (!recoverCorrupt)
+                throw new InvalidDataException(Ui.Combine(Ui.Text("История поиска"), ": ", error.Message), error);
             return [];
         }
     }
@@ -513,29 +519,44 @@ internal sealed class StorageService
     internal Task RecordSearchAsync(SearchHistoryEntry entry, CancellationToken token)
     {
         if (entry.Pattern.Length is 0 or > MaxSearchHistoryPatternLength) return Task.CompletedTask;
-        lock (_searchHistoryQueueLock)
-        {
-            // Enqueue synchronously on input, so older scans cannot replace newer queries.
-            _searchHistoryQueue = _searchHistoryQueue.ContinueWith(_ => WriteSearchHistoryAsync(entry, token),
-                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
-            return _searchHistoryQueue;
-        }
-    }
-
-    private async Task WriteSearchHistoryAsync(SearchHistoryEntry entry, CancellationToken token)
-    {
         if (entry.Path is { } file) entry = entry with { Path = Path.GetFullPath(file) };
-        await _searchHistoryGate.WaitAsync(token).ConfigureAwait(false);
-        try
+        return QueueSearchHistoryChangeAsync(history =>
         {
-            var history = await ReadSearchHistoryCoreAsync(token).ConfigureAwait(false);
-            if (history.Count > 0 && history[0] == entry) return;
+            if (history.Count > 0 && history[0] == entry) return false;
             history.RemoveAll(item => item.IsFor(entry.Path, entry.DraftId) &&
                 (entry.SeriesId.HasValue && item.SeriesId == entry.SeriesId ||
                     item.Pattern == entry.Pattern && item.IsRegex == entry.IsRegex && item.MatchCase == entry.MatchCase
                     && item.WholeWord == entry.WholeWord));
             history.Insert(0, entry);
             if (history.Count > MaxSearchHistoryEntries) history.RemoveAt(MaxSearchHistoryEntries);
+            return true;
+        }, token);
+    }
+
+    internal Task RemoveSearchHistoryAsync(IReadOnlySet<string> paths, IReadOnlySet<Guid> draftIds, CancellationToken token) =>
+        QueueSearchHistoryChangeAsync(history => history.RemoveAll(item =>
+            (item.Path is { } path && paths.Contains(path))
+            || (item.DraftId is { } draftId && draftIds.Contains(draftId))
+            || (item.OriginTabId is { } origin && draftIds.Contains(origin))) > 0, token, recoverCorrupt: false);
+
+    private Task QueueSearchHistoryChangeAsync(Func<List<SearchHistoryEntry>, bool> change, CancellationToken token, bool recoverCorrupt = true)
+    {
+        lock (_searchHistoryQueueLock)
+        {
+            // Schedule changes in input order, including removals during encryption.
+            _searchHistoryQueue = _searchHistoryQueue.ContinueWith(_ => WriteSearchHistoryAsync(change, token, recoverCorrupt),
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            return _searchHistoryQueue;
+        }
+    }
+
+    private async Task WriteSearchHistoryAsync(Func<List<SearchHistoryEntry>, bool> change, CancellationToken token, bool recoverCorrupt)
+    {
+        await _searchHistoryGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var history = await ReadSearchHistoryCoreAsync(token, recoverCorrupt).ConfigureAwait(false);
+            if (!change(history)) return;
             await WriteJsonAsync(Path.Combine(_root, "search-history.json"), history,
                 StorageJsonContext.Default.ListSearchHistoryEntry, token).ConfigureAwait(false);
         }
