@@ -575,7 +575,8 @@ public sealed class UpdaterTests
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, true)]
     [InlineData(HttpStatusCode.NotFound, false)]
-    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
     public async Task MirrorIsConsultedOnlyForTransientGitHubStatus(HttpStatusCode status, bool usesMirror)
     {
         using var github = new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(status)));

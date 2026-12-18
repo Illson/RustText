@@ -105,7 +105,8 @@ public static partial class UpdateService
     private static bool CanUseMirror(Exception error) => error switch
     {
         TimeoutException or AuthenticationException or TaskCanceledException { InnerException: TimeoutException } => true,
-        HttpRequestException request => request.StatusCode is null || (int)request.StatusCode is >= 500 and <= 599,
+        HttpRequestException request => request.StatusCode is null or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests
+            || ((int?)request.StatusCode is >= 500 and <= 599),
         HttpIOException => true,
         _ => false
     };
