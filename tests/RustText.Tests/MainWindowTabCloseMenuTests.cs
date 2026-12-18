@@ -51,6 +51,11 @@ public sealed class MainWindowTabCloseMenuTests
                 Assert.Equal(action.Width, action.Height);
                 Assert.Contains("tab-menu-action", action.Classes);
             }
+            TopLevel.GetTopLevel(strip)!.UpdateLayout();
+            var itemLeft = actions[0].TranslatePoint(default, stripItem)!.Value.X;
+            var itemRight = stripItem.Bounds.Width - actions[^1].TranslatePoint(
+                new Point(actions[^1].Bounds.Width, 0), stripItem)!.Value.X;
+            Assert.InRange(Math.Abs(itemLeft - itemRight), 0, 1);
             menu.Close();
         }
         finally { await CloseWindowAsync(window); }
