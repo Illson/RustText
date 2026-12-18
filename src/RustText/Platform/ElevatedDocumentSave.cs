@@ -213,7 +213,8 @@ internal static partial class ElevatedDocumentSave
             throw new IOException(Ui.Text("Для сохранения от администратора нужен локальный файл."));
         EncryptedTabFile.EnsurePlaintextTarget(path);
 
-        // Hold each verified directory open without write or delete sharing until the write completes.
+        // Deny directory renames while allowing Windows to publish a file inside it.
+        // The ACL checks below reject changes to the directories by the requesting account.
         var parent = Path.GetDirectoryName(path);
         var parents = new Stack<string>();
         for (var directory = parent; directory is not null; directory = Path.GetDirectoryName(directory))
@@ -225,7 +226,7 @@ internal static partial class ElevatedDocumentSave
             foreach (var directory in parents)
             {
                 token.ThrowIfCancellationRequested();
-                var handle = OpenPath(directory, ListDirectory | ReadAttributes | ReadControl, FileShare.Read, directory: true);
+                var handle = OpenPath(directory, ListDirectory | ReadAttributes | ReadControl, FileShare.ReadWrite, directory: true);
                 handles.Add(handle);
                 if (handle.IsInvalid || !GetAttributeTagInfo(handle, AttributeTagInfo, out var info, sizeof(ulong)))
                     throw NativeError(directory);

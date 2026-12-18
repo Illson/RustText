@@ -132,6 +132,9 @@ public sealed class ConcurrentPageSaveTests
         await Assert.ThrowsAsync<IOException>(() =>
             ElevatedDocumentSave.SaveValidatedAsync(new(path, null, [4]), CancellationToken.None));
         Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        stamp = await ElevatedDocumentSave.SaveValidatedAsync(new(path, stamp, [4, 5]), CancellationToken.None);
+        Assert.Equal(2, stamp.Length);
+        Assert.Equal(new byte[] { 4, 5 }, await File.ReadAllBytesAsync(path));
         File.SetAttributes(path, FileAttributes.ReadOnly);
         try
         {
@@ -139,6 +142,7 @@ public sealed class ConcurrentPageSaveTests
                 ElevatedDocumentSave.SaveValidatedAsync(new(path, stamp, [4]), CancellationToken.None));
             Assert.Contains(Ui.Text("У файла установлен атрибут «Только чтение». Снимите его или сохраните копию."), refusal.Message);
             Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+            Assert.Equal(new byte[] { 4, 5 }, await File.ReadAllBytesAsync(path));
         }
         finally { File.SetAttributes(path, FileAttributes.Normal); }
     }
