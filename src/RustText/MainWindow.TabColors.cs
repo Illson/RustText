@@ -1,4 +1,8 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace RustText.Demo;
@@ -7,37 +11,82 @@ public partial class MainWindow
 {
     private void SetTabContextMenu(WorkTab tab, ContextMenu context)
     {
-        var colors = new MenuItem { Header = Ui.Text("Применить цвет к вкладке") };
-        context.Items.Insert(0, colors);
-        context.Opening += (_, _) =>
-        {
-            if (colors.Items.Count == 0) PopulateTabColorMenu(tab, colors);
-            var selected = WorkspaceTabs.GetTabTint(tab.Item)?.Color;
-            foreach (var item in colors.Items.OfType<MenuItem>())
-                item.IsChecked = Equals(item.Tag, selected);
-            colors.IsEnabled = !_closing && !_workspaceSwitchPending && !tab.CheckingSession && !tab.Closing;
-        };
+        context.Items.Insert(0, CreateTabActionStrip(tab, context));
+        context.Items.Insert(1, new Separator());
         tab.Item.ContextMenu = context;
     }
 
-    private void PopulateTabColorMenu(WorkTab tab, MenuItem menu)
+    private Button CreateTabColorButton(WorkTab tab, ContextMenu context)
     {
+        var ring = new Border
+        {
+            Width = 14, Height = 14, CornerRadius = new(7),
+            BorderBrush = FocusTheme.Toolbar, BorderThickness = new Thickness(1.5),
+            Background = Brushes.Transparent
+        };
+        var button = new Button { Content = ring };
+        PrepareTabMenuAction(button, "TabMenuColor", Ui.Text("Применить цвет к вкладке"));
+        var swatches = new List<(Color Color, ToggleButton Button)>();
+        var palette = new WrapPanel { ItemSpacing = 4, LineSpacing = 4, MaxWidth = 8 * 24 + 7 * 4 };
+        Flyout flyout = null!;
+        var reset = FocusButton(Button(Ui.Text("Сбросить цвет"), () =>
+        {
+            flyout.Hide();
+            context.Close();
+            Run(() => ChangeTabColorAsync(tab, null));
+        }));
+        reset.HorizontalAlignment = HorizontalAlignment.Stretch;
+        reset.HorizontalContentAlignment = HorizontalAlignment.Center;
+        AutomationProperties.SetName(reset, Ui.Text("Сбросить цвет"));
         foreach (var (name, hex) in ColorPresets)
         {
             var color = Color.Parse(hex);
-            var item = Command(name, () => Run(() => ChangeTabColorAsync(tab, color)));
-            item.Tag = color;
-            item.ToggleType = MenuItemToggleType.Radio;
-            item.Icon = new Border
+            var swatch = new ToggleButton
             {
-                Width = 12, Height = 12, CornerRadius = new(6), Background = new SolidColorBrush(color)
+                Content = new Border
+                {
+                    Width = 14, Height = 14, CornerRadius = new(7), Background = new SolidColorBrush(color)
+                }
             };
-            menu.Items.Add(item);
+            swatch.Classes.Add("workspace-swatch");
+            swatch.Width = 24;
+            swatch.Height = 24;
+            swatch.MinWidth = 24;
+            swatch.MinHeight = 24;
+            swatch.Padding = new Thickness(0);
+            AutomationProperties.SetName(swatch, name);
+            AutomationProperties.SetAutomationId(swatch, $"TabColor-{hex[1..]}");
+            ToolTip.SetTip(swatch, name);
+            ToolTip.SetShowOnDisabled(swatch, true);
+            swatch.Click += (_, _) =>
+            {
+                flyout.Hide();
+                context.Close();
+                Run(() => ChangeTabColorAsync(tab, color));
+            };
+            swatches.Add((color, swatch));
+            palette.Children.Add(swatch);
         }
-        menu.Items.Add(new Separator());
-        var reset = Command(Ui.Text("Сбросить цвет"), () => Run(() => ChangeTabColorAsync(tab, null)));
-        reset.ToggleType = MenuItemToggleType.Radio;
-        menu.Items.Add(reset);
+        flyout = new Flyout
+        {
+            Content = new StackPanel { Spacing = 8, Margin = new Thickness(10), Children = { palette, reset } },
+            Placement = PlacementMode.Bottom
+        };
+        button.Flyout = flyout;
+        context.Closed += (_, _) => flyout.Hide();
+        context.Opening += (_, _) =>
+        {
+            var selected = WorkspaceTabs.GetTabTint(tab.Item)?.Color;
+            ring.Background = selected is { } shade ? new SolidColorBrush(shade) : Brushes.Transparent;
+            button.IsEnabled = !_closing && !_workspaceSwitchPending && !tab.CheckingSession && !tab.Closing;
+            foreach (var (color, swatch) in swatches)
+            {
+                swatch.IsChecked = selected == color;
+                swatch.IsEnabled = button.IsEnabled;
+            }
+            reset.IsEnabled = button.IsEnabled;
+        };
+        return button;
     }
 
     private async Task ChangeTabColorAsync(WorkTab tab, Color? color)

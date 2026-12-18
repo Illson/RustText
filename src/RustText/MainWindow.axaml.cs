@@ -336,20 +336,15 @@ public partial class MainWindow : Window
         }, RoutingStrategies.Tunnel);
         var filter = Command(Ui.Text("Фильтр по уровню…"), () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
-        var autoRefresh = Command(Ui.Text("Автообновление с диска"), () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
-        autoRefresh.ToggleType = MenuItemToggleType.CheckBox;
         var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
         logMode.ToggleType = MenuItemToggleType.CheckBox;
-        var reveal = Command(Ui.Text("Показать в Проводнике"), () => RevealTab(tab));
         var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
-        var context = CreateTabCloseMenu(tab,
-            Command(Ui.Text("Переименовать вкладку…"), () => Run(() => RenameTabAsync(tab))),
-            reveal, copyPath, versions, filter, saveCopy, logMode, autoRefresh, moveWindow);
+        var context = CreateTabCloseMenu(tab, copyPath, versions, filter, saveCopy, logMode, moveWindow);
         context.Opening += (_, _) =>
         {
-            reveal.IsVisible = copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
             versions.IsVisible = tab.Path is not null && !tab.IsTransient;
             versions.IsEnabled = CanShowVersions(tab);
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
@@ -361,9 +356,6 @@ public partial class MainWindow : Window
                     && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));
             saveCopy.IsVisible = tab.Recovery is not null;
             saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
-            autoRefresh.IsVisible = tab.Path is not null && tab.Recovery is null;
-            autoRefresh.IsEnabled = !tab.Loading;
-            autoRefresh.IsChecked = TabAutoRefresh(tab);
         };
         SetTabContextMenu(tab, context);
         RegisterTabDrag(tab, close);

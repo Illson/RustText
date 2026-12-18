@@ -1,5 +1,10 @@
 using System.Security.Cryptography;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace RustText.Demo;
 
@@ -19,14 +24,99 @@ public partial class MainWindow
         (Ui.Text("Закрыть все без изменений"), TabCloseTarget.Unchanged)
     ];
 
+    private MenuItem CreateTabActionStrip(WorkTab tab, ContextMenu context)
+    {
+        var close = TabMenuButton("TabMenuClose", Ui.Text("Закрыть вкладку"), "M 4,4 L 12,12 M 12,4 L 4,12",
+            () => Run(() => CloseTabAsync(tab)), context);
+        var reveal = TabMenuButton("TabMenuReveal", Ui.Text("Показать в Проводнике"),
+            "M 2.5,4.5 H 6 L 7.5,6 H 13.5 V 12.5 H 2.5 Z", () => RevealTab(tab), context);
+        var rename = TabMenuButton("TabMenuRename", Ui.Text("Переименовать вкладку…"),
+            "M 4,12 L 4,9.5 L 10,3.5 L 12.5,6 L 6.5,12 Z M 8.5,5 L 11,7.5",
+            () => Run(() => RenameTabAsync(tab)), context);
+        var color = CreateTabColorButton(tab, context);
+        var autoRefresh = new ToggleButton
+        {
+            Content = TabMenuIcon("M 3,8 A 5,5 0 0 1 12,5 M 12,2.5 V 5 H 9.5 M 13,8 A 5,5 0 0 1 4,11 M 4,13.5 V 11 H 6.5"),
+            IsChecked = TabAutoRefresh(tab)
+        };
+        PrepareTabMenuAction(autoRefresh, "TabMenuAutoRefresh", Ui.Text("Автообновление с диска"));
+        autoRefresh.Click += (_, _) =>
+        {
+            context.Close();
+            var enabled = !TabAutoRefresh(tab);
+            SetTabAutoRefresh(tab, enabled);
+            autoRefresh.IsChecked = enabled;
+        };
+
+        var strip = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { close, reveal, rename, color, autoRefresh }
+        };
+        var item = new MenuItem
+        {
+            Header = strip,
+            StaysOpenOnClick = true,
+            Padding = new Thickness(4, 3)
+        };
+        item.Classes.Add("tab-menu-strip");
+        context.Opening += (_, _) =>
+        {
+            close.IsEnabled = TabCloseEnabled(tab);
+            reveal.IsVisible = !tab.IsTransient && tab.Path is not null;
+            rename.IsVisible = !tab.IsTransient;
+            rename.IsEnabled = !tab.Closing && !tab.CheckingSession;
+            autoRefresh.IsVisible = tab.Path is not null && tab.Recovery is null;
+            autoRefresh.IsEnabled = !tab.Loading;
+            autoRefresh.IsChecked = TabAutoRefresh(tab);
+        };
+        return item;
+    }
+
+    private bool TabCloseEnabled(WorkTab tab) =>
+        CanStartTabBatch() && IsOpenTab(tab) && !tab.Closing && !tab.CheckingSession;
+
+    private static Control TabMenuIcon(string data) => new Avalonia.Controls.Shapes.Path
+    {
+        Width = 16, Height = 16, Data = Geometry.Parse(data),
+        Stroke = FocusTheme.Toolbar, StrokeThickness = 1.35,
+        StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round
+    };
+
+    private static void PrepareTabMenuAction(Control button, string id, string label)
+    {
+        button.Classes.Add("tab-menu-action");
+        button.Width = 28;
+        button.Height = 28;
+        button.MinWidth = 28;
+        button.MinHeight = 28;
+        AutomationProperties.SetAutomationId(button, id);
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
+        ToolTip.SetShowOnDisabled(button, true);
+    }
+
+    private static Button TabMenuButton(string id, string label, string iconData, Action action, ContextMenu context)
+    {
+        var button = new Button { Content = TabMenuIcon(iconData) };
+        PrepareTabMenuAction(button, id, label);
+        button.Click += (_, _) =>
+        {
+            context.Close();
+            action();
+        };
+        return button;
+    }
+
     private ContextMenu CreateTabCloseMenu(WorkTab tab, params MenuItem[] documentCommands)
     {
-        var close = Command(Ui.Text("Закрыть"), () => Run(() => CloseTabAsync(tab)));
         var pin = Command(Ui.Text("Закрепить вкладку"), () => Run(() => ToggleTabPinAsync(tab)));
         var actions = TabCloseCommands.Select(command =>
             Command(Ui.TranslateLabel(command.Label), () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
         var closeGroup = MenuGroup(Ui.Text("Закрытие вкладок"), actions);
-        var context = new ContextMenu { Items = { close, closeGroup, pin } };
+        var context = new ContextMenu { Items = { closeGroup, pin } };
         if (documentCommands.Length > 0)
         {
             context.Items.Add(new Separator());
@@ -36,9 +126,8 @@ public partial class MainWindow
         context.Opening += (_, _) =>
         {
             var available = CanStartTabBatch() && IsOpenTab(tab);
-            close.IsEnabled = available && !tab.Closing && !tab.CheckingSession;
             pin.IsVisible = !tab.IsTransient;
-            pin.IsEnabled = close.IsEnabled;
+            pin.IsEnabled = TabCloseEnabled(tab);
             pin.Header = tab.IsPinned ? Ui.Text("Открепить вкладку") : Ui.Text("Закрепить вкладку");
 
             var canCloseBatch = available && !_tabs.Values.Any(candidate => candidate.Closing);

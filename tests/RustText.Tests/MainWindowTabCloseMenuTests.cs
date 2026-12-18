@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -23,6 +24,37 @@ public sealed class MainWindowTabCloseMenuTests
     private const string CloseLeft = "Закрыть все вкладки слева";
     private const string CloseRight = "Закрыть все вкладки справа";
     private const string CloseUnchanged = "Закрыть все без изменений";
+
+    [Fact]
+    public Task TabContextMenuShowsCompactHorizontalActionStripWithTooltips() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = await WriteFixtureAsync(profile, "strip.txt");
+        var window = await OpenWindowAsync(path);
+        try
+        {
+            var menu = OpenMenu(window, FileTab(window, path));
+            var stripItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header is StackPanel);
+            Assert.True(stripItem.StaysOpenOnClick);
+            var strip = Assert.IsType<StackPanel>(stripItem.Header);
+            Assert.Equal(Orientation.Horizontal, strip.Orientation);
+            var actions = strip.Children.ToArray();
+            Assert.Equal(new[] { "TabMenuClose", "TabMenuReveal", "TabMenuRename", "TabMenuColor", "TabMenuAutoRefresh" },
+                actions.Select(AutomationProperties.GetAutomationId));
+            Assert.Equal(new[] { "Закрыть вкладку", "Показать в Проводнике", "Переименовать вкладку…",
+                "Применить цвет к вкладке", "Автообновление с диска" },
+                actions.Select(action => ToolTip.GetTip(action)));
+            foreach (var action in actions)
+            {
+                Assert.True(action.IsVisible);
+                Assert.Equal(28, action.Width);
+                Assert.Equal(28, action.Height);
+                Assert.Equal(action.Width, action.Height);
+                Assert.Contains("tab-menu-action", action.Classes);
+            }
+            menu.Close();
+        }
+        finally { await CloseWindowAsync(window); }
+    });
 
     [Theory]
     [InlineData(CloseOthers)]
@@ -318,7 +350,23 @@ public sealed class MainWindowTabCloseMenuTests
     private static MenuItem FindItem(ItemsControl parent, string label) =>
         Assert.Single(parent.Items.OfType<MenuItem>(), item => Equals(item.Header, label));
 
-    private static void ClickTop(ContextMenu menu, string label) => Click(menu, FindItem(menu, label));
+    private static Control FindTabAction(ContextMenu menu, string label) =>
+        Assert.Single(menu.Items.OfType<MenuItem>()
+                .SelectMany(item => item.Header is Panel panel ? panel.Children : []),
+            control => Equals(ToolTip.GetTip(control), label));
+
+    private static void ClickTop(ContextMenu menu, string label)
+    {
+        if (menu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Header, label)) is { } item)
+        {
+            Click(menu, item);
+            return;
+        }
+        var action = FindTabAction(menu, label == "Закрыть" ? "Закрыть вкладку" : label);
+        Assert.True(action.IsEnabled);
+        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
     private static void ClickClose(ContextMenu menu, string label) => Click(menu, FindItem(FindItem(menu, "Закрытие вкладок"), label));
 
     private static void Click(ContextMenu menu, MenuItem item)
