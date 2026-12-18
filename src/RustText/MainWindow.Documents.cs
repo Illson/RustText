@@ -843,12 +843,14 @@ public partial class MainWindow
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
             draftName, draftLineCount, console, savedPage,
-            recordSearch: options => RecordSearch(tab.Path, options),
-            showSearchHistory: (input, regex, matchCase, word) =>
-                Run(() => ShowSearchHistoryAsync(tab.Path, input, regex, matchCase, word)))
+            recordSearch: (options, series) => RecordSearch(tab, options, series),
+            showSearchHistory: (input, regex, matchCase, word, startNewSeries) =>
+                Run(() => ShowSearchHistoryAsync(tab, input, regex, matchCase, word, startNewSeries)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
-            PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
+            PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
+            CanOfferProtectedPageSave = CanOfferProtectedSave,
+            SaveProtectedPage = ConfirmElevatedPageSaveAsync
         };
         var replacedEditor = tab.Editor is not null;
         tab.Log?.Close();
@@ -1086,6 +1088,7 @@ public partial class MainWindow
         }
         else EncryptedTabFile.EnsurePlaintextTarget(path);
 
+        path = Path.GetFullPath(path);
         var changedPath = !SamePath(tab.Path, path);
         if (changedPath && FileViews(path).Any(view => !ReferenceEquals(view.Tab, tab)))
         {
@@ -1116,9 +1119,8 @@ public partial class MainWindow
                     format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
             }
         }
-        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && !WindowsElevation.IsAdministrator()
-            && expected is not null && savedText.TextLength <= DocumentFiles.MaximumDocumentBytes
-            && ElevatedDocumentSave.IsLocalPath(path))
+        catch (Exception error) when (DocumentFiles.IsWriteAccessDenied(error)
+            && savedText.TextLength <= DocumentFiles.MaximumDocumentBytes && CanOfferProtectedSave(path))
         {
             var elevated = await ConfirmElevatedSaveAsync(tab, path, savedText, format, expected, revision);
             if (elevated is null) return;
@@ -1748,6 +1750,7 @@ public partial class MainWindow
     private sealed class WorkTab(long id, Group group)
     {
         public long Id { get; } = id;
+        public Guid SearchDraftId { get; } = Guid.NewGuid();
         public Group Group { get; set; } = group;
         public TabItem Item { get; } = new();
         public ProxyCheckerView? ProxyChecker => Item.Content as ProxyCheckerView;

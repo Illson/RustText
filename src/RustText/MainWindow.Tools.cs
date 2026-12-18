@@ -107,18 +107,6 @@ public partial class MainWindow
                 Command(Ui.Text("Скачать вручную с GitHub"), () => Run(() => OpenReleasePageAsync(this, UpdateService.LatestReleasePage)))),
             Command(Ui.Text("Настройки…"), () => Run(ShowSettingsAsync)));
         tools.Classes.Add("tools-menu");
-        tools.Resources["MenuFlyoutPresenterBackground"] = FocusTheme.Panel;
-        tools.Resources["MenuFlyoutPresenterBorderBrush"] = FocusTheme.Border;
-        tools.Resources["MenuFlyoutPresenterThemePadding"] = new Thickness(5);
-        tools.Resources["OverlayCornerRadius"] = new CornerRadius(8);
-        tools.Resources["MenuFlyoutItemForeground"] = FocusTheme.Text;
-        tools.Resources["MenuFlyoutItemBackgroundPointerOver"] = FocusTheme.Hover;
-        tools.Resources["MenuFlyoutItemBackgroundPressed"] = FocusTheme.Selection;
-        tools.Resources["MenuFlyoutItemForegroundPointerOver"] = FocusTheme.Text;
-        tools.Resources["MenuFlyoutItemForegroundPressed"] = FocusTheme.Text;
-        tools.Resources["MenuFlyoutSubItemChevron"] = FocusTheme.Muted;
-        tools.Resources["MenuFlyoutSubItemChevronPointerOver"] = FocusTheme.Text;
-        tools.Resources["MenuFlyoutSubItemChevronSubMenuOpened"] = FocusTheme.Link;
         TopMenu.Items.Add(tools);
         TopMenu.Items.Add(MenuGroup(Ui.Text("_Поиск"),
             Command(Ui.Text("Найти   Ctrl+F"), () => OpenSearchPanel()),

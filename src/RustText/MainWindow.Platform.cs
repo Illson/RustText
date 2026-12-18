@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Security.Authentication;
 using Avalonia;
@@ -17,10 +18,10 @@ namespace RustText.Demo;
 public partial class MainWindow
 {
     private UpdateRelease? _availableUpdate;
-    internal Func<string, CancellationToken, Task<UpdateCheckResult>> FetchUpdateVersion { get; init; } =
-        UpdateService.CheckVersionAsync;
-    internal Func<UpdateRelease, string, CancellationToken, Task<StagedUpdate>> StageUpdate { get; init; } =
-        UpdateService.StageAsync;
+    internal Func<string, CancellationToken, Task<UpdateCheckResult>>? FetchUpdateVersion { get; init; }
+    internal Func<UpdateRelease, string, CancellationToken, Task<StagedUpdate>>? StageUpdate { get; init; }
+
+    private bool UseUpdateMirror() => Settings.UseUpdateMirror;
 
     private static string CurrentUpdateVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
     private static string ExecutablePath => Environment.ProcessPath ?? throw new IOException(Ui.Text("Путь программы недоступен."));
@@ -140,23 +141,29 @@ public partial class MainWindow
         }
     }
 
-    private async Task ShowVersionsAsync()
+    private Task ShowVersionsAsync() => ShowTabVersionsAsync(ActiveTab);
+
+    private bool CanShowVersions(WorkTab tab) => IsOpenTab(tab) && !tab.IsTransient
+        && !tab.Loading && !tab.CheckingSession && !tab.Saving && !tab.Closing && tab.Path is not null && tab.Editor is not null;
+
+    private async Task ShowTabVersionsAsync(WorkTab? active)
     {
-        if (ActiveTab is not { Path: { } path, Editor: { } editor } active)
-        {
-            return;
-        }
+        if (active is not { Path: { } path, Editor: { } editor } || !CanShowVersions(active)) return;
 
         var versions = VersionStore();
         var items = await versions.ListAsync(path, _lifetime.Token);
+        if (!CanShowVersions(active) || !SamePath(path, active.Path) || !ReferenceEquals(active.Editor, editor)) return;
         var list = new ListBox { MinHeight = 110, MaxHeight = 230 };
-        var snapshot = editor.Document.CreateSnapshot();
-        var comparisonText = new Lazy<string>(() => snapshot.Text);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        var comparisonGate = new SemaphoreSlim(1);
-        var diffGate = new SemaphoreSlim(1);
-        foreach (var version in items)
+        var dialogToken = lifetime.Token;
+        using var versionGate = new SemaphoreSlim(1);
+        var pendingActions = new List<Task>();
+        // Keep only nearby snapshots. The file and history limits can be much larger than the visible list.
+        var cache = new Dictionary<VersionSnapshot, LoadedVersion>();
+        var recentSnapshots = new List<VersionSnapshot>(3);
+        for (var index = 0; index < items.Count; index++)
         {
+            var version = items[index];
             var when = DateTimeOffset.FromUnixTimeMilliseconds(version.CapturedMillis).LocalDateTime;
             var source = version.IsLegacy ? " · Rust" : string.Empty;
             var encoding = version.Encoding is { } value ? $" · {value}" : Ui.Text(" · кодировка неизвестна");
@@ -177,25 +184,27 @@ public partial class MainWindow
             {
                 Content = row, Tag = version, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
             };
-            if (version.Encoding is { } storedEncoding)
+            if (index + 1 < items.Count && version.Encoding.HasValue && items[index + 1].Encoding.HasValue)
             {
+                var previous = items[index + 1];
                 var computed = false;
                 CancellationTokenSource? visible = null;
-                item.AttachedToVisualTree += async (_, _) =>
+                item.AttachedToVisualTree += (_, _) => RunDialogAction(async () =>
                 {
-                    if (computed || lifetime.IsCancellationRequested) return;
-                    using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                    if (computed || visible is not null) return;
+                    using var pending = CancellationTokenSource.CreateLinkedTokenSource(dialogToken);
                     visible = pending;
                     try
                     {
-                        var counts = await CountChangesAsync(version, storedEncoding, pending.Token);
+                        var counts = await CountChangesAsync(version, previous, pending.Token);
                         if (pending.IsCancellationRequested) return;
-                        var approximation = counts.Exact ? "" : "≈";
-                        added.Text = $"{approximation}+{LineNumbers.Format(counts.Added)}";
-                        removed.Text = $"{approximation}−{LineNumbers.Format(counts.Removed)}";
-                        AutomationProperties.SetName(added, Ui.Format($"Добавлено строк: {counts.Added:N0}"));
-                        AutomationProperties.SetName(removed, Ui.Format($"Удалено строк: {counts.Removed:N0}"));
                         computed = true;
+                        if (counts is not { } change) return;
+                        var approximation = change.Exact ? "" : "≈";
+                        added.Text = $"{approximation}+{LineNumbers.Format(change.Added)}";
+                        removed.Text = $"{approximation}−{LineNumbers.Format(change.Removed)}";
+                        AutomationProperties.SetName(added, Ui.Format($"Добавлено строк: {change.Added:N0}"));
+                        AutomationProperties.SetName(removed, Ui.Format($"Удалено строк: {change.Removed:N0}"));
                     }
                     catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
                     catch (Exception error) when (IsUserError(error))
@@ -207,8 +216,12 @@ public partial class MainWindow
                     {
                         if (ReferenceEquals(visible, pending)) visible = null;
                     }
+                });
+                item.DetachedFromVisualTree += (_, _) =>
+                {
+                    visible?.Cancel();
+                    visible = null;
                 };
-                item.DetachedFromVisualTree += (_, _) => visible?.Cancel();
             }
             list.Items.Add(item);
         }
@@ -244,7 +257,7 @@ public partial class MainWindow
             diffScroll.IsVisible = showDiff;
             if (showDiff)
             {
-                RenderVersionDiff(diffPreview, VersionDiff.Compare(comparisonText.Value, displayedDiffText!));
+                RenderVersionDiff(diffPreview, VersionDiff.Compare(editor.Text, displayedDiffText!));
                 diffScroll.ScrollToHome();
             }
         }
@@ -253,9 +266,9 @@ public partial class MainWindow
             list, compare, diffLegend, hexHint, preview, diffScroll);
         var dialog = Dialog(Ui.Text("Версии файла"), body, 760);
         dialog.Closed += (_, _) => lifetime.Cancel();
-        var restoreButton = Button(Ui.Text("Восстановить в редакторе"), () => Run(RestoreVersionAsync));
+        var restoreButton = Button(Ui.Text("Восстановить в редакторе"), () => RunDialogAction(RestoreVersionAsync));
         restoreButton.IsEnabled = false;
-        list.SelectionChanged += (_, _) => Run(async () =>
+        list.SelectionChanged += (_, _) => RunDialogAction(async () =>
         {
             restoreButton.IsEnabled = compare.IsEnabled = false;
             displayedDiffText = null;
@@ -263,82 +276,129 @@ public partial class MainWindow
             preview.Text = null;
             RefreshVersionPreview();
             if (list.SelectedItem is not ListBoxItem { Tag: VersionSnapshot selected } item) return;
-            var bytes = await ReadVersionAsync(selected, lifetime.Token);
-            if (lifetime.IsCancellationRequested || !ReferenceEquals(list.SelectedItem, item)) return;
-            if (selected.Encoding is { } encoding)
+            await versionGate.WaitAsync(dialogToken);
+            LoadedVersion loaded;
+            try { loaded = await ReadVersionAsync(selected, dialogToken); }
+            finally { versionGate.Release(); }
+            if (dialogToken.IsCancellationRequested || !ReferenceEquals(list.SelectedItem, item)) return;
+            preview.Text = loaded.Format is { Ending: not LineEndingKind.Lf } previewFormat
+                ? DocumentFiles.RestoreLineEndingMap(loaded.Text, previewFormat.Ending, loaded.Endings)
+                : loaded.Text;
+            if (loaded.Format is not null)
             {
-                try
-                {
-                    preview.Text = DocumentFiles.DecodeText(bytes, encoding);
-                    displayedDiffText = DocumentFiles.DecodeSnapshot(bytes, encoding).Text;
-                    restoreButton.IsEnabled = compare.IsEnabled = true;
-                    RefreshVersionPreview();
-                    return;
-                }
-                catch (InvalidDataException) { /* Older snapshots can carry an incorrect encoding. */ }
+                displayedDiffText = loaded.Text;
+                restoreButton.IsEnabled = compare.IsEnabled = true;
+                RefreshVersionPreview();
+                return;
             }
             compare.IsChecked = false;
             hexHint.IsVisible = true;
-            preview.Text = Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 256)));
         });
 
-        async Task<byte[]> ReadVersionAsync(VersionSnapshot version, CancellationToken token)
+        void RunDialogAction(Func<Task> action)
         {
-            await comparisonGate.WaitAsync(token);
-            try { return await versions.ReadAsync(path, version, token); }
-            finally { comparisonGate.Release(); }
+            if (dialogToken.IsCancellationRequested) return;
+            pendingActions.RemoveAll(task => task.IsCompleted);
+            pendingActions.Add(GuardAsync(async () =>
+            {
+                try { await action(); }
+                catch (OperationCanceledException) when (dialogToken.IsCancellationRequested) { }
+            }));
         }
 
-        async Task<(int Added, int Removed, bool Exact)> CountChangesAsync(VersionSnapshot version, TextEncodingKind encoding,
+        // All reads and cache changes run under versionGate.
+        async Task<LoadedVersion> ReadVersionAsync(VersionSnapshot version, CancellationToken token)
+        {
+            if (!cache.TryGetValue(version, out var loaded))
+            {
+                var bytes = await versions.ReadAsync(path, version, token);
+                loaded = await Task.Run(() =>
+                {
+                    if (version.Encoding is { } encoding)
+                    {
+                        try
+                        {
+                            var snapshot = DocumentFiles.DecodeSnapshot(bytes, encoding);
+                            return new LoadedVersion(snapshot.Text,
+                                EditorFileFormat.From(snapshot.Encoding, snapshot.Ending, snapshot.Endings), snapshot.Endings);
+                        }
+                        catch (InvalidDataException) { }
+                    }
+                    return new LoadedVersion(Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 256))), null);
+                }, token);
+                cache.Add(version, loaded);
+            }
+            recentSnapshots.Remove(version);
+            recentSnapshots.Add(version);
+            if (recentSnapshots.Count > 3)
+            {
+                cache.Remove(recentSnapshots[0]);
+                recentSnapshots.RemoveAt(0);
+            }
+            return loaded;
+        }
+
+        async Task<(int Added, int Removed, bool Exact)?> CountChangesAsync(VersionSnapshot version, VersionSnapshot previous,
             CancellationToken token)
         {
-            await diffGate.WaitAsync(token);
+            await versionGate.WaitAsync(token);
+            LoadedVersion current, older;
             try
             {
-                var bytes = await ReadVersionAsync(version, token);
-                return await Task.Run(() =>
-                {
-                    var text = DocumentFiles.DecodeSnapshot(bytes, encoding).Text;
-                    VersionDiff.Compare(comparisonText.Value, text, out var counts);
-                    return counts;
-                }, token);
+                current = await ReadVersionAsync(version, token);
+                older = await ReadVersionAsync(previous, token);
             }
-            finally { diffGate.Release(); }
+            finally { versionGate.Release(); }
+            if (current.Format is null || older.Format is null) return null;
+            return await Task.Run(() =>
+            {
+                VersionDiff.Compare(current.Text, older.Text, out var counts);
+                return counts;
+            }, token);
         }
 
         async Task RestoreVersionAsync()
         {
-            if (list.SelectedItem is ListBoxItem { Tag: VersionSnapshot selected } && _tabs.ContainsKey(active.Id))
+            if (list.SelectedItem is ListBoxItem { Tag: VersionSnapshot selected } && CanShowVersions(active))
             {
-                if (selected.Encoding is not { } encoding)
+                await versionGate.WaitAsync(dialogToken);
+                LoadedVersion loaded;
+                try { loaded = await ReadVersionAsync(selected, dialogToken); }
+                finally { versionGate.Release(); }
+                if (loaded.Format is not { } format)
                     throw new IOException(Ui.Text("Кодировка старой версии неизвестна. Выберите другую версию."));
-                var bytes = await ReadVersionAsync(selected, lifetime.Token);
                 var revision = active.Revision;
                 var expected = active.Stamp ?? throw new IOException(Ui.Text("Перечитайте исходный файл перед восстановлением."));
-                if (await DocumentFiles.GetStampAsync(path, _lifetime.Token) != expected)
+                if (await DocumentFiles.GetStampAsync(path, dialogToken) != expected)
                 {
                     throw new IOException(Ui.Text("Исходный файл изменился на диске. Откройте его заново."));
                 }
 
-                await comparisonGate.WaitAsync(lifetime.Token);
-                try { await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, lifetime.Token); }
-                finally { comparisonGate.Release(); }
-                var snapshot = DocumentFiles.DecodeSnapshot(bytes, encoding);
-                if (await DocumentFiles.GetStampAsync(path, _lifetime.Token) != expected || active.Revision != revision)
+                await versionGate.WaitAsync(dialogToken);
+                try { await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, dialogToken); }
+                finally { versionGate.Release(); }
+                if (await DocumentFiles.GetStampAsync(path, dialogToken) != expected || active.Revision != revision)
                 {
                     throw new IOException(Ui.Text("Файл или текст изменились во время восстановления."));
                 }
 
-                if (!ReferenceEquals(active.Editor, editor)) return;
-                DocumentFormatHistory.For(editor.Document, active.Format).Restore(snapshot.Text,
-                    EditorFileFormat.From(snapshot.Encoding, snapshot.Ending, snapshot.Endings));
+                if (dialogToken.IsCancellationRequested || !CanShowVersions(active) ||
+                    !SamePath(path, active.Path) || !ReferenceEquals(active.Editor, editor)) return;
+                DocumentFormatHistory.For(editor.Document, active.Format).Restore(loaded.Text, format);
                 dialog.Close();
                 SetStatus(Ui.Text("Версия восстановлена в редакторе. Ctrl+S сохранит её на диск."));
             }
         }
         body.Children.Add(Row(FocusButton(restoreButton, primary: true), FocusButton(Button(Ui.Text("Лимиты…"), () => Run(ShowSettingsAsync)))));
-        await dialog.ShowDialog(this);
+        try { await dialog.ShowDialog(this); }
+        finally
+        {
+            lifetime.Cancel();
+            await Task.WhenAll(pendingActions);
+        }
     }
+
+    private sealed record LoadedVersion(string Text, EditorFileFormat? Format, ImmutableArray<LineEndingKind> Endings = default);
 
     private static void RenderVersionDiff(TextBlock target, IReadOnlyList<VersionDiffLine> lines)
     {
@@ -432,8 +492,11 @@ public partial class MainWindow
         UpdateCheckResult? result = null;
         try
         {
-            result = await FetchUpdateVersion(CurrentUpdateVersion, _lifetime.Token);
+            result = await (FetchUpdateVersion is { } fetch
+                ? fetch(CurrentUpdateVersion, _lifetime.Token)
+                : UpdateService.CheckVersionAsync(CurrentUpdateVersion, _lifetime.Token, UseUpdateMirror));
             if (manual) await _closeAttempt;
+            if (result.AvailableUpdate?.FromMirror == true && !UseUpdateMirror()) return;
             if (_closed || _closing)
             {
                 return;
@@ -540,7 +603,10 @@ public partial class MainWindow
             StagedUpdate stage;
             try
             {
-                stage = await StageUpdate(release, ExecutablePath, _lifetime.Token);
+                if (release.FromMirror && !UseUpdateMirror()) return;
+                stage = await (StageUpdate is { } stageUpdate
+                    ? stageUpdate(release, ExecutablePath, _lifetime.Token)
+                    : UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token, UseUpdateMirror));
             }
             catch (Exception error) when (IsUpdateConnectionError(error))
             {

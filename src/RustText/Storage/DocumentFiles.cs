@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
@@ -167,11 +168,11 @@ public static class DocumentFiles
     }
 
     internal static Task<FileStamp> SaveBytesAsync(string path, ReadOnlyMemory<byte> bytes, FileStamp? expectedStamp,
-        CancellationToken cancellationToken) => SaveCoreAsync(path, expectedStamp, async output =>
+        CancellationToken cancellationToken, Action<SafeFileHandle>? validateStage = null, bool preserveMetadata = false) => SaveCoreAsync(path, expectedStamp, async output =>
         {
             await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             return Convert.ToHexString(SHA256.HashData(bytes.Span));
-        }, cancellationToken, bufferSize: 64 * 1024);
+        }, cancellationToken, bufferSize: 64 * 1024, preserveMetadata, validateStage);
 
     internal static async Task<(FileStamp Stamp, bool ValidUtf8)> SaveSnapshotAsync(string path, TextReader reader,
         TextEncodingKind encoding, LineEndingKind ending, FileStamp? expectedStamp,
@@ -236,19 +237,81 @@ public static class DocumentFiles
         return (stamp, validUtf8);
     }
 
+    internal static Task<FileStamp> SaveRangeAsync(string path, long from, long to, ReadOnlyMemory<byte> replacement,
+        FileStamp expected, CancellationToken token, Action<SafeFileHandle>? validateStage = null)
+    {
+        if (from < 0 || to < from || to > expected.Length) throw new ArgumentOutOfRangeException(nameof(from));
+
+        return SaveCoreAsync(path, expected, async output =>
+        {
+            await using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (source.Length != expected.Length || File.GetLastWriteTimeUtc(source.SafeFileHandle) != expected.LastWriteUtc)
+                throw new IOException(Ui.Text("Файл изменился на диске. Обновите страницу перед сохранением."));
+
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var original = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[64 * 1024];
+            await CopyAsync(from, write: true).ConfigureAwait(false);
+            await CopyAsync(to - from, write: false).ConfigureAwait(false);
+            await output.WriteAsync(replacement, token).ConfigureAwait(false);
+            hash.AppendData(replacement.Span);
+            await CopyAsync(expected.Length - to, write: true).ConfigureAwait(false);
+            if (Convert.ToHexString(original.GetHashAndReset()) != expected.Sha256)
+                throw new IOException(Ui.Text("Файл изменился на диске. Обновите страницу перед сохранением."));
+            return Convert.ToHexString(hash.GetHashAndReset());
+
+            async Task CopyAsync(long remaining, bool write)
+            {
+                while (remaining > 0)
+                {
+                    var chunk = buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length));
+                    await source.ReadExactlyAsync(chunk, token).ConfigureAwait(false);
+                    original.AppendData(chunk.Span);
+                    if (write)
+                    {
+                        await output.WriteAsync(chunk, token).ConfigureAwait(false);
+                        hash.AppendData(chunk.Span);
+                    }
+                    remaining -= chunk.Length;
+                }
+            }
+        }, token, bufferSize: 64 * 1024, preserveMetadata: true, validateStage);
+    }
+
+    private const string RecoveryCopyKey = "RustText.RecoveryCopy";
+
+    internal static bool IsWriteAccessDenied(Exception error)
+    {
+        // If a recovery copy was created, the result of the replacement is uncertain.
+        // Leave it for recovery instead of attempting a second privileged write.
+        for (Exception? current = error; current is not null; current = current.InnerException)
+        {
+            if (current.Data.Contains(RecoveryCopyKey)) return false;
+            if (current is UnauthorizedAccessException || current is IOException { HResult: unchecked((int)0x80070005) })
+                return true;
+            if (current is not IOException) return false;
+        }
+        return false;
+    }
+
     private static async Task<FileStamp> SaveCoreAsync(string path, FileStamp? expectedStamp,
-        Func<FileStream, Task<string>> write, CancellationToken cancellationToken, int bufferSize)
+        Func<FileStream, Task<string>> write, CancellationToken cancellationToken, int bufferSize, bool preserveMetadata = false,
+        Action<SafeFileHandle>? validateStage = null)
     {
         var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
         Directory.CreateDirectory(directory);
         var temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.pending");
+        var created = false;
         try
         {
             string hash;
             long length;
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
+                created = true;
+                validateStage?.Invoke(output.SafeFileHandle);
                 hash = await write(output).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
@@ -256,16 +319,21 @@ public static class DocumentFiles
             }
             cancellationToken.ThrowIfCancellationRequested();
             var stamp = new FileStamp(length, File.GetLastWriteTimeUtc(temporary), hash);
-            await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken).ConfigureAwait(false);
+            await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken, preserveMetadata).ConfigureAwait(false);
             return stamp;
         }
         finally
         {
-            try { File.Delete(temporary); } catch (FileNotFoundException) { }
+            if (created)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 
-    internal static async Task CommitStagedSaveAsync(string staged, string target, FileStamp? expectedStamp, CancellationToken token)
+    internal static async Task CommitStagedSaveAsync(string staged, string target, FileStamp? expectedStamp, CancellationToken token,
+        bool preserveMetadata = false)
     {
         token.ThrowIfCancellationRequested();
         if (expectedStamp is null)
@@ -287,7 +355,7 @@ public static class DocumentFiles
                 64 * 1024, FileOptions.SequentialScan);
             return replaced.Length == current.Length && File.GetLastWriteTimeUtc(replaced.SafeFileHandle) == current.LastWriteUtc
                 && Convert.ToHexString(SHA256.HashData(replaced)) == current.Sha256;
-        }, ignoreMetadataErrors: true);
+        }, ignoreMetadataErrors: !preserveMetadata);
     }
 
     internal static void PublishReplacement(string staged, string target, Func<string, bool> matchesExpected, bool ignoreMetadataErrors = false)
@@ -296,7 +364,9 @@ public static class DocumentFiles
         try { File.Replace(staged, target, backup, ignoreMetadataErrors); }
         catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && File.Exists(backup))
         {
-            throw new IOException(Ui.Format($"Не удалось заменить файл. Копия заменяемого файла: {backup}"), error);
+            var failure = new IOException(Ui.Format($"Не удалось заменить файл. Копия заменяемого файла: {backup}"), error);
+            failure.Data[RecoveryCopyKey] = backup;
+            throw failure;
         }
 
         // Another editor can rename the target while the original is open. Verify what was actually replaced.
@@ -306,7 +376,9 @@ public static class DocumentFiles
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new IOException(Ui.Format($"Не удалось подтвердить замену файла. Предыдущее содержимое сохранено: {backup}"), error);
+            var failure = new IOException(Ui.Format($"Не удалось подтвердить замену файла. Предыдущее содержимое сохранено: {backup}"), error);
+            failure.Data[RecoveryCopyKey] = backup;
+            throw failure;
         }
         try { File.Delete(backup); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
@@ -329,7 +401,7 @@ public static class DocumentFiles
         }
     }
 
-    private static string RestoreLineEndingMap(string normalized, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings)
+    internal static string RestoreLineEndingMap(string normalized, LineEndingKind lineEnding, ImmutableArray<LineEndingKind> originalEndings)
     {
         var builder = new StringBuilder(normalized.Length + Math.Min(normalized.Length, 1024));
         var map = 0;

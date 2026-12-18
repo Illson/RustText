@@ -27,7 +27,9 @@ public partial class MainWindow
     private Button _findAll = null!;
     private Button _cancelSearch = null!;
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly SearchHistorySeries _searchHistorySeries = new();
     private WorkTab? _searchTab;
+    private WorkTab? _searchHistoryTab;
     private TextBlock _searchStatus = null!;
     private ListBox _searchResults = null!;
     private HashSet<long>? _unlistedResultTabs;
@@ -103,7 +105,7 @@ public partial class MainWindow
         var footer = SearchBar.Footer(_searchStatus,
             _allTabs, _onlyCurrent, _replaceMode, _cancelSearch,
             SearchBar.Command(Ui.Text("История поиска"), () => Run(() => ShowSearchHistoryAsync(
-                ActiveTab?.Path, _searchInput, _regexOption, _caseOption, _wordOption))),
+                ActiveTab, _searchInput, _regexOption, _caseOption, _wordOption, _searchHistorySeries.Reset))),
             SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
             SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
             resultsToggle);
@@ -129,6 +131,7 @@ public partial class MainWindow
             e.Handled = true;
             Run(FindAsync);
         };
+        _searchHistorySeries.Observe(_searchInput);
         _searchInput.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBox.TextProperty) ScheduleSearch();
@@ -136,7 +139,7 @@ public partial class MainWindow
         _regexOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _wordOption.IsCheckedChanged += (_, _) => ScheduleSearch();
-        _allTabs.IsCheckedChanged += (_, _) => ScheduleSearch();
+        _allTabs.IsCheckedChanged += (_, _) => { _searchHistorySeries.Reset(); ScheduleSearch(); };
         _onlyCurrent.IsCheckedChanged += (_, _) => RefreshSearchHighlights();
         _searchDebounce.Tick += (_, _) =>
         {
@@ -239,6 +242,7 @@ public partial class MainWindow
 
     private void CloseSearchPanel()
     {
+        _searchHistorySeries.Reset();
         _editorNavigation?.Cancel();
         // F3 still works after Esc, but a closed search must not pin the whole document.
         if (_searchSnapshot is not null) _lastNavigation = new(_searchSnapshot);
@@ -301,6 +305,7 @@ public partial class MainWindow
 
     private void ForgetSearchTab(WorkTab tab)
     {
+        if (ReferenceEquals(_searchHistoryTab, tab)) _searchHistoryTab = null;
         var isSearchSource = ReferenceEquals(_searchTab, tab);
         var searching = IsSearchingAllTabs;
         if (isSearchSource || searching) CancelSearch();
@@ -348,6 +353,7 @@ public partial class MainWindow
         if (string.IsNullOrEmpty(_searchInput.Text) || !ReferenceEquals(_searchSnapshot?.Version, ActiveTab?.SearchEditor?.Document.Version))
             _searchSnapshot = null;
         CancelSearch();
+        if (!ReferenceEquals(_searchTab, ActiveTab)) _searchHistorySeries.Reset();
         _searchTab = ActiveTab;
         _highlightPattern = null;
         _searchFocus = null;
@@ -405,6 +411,13 @@ public partial class MainWindow
 
     private void RefreshSearchForActiveTab()
     {
+        var active = ActiveTab;
+        if (!ReferenceEquals(_searchHistoryTab, active))
+        {
+            _searchHistorySeries.Reset();
+            _searchHistoryTab?.Log?.ResetSearchHistorySeries();
+            _searchHistoryTab = active;
+        }
         UpdateSearchResultsHeight();
         if (PanelHost.IsVisible && !ReferenceEquals(_searchTab, ActiveTab) && _allTabs.IsChecked != true)
             ScheduleSearch();
@@ -442,7 +455,8 @@ public partial class MainWindow
 
         var active = ActiveTab;
         var allTabs = _allTabs.IsChecked == true;
-        if (!automatic) RecordSearch(allTabs && !selectAll ? null : active?.Path, options);
+        if (active is not null && _searchHistorySeries.Record(options, submitted: !automatic) is { } series)
+            RecordSearch(allTabs && !selectAll ? null : active, options, series);
         var jumpToFirst = !selectAll && _searchInput.IsFocused;
         var candidates = allTabs && !selectAll ? _tabs.Values.ToArray() : active is { } selected ? [selected] : [];
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

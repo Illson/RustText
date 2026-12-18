@@ -77,12 +77,13 @@ public static partial class UpdateService
     }
 
     /// <summary>Checks the latest stable .NET bundle release.</summary>
-    public static async Task<UpdateRelease?> CheckLatestAsync(
-        string currentVersion,
-        CancellationToken cancellationToken = default)
+    public static Task<UpdateRelease?> CheckLatestAsync(string currentVersion, CancellationToken cancellationToken = default) =>
+        CheckLatestAsync(currentVersion, useMirror: true, cancellationToken);
+
+    public static async Task<UpdateRelease?> CheckLatestAsync(string currentVersion, bool useMirror, CancellationToken cancellationToken)
     {
         using var client = CreateClient(TimeSpan.FromSeconds(20));
-        return (await CheckWithMirrorAsync(currentVersion, client, updatesOnly: true, cancellationToken)
+        return (await CheckWithMirrorAsync(currentVersion, client, updatesOnly: true, cancellationToken, () => useMirror)
             .ConfigureAwait(false)).AvailableUpdate;
     }
 
@@ -97,11 +98,10 @@ public static partial class UpdateService
     }
 
     internal static async Task<UpdateCheckResult> CheckVersionAsync(
-        string currentVersion,
-        CancellationToken cancellationToken = default)
+        string currentVersion, CancellationToken cancellationToken, Func<bool> useMirror)
     {
         using var client = CreateClient(TimeSpan.FromSeconds(20));
-        return await CheckWithMirrorAsync(currentVersion, client, updatesOnly: false, cancellationToken).ConfigureAwait(false);
+        return await CheckWithMirrorAsync(currentVersion, client, updatesOnly: false, cancellationToken, useMirror).ConfigureAwait(false);
     }
 
     internal static Task<UpdateCheckResult> CheckVersionAsync(
@@ -112,10 +112,10 @@ public static partial class UpdateService
             token => CheckVersionCoreAsync(currentVersion, client, updatesOnly: false, token));
 
     private static async Task<UpdateCheckResult> CheckVersionCoreAsync(
-        string currentVersion, HttpClient client, bool updatesOnly, CancellationToken cancellationToken, bool mirror = false)
+        string currentVersion, HttpClient client, bool updatesOnly, CancellationToken cancellationToken, bool mirror = false, Func<bool>? useMirror = null)
     {
         var jsonBytes = mirror
-            ? await ReadSignedManifestAsync(client, cancellationToken).ConfigureAwait(false)
+            ? await ReadSignedManifestAsync(client, cancellationToken, useMirror).ConfigureAwait(false)
             : await GetLimitedBytesAsync(client, new Uri(ApiUrl), MaximumReleaseJsonBytes, cancellationToken).ConfigureAwait(false);
         return ParseLatestRelease(jsonBytes, currentVersion, updatesOnly, mirror);
     }
@@ -287,14 +287,20 @@ public static partial class UpdateService
     }
 
     /// <summary>Downloads and stages a verified single-executable or legacy four-file .NET bundle.</summary>
-    public static async Task<StagedUpdate> StageAsync(
-        UpdateRelease release,
-        string currentExecutable,
-        CancellationToken cancellationToken = default)
+    public static Task<StagedUpdate> StageAsync(
+        UpdateRelease release, string currentExecutable, CancellationToken cancellationToken = default) =>
+        StageAsync(release, currentExecutable, cancellationToken, static () => true);
+
+    public static Task<StagedUpdate> StageAsync(
+        UpdateRelease release, string currentExecutable, bool useMirror, CancellationToken cancellationToken) =>
+        StageAsync(release, currentExecutable, cancellationToken, () => useMirror);
+
+    internal static async Task<StagedUpdate> StageAsync(
+        UpdateRelease release, string currentExecutable, CancellationToken cancellationToken, Func<bool> useMirror)
     {
         using var client = CreateClient(TimeSpan.FromMinutes(2));
         using var mirror = CreateMirrorClient(TimeSpan.FromMinutes(2));
-        return await StageWithMirrorAsync(release, currentExecutable, client, mirror, cancellationToken).ConfigureAwait(false);
+        return await StageWithMirrorAsync(release, currentExecutable, client, mirror, cancellationToken, useMirror).ConfigureAwait(false);
     }
 
     /// <summary>Uses a caller-owned HTTP client; internal so release verification can use an offline fixture handler.</summary>
@@ -306,11 +312,12 @@ public static partial class UpdateService
         WithDeadlineAsync(client, cancellationToken, token => StageCoreAsync(release, currentExecutable, client, token));
 
     private static async Task<StagedUpdate> StageCoreAsync(UpdateRelease release, string currentExecutable, HttpClient client,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<bool>? useMirror = null)
     {
         ArgumentNullException.ThrowIfNull(release);
         ArgumentException.ThrowIfNullOrWhiteSpace(currentExecutable);
         ValidateRelease(release);
+        if (release.FromMirror) EnsureMirrorEnabled(useMirror);
 
         var executablePath = Path.GetFullPath(currentExecutable);
         if (!Path.GetFileName(executablePath).Equals("rusttext.exe", StringComparison.OrdinalIgnoreCase))
@@ -330,6 +337,7 @@ public static partial class UpdateService
         try
         {
             var archivePath = Path.Combine(stagingDirectory, "download.zip");
+            if (release.FromMirror) EnsureMirrorEnabled(useMirror);
             var downloadedSize = await DownloadToFileAsync(client, release.ArchiveUri, archivePath,
                 MaximumArchiveBytes, cancellationToken).ConfigureAwait(false);
             if (downloadedSize != release.ArchiveSize)
@@ -345,6 +353,7 @@ public static partial class UpdateService
 
             if (release.ChecksumUri is { } checksumUri)
             {
+                if (release.FromMirror) EnsureMirrorEnabled(useMirror);
                 var checksumBytes = await GetLimitedBytesAsync(client, checksumUri, MaximumChecksumBytes, cancellationToken)
                     .ConfigureAwait(false);
                 if (release.FromMirror && (release.ChecksumSize is long size && checksumBytes.Length != size ||
@@ -368,6 +377,7 @@ public static partial class UpdateService
             var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, BundleManifestJsonContext.Default.BundleManifest);
             await File.WriteAllBytesAsync(Path.Combine(stagingDirectory, "bundle-manifest.json"), manifestBytes, cancellationToken)
                 .ConfigureAwait(false);
+            if (release.FromMirror) EnsureMirrorEnabled(useMirror);
             return new StagedUpdate(release.Version, installDirectory, stagingDirectory, archiveHash,
                 Convert.ToHexString(SHA256.HashData(manifestBytes)));
         }

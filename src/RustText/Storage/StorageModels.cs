@@ -46,6 +46,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public bool ShowTabSplitButtons { get; init; } = true;
     public bool AutoCheckUpdates { get; init; } = true;
     public bool AutoCheckUpdatesChoiceMade { get; init; }
+    public bool UseUpdateMirror { get; init; } = true;
     public bool? OpenLargeFilesAsLog { get; init; }
     public int ArchiveClosedDraftAfterMinutes { get; init; } = 300;
     public int ArchivedDraftRetentionDays { get; init; } = 30;
@@ -78,7 +79,12 @@ public sealed record VersionSnapshot(string Id, string Path, long CapturedMillis
     internal bool IsLegacy { get; init; }
 }
 
-internal sealed record SearchHistoryEntry(string? Path, string Pattern, bool IsRegex, bool MatchCase, bool WholeWord);
+internal sealed record SearchHistoryEntry(string? Path, string Pattern, bool IsRegex, bool MatchCase, bool WholeWord,
+    Guid? DraftId = null, Guid? SeriesId = null)
+{
+    internal bool IsFor(string? path, Guid? draftId) =>
+        DraftId == draftId && string.Equals(Path, path, StringComparison.OrdinalIgnoreCase);
+}
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(SessionState))]

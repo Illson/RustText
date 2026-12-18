@@ -7,14 +7,14 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private void RecordSearch(string? path, SearchOptions options)
+    private void RecordSearch(WorkTab? tab, SearchOptions options, Guid series)
     {
         Run(async () =>
         {
             try
             {
-                await _storage.RecordSearchAsync(new(path, options.Pattern, options.IsRegex, options.MatchCase, options.WholeWord),
-                    _lifetime.Token);
+                await _storage.RecordSearchAsync(new(tab?.Path, options.Pattern, options.IsRegex, options.MatchCase, options.WholeWord,
+                    tab is { Path: null } ? tab.SearchDraftId : null, series), CancellationToken.None);
             }
             catch (Exception error) when (IsUserError(error))
             {
@@ -23,10 +23,17 @@ public partial class MainWindow
         });
     }
 
-    private async Task ShowSearchHistoryAsync(string? path, TextBox input, ToggleButton regex, ToggleButton matchCase, ToggleButton word)
+    private async Task ShowSearchHistoryAsync(WorkTab? tab, TextBox input, ToggleButton regex, ToggleButton matchCase,
+        ToggleButton word, Action startNewSeries)
     {
+        var path = tab?.Path is { } file ? Path.GetFullPath(file) : null;
+        Guid? draftId = tab is { Path: null } ? tab.SearchDraftId : null;
         var history = await _storage.LoadSearchHistoryAsync(_lifetime.Token);
-        var currentFile = new CheckBox { Content = Ui.Text("Только текущий файл"), IsEnabled = path is not null };
+        var currentFile = new CheckBox
+        {
+            Content = Ui.Text(tab is { Path: null } ? "Только текущая вкладка" : "Только текущий файл"),
+            IsEnabled = tab is not null
+        };
         var list = new ListBox { MinHeight = 120, MaxHeight = 340 };
         var empty = new TextBlock { Text = Ui.Text("История пуста"), Foreground = FocusTheme.Muted };
         var body = DialogPanel(currentFile, list, empty);
@@ -45,15 +52,17 @@ public partial class MainWindow
 
         void Refresh()
         {
+            list.SelectedItem = null;
+            use.IsEnabled = false;
             list.Items.Clear();
             foreach (var entry in history)
             {
-                if (currentFile.IsChecked == true && !string.Equals(path, entry.Path, StringComparison.OrdinalIgnoreCase))
+                if (currentFile.IsChecked == true && !entry.IsFor(path, draftId))
                     continue;
                 var text = new TextBlock { Text = entry.Pattern, TextWrapping = TextWrapping.Wrap, MaxLines = 3 };
                 var source = new TextBlock
                 {
-                    Text = entry.Path ?? Ui.Text("Общий поиск"), Foreground = FocusTheme.Muted,
+                    Text = entry.Path ?? Ui.Text(entry.DraftId.HasValue ? "Безымянная вкладка" : "Общий поиск"), Foreground = FocusTheme.Muted,
                     TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12
                 };
                 var item = new ListBoxItem { Tag = entry, Content = new StackPanel { Children = { text, source } } };
@@ -67,6 +76,7 @@ public partial class MainWindow
         void UseSelection()
         {
             if (list.SelectedItem is not ListBoxItem { Tag: SearchHistoryEntry entry }) return;
+            startNewSeries();
             regex.IsChecked = entry.IsRegex;
             matchCase.IsChecked = entry.MatchCase;
             word.IsChecked = entry.WholeWord;

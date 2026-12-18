@@ -993,6 +993,9 @@ public sealed class SettingsSidebarTests
 
             SelectSection(dialog, "SettingsSectionUpdates");
             var autoUpdates = FindControl<CheckBox>(dialog, "SettingsAutoUpdates");
+            var mirror = FindControl<CheckBox>(dialog, "SettingsUseUpdateMirror");
+            Assert.True(mirror.IsChecked);
+            mirror.IsChecked = false;
             var expectedAutoUpdates = autoUpdates.IsChecked != true;
             autoUpdates.IsChecked = expectedAutoUpdates;
 
@@ -1009,6 +1012,7 @@ public sealed class SettingsSidebarTests
             Assert.Equal(4, saved.MaxTabRows);
             Assert.False(saved.CloseTabOnDoubleClick);
             Assert.Equal(expectedAutoUpdates, saved.AutoCheckUpdates);
+            Assert.False(saved.UseUpdateMirror);
             Assert.True(saved.OpenLargeFilesAsLog);
             Assert.Equal(WorkspaceStartupMode.Specific, saved.WorkspaceStartupMode);
             Assert.Equal(namedWorkspace.Id, saved.StartupWorkspaceId);

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Runtime.ExceptionServices;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 
 namespace RustText.Demo.Platform;
@@ -29,38 +31,48 @@ public static partial class UpdateService
     }) { Timeout = timeout };
 
     private static async Task<UpdateCheckResult> CheckWithMirrorAsync(
-        string currentVersion, HttpClient github, bool updatesOnly, CancellationToken token)
+        string currentVersion, HttpClient github, bool updatesOnly, CancellationToken token, Func<bool>? useMirror = null)
     {
         using var mirror = CreateMirrorClient(TimeSpan.FromSeconds(20));
-        return await CheckWithMirrorAsync(currentVersion, github, mirror, updatesOnly, token).ConfigureAwait(false);
+        return await CheckWithMirrorAsync(currentVersion, github, mirror, updatesOnly, token, useMirror).ConfigureAwait(false);
     }
 
     internal static async Task<UpdateCheckResult> CheckWithMirrorAsync(string currentVersion, HttpClient github,
-        HttpClient mirror, bool updatesOnly, CancellationToken token)
+        HttpClient mirror, bool updatesOnly, CancellationToken token, Func<bool>? useMirror = null)
     {
         try
         {
             return await WithDeadlineAsync(github, token, deadline =>
                 CheckVersionCoreAsync(currentVersion, github, updatesOnly, deadline)).ConfigureAwait(false);
         }
-        catch (Exception error) when (!token.IsCancellationRequested && CanUseMirror(error))
+        catch (Exception error) when (!token.IsCancellationRequested && CanUseMirror(error) && useMirror?.Invoke() != false)
         {
-            return await WithDeadlineAsync(mirror, token, deadline =>
-                CheckVersionCoreAsync(currentVersion, mirror, updatesOnly, deadline, mirror: true)).ConfigureAwait(false);
+            try
+            {
+                return await WithDeadlineAsync(mirror, token, deadline =>
+                    CheckVersionCoreAsync(currentVersion, mirror, updatesOnly, deadline, mirror: true, useMirror)).ConfigureAwait(false);
+            }
+            catch (Exception mirrorError) when (!token.IsCancellationRequested && MirrorUnavailable(mirrorError))
+            {
+                error.Data["UpdateMirrorError"] = mirrorError.Message;
+                ExceptionDispatchInfo.Throw(error);
+                throw;
+            }
         }
     }
 
     internal static async Task<StagedUpdate> StageWithMirrorAsync(UpdateRelease release, string currentExecutable,
-        HttpClient github, HttpClient mirror, CancellationToken token)
+        HttpClient github, HttpClient mirror, CancellationToken token, Func<bool>? useMirror = null)
     {
         if (release.FromMirror)
-            return await StageAsync(release, currentExecutable, mirror, token).ConfigureAwait(false);
+            return await StageFromMirrorAsync(release).ConfigureAwait(false);
 
         try
         {
             return await StageAsync(release, currentExecutable, github, token).ConfigureAwait(false);
         }
-        catch (Exception error) when (!token.IsCancellationRequested && release.ApiSha256 is not null && CanUseMirror(error))
+        catch (Exception error) when (!token.IsCancellationRequested && release.ApiSha256 is not null && CanUseMirror(error)
+            && useMirror?.Invoke() != false)
         {
             var archive = new Uri($"{MirrorPrefix}{release.TagName}/{ArchiveName}");
             var mirrored = release with
@@ -69,24 +81,46 @@ public static partial class UpdateService
                 ArchiveUri = archive,
                 ChecksumUri = release.ChecksumUri is null ? null : new Uri(archive.AbsoluteUri + ".sha256")
             };
-            return await StageAsync(mirrored, currentExecutable, mirror, token).ConfigureAwait(false);
+            try
+            {
+                return await StageFromMirrorAsync(mirrored).ConfigureAwait(false);
+            }
+            catch (Exception mirrorError) when (!token.IsCancellationRequested && MirrorUnavailable(mirrorError))
+            {
+                error.Data["UpdateMirrorError"] = mirrorError.Message;
+                ExceptionDispatchInfo.Throw(error);
+                throw;
+            }
         }
+
+        Task<StagedUpdate> StageFromMirrorAsync(UpdateRelease update) =>
+            WithDeadlineAsync(mirror, token, deadline => StageCoreAsync(update, currentExecutable, mirror, deadline, useMirror));
+    }
+
+    private static void EnsureMirrorEnabled(Func<bool>? useMirror)
+    {
+        if (useMirror?.Invoke() == false) throw new InvalidOperationException(Ui.Text("Зеркало обновлений отключено."));
     }
 
     private static bool CanUseMirror(Exception error) => error switch
     {
-        TimeoutException => true,
+        TimeoutException or AuthenticationException or TaskCanceledException { InnerException: TimeoutException } => true,
         HttpRequestException request => request.StatusCode is null || (int)request.StatusCode is >= 500 and <= 599,
         HttpIOException => true,
         _ => false
     };
 
-    private static async Task<byte[]> ReadSignedManifestAsync(HttpClient client, CancellationToken token)
+    private static bool MirrorUnavailable(Exception error) => error is HttpRequestException || CanUseMirror(error);
+
+    private static async Task<byte[]> ReadSignedManifestAsync(HttpClient client, CancellationToken token, Func<bool>? useMirror)
     {
+        EnsureMirrorEnabled(useMirror);
         var bytes = await GetLimitedBytesAsync(client, new Uri(MirrorPrefix + "latest.json"), MaximumReleaseJsonBytes, token)
             .ConfigureAwait(false);
+        EnsureMirrorEnabled(useMirror);
         var signature = await GetLimitedBytesAsync(client, new Uri(MirrorPrefix + "latest.json.sig"), 384, token)
             .ConfigureAwait(false);
+        EnsureMirrorEnabled(useMirror);
         if (!VerifyMirrorSignature(bytes, signature, MirrorKey, MirrorKeyFingerprint))
             throw new InvalidDataException("The update mirror manifest signature is invalid.");
         return bytes;

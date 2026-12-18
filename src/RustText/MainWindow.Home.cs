@@ -59,9 +59,11 @@ public partial class MainWindow
             panel.Back.Click += (_, _) => { panel.Page--; Rebuild(); };
             panel.Next.Click += (_, _) => { panel.Page++; Rebuild(); };
         }
-        search.TextChanged += (_, _) => ResetSearch();
-        extension.TextChanged += (_, _) => ResetSearch();
-        content.TextChanged += (_, _) => ResetSearch();
+        foreach (var input in new[] { search, extension, content })
+            input.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBox.TextProperty) ResetSearch();
+            };
         searchFields.DetachedFromVisualTree += (_, _) => contentSearch?.Cancel();
 
         var head = new WrapPanel { ItemSpacing = 10, LineSpacing = 6 };
@@ -148,7 +150,8 @@ public partial class MainWindow
 
         async Task SearchContentAsync()
         {
-            if (contentSearch is not null || content.Text is not { Length: > 0 } query) return;
+            if (content.Text is not { Length: > 0 } query) return;
+            contentSearch?.Cancel();
             var paths = _recent.Where(item => MatchesFile(item.Path, item.Path))
                 .Select(item => (item.Path, Encoding: RecentReadEncoding(item)))
                 .Concat(_closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item)))
@@ -157,7 +160,6 @@ public partial class MainWindow
             using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             contentSearch = source;
             stopSearch.IsVisible = true;
-            searchContent.IsEnabled = false;
             searchNotice.Text = Ui.Text("Поиск…");
             try
             {
@@ -181,7 +183,8 @@ public partial class MainWindow
                     }
                     return (found, unread);
                 }, source.Token);
-                if (source.IsCancellationRequested || !ReferenceEquals(WorkspaceHost.Content, surface)) return;
+                if (source.IsCancellationRequested || !ReferenceEquals(contentSearch, source)
+                    || !ReferenceEquals(WorkspaceHost.Content, surface)) return;
                 contentMatches = matches;
                 recent.Page = closed.Page = ghosts.Page = 0;
                 Rebuild();
@@ -190,13 +193,16 @@ public partial class MainWindow
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested)
             {
-                if (searchNotice.Text == Ui.Text("Поиск…")) searchNotice.Text = Ui.Text("Поиск остановлен.");
+                if (ReferenceEquals(contentSearch, source) && searchNotice.Text == Ui.Text("Поиск…"))
+                    searchNotice.Text = Ui.Text("Поиск остановлен");
             }
             finally
             {
-                contentSearch = null;
-                stopSearch.IsVisible = false;
-                searchContent.IsEnabled = true;
+                if (ReferenceEquals(contentSearch, source))
+                {
+                    contentSearch = null;
+                    stopSearch.IsVisible = false;
+                }
             }
         }
 

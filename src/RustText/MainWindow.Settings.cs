@@ -46,6 +46,11 @@ public partial class MainWindow
             IsChecked = initial.AutoCheckUpdates
         }, "SettingsAutoUpdates");
         AutomationProperties.SetName(autoUpdate, updateLabel);
+        var useMirror = SettingsControl(new CheckBox
+        {
+            Content = Ui.Text("Использовать зеркало обновлений Keep2Space"),
+            IsChecked = initial.UseUpdateMirror
+        }, "SettingsUseUpdateMirror");
         var wordWrap = SettingsControl(new CheckBox
         {
             Content = Ui.Text("Переносить длинные строки"),
@@ -162,7 +167,7 @@ public partial class MainWindow
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var updates = BuildUpdateSettings(autoUpdate);
+        var updates = BuildUpdateSettings(autoUpdate, useMirror);
 
         var sections = new ListBox { SelectionMode = SelectionMode.AlwaysSelected, Background = Brushes.Transparent };
         AutomationProperties.SetName(sections, Ui.Text("Разделы настроек"));
@@ -301,6 +306,7 @@ public partial class MainWindow
                 ShowTabSplitButtons = Changed(initial.ShowTabSplitButtons, edited.ShowTabSplitButtons, current.ShowTabSplitButtons),
                 AutoCheckUpdates = Changed(initial.AutoCheckUpdates, edited.AutoCheckUpdates, current.AutoCheckUpdates),
                 AutoCheckUpdatesChoiceMade = true,
+                UseUpdateMirror = Changed(initial.UseUpdateMirror, edited.UseUpdateMirror, current.UseUpdateMirror),
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
                 ShowToolbar = Changed(initial.ShowToolbar, edited.ShowToolbar, current.ShowToolbar),
                 WordWrap = Changed(initial.WordWrap, edited.WordWrap, current.WordWrap),
@@ -315,6 +321,11 @@ public partial class MainWindow
             };
         }
 
+        if (!Settings.UseUpdateMirror && _workspace.KnownUpdate?.FromMirror == true)
+        {
+            _workspace.LastUpdateCheck = null;
+            PresentUpdate(null);
+        }
         var turnedOn = !previous.AutoCheckUpdates && Settings.AutoCheckUpdates;
         SynchronizeAutomaticUpdateTimer(runImmediately: turnedOn, forceImmediateCheck: turnedOn);
         foreach (var window in _workspace.Windows)
@@ -397,6 +408,7 @@ public partial class MainWindow
                 CloseTabOnDoubleClick = closeTabOnDoubleClick.IsChecked == true,
                 ShowTabSplitButtons = showTabSplitButtons.IsChecked == true,
                 AutoCheckUpdates = autoUpdate.IsChecked == true,
+                UseUpdateMirror = useMirror.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
                 ShowToolbar = showToolbar.IsChecked == true,
                 WordWrap = wordWrap.IsChecked == true,

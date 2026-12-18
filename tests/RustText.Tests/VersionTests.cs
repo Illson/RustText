@@ -485,9 +485,7 @@ public sealed class VersionTests
             var dialog = Assert.Single(window.OwnedWindows);
             var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
             var savedVersion = Assert.IsType<ListBoxItem>(Assert.Single(list.Items));
-            await HeadlessTests.WaitForAsync(() => savedVersion.GetVisualDescendants().OfType<TextBlock>()
-                .Any(block => block.Text == "+4"));
-            Assert.Contains(savedVersion.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "−4");
+            Assert.Equal(2, savedVersion.GetVisualDescendants().OfType<TextBlock>().Count(block => block.Text == "—"));
             list.SelectedItem = savedVersion;
             var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
             await HeadlessTests.WaitForAsync(() => compare.IsEnabled);
@@ -977,12 +975,17 @@ public sealed class VersionTests
         var calls = 0;
         var window = new MainWindow([other, path])
         {
-            SaveWithUac = async (target, expected, bytes, token) =>
+            CanRequestUac = () => true,
+            SaveWithUac = async (request, token) =>
             {
                 calls++;
-                Assert.Equal(path, target);
-                Assert.Equal("new", Encoding.UTF8.GetString(bytes));
-                return approve ? await DocumentFiles.SaveBytesAsync(target, bytes, expected, token) : null;
+                Assert.Equal(path, request.Path);
+                Assert.Equal("new", Encoding.UTF8.GetString(request.Payload));
+                Assert.NotNull(request.Expected);
+                if (!approve) return null;
+                // Simulate the protected ACL becoming writable in the elevated process.
+                File.SetAttributes(path, FileAttributes.Normal);
+                return await DocumentFiles.SaveBytesAsync(request.Path, request.Payload, request.Expected, token);
             }
         };
         window.Show();
@@ -994,9 +997,8 @@ public sealed class VersionTests
             var tab = ActiveTab(window);
             var editor = Read<TextEditor>(tab, "Editor");
             editor.Document.Replace(0, editor.Document.TextLength, "new");
-            var expected = await DocumentFiles.GetStampAsync(path);
-            var save = CallAsync(window, "ConfirmElevatedSaveAsync", tab, path, editor.Document.CreateSnapshot(),
-                Property(tab, "Format"), expected, Property(tab, "Revision"));
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            var save = CallAsync(window, "SaveAsync", false);
 
             await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
             var dialog = Assert.Single(window.OwnedWindows);
@@ -1009,6 +1011,54 @@ public sealed class VersionTests
             Assert.Equal("new", editor.Text);
             Assert.Same(tab, ActiveTab(window));
             Assert.Equal(2, ((System.Collections.IDictionary)Field(window, "_tabs")).Count);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task ContextMenuComparesSuccessiveSnapshotsForTheRightClickedTab() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "with-snapshots.txt");
+        var other = Path.Combine(profile, "active.txt");
+        var history = VersionHistory.OpenDefault();
+        foreach (var contents in new[] { "keep\nremove", "keep\ninsert\nremove", "keep\ninsert" })
+        {
+            await File.WriteAllTextAsync(path, contents);
+            await history.CaptureAsync(path, TextEncodingKind.Utf8);
+        }
+        await File.WriteAllTextAsync(other, "active");
+        var window = await OpenWorkspaceAsync(path, other);
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Property(ActiveTab(window), "Path") as string == other);
+            var tabs = (System.Collections.IDictionary)Field(window, "_tabs");
+            var tab = tabs.Values.Cast<object>().Single(candidate => Property(candidate, "Path") as string == path);
+            var item = Read<TabItem>(tab, "Item");
+            var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, item);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+            var command = Assert.Single(menu.Items.OfType<MenuItem>(), candidate => Equals(candidate.Header, "Версии файла…"));
+            Assert.True(command.IsEnabled);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(window.OwnedWindows);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), title => title.Text == path);
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            var rows = list.Items.Cast<ListBoxItem>().ToArray();
+            Assert.Equal(3, rows.Length);
+            await HeadlessTests.WaitForAsync(() => Texts(rows[0]).Contains("−1") && Texts(rows[1]).Contains("+1"));
+            Assert.Equal(new[] { "+0", "−1" }, Texts(rows[0]).TakeLast(2));
+            Assert.Equal(new[] { "+1", "−0" }, Texts(rows[1]).TakeLast(2));
+            Assert.Equal(new[] { "—", "—" }, Texts(rows[2]).TakeLast(2));
+            dialog.Close();
+
+            static string?[] Texts(ListBoxItem row) => row.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
         }
         finally { await CloseAsync(window); }
     });

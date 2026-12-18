@@ -29,7 +29,7 @@ public sealed class ThemeMenuTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
-    public Task ToolsPopupUsesTheCurrentPalette() => HeadlessTests.RunAsync(async _ =>
+    public Task MenuPopupsUseTheCurrentPalette() => HeadlessTests.RunAsync(async _ =>
     {
         var previous = FocusTheme.Current;
         var window = new MainWindow([]);
@@ -38,16 +38,42 @@ public sealed class ThemeMenuTests
         {
             await HeadlessTests.WaitForAsync(() => (bool)typeof(MainWindow).GetField("_restoreFinished", Private)!.GetValue(window)!);
             var menu = window.FindControl<Menu>("TopMenu")!;
-            var tools = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Classes.Contains("tools-menu"));
-            tools.ApplyTemplate();
-            var popup = Assert.IsType<Popup>(tools.GetVisualDescendants().Single(element => element is Popup));
-            var border = Assert.IsType<Border>(popup.Child);
             FocusTheme.Apply(AppTheme.Neon);
-            Assert.Same(FocusTheme.Panel, border.Background);
-            var color = ((SolidColorBrush)border.Background!).Color;
+            var color = FocusTheme.Panel.Color;
+            var roots = menu.Items.OfType<MenuItem>().ToArray();
+            foreach (var root in roots) AssertPopup(root);
+
+            var tools = Assert.Single(roots, item => item.Classes.Contains("tools-menu"));
+            tools.IsSubMenuOpen = true;
+            window.UpdateLayout();
+            var editor = Assert.Single(tools.Items.OfType<MenuItem>(), item => Equals(item.Header, "Редактор и просмотр"));
+            AssertPopup(editor);
+            editor.IsSubMenuOpen = true;
+            window.UpdateLayout();
+            var scale = Assert.Single(editor.Items.OfType<MenuItem>(), item => Equals(item.Header, "Масштаб текста"));
+            AssertPopup(scale);
+            tools.IsSubMenuOpen = false;
+
+            var host = window.FindControl<Menu>("TopMenu")!;
+            var context = new ContextMenu { Items = { new MenuItem { Header = "test" } } };
+            host.ContextMenu = context;
+            context.Open(host);
+            window.UpdateLayout();
+            Assert.Same(FocusTheme.Panel, context.Background);
+            Assert.Equal(new CornerRadius(8), context.CornerRadius);
             FocusTheme.Apply(AppTheme.Saturn);
-            Assert.NotEqual(color, ((SolidColorBrush)border.Background!).Color);
-            Assert.Equal(new CornerRadius(8), border.CornerRadius);
+            Assert.NotEqual(color, ((SolidColorBrush)context.Background!).Color);
+            foreach (var root in roots) AssertPopup(root);
+            context.Close();
+
+            static void AssertPopup(MenuItem item)
+            {
+                item.ApplyTemplate();
+                var popup = Assert.IsType<Popup>(item.GetVisualDescendants().First(element => element is Popup));
+                var border = Assert.IsType<Border>(popup.Child);
+                Assert.Same(FocusTheme.Panel, border.Background);
+                Assert.Equal(new CornerRadius(8), border.CornerRadius);
+            }
         }
         finally
         {

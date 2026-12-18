@@ -39,6 +39,37 @@ public sealed class HomeHistoryTests
     }
 
     [Fact]
+    public Task NewHomeSearchStartsBeforeThePreviousSearchFinishesCancelling() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "second.txt");
+        await File.WriteAllTextAsync(path, "second");
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => Equals(label.Text, Path.GetFileName(path))));
+            var input = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), control =>
+                Equals(control.PlaceholderText, "Текст внутри файлов"));
+            var find = Assert.Single(window.GetVisualDescendants().OfType<Button>(), control => Equals(control.Content, "Найти в файлах"));
+            input.Text = "first";
+            find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            input.Text = "second";
+            Assert.True(find.IsEnabled);
+            find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => label.Text == "Найдено файлов: 1"));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Fact]
     public async Task SearchHistoryKeepsFileScopeAndFlagsAcrossProfileReopen()
     {
         using var profile = new TempDirectory();

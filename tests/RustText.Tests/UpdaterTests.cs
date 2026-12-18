@@ -18,6 +18,7 @@ public sealed class UpdaterTests
 
         var newProfile = await storage.LoadSettingsAsync();
         Assert.True(newProfile.AutoCheckUpdates);
+        Assert.True(newProfile.UseUpdateMirror);
         Assert.False(newProfile.AutoCheckUpdatesChoiceMade);
         Assert.True(MainWindow.ShouldRunAutomaticUpdateCheck(newProfile.AutoCheckUpdates, isWindows: true, profileOverride: null));
         Assert.False(MainWindow.ShouldRunAutomaticUpdateCheck(newProfile.AutoCheckUpdates, isWindows: false, profileOverride: null));
@@ -26,6 +27,7 @@ public sealed class UpdaterTests
         await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":19}");
         var legacy = await storage.LoadSettingsAsync();
         Assert.True(legacy.AutoCheckUpdates);
+        Assert.True(legacy.UseUpdateMirror);
         Assert.False(legacy.AutoCheckUpdatesChoiceMade);
         Assert.Equal(19, legacy.UntitledTabLimit);
 
@@ -588,6 +590,72 @@ public sealed class UpdaterTests
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             UpdateService.CheckWithMirrorAsync("1.0.0", github, mirror, true, CancellationToken.None));
         Assert.Equal(usesMirror ? 1 : 0, mirrorRequests);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task MirrorUnavailablePreservesGitHubTlsOrTimeoutAndHonorsOptOut(bool tls, bool enabled)
+    {
+        Exception original = tls ? new System.Security.Authentication.AuthenticationException("GitHub TLS")
+            : new TaskCanceledException("GitHub deadline", new TimeoutException());
+        using var github = new HttpClient(new FixtureHandler(_ => throw original));
+        var calls = 0;
+        using var mirror = new HttpClient(new FixtureHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+
+        var error = await Record.ExceptionAsync(() =>
+            UpdateService.CheckWithMirrorAsync("1.0.0", github, mirror, true, CancellationToken.None, () => enabled));
+        if (tls) Assert.Same(original, error);
+        else Assert.IsType<TimeoutException>(error);
+        Assert.Equal(enabled ? 1 : 0, calls);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task TurningOffMirrorDuringCheckStopsTheRemainingRequests(int disableAfter)
+    {
+        var enabled = true;
+        var mirrorRequests = 0;
+        using var github = new HttpClient(new FixtureHandler(_ =>
+        {
+            if (disableAfter == 0) enabled = false;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }));
+        using var mirror = new HttpClient(new FixtureHandler(_ =>
+        {
+            if (++mirrorRequests == disableAfter) enabled = false;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        }));
+        var error = await Record.ExceptionAsync(() =>
+            UpdateService.CheckWithMirrorAsync("1.0.0", github, mirror, true, CancellationToken.None, () => enabled));
+        if (disableAfter == 0) Assert.IsType<HttpRequestException>(error);
+        else Assert.Equal(Ui.Text("Зеркало обновлений отключено."), Assert.IsType<InvalidOperationException>(error).Message);
+        Assert.Equal(disableAfter, mirrorRequests);
+    }
+
+    [Fact]
+    public async Task DisabledMirrorDoesNotDownloadFromCachedMirrorRelease()
+    {
+        using var github = new HttpClient(new FixtureHandler(_ => throw new InvalidOperationException("Unexpected GitHub request")));
+        using var mirror = new HttpClient(new FixtureHandler(_ => throw new InvalidOperationException("Unexpected mirror request")));
+        var release = Release("1.2.3") with
+        {
+            FromMirror = true,
+            ArchiveUri = new Uri("https://updates.keep2space.ru/rusttext/v1.2.3/RustText.NET-win-x64.zip"),
+            ChecksumUri = null,
+            ApiSha256 = new string('0', 64)
+        };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            UpdateService.StageWithMirrorAsync(release, "rusttext.exe", github, mirror, CancellationToken.None, () => false));
+        Assert.Equal(Ui.Text("Зеркало обновлений отключено."), error.Message);
     }
 
     [Fact]
