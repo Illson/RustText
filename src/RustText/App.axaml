@@ -308,6 +308,20 @@
             <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Accent}" />
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
         </Style>
+        <Style Selector="ListBox.shell-history ListBoxItem">
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="0" />
+        </Style>
+        <Style Selector="ListBox.shell-history ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.shell-history ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{x:Static local:FocusTheme.Selection}" />
+            <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Link}" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
         <Style Selector="TextBox.focus-log-editor">
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="BorderThickness" Value="0" />
@@ -398,6 +412,9 @@
                          Button.focus-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{x:Static local:FocusTheme.Hover}" />
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Button.shell-compact TextBlock.shell-label">
+            <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Button.focus-primary">
             <Setter Property="Background" Value="{x:Static local:FocusTheme.Selection}" />

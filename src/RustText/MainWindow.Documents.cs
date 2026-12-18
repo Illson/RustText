@@ -1449,7 +1449,12 @@ public partial class MainWindow
     private void SelectText(WorkTab tab, int offset, int count, bool focusEditor = true, TextEditor? searchEditor = null)
     {
         if (searchEditor is null && tab.EditorLogFilter?.IsFiltering == true) CloseEditorLevelFilter(tab);
-        if (focusEditor) Select(tab);
+        if (focusEditor)
+        {
+            Select(tab);
+            // Only explicit navigation should uncover a match behind command history.
+            if (searchEditor is not null) tab.Shell?.RevealOutput();
+        }
         if ((searchEditor ?? tab.SearchEditor) is not { } editor)
         {
             return;
