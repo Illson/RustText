@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
@@ -145,7 +146,8 @@ public sealed class JsonTextTests
             await (Task)open.Invoke(window, [path, false, null])!;
             var tab = ((IDictionary)Read<object>(window, "_tabs")).Values.Cast<object>().Single();
             Assert.Null(Value(tab, "JsonCancellation"));
-            await Task.Delay(400);
+            await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
+            Assert.Null(Value(tab, "JsonCancellation"));
             Assert.Null(Value(tab, "JsonError"));
             Assert.NotNull(Read<Border>(tab, "JsonBanner"));
             Assert.False(Read<Border>(tab, "JsonBanner").IsVisible);
