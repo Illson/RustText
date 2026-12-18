@@ -30,7 +30,7 @@ public partial class MainWindow
             () => Run(() => CloseTabAsync(tab)), context);
         var pin = new ToggleButton
         {
-            Content = TabMenuIcon("M 3,2 L 9,2 M 4,2 L 4,6 L 2,8 L 10,8 L 8,6 L 8,2 M 6,8 L 6,11"),
+            Content = TabMenuIcon("M 5,3.5 L 11,3.5 M 6,3.5 L 6,7.5 L 4,9.5 L 12,9.5 L 10,7.5 L 10,3.5 M 8,9.5 L 8,12.5"),
             IsChecked = tab.IsPinned
         };
         PrepareTabMenuAction(pin, "TabMenuPin", Ui.Text("Закрепить вкладку"));
@@ -98,7 +98,7 @@ public partial class MainWindow
     private static Control TabMenuIcon(string data) => new Avalonia.Controls.Shapes.Path
     {
         Width = 16, Height = 16, Data = Geometry.Parse(data),
-        Stroke = FocusTheme.Toolbar, StrokeThickness = 1.35,
+        StrokeThickness = 1.35,
         StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round
     };
 

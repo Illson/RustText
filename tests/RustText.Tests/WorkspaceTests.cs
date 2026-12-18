@@ -4840,6 +4840,10 @@ public sealed class WorkspaceTests
                 Assert.True(menu.IsOpen);
                 var flyout = Assert.IsType<Flyout>(colorButton.Flyout);
                 Assert.True(flyout.IsOpen);
+                var presenter = Assert.Single(
+                    TopLevel.GetTopLevel(colorButton)!.GetVisualDescendants().OfType<FlyoutPresenter>());
+                Assert.Same(FocusTheme.Panel, presenter.Background);
+                Assert.Same(FocusTheme.Border, presenter.BorderBrush);
                 var content = Assert.IsType<StackPanel>(flyout.Content);
                 var palette = Assert.IsType<WrapPanel>(Assert.Single(content.Children.OfType<WrapPanel>()));
                 if (label == "Сбросить цвет")

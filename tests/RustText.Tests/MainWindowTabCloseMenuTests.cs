@@ -3,6 +3,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -51,6 +52,26 @@ public sealed class MainWindowTabCloseMenuTests
                 Assert.Equal(action.Width, action.Height);
                 Assert.Contains("tab-menu-action", action.Classes);
             }
+            var pin = Assert.IsType<ToggleButton>(actions[1]);
+            var pinIcon = Assert.IsType<Avalonia.Controls.Shapes.Path>(pin.Content);
+            var pinBounds = pinIcon.Data!.Bounds;
+            Assert.Equal(8, pinBounds.X + pinBounds.Width / 2, 3);
+            Assert.Equal(8, pinBounds.Y + pinBounds.Height / 2, 3);
+            Assert.Same(FocusTheme.Toolbar, pinIcon.Stroke);
+            pin.IsChecked = true;
+            Assert.Same(FocusTheme.Text, pinIcon.Stroke);
+            pin.IsChecked = false;
+            Assert.Same(FocusTheme.Toolbar, pinIcon.Stroke);
+            var popup = TopLevel.GetTopLevel(pin)!;
+            var pinPoint = pin.TranslatePoint(new Point(pin.Bounds.Width / 2, pin.Bounds.Height / 2), popup)!.Value;
+            await HeadlessTests.WaitForAsync(() => { popup.MouseMove(pinPoint); return pin.IsPointerOver; });
+            Assert.Same(FocusTheme.Text, pinIcon.Stroke);
+            var color = Assert.IsType<Button>(actions[4]);
+            var colorRing = Assert.IsType<Border>(color.Content);
+            Assert.Same(FocusTheme.Toolbar, colorRing.BorderBrush);
+            var colorPoint = color.TranslatePoint(new Point(color.Bounds.Width / 2, color.Bounds.Height / 2), popup)!.Value;
+            await HeadlessTests.WaitForAsync(() => { popup.MouseMove(colorPoint); return color.IsPointerOver; });
+            Assert.Same(FocusTheme.Text, colorRing.BorderBrush);
             TopLevel.GetTopLevel(strip)!.UpdateLayout();
             var itemLeft = actions[0].TranslatePoint(default, stripItem)!.Value.X;
             var itemRight = stripItem.Bounds.Width - actions[^1].TranslatePoint(

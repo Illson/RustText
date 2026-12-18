@@ -21,7 +21,7 @@ public partial class MainWindow
         var ring = new Border
         {
             Width = 14, Height = 14, CornerRadius = new(7),
-            BorderBrush = FocusTheme.Toolbar, BorderThickness = new Thickness(1.5),
+            BorderThickness = new Thickness(1.5),
             Background = Brushes.Transparent
         };
         var button = new Button { Content = ring };

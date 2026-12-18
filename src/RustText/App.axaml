@@ -10,6 +10,8 @@
     <Application.Resources>
         <local:MenuBrush x:Key="MenuFlyoutPresenterBackground" Brush="{x:Static local:FocusTheme.Panel}" />
         <local:MenuBrush x:Key="MenuFlyoutPresenterBorderBrush" Brush="{x:Static local:FocusTheme.Border}" />
+        <local:MenuBrush x:Key="FlyoutPresenterBackground" Brush="{x:Static local:FocusTheme.Panel}" />
+        <local:MenuBrush x:Key="FlyoutBorderThemeBrush" Brush="{x:Static local:FocusTheme.Border}" />
         <local:MenuBrush x:Key="MenuFlyoutItemForeground" Brush="{x:Static local:FocusTheme.Text}" />
         <local:MenuBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Brush="{x:Static local:FocusTheme.Hover}" />
         <local:MenuBrush x:Key="MenuFlyoutItemBackgroundPressed" Brush="{x:Static local:FocusTheme.Selection}" />
@@ -386,6 +388,20 @@
                          ToggleButton.tab-menu-action:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{x:Static local:FocusTheme.Selection}" />
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action Path, ToggleButton.tab-menu-action Path">
+            <Setter Property="Stroke" Value="{x:Static local:FocusTheme.Toolbar}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action:pointerover Path,
+                         ToggleButton.tab-menu-action:pointerover Path,
+                         ToggleButton.tab-menu-action:checked Path">
+            <Setter Property="Stroke" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action Border">
+            <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Toolbar}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action:pointerover Border">
+            <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Text}" />
         </Style>
         <Style Selector="ContextMenu MenuItem.tab-menu-strip">
             <Setter Property="MinHeight" Value="0" />
