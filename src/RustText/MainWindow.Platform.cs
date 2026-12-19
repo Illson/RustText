@@ -168,7 +168,7 @@ public partial class MainWindow
             Text = Ui.Text("Кодировка снимка неизвестна. Первые байты в HEX:\n\n"),
             TextWrapping = TextWrapping.Wrap, IsVisible = false
         };
-        var compare = new CheckBox { Content = Ui.Text("Подсветить отличия от текущего текста"), IsEnabled = false };
+        var compare = new CheckBox { Content = Ui.Text("Подсветить отличия от текущего текста"), IsEnabled = false, IsChecked = true };
         var diffLegend = new TextBlock
         {
             Text = Ui.Text("«+» — только в текущем тексте, «−» — только в версии. Номер у «−» взят из версии, остальные — из текущего текста."),

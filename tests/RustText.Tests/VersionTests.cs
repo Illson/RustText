@@ -160,7 +160,7 @@ public sealed class VersionTests
             var preview = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
             var compare = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
             await HeadlessTests.WaitForAsync(() => compare.IsEnabled);
-            compare.IsChecked = true;
+            Assert.True(compare.IsChecked);
             dialog.UpdateLayout();
             var diff = dialog.GetVisualDescendants().OfType<TextBlock>()
                 .Single(block => block.Text is null && block.Inlines is { Count: > 0 });
