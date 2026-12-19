@@ -30,6 +30,7 @@ internal sealed class DocumentFormatHistory
     private (int First, int Removed, int OldLineCount)? _pending;
     public EditorFileFormat Current { get; private set; }
     public bool? IsSaved { get; private set; }
+    public bool HasUndoableLocalEdit { get; set; }
     public event Action<EditorFileFormat>? Changed;
     public event Action? SavedStateChanged;
 

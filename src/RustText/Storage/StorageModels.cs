@@ -43,6 +43,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public bool? GlassEnabled { get; init; }
     public int GlassIntensity { get; init; }
     public bool ShowDraftLineCount { get; init; } = true;
+    public bool CreateDraftOnExternalRefresh { get; init; } = true;
     public int MaxTabRows { get; init; } = MinimumTabRows;
     public bool CloseTabOnDoubleClick { get; init; } = true;
     public bool ShowTabSplitButtons { get; init; } = true;

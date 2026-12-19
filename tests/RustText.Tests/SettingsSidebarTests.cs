@@ -1026,6 +1026,48 @@ public sealed class SettingsSidebarTests
         }
     });
 
+    [Fact]
+    public Task DraftTabSettingDefaultsOnExplainsUndoAndPersists() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":12}");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
+                .Any(dialog => AutomationProperties.GetAutomationId(dialog) == "SettingsDialog"));
+            var dialog = window.OwnedWindows.OfType<Window>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
+            SelectSection(dialog, "SettingsSectionDraftArchive");
+            var flag = FindControl<CheckBox>(dialog, "SettingsDraftOnExternalRefresh");
+            Assert.True(flag.IsChecked);
+            var hint = Assert.IsType<string>(ToolTip.GetTip(flag));
+            Assert.Contains("Ctrl+Z", hint);
+            Assert.Contains("Ctrl+Y", hint);
+            Assert.Contains("вкладку-черновик", hint);
+            flag.IsChecked = false;
+            FindControl<Button>(dialog, "SettingsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showSettings;
+            Assert.False((await storage.LoadSettingsAsync()).CreateDraftOnExternalRefresh);
+
+            var reopened = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
+                .Any(dialog => AutomationProperties.GetAutomationId(dialog) == "SettingsDialog"));
+            dialog = window.OwnedWindows.OfType<Window>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
+            SelectSection(dialog, "SettingsSectionDraftArchive");
+            Assert.False(FindControl<CheckBox>(dialog, "SettingsDraftOnExternalRefresh").IsChecked);
+            dialog.Close();
+            await reopened;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
     [Theory]
     [InlineData(null, true)]
     [InlineData(2, false)]

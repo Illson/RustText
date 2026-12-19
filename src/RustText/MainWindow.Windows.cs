@@ -247,6 +247,7 @@ public partial class MainWindow
         var detachedRecovery = destination.PrepareDetachedDraftRecovery();
         var saved = CaptureTab(tab);
         var copy = destination.AddTab(tab.Id, group, select: false);
+        copy.DraftOriginName = tab.DraftOriginName;
         try
         {
             destination.SetDeferred(copy, saved);

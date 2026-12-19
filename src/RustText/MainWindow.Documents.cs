@@ -849,6 +849,7 @@ public partial class MainWindow
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
+            AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
             CanOfferProtectedPageSave = CanOfferProtectedSave,
             SaveProtectedPage = ConfirmElevatedPageSaveAsync
         };
@@ -980,6 +981,25 @@ public partial class MainWindow
         bool draftPreserved = false)
     {
         var original = DocumentViews(tab);
+        if (autoRefresh && !Settings.CreateDraftOnExternalRefresh
+            && (tab.Dirty || HasUndoableLocalEdit(tab, editor)))
+        {
+            var refreshViews = original.Length > 1
+                ? original.Where(view => ReferenceEquals(view.Tab, tab)
+                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray()
+                : original;
+            var savedViews = refreshViews.Select(view =>
+                (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
+            var hadFocus = editor.IsKeyboardFocusWithin;
+            if (refreshViews.Length != original.Length)
+            {
+                var replacement = new TextDocument(editor.Document.CreateSnapshot());
+                foreach (var (owner, viewTab, _) in savedViews) owner.AttachEditor(viewTab, replacement);
+                editor = tab.Editor!;
+            }
+            ApplyUndoableDiskRefresh(tab, editor, savedViews, snapshot, stamp, format, readEncoding, hadFocus);
+            return;
+        }
         var views = original;
         if (original.Length > 1)
         {
@@ -989,6 +1009,7 @@ public partial class MainWindow
                     || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
         }
         string? diskStatus = null;
+        WorkTab? createdDraft = null;
         if (autoRefresh && tab.Dirty)
         {
             // Incompatible decoders refresh independently. Reuse a draft only while
@@ -1000,6 +1021,7 @@ public partial class MainWindow
                 var draft = AddExternalDraft(tab, document);
                 if (split) draft.ExternalDraftSource = new(editor.Document.Version);
                 RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
+                createdDraft = draft;
             }
             diskStatus = ExternalDraftStatus;
         }
@@ -1014,6 +1036,7 @@ public partial class MainWindow
                     if (peer.Stamp != stamp) peer.FileWatch?.Schedule(force: true);
                     else peer.DecodedSnapshot = (stamp, peer.ReadEncoding);
                 }
+                if (createdDraft is not null) AnnounceDraftTransfer(tab, createdDraft);
                 return;
             }
 
@@ -1024,6 +1047,38 @@ public partial class MainWindow
         foreach (var (owner, viewTab) in views)
             owner.ReplaceDiskView(viewTab, snapshot, stamp, format,
                 ReferenceEquals(viewTab, tab) ? readEncoding : viewTab.ReadEncoding, diskStatus);
+        if (createdDraft is not null) AnnounceDraftTransfer(tab, createdDraft);
+    }
+
+    private static bool HasUndoableLocalEdit(WorkTab tab, TextEditor editor) =>
+        DocumentFormatHistory.For(editor.Document, tab.Format).HasUndoableLocalEdit
+        && editor.Document.UndoStack.CanUndo;
+
+    private void ApplyUndoableDiskRefresh(WorkTab tab, TextEditor editor,
+        (MainWindow Owner, WorkTab Tab, SessionTab State)[] savedViews, TextDocument snapshot, FileStamp stamp,
+        EditorFileFormat format, TextEncodingKind? readEncoding, bool hadFocus)
+    {
+        var document = editor.Document;
+        var history = DocumentFormatHistory.For(document, tab.Format);
+        foreach (var view in savedViews) view.Tab.RestoredDirty = false;
+        tab.Revision++;
+        history.Restore(snapshot.CreateSnapshot(0, snapshot.TextLength), format);
+        history.MarkSaved(format);
+        history.HasUndoableLocalEdit = true;
+        foreach (var (owner, viewTab, state) in savedViews)
+        {
+            viewTab.Stamp = stamp;
+            viewTab.DiskEncoding = format.Encoding;
+            viewTab.Format = history.Current;
+            viewTab.DecodedSnapshot = (stamp, ReferenceEquals(viewTab, tab) ? readEncoding : viewTab.ReadEncoding);
+            viewTab.DiskStatus = ExternalUndoStatus;
+            viewTab.RestoredDirty = false;
+            RestoreEditorView(viewTab, state);
+            owner.UpdateTab(viewTab);
+            owner.RefreshSearchAfterAttach(viewTab, replacedEditor: true);
+        }
+        if (ReferenceEquals(tab, ActiveTab) && hadFocus) editor.Focus();
+        AnnounceUndoableRefresh(tab);
     }
 
     private void ReplaceDiskView(WorkTab tab, TextDocument snapshot, FileStamp stamp, EditorFileFormat format,
@@ -1144,6 +1199,7 @@ public partial class MainWindow
             editor = tab.Editor!;
         }
         tab.Path = path;
+        tab.DraftOriginName = null;
         SetSyntax(tab);
         if (changedPath)
         {
@@ -1160,6 +1216,7 @@ public partial class MainWindow
         var history = DocumentFormatHistory.For(editor.Document, tab.Format);
         var textIsCurrent = tab.Revision == revision;
         history.MarkSaved(savedText, format, textIsCurrent);
+        history.HasUndoableLocalEdit = false;
         foreach (var (owner, savedTab) in savedViews)
         {
             savedTab.Stamp = stamp;
@@ -1517,6 +1574,9 @@ public partial class MainWindow
         var title = tab.CustomTitle ?? (tab.Path is { } path ? Path.GetFileName(path) : DisplayUntitledName(UntitledName(tab)));
         UpdateDraftLineCount(tab);
         tab.Label.Text = title;
+        var draftFromFile = tab.DraftOriginName is not null;
+        tab.Item.Classes.Set("draft-tab", draftFromFile);
+        tab.Label.FontWeight = draftFromFile ? FontWeight.SemiBold : FontWeight.Normal;
         tab.RefreshHeaderMark();
         tab.PinMark.IsVisible = tab.IsPinned;
         AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? Ui.Text(", закреплено") : "") + (tab.Dirty ? Ui.Text(", изменено") : ""));
@@ -1777,6 +1837,9 @@ public partial class MainWindow
         public TextBlock Label { get; set; } = null!;
         public Control DirtyMark { get; set; } = null!;
         public Control PinMark { get; set; } = null!;
+        public Control DraftMark { get; set; } = null!;
+        // shortcut: the marker lives only until restart; persist it if restored drafts need the same link.
+        public string? DraftOriginName { get; set; }
         public TextBlock LoadMark { get; set; } = null!;
         public Control HeaderMarks { get; set; } = null!;
         public string? Path { get; set; }
@@ -1852,11 +1915,15 @@ public partial class MainWindow
         {
             var loading = Loading || CheckingSession || OpeningPage;
             var waiting = Deferred is not null;
+            var draftFromFile = DraftOriginName is not null;
             LoadMark.IsVisible = loading || waiting;
             LoadMark.Text = loading ? "↻" : "◷";
-            DirtyMark.Opacity = !LoadMark.IsVisible && Dirty ? 1 : 0;
-            var status = loading ? Ui.Text("Загрузка вкладки") : waiting ? Ui.Text("Загрузится при выборе") : null;
+            DraftMark.IsVisible = draftFromFile && !LoadMark.IsVisible;
+            DirtyMark.Opacity = !LoadMark.IsVisible && !draftFromFile && Dirty ? 1 : 0;
+            var status = loading ? Ui.Text("Загрузка вкладки") : waiting ? Ui.Text("Загрузится при выборе")
+                : draftFromFile ? Ui.Text("Черновик") : null;
             AutomationProperties.SetName(LoadMark, status);
+            AutomationProperties.SetName(DraftMark, status);
             ToolTip.SetTip(HeaderMarks, status);
         }
     }
