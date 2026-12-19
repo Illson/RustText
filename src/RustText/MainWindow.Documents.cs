@@ -983,7 +983,20 @@ public partial class MainWindow
         var original = DocumentViews(tab);
         if (autoRefresh && tab.Dirty && !Settings.CreateDraftOnExternalRefresh)
         {
-            ApplyUndoableDiskRefresh(tab, editor, original, snapshot, stamp, format, readEncoding);
+            var refreshViews = original.Length > 1
+                ? original.Where(view => ReferenceEquals(view.Tab, tab)
+                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray()
+                : original;
+            var savedViews = refreshViews.Select(view =>
+                (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
+            var hadFocus = editor.IsKeyboardFocusWithin;
+            if (refreshViews.Length != original.Length)
+            {
+                var replacement = new TextDocument(editor.Document.CreateSnapshot());
+                foreach (var (owner, viewTab, _) in savedViews) owner.AttachEditor(viewTab, replacement);
+                editor = tab.Editor!;
+            }
+            ApplyUndoableDiskRefresh(tab, editor, savedViews, snapshot, stamp, format, readEncoding, hadFocus);
             return;
         }
         var views = original;
@@ -1037,12 +1050,9 @@ public partial class MainWindow
     }
 
     private void ApplyUndoableDiskRefresh(WorkTab tab, TextEditor editor,
-        (MainWindow Owner, WorkTab Tab)[] views, TextDocument snapshot, FileStamp stamp, EditorFileFormat format,
-        TextEncodingKind? readEncoding)
+        (MainWindow Owner, WorkTab Tab, SessionTab State)[] savedViews, TextDocument snapshot, FileStamp stamp,
+        EditorFileFormat format, TextEncodingKind? readEncoding, bool hadFocus)
     {
-        var savedViews = views.Select(view =>
-            (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
-        var hadFocus = editor.IsKeyboardFocusWithin;
         var document = editor.Document;
         var history = DocumentFormatHistory.For(document, tab.Format);
         foreach (var view in savedViews) view.Tab.RestoredDirty = false;
@@ -1059,12 +1069,9 @@ public partial class MainWindow
             viewTab.RestoredDirty = false;
             RestoreEditorView(viewTab, state);
             owner.UpdateTab(viewTab);
+            owner.RefreshSearchAfterAttach(viewTab, replacedEditor: true);
         }
-        if (ReferenceEquals(tab, ActiveTab))
-        {
-            if (hadFocus) editor.Focus();
-            RefreshSearchAfterAttach(tab, replacedEditor: true);
-        }
+        if (ReferenceEquals(tab, ActiveTab) && hadFocus) editor.Focus();
         AnnounceUndoableRefresh(tab);
     }
 

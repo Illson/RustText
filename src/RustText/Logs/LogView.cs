@@ -2289,7 +2289,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         if (_closed || _busy || _pageWrite is not null || !_autoRefresh
             || IsDraggingSelection(_levelFilterViewport?.IsVisible == true ? _filteredLogText : _logText)
-            || (_pageEdit is not null && (PreserveExternalPageEdit is null || AllowPreserveExternalPageEdit?.Invoke() == false)))
+            || (HasPendingEdit && (PreserveExternalPageEdit is null || AllowPreserveExternalPageEdit?.Invoke() == false)))
         {
             return;
         }
