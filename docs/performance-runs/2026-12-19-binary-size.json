@@ -1,0 +1,697 @@
+{
+  "date": "2026-12-19",
+  "sourceRevision": "0d4b48219ac43f618fbd0c7ad86aded44a8aabda",
+  "environment": {
+    "windows": "Windows 11 Pro x64 22621",
+    "cpu": "AMD Ryzen 7 5800X3D 8-Core",
+    "logicalProcessors": 16,
+    "ramGiB": 63.9,
+    "gpu": "NVIDIA GeForce RTX 3070",
+    "dotnetSdk": "11.0.101"
+  },
+  "builds": [
+    {
+      "name": "baseline",
+      "bytes": 57039872,
+      "sha256": "748c13257fe96baf76c4dc2004ae74815797be00a7be1c5d7a19347c20f84f7c",
+      "zipBytesSmallestSize": 22749572
+    },
+    {
+      "name": "size",
+      "bytes": 51334656,
+      "sha256": "84a6129811304173fd456dbb114ec82fbdda0c1fba47d39f442385e2bea6c4fa",
+      "zipBytesSmallestSize": 22204237
+    },
+    {
+      "name": "size-stack",
+      "bytes": 49633280,
+      "sha256": "e17f05fb907be98bef872feffb6a1889134e3fec668f53f291e7869ff8e85b39",
+      "zipBytesSmallestSize": 21440656
+    },
+    {
+      "name": "compressed",
+      "bytes": 44099072,
+      "sha256": "28a0a3b3fddbc08918722564d52bd57ea5984aaf72d0b1f5b98dd0bc812ed46e",
+      "zipBytesSmallestSize": 22806342
+    },
+    {
+      "name": "compressed-size-stack",
+      "bytes": 36692480,
+      "sha256": "f35889f94fd514db84bcabdd0026219e80e8c222c4ec4cf1a5cd53fef0281a0e",
+      "zipBytesSmallestSize": 21494496
+    },
+    {
+      "name": "json-only",
+      "bytes": 55207424,
+      "sha256": "9c279388688faf8f73bc6a23db1fa6de1309983459d147a92683180953680265",
+      "zipBytesSmallestSize": null
+    }
+  ],
+  "compressedResources": [
+    {
+      "name": "libHarfBuzzSharp.dll",
+      "rawBytes": 1816088,
+      "deflateBytes": 874692
+    },
+    {
+      "name": "libSkiaSharp.dll",
+      "rawBytes": 11628896,
+      "deflateBytes": 4794079
+    },
+    {
+      "name": "av_libglesv2.dll",
+      "rawBytes": 5394096,
+      "deflateBytes": 2061708
+    },
+    {
+      "name": "ar.json",
+      "rawBytes": 115041,
+      "deflateBytes": 27575
+    },
+    {
+      "name": "bn.json",
+      "rawBytes": 148089,
+      "deflateBytes": 29795
+    },
+    {
+      "name": "cs.json",
+      "rawBytes": 101637,
+      "deflateBytes": 27858
+    },
+    {
+      "name": "de.json",
+      "rawBytes": 105824,
+      "deflateBytes": 28305
+    },
+    {
+      "name": "en.json",
+      "rawBytes": 96605,
+      "deflateBytes": 25730
+    },
+    {
+      "name": "es.json",
+      "rawBytes": 104894,
+      "deflateBytes": 27389
+    },
+    {
+      "name": "fa.json",
+      "rawBytes": 118541,
+      "deflateBytes": 28383
+    },
+    {
+      "name": "fr.json",
+      "rawBytes": 106804,
+      "deflateBytes": 27807
+    },
+    {
+      "name": "hi.json",
+      "rawBytes": 144601,
+      "deflateBytes": 29869
+    },
+    {
+      "name": "id.json",
+      "rawBytes": 99149,
+      "deflateBytes": 25806
+    },
+    {
+      "name": "it.json",
+      "rawBytes": 104851,
+      "deflateBytes": 27344
+    },
+    {
+      "name": "ja.json",
+      "rawBytes": 112150,
+      "deflateBytes": 27777
+    },
+    {
+      "name": "ko.json",
+      "rawBytes": 105142,
+      "deflateBytes": 26846
+    },
+    {
+      "name": "nl.json",
+      "rawBytes": 102051,
+      "deflateBytes": 27357
+    },
+    {
+      "name": "pl.json",
+      "rawBytes": 102763,
+      "deflateBytes": 27843
+    },
+    {
+      "name": "pt.json",
+      "rawBytes": 103533,
+      "deflateBytes": 27208
+    },
+    {
+      "name": "th.json",
+      "rawBytes": 140588,
+      "deflateBytes": 29291
+    },
+    {
+      "name": "tr.json",
+      "rawBytes": 101410,
+      "deflateBytes": 26868
+    },
+    {
+      "name": "uk.json",
+      "rawBytes": 125600,
+      "deflateBytes": 27762
+    },
+    {
+      "name": "vi.json",
+      "rawBytes": 108436,
+      "deflateBytes": 27013
+    },
+    {
+      "name": "zh-Hans.json",
+      "rawBytes": 95461,
+      "deflateBytes": 26007
+    },
+    {
+      "name": "zh-Hant.json",
+      "rawBytes": 95873,
+      "deflateBytes": 26439
+    }
+  ],
+  "zips": [
+    {
+      "Variant": "baseline",
+      "Exe": 57039872,
+      "Zip": 22749572
+    },
+    {
+      "Variant": "size",
+      "Exe": 51334656,
+      "Zip": 22204237
+    },
+    {
+      "Variant": "size-stack",
+      "Exe": 49633280,
+      "Zip": 21440656
+    },
+    {
+      "Variant": "compressed",
+      "Exe": 44099072,
+      "Zip": 22806342
+    },
+    {
+      "Variant": "compressed-size-stack",
+      "Exe": 36692480,
+      "Zip": 21494496
+    }
+  ],
+  "coreBench": {
+    "method": {
+      "sourceRevision": "0d4b48219ac43f618fbd0c7ad86aded44a8aabda",
+      "fixtureBytes": 33554432,
+      "iterationsPerProcess": 10,
+      "pairedProcessRuns": 8,
+      "samplesPerScenarioPerBuild": 160,
+      "order": "alternating process order per pair; Baseline and Candidate aliases compiled from the same source and both included in medians"
+    },
+    "baselineVsSize": [
+      {
+        "scenario": "log-index",
+        "baselineMs": 4.1393,
+        "candidateMs": 4.154,
+        "ratio": 1.004,
+        "minRatio": 0.985,
+        "maxRatio": 1.045,
+        "samples": 160
+      },
+      {
+        "scenario": "literal-miss",
+        "baselineMs": 5.5578,
+        "candidateMs": 5.5794,
+        "ratio": 1.004,
+        "minRatio": 0.977,
+        "maxRatio": 1.021,
+        "samples": 160
+      },
+      {
+        "scenario": "literal-late-hit",
+        "baselineMs": 5.626,
+        "candidateMs": 5.5954,
+        "ratio": 0.995,
+        "minRatio": 0.971,
+        "maxRatio": 1.016,
+        "samples": 160
+      },
+      {
+        "scenario": "literal-dense-first32",
+        "baselineMs": 0.0779,
+        "candidateMs": 0.0796,
+        "ratio": 1.021,
+        "minRatio": 0.984,
+        "maxRatio": 1.2,
+        "samples": 160
+      },
+      {
+        "scenario": "regex-literal-miss",
+        "baselineMs": 5.5896,
+        "candidateMs": 5.6304,
+        "ratio": 1.007,
+        "minRatio": 0.987,
+        "maxRatio": 1.037,
+        "samples": 160
+      },
+      {
+        "scenario": "regex-no-literal-miss",
+        "baselineMs": 49.6155,
+        "candidateMs": 49.7781,
+        "ratio": 1.003,
+        "minRatio": 0.992,
+        "maxRatio": 1.015,
+        "samples": 160
+      },
+      {
+        "scenario": "regex-no-literal-late-hit",
+        "baselineMs": 49.4001,
+        "candidateMs": 49.7173,
+        "ratio": 1.006,
+        "minRatio": 0.997,
+        "maxRatio": 1.014,
+        "samples": 160
+      },
+      {
+        "scenario": "json-format-string",
+        "baselineMs": 2.737,
+        "candidateMs": 2.7276,
+        "ratio": 0.997,
+        "minRatio": 0.955,
+        "maxRatio": 1.043,
+        "samples": 160
+      },
+      {
+        "scenario": "editor-find-all",
+        "baselineMs": 0.6196,
+        "candidateMs": 0.6762,
+        "ratio": 1.091,
+        "minRatio": 1.055,
+        "maxRatio": 1.151,
+        "samples": 160
+      },
+      {
+        "scenario": "editor-replace-all-string",
+        "baselineMs": 0.5512,
+        "candidateMs": 0.5432,
+        "ratio": 0.985,
+        "minRatio": 0.956,
+        "maxRatio": 1.011,
+        "samples": 160
+      }
+    ],
+    "baselineVsStackTraceOff": [
+      {
+        "scenario": "log-index",
+        "baselineMs": 4.1716,
+        "candidateMs": 4.2356,
+        "ratio": 1.015,
+        "minRatio": 0.993,
+        "maxRatio": 1.043,
+        "samples": 160
+      },
+      {
+        "scenario": "literal-miss",
+        "baselineMs": 5.6012,
+        "candidateMs": 5.632,
+        "ratio": 1.005,
+        "minRatio": 0.992,
+        "maxRatio": 1.017,
+        "samples": 160
+      },
+      {
+        "scenario": "literal-late-hit",
+        "baselineMs": 5.577,
+        "candidateMs": 5.6937,
+        "ratio": 1.021,
+        "minRatio": 0.959,
+        "maxRatio": 1.088,
+        "samples": 160
+      },
+      {
+        "scenario": "literal-dense-first32",
+        "baselineMs": 0.0774,
+        "candidateMs": 0.0771,
+        "ratio": 0.996,
+        "minRatio": 0.815,
+        "maxRatio": 1.344,
+        "samples": 160
+      },
+      {
+        "scenario": "regex-literal-miss",
+        "baselineMs": 5.61,
+        "candidateMs": 5.7053,
+        "ratio": 1.017,
+        "minRatio": 0.998,
+        "maxRatio": 1.049,
+        "samples": 160
+      },
+      {
+        "scenario": "regex-no-literal-miss",
+        "baselineMs": 49.5092,
+        "candidateMs": 50.2666,
+        "ratio": 1.015,
+        "minRatio": 1,
+        "maxRatio": 1.021,
+        "samples": 160
+      },
+      {
+        "scenario": "regex-no-literal-late-hit",
+        "baselineMs": 49.517,
+        "candidateMs": 50.1745,
+        "ratio": 1.013,
+        "minRatio": 0.996,
+        "maxRatio": 1.024,
+        "samples": 160
+      },
+      {
+        "scenario": "json-format-string",
+        "baselineMs": 2.727,
+        "candidateMs": 2.7318,
+        "ratio": 1.002,
+        "minRatio": 0.967,
+        "maxRatio": 1.031,
+        "samples": 160
+      },
+      {
+        "scenario": "editor-find-all",
+        "baselineMs": 0.6172,
+        "candidateMs": 0.7423,
+        "ratio": 1.203,
+        "minRatio": 1.194,
+        "maxRatio": 1.238,
+        "samples": 160
+      },
+      {
+        "scenario": "editor-replace-all-string",
+        "baselineMs": 0.5558,
+        "candidateMs": 0.766,
+        "ratio": 1.378,
+        "minRatio": 1.359,
+        "maxRatio": 1.416,
+        "samples": 160
+      }
+    ]
+  },
+  "guiStartup": {
+    "method": {
+      "sourceRevision": "0d4b48219ac43f618fbd0c7ad86aded44a8aabda",
+      "pairsPerScenario": 6,
+      "memorySampleMs": 2000,
+      "profiles": "isolated profile per sample; warm native cache copied from a baseline warmup; cold uses no native cache",
+      "fixtures": {
+        "text": {
+          "bytes": 41943040,
+          "sha256": "2fa69f78d34b93665b1c8a77bf599eded0e86863e5427265040566655848b40a"
+        },
+        "json": {
+          "bytes": 10485732,
+          "sha256": "639209634ad33cc1268a8a7a45ac34756df13442e481528de4c495f091392c8d"
+        },
+        "log": {
+          "bytes": 268435398,
+          "sha256": "e4452a5a497199a7406fc89d3435b4a88f53b51d1dace8c50991d55f8482aeed"
+        }
+      }
+    },
+    "baselineVsSize": [
+      {
+        "scenario": "empty-cold",
+        "pairs": 6,
+        "first": {
+          "readyMs": 311.9,
+          "responsiveMs": 311.8,
+          "workingSetMiB": 108.5,
+          "privateMiB": 104.7
+        },
+        "second": {
+          "readyMs": 314.9,
+          "responsiveMs": 314.9,
+          "workingSetMiB": 114.9,
+          "privateMiB": 111.2
+        },
+        "readyRatio": 1.01,
+        "readyRatioRange": [
+          0.867,
+          1.347
+        ],
+        "responsiveRatio": 1.01,
+        "responsiveRatioRange": [
+          0.867,
+          1.347
+        ]
+      },
+      {
+        "scenario": "json-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 413.8,
+          "responsiveMs": 251.1,
+          "workingSetMiB": 170.1,
+          "privateMiB": 182.8
+        },
+        "second": {
+          "readyMs": 415,
+          "responsiveMs": 253,
+          "workingSetMiB": 176.4,
+          "privateMiB": 188.9
+        },
+        "readyRatio": 1.003,
+        "readyRatioRange": [
+          0.991,
+          1.056
+        ],
+        "responsiveRatio": 1.007,
+        "responsiveRatioRange": [
+          0.989,
+          1.071
+        ]
+      },
+      {
+        "scenario": "text-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 631,
+          "responsiveMs": 265.4,
+          "workingSetMiB": 302.2,
+          "privateMiB": 320.2
+        },
+        "second": {
+          "readyMs": 638.8,
+          "responsiveMs": 269.9,
+          "workingSetMiB": 308.7,
+          "privateMiB": 324.7
+        },
+        "readyRatio": 1.012,
+        "readyRatioRange": [
+          0.992,
+          1.048
+        ],
+        "responsiveRatio": 1.017,
+        "responsiveRatioRange": [
+          0.979,
+          1.122
+        ]
+      },
+      {
+        "scenario": "empty-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 251.4,
+          "responsiveMs": 251.4,
+          "workingSetMiB": 90.4,
+          "privateMiB": 104.5
+        },
+        "second": {
+          "readyMs": 257.3,
+          "responsiveMs": 257.3,
+          "workingSetMiB": 97,
+          "privateMiB": 111.8
+        },
+        "readyRatio": 1.024,
+        "readyRatioRange": [
+          1.01,
+          1.078
+        ],
+        "responsiveRatio": 1.024,
+        "responsiveRatioRange": [
+          1.01,
+          1.078
+        ]
+      },
+      {
+        "scenario": "log-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 323.8,
+          "responsiveMs": 250.9,
+          "workingSetMiB": 93.1,
+          "privateMiB": 105.8
+        },
+        "second": {
+          "readyMs": 333.9,
+          "responsiveMs": 259.5,
+          "workingSetMiB": 99.5,
+          "privateMiB": 113
+        },
+        "readyRatio": 1.031,
+        "readyRatioRange": [
+          1,
+          1.037
+        ],
+        "responsiveRatio": 1.034,
+        "responsiveRatioRange": [
+          1.012,
+          1.063
+        ]
+      }
+    ],
+    "baselineVsCompressed": [
+      {
+        "scenario": "empty-cold",
+        "pairs": 6,
+        "first": {
+          "readyMs": 309.6,
+          "responsiveMs": 309.6,
+          "workingSetMiB": 108.5,
+          "privateMiB": 104.7
+        },
+        "second": {
+          "readyMs": 338.9,
+          "responsiveMs": 338.8,
+          "workingSetMiB": 98.1,
+          "privateMiB": 104.9
+        },
+        "readyRatio": 1.094,
+        "readyRatioRange": [
+          1.08,
+          1.122
+        ],
+        "responsiveRatio": 1.094,
+        "responsiveRatioRange": [
+          1.08,
+          1.122
+        ]
+      },
+      {
+        "scenario": "json-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 411.5,
+          "responsiveMs": 249.4,
+          "workingSetMiB": 170.3,
+          "privateMiB": 182.3
+        },
+        "second": {
+          "readyMs": 416,
+          "responsiveMs": 251.5,
+          "workingSetMiB": 170.2,
+          "privateMiB": 182.2
+        },
+        "readyRatio": 1.011,
+        "readyRatioRange": [
+          0.992,
+          1.061
+        ],
+        "responsiveRatio": 1.008,
+        "responsiveRatioRange": [
+          0.987,
+          1.034
+        ]
+      },
+      {
+        "scenario": "text-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 625.2,
+          "responsiveMs": 259.6,
+          "workingSetMiB": 303.4,
+          "privateMiB": 320
+        },
+        "second": {
+          "readyMs": 627.1,
+          "responsiveMs": 262.9,
+          "workingSetMiB": 302.1,
+          "privateMiB": 318.3
+        },
+        "readyRatio": 1.003,
+        "readyRatioRange": [
+          0.99,
+          1.016
+        ],
+        "responsiveRatio": 1.013,
+        "responsiveRatioRange": [
+          1.002,
+          1.037
+        ]
+      },
+      {
+        "scenario": "log-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 324,
+          "responsiveMs": 251.2,
+          "workingSetMiB": 93.1,
+          "privateMiB": 106.3
+        },
+        "second": {
+          "readyMs": 325.6,
+          "responsiveMs": 251.7,
+          "workingSetMiB": 92.9,
+          "privateMiB": 106.4
+        },
+        "readyRatio": 1.005,
+        "readyRatioRange": [
+          0.937,
+          1.091
+        ],
+        "responsiveRatio": 1.002,
+        "responsiveRatioRange": [
+          0.811,
+          1.112
+        ]
+      },
+      {
+        "scenario": "empty-warm",
+        "pairs": 6,
+        "first": {
+          "readyMs": 251.6,
+          "responsiveMs": 251.6,
+          "workingSetMiB": 90.3,
+          "privateMiB": 104.7
+        },
+        "second": {
+          "readyMs": 252.2,
+          "responsiveMs": 252.2,
+          "workingSetMiB": 90.3,
+          "privateMiB": 104.8
+        },
+        "readyRatio": 1.002,
+        "readyRatioRange": [
+          0.995,
+          1.024
+        ],
+        "responsiveRatio": 1.002,
+        "responsiveRatioRange": [
+          0.995,
+          1.024
+        ]
+      }
+    ],
+    "jsonOnlyWarm": {
+      "language": "en",
+      "pairs": 4,
+      "baselineReadyMs": 263.3,
+      "jsonOnlyReadyMs": 261.9,
+      "readyRatio": 0.995,
+      "readyRatioRange": [
+        0.875,
+        1.182
+      ],
+      "baselineWorkingSetMiB": 90.8,
+      "jsonOnlyWorkingSetMiB": 91.1
+    }
+  }
+}
