@@ -1045,6 +1045,7 @@ public sealed class HomeHistoryTests
 
     private static async Task HoverPreviewAsync(Control row, string text)
     {
+        ToolTip.SetShowDelay(row, 0);
         await MovePointerToAsync(row);
         await HeadlessTests.WaitForAsync(() => ToolTip.GetIsOpen(row) && ToolTip.GetTip(row) is StackPanel preview
             && preview.Children.OfType<Border>().Single().Child is TextBlock body && body.Text == text);

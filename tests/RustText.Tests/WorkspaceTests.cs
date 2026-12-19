@@ -3293,8 +3293,8 @@ public sealed class WorkspaceTests
             refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(Read<bool>(tab, "AutoRefresh"));
             Assert.False(refresh.IsChecked);
+            Assert.Null(Property(tab, "FileWatch"));
             await File.WriteAllTextAsync(path, "changed while paused");
-            await Task.Delay(700);
             Assert.Equal("before", Read<TextEditor>(tab, "Editor").Text);
             await CallAsync(window, "SaveSessionAsync");
             var saved = await StorageService.OpenForTesting(profile).LoadSessionAsync();
@@ -4510,7 +4510,7 @@ public sealed class WorkspaceTests
             view.EnsureVisualLines();
             area.Focus();
             area.Caret.Offset = 0;
-            if (column) area.Selection = new RectangleSelection(area, new TextViewPosition(rows, 2), new TextViewPosition(1, 1));
+            if (column) area.Selection = CreateColumnSelection(area, rows);
             else Press(window, Key.L, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.L, "L");
 
             var originalRanges = area.Selection.Segments
@@ -7060,6 +7060,21 @@ public sealed class WorkspaceTests
         window.Show();
         await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
         return window;
+    }
+
+    private static RectangleSelection CreateColumnSelection(TextArea area, int rows)
+    {
+        var selection = new RectangleSelection(area, new TextViewPosition(1, 2), new TextViewPosition(1, 1));
+        // AvaloniaEdit builds a visual line for every row in RectangleSelection (O(rows^2)).
+        // Only the segment count and offsets matter for the caret-limit mouse check.
+        var segments = Assert.IsAssignableFrom<IList<SelectionSegment>>(selection.Segments);
+        segments.Clear();
+        for (var lineNumber = 1; lineNumber <= rows; lineNumber++)
+        {
+            var line = area.Document.GetLineByNumber(lineNumber);
+            segments.Add(new SelectionSegment(line.Offset, line.Offset + Math.Min(1, line.Length)));
+        }
+        return selection;
     }
 
     private static async Task KeepDraftsDialogAsync(MainWindow window)
