@@ -74,12 +74,13 @@ public partial class MainWindow
                 {
                     tab.Stamp = loaded.Stamp;
                     tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
-                    if (tab.DiskStatus != ExternalDraftStatus) ReportDiskState(null);
+                    if (tab.DiskStatus is not null && tab.DiskStatus != ExternalDraftStatus
+                        && tab.DiskStatus != ExternalUndoStatus) ReportDiskState(null);
                     return false;
                 }
             }
 
-            var dirty = tab.Dirty;
+            var dirty = tab.Dirty || HasUndoableLocalEdit(tab, editor);
             if (loaded.Document is not { } document)
             {
                 // Open the paged editor before moving the draft: opening the replacement can fail.
@@ -134,6 +135,8 @@ public partial class MainWindow
 
     internal static string ExternalDraftStatus => Ui.Text("Файл обновлён с диска. Локальные правки перенесены в отдельную вкладку-черновик.");
 
+    internal static string ExternalUndoStatus => Ui.Text("Файл обновлён с диска. Текст вкладки заменён: Ctrl+Z вернёт несохранённые правки, Ctrl+Y повторит обновление.");
+
     private async Task<bool> HasPreservedDraftAsync(WorkTab tab, TextDocument document, CancellationToken token)
     {
         var version = document.Version;
@@ -175,18 +178,23 @@ public partial class MainWindow
         var document = DetachEditor(source)!;
         var draft = AddExternalDraft(source, document);
         RestoreEditorView(draft, view);
+        AnnounceDraftTransfer(source, draft);
     }
 
     private void PreservePageDraft(WorkTab source, string text)
     {
         if (IsOversizedEditorText(text))
         {
-            var draft = AddRecoveryTab(source);
+            var draft = AddRecoveryTab(source, adjacent: true);
+            draft.DraftOriginName = source.Path is { } path ? Path.GetFileName(path) : null;
+            UpdateTab(draft);
+            AnnounceDraftTransfer(source, draft);
             Run(() => PersistRecoveredPageAsync(draft, text));
         }
         else
         {
-            AddExternalDraft(source, new TextDocument(text));
+            var draft = AddExternalDraft(source, new TextDocument(text));
+            AnnounceDraftTransfer(source, draft);
             Run(SaveSessionAsync);
         }
     }
@@ -203,18 +211,20 @@ public partial class MainWindow
         return null;
     }
 
-    private WorkTab AddRecoveryTab(WorkTab source)
+    private WorkTab AddRecoveryTab(WorkTab source, bool adjacent = false)
     {
         var (tabs, _) = FindTabWorkspace(source)
             ?? throw new InvalidOperationException(Ui.Text("Рабочее пространство исходной вкладки закрыто."));
-        return AddTabTo(tabs, source.Group, id: null, select: false);
+        var sourceIndex = adjacent ? source.Group.Tabs.Items.IndexOf(source.Item) : -1;
+        return AddTabTo(tabs, source.Group, id: null, select: false, sourceIndex >= 0 ? sourceIndex + 1 : null);
     }
 
     private WorkTab AddExternalDraft(WorkTab source, TextDocument document)
     {
-        var draft = AddRecoveryTab(source);
+        var draft = AddRecoveryTab(source, adjacent: true);
         draft.Format = source.Format;
         draft.RestoredDirty = draft.Dirty = true;
+        draft.DraftOriginName = source.Path is { } path ? Path.GetFileName(path) : null;
         AttachEditor(draft, document);
         return draft;
     }

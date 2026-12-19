@@ -270,7 +270,7 @@ public partial class MainWindow : Window
     private WorkTab AddTab(long? id = null, Group? group = null, bool select = true) =>
         AddTabTo(_tabs, group ?? _active, id, select);
 
-    private WorkTab AddTabTo(Dictionary<long, WorkTab> tabs, Group group, long? id, bool select)
+    private WorkTab AddTabTo(Dictionary<long, WorkTab> tabs, Group group, long? id, bool select, int? insertIndex = null)
     {
         var tab = new WorkTab(id ?? NextId(), group);
         _workspace.NextId = Math.Max(_workspace.NextId, tab.Id);
@@ -303,6 +303,16 @@ public partial class MainWindow : Window
             Stroke = FocusTheme.Accent, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0), IsVisible = false, IsHitTestVisible = false
         };
+        var draftMark = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 12, Height = 12,
+            Data = Geometry.Parse("M 4.8,7.2 L 7.2,4.8 M 6.3,4.1 L 8.1,2.3 A 2.1,2.1 0 0 1 11.1,5.3 L 9.3,7.1 M 5.7,7.9 L 3.9,9.7 A 2.1,2.1 0 0 1 .9,6.7 L 2.7,4.9"),
+            Stroke = FocusTheme.Warning, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            IsVisible = false, IsHitTestVisible = false
+        };
+        var draftLabel = Ui.Text("Черновик");
+        AutomationProperties.SetName(draftMark, draftLabel);
         title.Children.Add(pinMark);
         title.Children.Add(label);
         var loadMark = new TextBlock
@@ -313,6 +323,7 @@ public partial class MainWindow : Window
         };
         var marks = new Grid { Width = 13, Background = Brushes.Transparent };
         marks.Children.Add(dirtyMark);
+        marks.Children.Add(draftMark);
         marks.Children.Add(loadMark);
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(marks, Dock.Right);
@@ -323,6 +334,7 @@ public partial class MainWindow : Window
         header.Children.Add(title);
         tab.Label = label;
         tab.PinMark = pinMark;
+        tab.DraftMark = draftMark;
         tab.DirtyMark = dirtyMark;
         tab.LoadMark = loadMark;
         tab.HeaderMarks = marks;
@@ -374,7 +386,11 @@ public partial class MainWindow : Window
             if (Settings.CloseTabOnDoubleClick && _draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
         };
         tabs.Add(tab.Id, tab);
-        try { group.Tabs.Items.Add(tab.Item); }
+        try
+        {
+            if (insertIndex is { } index) group.Tabs.Items.Insert(Math.Clamp(index, 0, group.Tabs.Items.Count), tab.Item);
+            else group.Tabs.Items.Add(tab.Item);
+        }
         catch
         {
             RemoveTab(tab, tabs);
@@ -956,5 +972,6 @@ public partial class MainWindow : Window
         public Group? First { get; set; }
         public Group? Second { get; set; }
         public double Ratio { get; set; } = .5;
+        public DraftTransferNotice? TransferNotice { get; set; }
     }
 }

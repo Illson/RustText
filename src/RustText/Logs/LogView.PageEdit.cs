@@ -41,6 +41,7 @@ internal sealed partial class LogView
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
         SaveProtectedPage { get; init; }
     internal Action<string>? PreserveExternalPageEdit { get; init; }
+    internal Func<bool>? AllowPreserveExternalPageEdit { get; init; }
     public bool HasPendingEdit => IsWritingPage || _editedPageChanged;
     internal bool IsWritingPage => _pageWrite is not null;
     internal TextEditor? VisiblePageEditor => _pageEditor is { IsEffectivelyVisible: true } editor ? editor : null;

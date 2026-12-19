@@ -32,6 +32,14 @@ public partial class MainWindow
         var limit = SettingsInput(initial.UntitledTabLimit, "SettingsDraftTitleLimit");
         var perFile = SettingsInput(initial.VersionFileLimitBytes / (1024 * 1024), "SettingsVersionFileLimit");
         var total = SettingsInput(initial.VersionTotalLimitBytes / (1024 * 1024), "SettingsVersionTotalLimit");
+        var draftOnRefreshLabel = Ui.Text("Создавать вкладку черновика при обновлении файла с диска");
+        var draftOnRefresh = SettingsControl(new CheckBox
+        {
+            Content = new TextBlock { Text = draftOnRefreshLabel, TextWrapping = TextWrapping.Wrap },
+            IsChecked = initial.CreateDraftOnExternalRefresh
+        }, "SettingsDraftOnExternalRefresh");
+        AutomationProperties.SetName(draftOnRefresh, draftOnRefreshLabel);
+        ToolTip.SetTip(draftOnRefresh, Ui.Text("Включено: несохранённые правки переносятся в соседнюю вкладку-черновик,\nа вкладка файла показывает актуальный текст с диска.\nВыключено: вкладка не разделяется. В редакторе обновление применяется\nв этой же вкладке как отменяемое действие: Ctrl+Z возвращает\nнесохранённые правки, Ctrl+Y повторяет обновление.\nНезавершённая правка страницы лога остаётся до сохранения или отмены.\nЕсли обновлённый файл перестаёт помещаться в редактор, правки сохраняются в черновике."));
         var draftLines = SettingsControl(new CheckBox
         {
             Content = Ui.Text("Показывать число строк у вкладок без имени"),
@@ -158,7 +166,7 @@ public partial class MainWindow
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var drafts = SettingsPage(Ui.Text("Черновики и архив"), draftLines,
+        var drafts = SettingsPage(Ui.Text("Черновики и архив"), draftOnRefresh, draftLines,
             SettingsRow(Ui.Text("Символов в заголовке пустой вкладки (1–200)"), limit),
             archiveAfter.Fields, archiveRetention.Fields,
             new TextBlock
@@ -301,6 +309,8 @@ public partial class MainWindow
                 VersionFileLimitBytes = Changed(initial.VersionFileLimitBytes, edited.VersionFileLimitBytes, current.VersionFileLimitBytes),
                 VersionTotalLimitBytes = Changed(initial.VersionTotalLimitBytes, edited.VersionTotalLimitBytes, current.VersionTotalLimitBytes),
                 ShowDraftLineCount = Changed(initial.ShowDraftLineCount, edited.ShowDraftLineCount, current.ShowDraftLineCount),
+                CreateDraftOnExternalRefresh = Changed(initial.CreateDraftOnExternalRefresh, edited.CreateDraftOnExternalRefresh,
+                    current.CreateDraftOnExternalRefresh),
                 MaxTabRows = Changed(initial.MaxTabRows, edited.MaxTabRows, current.MaxTabRows),
                 CloseTabOnDoubleClick = Changed(initial.CloseTabOnDoubleClick, edited.CloseTabOnDoubleClick, current.CloseTabOnDoubleClick),
                 ShowTabSplitButtons = Changed(initial.ShowTabSplitButtons, edited.ShowTabSplitButtons, current.ShowTabSplitButtons),
@@ -404,6 +414,7 @@ public partial class MainWindow
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
                 ShowDraftLineCount = draftLines.IsChecked == true,
+                CreateDraftOnExternalRefresh = draftOnRefresh.IsChecked == true,
                 MaxTabRows = tabRowLimit,
                 CloseTabOnDoubleClick = closeTabOnDoubleClick.IsChecked == true,
                 ShowTabSplitButtons = showTabSplitButtons.IsChecked == true,
