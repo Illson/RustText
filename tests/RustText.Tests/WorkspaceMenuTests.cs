@@ -116,7 +116,7 @@ public sealed class WorkspaceMenuTests
             var dialog = Assert.Single(window.OwnedWindows);
             Assert.Equal("Новая рабочая область", dialog.Title);
             FindInput<TextBox>(dialog, "WorkspaceNameInput").Text = "Логи сборки";
-            var color = FindInput<ColorView>(dialog, "WorkspaceColorInput");
+            var color = FindInput<TextBox>(dialog, "WorkspaceColorInput");
             Assert.False(color.IsVisible);
             var swatch = FindInput<ToggleButton>(dialog, "WorkspaceColor-BAA0F3");
             Assert.Equal("Сиреневый", AutomationProperties.GetName(swatch));
@@ -124,19 +124,18 @@ public sealed class WorkspaceMenuTests
             dialog.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             dialog.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             Assert.True(swatch.IsChecked);
-            Assert.Equal(Color.Parse("#BAA0F3"), color.Color);
+            Assert.Equal("#BAA0F3", color.Text);
             Assert.False(FindInput<ToggleButton>(dialog, "WorkspaceColor-75A9FF").IsChecked);
             if (customColor)
             {
                 var custom = FindInput<Button>(dialog, "WorkspaceCustomColor");
                 ClickControl(dialog, custom);
                 Assert.True(color.IsVisible);
-                Assert.Contains(color.GetVisualDescendants().OfType<ColorSpectrum>(), spectrum => spectrum.IsVisible);
                 ClickControl(dialog, swatch);
                 Assert.False(color.IsVisible);
                 Assert.True(swatch.IsChecked);
                 ClickControl(dialog, custom);
-                color.Color = Color.Parse(expectedColor);
+                color.Text = expectedColor;
                 Assert.False(swatch.IsChecked);
             }
 

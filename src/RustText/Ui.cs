@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -10,12 +11,8 @@ internal static class Ui
     internal static readonly (string Code, string Name)[] Languages =
     [
         ("ru", "Русский"), ("en", "English"),
-        ("ar", "العربية"), ("bn", "বাংলা"), ("cs", "Čeština"), ("de", "Deutsch"),
-        ("es", "Español"), ("fa", "فارسی"), ("fr", "Français"),
-        ("hi", "हिन्दी"), ("id", "Bahasa Indonesia"), ("it", "Italiano"), ("ja", "日本語"),
-        ("ko", "한국어"), ("nl", "Nederlands"), ("pl", "Polski"), ("pt", "Português"),
-        ("th", "ไทย"), ("tr", "Türkçe"), ("uk", "Українська"),
-        ("vi", "Tiếng Việt"), ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文")
+        ("de", "Deutsch"), ("es", "Español"), ("hi", "हिन्दी"),
+        ("ja", "日本語"), ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文")
     ];
 
     private static volatile IReadOnlyDictionary<string, string>? _messages;
@@ -39,8 +36,9 @@ internal static class Ui
 
     internal static IReadOnlyDictionary<string, string> Load(string code)
     {
-        using var stream = typeof(Ui).Assembly.GetManifestResourceStream($"RustText.Languages.{code}.json")
+        using var resource = typeof(Ui).Assembly.GetManifestResourceStream($"RustText.Languages.{code}.json")
             ?? throw new InvalidOperationException($"Missing UI language: {code}");
+        using var stream = new DeflateStream(resource, CompressionMode.Decompress);
         using var document = JsonDocument.Parse(stream);
         return document.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
     }

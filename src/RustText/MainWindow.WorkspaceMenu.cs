@@ -71,19 +71,11 @@ public partial class MainWindow
     private async Task ShowCreateWorkspaceAsync()
     {
         var name = new TextBox { MaxLength = 80, PlaceholderText = Ui.Text("Например, Разбор логов") };
-        var color = new ColorView
-        {
-            Color = Color.Parse(ColorPresets[0].Hex), IsVisible = false,
-            IsAlphaEnabled = false, IsAlphaVisible = false, IsAccentColorsVisible = false,
-            IsColorComponentsVisible = false, IsColorPaletteVisible = false, IsColorModelVisible = false,
-            Height = 260, HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        var color = new WorkspaceColorPicker();
         var symbol = new TextBox { Text = WorkspaceSymbols[0], Width = 52, MaxLength = 32, HorizontalContentAlignment = HorizontalAlignment.Center };
         AutomationProperties.SetAutomationId(name, "WorkspaceNameInput");
-        AutomationProperties.SetAutomationId(color, "WorkspaceColorInput");
         AutomationProperties.SetAutomationId(symbol, "WorkspaceSymbolInput");
         AutomationProperties.SetName(name, Ui.Text("Имя рабочей области"));
-        AutomationProperties.SetName(color, Ui.Text("Точный цвет рамки"));
         AutomationProperties.SetName(symbol, Ui.Text("Символ рабочего пространства"));
 
         var symbols = new WrapPanel { ItemSpacing = 3, LineSpacing = 4 };
@@ -98,7 +90,7 @@ public partial class MainWindow
         var fields = new StackPanel
         {
             Spacing = 5,
-            Children = { new TextBlock { Text = Ui.Text("Цвет рамки") }, CreateWorkspaceColorPalette(color), new TextBlock { Text = Ui.Text("Символ") }, symbols }
+            Children = { new TextBlock { Text = Ui.Text("Цвет рамки") }, color.View, new TextBlock { Text = Ui.Text("Символ") }, symbols }
         };
         var badge = CreateWorkspaceBadge(WorkspaceSymbols[0], RgbHex(color.Color), size: 48);
         AutomationProperties.SetAutomationId(badge, "WorkspaceBadgePreview");
@@ -107,11 +99,11 @@ public partial class MainWindow
         presentation.Children.Add(fields);
         Grid.SetColumn(badge, 1);
         presentation.Children.Add(badge);
-        color.ColorChanged += (_, _) => badge.BorderBrush = new SolidColorBrush(color.Color);
+        color.ColorChanged += shade => badge.BorderBrush = new SolidColorBrush(shade);
         symbol.TextChanged += (_, _) => previewSymbol.Text = symbol.Text;
 
         var error = new TextBlock { Foreground = FocusTheme.Danger, TextWrapping = TextWrapping.Wrap, IsVisible = false };
-        var body = DialogPanel(new TextBlock { Text = Ui.Text("Имя") }, name, presentation, color, error);
+        var body = DialogPanel(new TextBlock { Text = Ui.Text("Имя") }, name, presentation, error);
         var dialog = Dialog(Ui.Text("Новая рабочая область"), body, 420);
         var create = FocusButton(new Button { Content = Ui.Text("Создать"), IsDefault = true }, primary: true);
         var cancel = FocusButton(new Button { Content = Ui.Text("Отмена"), IsCancel = true });
