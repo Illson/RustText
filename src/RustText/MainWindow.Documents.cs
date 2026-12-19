@@ -1122,6 +1122,7 @@ public partial class MainWindow
         catch (Exception error) when (DocumentFiles.IsWriteAccessDenied(error)
             && savedText.TextLength <= DocumentFiles.MaximumDocumentBytes && CanOfferProtectedSave(path))
         {
+            if (DocumentFiles.IsReadOnlyFile(path)) throw DocumentFiles.ReadOnlyFileError();
             var elevated = await ConfirmElevatedSaveAsync(tab, path, savedText, format, expected, revision);
             if (elevated is null) return;
             stamp = elevated;

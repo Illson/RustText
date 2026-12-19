@@ -330,6 +330,15 @@ public static class DocumentFiles
         return false;
     }
 
+    internal static bool IsReadOnlyFile(string path)
+    {
+        try { return File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static IOException ReadOnlyFileError() =>
+        new(Ui.Text("У файла установлен атрибут «Только чтение». Снимите его или сохраните копию."));
+
     private static async Task<FileStamp> SaveCoreAsync(string path, FileStamp? expectedStamp,
         Func<FileStream, Task<string>> write, CancellationToken cancellationToken, int bufferSize, bool preserveMetadata = false,
         Action<SafeFileHandle>? validateStage = null, Action? reportProgress = null)

@@ -968,10 +968,13 @@ public sealed class VersionTests
     [InlineData(false)]
     public Task ProtectedSaveKeepsTheEditorAndOtherTabsWhenUacCompletes(bool approve) => HeadlessTests.RunAsync(async profile =>
     {
-        var path = Path.Combine(profile, "hosts-fixture.txt");
+        var folder = Path.Combine(profile, "protected");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "hosts-fixture.txt");
         var other = Path.Combine(profile, "other.txt");
         await File.WriteAllTextAsync(path, "old");
         await File.WriteAllTextAsync(other, "another tab");
+        using var denied = new DeniedFolderWrite(folder);
         var calls = 0;
         var window = new MainWindow([other, path])
         {
@@ -984,7 +987,7 @@ public sealed class VersionTests
                 Assert.NotNull(request.Expected);
                 if (!approve) return null;
                 // Simulate the protected ACL becoming writable in the elevated process.
-                File.SetAttributes(path, FileAttributes.Normal);
+                denied.Restore();
                 return await DocumentFiles.SaveBytesAsync(request.Path, request.Payload, request.Expected, token);
             }
         };
@@ -997,7 +1000,6 @@ public sealed class VersionTests
             var tab = ActiveTab(window);
             var editor = Read<TextEditor>(tab, "Editor");
             editor.Document.Replace(0, editor.Document.TextLength, "new");
-            File.SetAttributes(path, FileAttributes.ReadOnly);
             var save = CallAsync(window, "SaveAsync", false);
 
             await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
@@ -1014,6 +1016,50 @@ public sealed class VersionTests
         }
         finally
         {
+            denied.Restore();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task ReadOnlyProtectedFileDoesNotOfferUac() => HeadlessTests.RunAsync(async profile =>
+    {
+        var folder = Path.Combine(profile, "readonly-protected");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "readonly.txt");
+        await File.WriteAllTextAsync(path, "old");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        using var denied = new DeniedFolderWrite(folder);
+        var calls = 0;
+        var window = new MainWindow([path])
+        {
+            CanRequestUac = () => true,
+            SaveWithUac = (request, token) =>
+            {
+                calls++;
+                return Task.FromResult<FileStamp?>(null);
+            }
+        };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            await HeadlessTests.WaitForAsync(() => Property(ActiveTab(window), "Path") is string target
+                && target == path && Property(ActiveTab(window), "Editor") is TextEditor);
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            editor.Document.Replace(0, editor.Document.TextLength, "new");
+
+            var error = await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "SaveAsync", false));
+            Assert.Contains(Ui.Text("У файла установлен атрибут «Только чтение». Снимите его или сохраните копию."), error.Message);
+            Assert.Equal(0, calls);
+            Assert.Empty(window.OwnedWindows);
+            Assert.Equal("old", await File.ReadAllTextAsync(path));
+            Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+            Assert.Equal("new", editor.Text);
+        }
+        finally
+        {
+            denied.Restore();
             File.SetAttributes(path, FileAttributes.Normal);
             await CloseAsync(window);
         }

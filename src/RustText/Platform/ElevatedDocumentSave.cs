@@ -294,7 +294,7 @@ internal static partial class ElevatedDocumentSave
                 if (attributes.HasFlag(FileAttributes.Directory))
                     throw new IOException(Ui.Text("Для сохранения от администратора нужен локальный файл."));
                 if (attributes.HasFlag(FileAttributes.ReadOnly))
-                    throw new IOException(Ui.Text("У файла установлен атрибут «Только чтение». Снимите его или сохраните копию."));
+                    throw DocumentFiles.ReadOnlyFileError();
                 if (caller is not null)
                 {
                     using var target = OpenPath(path, ReadControl, FileShare.Read | FileShare.Delete, directory: false);

@@ -317,6 +317,7 @@ internal sealed partial class LogView
             catch (Exception error) when (!_isDraft && !IsConsole && SaveProtectedPage is not null
                 && DocumentFiles.IsWriteAccessDenied(error) && CanOfferProtectedPageSave?.Invoke(_path) == true)
             {
+                if (DocumentFiles.IsReadOnlyFile(_path)) throw DocumentFiles.ReadOnlyFileError();
                 var replacement = EncodeEditedPage(edit, text, caret, out saved);
                 if (!await SaveProtectedPage(_path, token => Task.Run(
                     () => PrepareProtectedPageAsync(edit, replacement, token), token), write.Token))
