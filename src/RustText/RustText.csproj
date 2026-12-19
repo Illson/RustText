@@ -52,9 +52,13 @@
       <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
     </ParameterGroup>
     <Task>
+      <Using Namespace="System" />
       <Using Namespace="System.IO" />
       <Using Namespace="System.IO.Compression" />
       <Code Type="Fragment" Language="cs"><![CDATA[
+        // CompressionLevel.SmallestSize is missing from the net472 task reference assembly.
+        var level = CompressionLevel.Optimal;
+        Enum.TryParse("SmallestSize", out level);
         foreach (var file in Files)
         {
             var input = file.GetMetadata("FullPath");
@@ -62,8 +66,7 @@
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             using (var source = File.OpenRead(input))
             using (var target = File.Create(output))
-            // CompressionLevel.SmallestSize (3) is missing from the net472 task reference assembly.
-            using (var deflate = new DeflateStream(target, (CompressionLevel)3))
+            using (var deflate = new DeflateStream(target, level))
             {
                 source.CopyTo(deflate);
             }
