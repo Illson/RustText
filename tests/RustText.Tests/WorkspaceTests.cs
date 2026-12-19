@@ -3326,6 +3326,100 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Fact]
+    public Task ExternalRefreshLinksAdjacentDraftAndOpensItFromNotice() => HeadlessTests.RunAsync(async profile =>
+    {
+        var sourcePath = Path.Combine(profile, "source.txt");
+        var otherPath = Path.Combine(profile, "other.txt");
+        await File.WriteAllTextAsync(sourcePath, "disk");
+        await File.WriteAllTextAsync(otherPath, "other");
+        var window = await OpenWorkspaceAsync(sourcePath, otherPath);
+        try
+        {
+            var source = Tabs(window).Single(tab => Equals(Property(tab, "Path"), sourcePath));
+            var other = Tabs(window).Single(tab => Equals(Property(tab, "Path"), otherPath));
+            Invoke(window, "Select", source);
+            var editor = Read<TextEditor>(source, "Editor");
+            editor.Document.Insert(editor.Document.TextLength, " + local");
+            var group = Assert.Single(Groups(window));
+            var tabs = Read<WorkspaceTabs>(group, "Tabs");
+            var sourceItem = Read<TabItem>(source, "Item");
+            var otherItem = Read<TabItem>(other, "Item");
+            Assert.Equal([sourceItem, otherItem], tabs.Items.OfType<TabItem>().ToArray());
+
+            await File.WriteAllTextAsync(sourcePath, "external");
+            await HeadlessTests.WaitForAsync(() => Read<TextEditor>(source, "Editor").Text == "external");
+            window.UpdateLayout();
+
+            var draft = Assert.Single(Tabs(window), tab => Property(tab, "Path") is null);
+            var draftItem = Read<TabItem>(draft, "Item");
+            Assert.Equal([sourceItem, draftItem, otherItem], tabs.Items.OfType<TabItem>().ToArray());
+            Assert.Contains("draft-tab", draftItem.Classes);
+            Assert.True(Read<Control>(draft, "DraftMark").IsVisible);
+            Assert.Equal("source.txt", Property(draft, "DraftOriginName"));
+            Assert.Equal("disk + local", Read<TextEditor>(draft, "Editor").Text);
+            Assert.Same(source, ActiveTab(window));
+            Assert.Single(tabs.GetVisualDescendants().OfType<DraftTransferVisual>());
+
+            var groupView = Read<Grid>(group, "View");
+            var notice = Assert.Single(groupView.Children.OfType<DraftTransferNotice>());
+            Assert.Equal(MainWindow.ExternalDraftStatus, AutomationProperties.GetName(notice));
+            var open = Assert.Single(Assert.IsType<Grid>(notice.Child).Children.OfType<Button>(),
+                button => Equals(button.Content, "Открыть в редакторе"));
+            Click(open);
+
+            Assert.Same(draft, ActiveTab(window));
+            Assert.DoesNotContain(notice, groupView.Children);
+            await HeadlessTests.WaitForAsync(() => Read<TextEditor>(draft, "Editor").TextArea.IsFocused);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task ExternalRefreshWithoutDraftTabReplacesTextUndoablyInSameTab() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
+        var path = Path.Combine(profile, "undoable.txt");
+        await File.WriteAllTextAsync(path, "disk\r\nline");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            editor.Document.Insert(editor.Document.TextLength, " + local");
+            var group = Assert.Single(Groups(window));
+            var tabs = Read<WorkspaceTabs>(group, "Tabs");
+            Assert.Single(tabs.Items.OfType<TabItem>());
+
+            await File.WriteAllTextAsync(path, "external\nfile");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "external\nfile");
+            window.UpdateLayout();
+
+            Assert.Same(tab, Assert.Single(Tabs(window)));
+            Assert.Same(tab, ActiveTab(window));
+            Assert.Same(editor, Read<TextEditor>(tab, "Editor"));
+            Assert.False(Read<bool>(tab, "Dirty"));
+            Assert.Equal(LineEndingKind.Lf, Read<EditorFileFormat>(tab, "Format").Ending);
+            Assert.Equal(MainWindow.ExternalUndoStatus, Property(tab, "DiskStatus"));
+            Assert.Single(tabs.Items.OfType<TabItem>());
+            Assert.Empty(tabs.GetVisualDescendants().OfType<DraftTransferVisual>());
+            var notice = Assert.Single(Read<Grid>(group, "View").Children.OfType<DraftTransferNotice>());
+            Assert.Equal(MainWindow.ExternalUndoStatus, AutomationProperties.GetName(notice));
+            Assert.Single(Assert.IsType<Grid>(notice.Child).Children.OfType<Button>());
+
+            editor.Undo();
+            Assert.Equal("disk\nline + local", editor.Text);
+            Assert.Equal(LineEndingKind.CrLf, Read<EditorFileFormat>(tab, "Format").Ending);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            editor.Redo();
+            Assert.Equal("external\nfile", editor.Text);
+            Assert.Equal(LineEndingKind.Lf, Read<EditorFileFormat>(tab, "Format").Ending);
+            Assert.False(Read<bool>(tab, "Dirty"));
+            Assert.Equal("external\nfile", await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -4598,6 +4692,35 @@ public sealed class WorkspaceTests
             var draft = Assert.Single(Tabs(window), candidate => Property(candidate, "Path") is null);
             Assert.Equal("unedited on disk, edited here", Read<TextEditor>(draft, "Editor").Text);
             Assert.Same(tab, ActiveTab(window));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task LogPageEditStaysInPlaceWithoutDraftTabWhenAutomaticDraftIsDisabled() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
+        var path = Path.Combine(profile, "paused-page.log");
+        await File.WriteAllTextAsync(path, "initial\n");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, true, null);
+            var tab = ActiveTab(window);
+            var log = Read<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            await EditLogPageAsync(log, "edited page");
+            await File.AppendAllTextAsync(path, "appended\n");
+
+            var tick = typeof(LogView).GetMethod("OnRefreshTimerTick", Private)!;
+            tick.Invoke(log, [log, EventArgs.Empty]);
+
+            Assert.Same(tab, ActiveTab(window));
+            Assert.False(log.IsReadOnly);
+            Assert.True(log.HasPendingEdit);
+            Assert.Equal("edited page", PageEditor(log).Text);
+            Assert.Single(Tabs(window));
+            typeof(LogView).GetMethod("ClearPageEdit", Private)!.Invoke(log, null);
         }
         finally { await CloseAsync(window); }
     });

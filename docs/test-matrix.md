@@ -34,6 +34,7 @@
 | D2 | Архивировать и вернуть черновик | Совпадают текст, метаданные и контрольная сумма | [DraftArchiveTests](../tests/RustText.Tests/DraftArchiveTests.cs) · `ArchiveAndRestorePreserveTextMetadataAndChecksum` |
 | W1 | Открыть один файл в двух окнах, изменить, отменить и сохранить, затем при новой правке изменить файл извне | Оба окна показывают одни и те же правки и состояние сохранения, общая несохранённая версия остаётся в одном черновике | [WorkspaceTests](../tests/RustText.Tests/WorkspaceTests.cs) · `FileViewsShareEditsAndSaveStateAndPreserveOneDraftOnExternalChange` |
 | W2 | Отделить окно с черновиком, сменить пространство и вернуться, закрыть окна в обоих порядках | Черновик доступен после восстановления при каждом порядке закрытия | [DetachedSessionRecoveryTests](../tests/RustText.Tests/DetachedSessionRecoveryTests.cs) · `DetachedPrimaryWorkspaceDraftSurvivesAtoBtoAAndEitherCloseOrder` |
+| W3 | Изменить файл извне при несохранённых правках с включённым и выключенным флажком вкладки черновика, затем нажать `Ctrl+Z` и `Ctrl+Y` | Включено: рядом появляется связанный черновик и карточка перехода. Выключено: вкладка не разделяется, `Ctrl+Z` возвращает локальный текст, `Ctrl+Y` — обновлённый | [WorkspaceTests](../tests/RustText.Tests/WorkspaceTests.cs) · `ExternalRefreshLinksAdjacentDraftAndOpensItFromNotice`, `ExternalRefreshWithoutDraftTabReplacesTextUndoablyInSameTab` |
 
 ## Обновление, интерфейс и производительность
 

@@ -38,6 +38,9 @@
                                 CornerRadius="6,6,0,0" />
                         <Border Name="TabTint" Background="{TemplateBinding (local:WorkspaceTabs.TabTint)}"
                                 CornerRadius="6,6,0,0" IsHitTestVisible="False" />
+                        <Border Name="DraftGlow" Height="2.5" Margin="4,0" VerticalAlignment="Top"
+                                CornerRadius="1.5" Background="{x:Static local:FocusTheme.Warning}"
+                                IsVisible="False" IsHitTestVisible="False" />
                         <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
                                           ContentTemplate="{TemplateBinding HeaderTemplate}"
                                           Padding="{TemplateBinding Padding}"
@@ -60,6 +63,9 @@
                 <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
             </Style>
             <Style Selector="^:selected /template/ Border#SelectedUnderline">
+                <Setter Property="IsVisible" Value="True" />
+            </Style>
+            <Style Selector="^.draft-tab /template/ Border#DraftGlow">
                 <Setter Property="IsVisible" Value="True" />
             </Style>
             <Style Selector="^:disabled">
@@ -190,11 +196,13 @@
                                     </ScrollViewer.Styles>
                                     <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
                                 </ScrollViewer>
-                                <Canvas IsHitTestVisible="False" ClipToBounds="True">
-                                    <Border Name="TabDropMarker" IsVisible="False" Width="2"
-                                            Height="{x:Static local:WorkspaceTabs.HeaderRowHeight}"
-                                            Background="{x:Static local:FocusTheme.Accent}" />
-                                </Canvas>
+                                <Panel Name="TabOverlay" ClipToBounds="True" IsHitTestVisible="False">
+                                    <Canvas>
+                                        <Border Name="TabDropMarker" IsVisible="False" Width="2"
+                                                Height="{x:Static local:WorkspaceTabs.HeaderRowHeight}"
+                                                Background="{x:Static local:FocusTheme.Accent}" />
+                                    </Canvas>
+                                </Panel>
                                 <ContentPresenter Content="{TemplateBinding HeaderActions}"
                                                   VerticalAlignment="Top" Margin="4,3,0,3" />
                             </local:TabHeaderLayout>
