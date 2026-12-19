@@ -8,7 +8,12 @@ public sealed record UpdateRelease(
     Uri? ChecksumUri,
     long ArchiveSize,
     string? ApiSha256,
-    string? Notes = null);
+    string? Notes = null)
+{
+    internal bool FromMirror { get; init; }
+    internal long? ChecksumSize { get; init; }
+    internal string? ChecksumDigest { get; init; }
+}
 
 public sealed record ReleaseNotes(string Version, Uri PageUri, string? Body);
 

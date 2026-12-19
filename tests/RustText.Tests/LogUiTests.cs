@@ -858,6 +858,10 @@ public sealed class LogUiTests
         var path = Path.Combine(profile, "tail.log");
         await File.WriteAllTextAsync(path, string.Concat(Enumerable.Range(1, rows).Select(row => $"row-{row}\n")));
         var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: true));
+        var refreshTimer = Assert.IsType<Avalonia.Threading.DispatcherTimer>(Field(log, "_refreshTimer"));
+        refreshTimer.Stop();
+        refreshTimer.Interval = TimeSpan.FromMilliseconds(50);
+        refreshTimer.Start();
         try
         {
             var end = (ToggleButton)Field(log, "_endButton");
@@ -2111,7 +2115,10 @@ public sealed class LogUiTests
             log.FocusSearch();
             ((TextBox)Field(log, "_searchBox")).Text = "needle";
             var results = (StackPanel)Field(log, "_searchResultButtons");
-            await Task.Delay(650);
+            var debounce = Assert.IsType<Avalonia.Threading.DispatcherTimer>(Field(log, "_searchDebounce"));
+            Assert.False(debounce.IsEnabled);
+            Assert.Equal(Ui.Text("Нажмите «Найти» для поиска по большому файлу"),
+                ((TextBlock)Field(log, "_searchStatusText")).Text);
             Assert.Empty(results.Children);
             ((Button)Field(log, "_searchButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var text = (TextBox)Field(log, "_logText");

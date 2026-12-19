@@ -25,6 +25,32 @@ public sealed class SettingsSidebarTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task WindowsAssociationsOpenFromFileSettings() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var top = window.FindControl<Menu>("TopMenu")!;
+            var file = top.Items.OfType<MenuItem>().First();
+            Assert.DoesNotContain(file.Items.OfType<MenuItem>(),
+                item => Equals(item.Header, Ui.Text("Настроить открытие файлов в Windows…")));
+            var tools = top.Items.OfType<MenuItem>().Single(item => item.Classes.Contains("tools-menu"));
+            tools.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var settings = window.OwnedWindows.Single();
+            SelectSection(settings, "SettingsSectionFilesVersions");
+            var associations = FindControl<Button>(settings, "SettingsFileAssociations");
+            associations.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => settings.OwnedWindows.Any(d => d.IsVisible));
+            settings.OwnedWindows.Single().Close();
+            settings.Close();
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task UpdateMenuOpensVersionsWithoutNetworkAndManualCheckCanRetry() => HeadlessTests.RunAsync(async profile =>
     {
         await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings
@@ -967,6 +993,9 @@ public sealed class SettingsSidebarTests
 
             SelectSection(dialog, "SettingsSectionUpdates");
             var autoUpdates = FindControl<CheckBox>(dialog, "SettingsAutoUpdates");
+            var mirror = FindControl<CheckBox>(dialog, "SettingsUseUpdateMirror");
+            Assert.True(mirror.IsChecked);
+            mirror.IsChecked = false;
             var expectedAutoUpdates = autoUpdates.IsChecked != true;
             autoUpdates.IsChecked = expectedAutoUpdates;
 
@@ -983,6 +1012,7 @@ public sealed class SettingsSidebarTests
             Assert.Equal(4, saved.MaxTabRows);
             Assert.False(saved.CloseTabOnDoubleClick);
             Assert.Equal(expectedAutoUpdates, saved.AutoCheckUpdates);
+            Assert.False(saved.UseUpdateMirror);
             Assert.True(saved.OpenLargeFilesAsLog);
             Assert.Equal(WorkspaceStartupMode.Specific, saved.WorkspaceStartupMode);
             Assert.Equal(namedWorkspace.Id, saved.StartupWorkspaceId);

@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using RustText.Demo.Editor;
+using RustText.Demo.Platform;
 
 namespace RustText.Demo.Logs;
 
@@ -36,6 +37,9 @@ internal sealed partial class LogView
 
     internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
     internal Func<string, string, SavedPage, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
+    internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
+    internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
+        SaveProtectedPage { get; init; }
     internal Action<string>? PreserveExternalPageEdit { get; init; }
     public bool HasPendingEdit => IsWritingPage || _editedPageChanged;
     internal bool IsWritingPage => _pageWrite is not null;
@@ -304,7 +308,25 @@ internal sealed partial class LogView
         SavedPage? committedInPlace = null;
         try
         {
-            var (hash, saved) = await Task.Run(() => StageEditedPage(edit, text, caret, temporary, write.Token), write.Token);
+            string? hash;
+            SavedPage saved;
+            try
+            {
+                (hash, saved) = await Task.Run(() => StageEditedPage(edit, text, caret, temporary, write.Token), write.Token);
+            }
+            catch (Exception error) when (!_isDraft && !IsConsole && SaveProtectedPage is not null
+                && DocumentFiles.IsWriteAccessDenied(error) && CanOfferProtectedPageSave?.Invoke(_path) == true)
+            {
+                if (DocumentFiles.IsReadOnlyFile(_path)) throw DocumentFiles.ReadOnlyFileError();
+                var replacement = EncodeEditedPage(edit, text, caret, out saved);
+                if (!await SaveProtectedPage(_path, token => Task.Run(
+                    () => PrepareProtectedPageAsync(edit, replacement, token), token), write.Token))
+                {
+                    SetStatus(Ui.Text("Сохранение страницы отменено."));
+                    return;
+                }
+                hash = null;
+            }
             if (_isDraft)
             {
                 write.Token.ThrowIfCancellationRequested();
@@ -321,7 +343,8 @@ internal sealed partial class LogView
         {
             if (!_closed) SetStatus(Ui.Text("Сохранение страницы отменено."));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or EncoderFallbackException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or EncoderFallbackException
+            or System.ComponentModel.Win32Exception)
         {
             if (!_closed) SetStatus(Ui.Format($"Не удалось сохранить страницу. {Ui.TranslateLabel(error.Message)}"));
         }
@@ -346,12 +369,33 @@ internal sealed partial class LogView
         }
     }
 
-    private (string? Hash, SavedPage Page) StageEditedPage(PageEdit edit, string text, int caret, string temporary,
-        CancellationToken token)
+    private static byte[] EncodeEditedPage(PageEdit edit, string text, int caret, out SavedPage saved)
     {
         var replacement = edit.Encoding.GetBytes(text);
         if (caret > 0 && caret < text.Length && char.IsSurrogatePair(text[caret - 1], text[caret])) caret--;
-        var saved = new SavedPage(edit.From, replacement.Length, edit.From + edit.Encoding.GetByteCount(text.AsSpan(0, caret)));
+        saved = new SavedPage(edit.From, replacement.Length, edit.From + edit.Encoding.GetByteCount(text.AsSpan(0, caret)));
+        return replacement;
+    }
+
+    private async Task<ElevatedDocumentSave.Request> PrepareProtectedPageAsync(PageEdit edit, byte[] replacement,
+        CancellationToken token)
+    {
+        await using var source = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (ReadFileStamp(_path, source) != edit.Stamp) throw ChangedSincePageRead();
+        source.Position = edit.From;
+        var original = new byte[checked((int)(edit.To - edit.From))];
+        await source.ReadExactlyAsync(original, token).ConfigureAwait(false);
+        if (!original.AsSpan().SequenceEqual(edit.Encoding.GetBytes(edit.Original))) throw ChangedSincePageRead();
+        var expected = await RustText.Demo.FileStamp.CaptureAsync(source, token).ConfigureAwait(false);
+        if (ReadFileStamp(_path, source) != edit.Stamp) throw ChangedSincePageRead();
+        return new(_path, expected, replacement, new(edit.From, edit.To));
+    }
+
+    private (string? Hash, SavedPage Page) StageEditedPage(PageEdit edit, string text, int caret, string temporary,
+        CancellationToken token)
+    {
+        var replacement = EncodeEditedPage(edit, text, caret, out var saved);
         using var source = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
             1024 * 1024, FileOptions.SequentialScan);
         if (ReadFileStamp(_path, source) != edit.Stamp) throw ChangedSincePageRead();

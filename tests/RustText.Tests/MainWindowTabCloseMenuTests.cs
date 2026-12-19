@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -23,6 +25,62 @@ public sealed class MainWindowTabCloseMenuTests
     private const string CloseLeft = "Закрыть все вкладки слева";
     private const string CloseRight = "Закрыть все вкладки справа";
     private const string CloseUnchanged = "Закрыть все без изменений";
+
+    [Fact]
+    public Task TabContextMenuShowsCompactHorizontalActionStripWithTooltips() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = await WriteFixtureAsync(profile, "strip.txt");
+        var window = await OpenWindowAsync(path);
+        try
+        {
+            var menu = OpenMenu(window, FileTab(window, path));
+            var stripItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header is StackPanel);
+            Assert.True(stripItem.StaysOpenOnClick);
+            var strip = Assert.IsType<StackPanel>(stripItem.Header);
+            Assert.Equal(Orientation.Horizontal, strip.Orientation);
+            var actions = strip.Children.ToArray();
+            Assert.Equal(new[] { "TabMenuClose", "TabMenuPin", "TabMenuReveal", "TabMenuRename", "TabMenuColor",
+                "TabMenuAutoRefresh" }, actions.Select(AutomationProperties.GetAutomationId));
+            Assert.Equal(new[] { "Закрыть вкладку", "Закрепить вкладку", "Показать в Проводнике",
+                "Переименовать вкладку…", "Применить цвет к вкладке", "Автообновление с диска" },
+                actions.Select(action => ToolTip.GetTip(action)));
+            foreach (var action in actions)
+            {
+                Assert.True(action.IsVisible);
+                Assert.Equal(28, action.Width);
+                Assert.Equal(28, action.Height);
+                Assert.Equal(action.Width, action.Height);
+                Assert.Contains("tab-menu-action", action.Classes);
+            }
+            var pin = Assert.IsType<ToggleButton>(actions[1]);
+            var pinIcon = Assert.IsType<Avalonia.Controls.Shapes.Path>(pin.Content);
+            var pinBounds = pinIcon.Data!.Bounds;
+            Assert.Equal(8, pinBounds.X + pinBounds.Width / 2, 3);
+            Assert.Equal(8, pinBounds.Y + pinBounds.Height / 2, 3);
+            Assert.Same(FocusTheme.Toolbar, pinIcon.Stroke);
+            pin.IsChecked = true;
+            Assert.Same(FocusTheme.Text, pinIcon.Stroke);
+            pin.IsChecked = false;
+            Assert.Same(FocusTheme.Toolbar, pinIcon.Stroke);
+            var popup = TopLevel.GetTopLevel(pin)!;
+            var pinPoint = pin.TranslatePoint(new Point(pin.Bounds.Width / 2, pin.Bounds.Height / 2), popup)!.Value;
+            await HeadlessTests.WaitForAsync(() => { popup.MouseMove(pinPoint); return pin.IsPointerOver; });
+            Assert.Same(FocusTheme.Text, pinIcon.Stroke);
+            var color = Assert.IsType<Button>(actions[4]);
+            var colorRing = Assert.IsType<Border>(color.Content);
+            Assert.Same(FocusTheme.Toolbar, colorRing.BorderBrush);
+            var colorPoint = color.TranslatePoint(new Point(color.Bounds.Width / 2, color.Bounds.Height / 2), popup)!.Value;
+            await HeadlessTests.WaitForAsync(() => { popup.MouseMove(colorPoint); return color.IsPointerOver; });
+            Assert.Same(FocusTheme.Text, colorRing.BorderBrush);
+            TopLevel.GetTopLevel(strip)!.UpdateLayout();
+            var itemLeft = actions[0].TranslatePoint(default, stripItem)!.Value.X;
+            var itemRight = stripItem.Bounds.Width - actions[^1].TranslatePoint(
+                new Point(actions[^1].Bounds.Width, 0), stripItem)!.Value.X;
+            Assert.InRange(Math.Abs(itemLeft - itemRight), 0, 1);
+            menu.Close();
+        }
+        finally { await CloseWindowAsync(window); }
+    });
 
     [Theory]
     [InlineData(CloseOthers)]
@@ -81,7 +139,7 @@ public sealed class MainWindowTabCloseMenuTests
             window = await OpenWindowAsync();
             pinned = FileTab(window, pinnedPath);
             var menu = OpenMenu(window, pinned);
-            Assert.True(FindItem(menu, "Открепить вкладку").IsEnabled);
+            Assert.True(FindTabAction(menu, "Открепить вкладку").IsEnabled);
             menu.Close();
 
             ClickClose(OpenMenu(window, FileTab(window, otherPath)), CloseUnpinned);
@@ -318,7 +376,23 @@ public sealed class MainWindowTabCloseMenuTests
     private static MenuItem FindItem(ItemsControl parent, string label) =>
         Assert.Single(parent.Items.OfType<MenuItem>(), item => Equals(item.Header, label));
 
-    private static void ClickTop(ContextMenu menu, string label) => Click(menu, FindItem(menu, label));
+    private static Control FindTabAction(ContextMenu menu, string label) =>
+        Assert.Single(menu.Items.OfType<MenuItem>()
+                .SelectMany(item => item.Header is Panel panel ? panel.Children : []),
+            control => Equals(ToolTip.GetTip(control), label));
+
+    private static void ClickTop(ContextMenu menu, string label)
+    {
+        if (menu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Header, label)) is { } item)
+        {
+            Click(menu, item);
+            return;
+        }
+        var action = FindTabAction(menu, label == "Закрыть" ? "Закрыть вкладку" : label);
+        Assert.True(action.IsEnabled);
+        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
     private static void ClickClose(ContextMenu menu, string label) => Click(menu, FindItem(FindItem(menu, "Закрытие вкладок"), label));
 
     private static void Click(ContextMenu menu, MenuItem item)

@@ -17,6 +17,8 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsPinned { get; init; }
     public string? UntitledName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SearchDraftId { get; init; }
     public bool? DraftLogMode { get; init; }
     public long? DraftOffset { get; init; }
     public bool? AutoRefresh { get; init; }
@@ -46,6 +48,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public bool ShowTabSplitButtons { get; init; } = true;
     public bool AutoCheckUpdates { get; init; } = true;
     public bool AutoCheckUpdatesChoiceMade { get; init; }
+    public bool UseUpdateMirror { get; init; } = true;
     public bool? OpenLargeFilesAsLog { get; init; }
     public int ArchiveClosedDraftAfterMinutes { get; init; } = 300;
     public int ArchivedDraftRetentionDays { get; init; } = 30;
@@ -78,12 +81,24 @@ public sealed record VersionSnapshot(string Id, string Path, long CapturedMillis
     internal bool IsLegacy { get; init; }
 }
 
+internal sealed record SearchHistoryEntry(string? Path, string Pattern, bool IsRegex, bool MatchCase, bool WholeWord,
+    Guid? DraftId = null, Guid? SeriesId = null)
+{
+    // Keep ownership even when an all-tabs search has no file or draft scope.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? OriginTabId { get; init; }
+
+    internal bool IsFor(string? path, Guid? draftId) =>
+        DraftId == draftId && string.Equals(Path, path, StringComparison.OrdinalIgnoreCase);
+}
+
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(SessionState))]
 [JsonSerializable(typeof(DraftArchiveIndex))]
 [JsonSerializable(typeof(LogTabState))]
 [JsonSerializable(typeof(UserSettings))]
 [JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(List<SearchHistoryEntry>))]
 [JsonSerializable(typeof(List<RecentFileEntry>))]
 [JsonSerializable(typeof(List<VersionSnapshot>))]
 internal partial class StorageJsonContext : JsonSerializerContext { }
