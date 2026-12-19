@@ -16,7 +16,7 @@ public partial class MainWindow
         _ => Ui.Text("Установлена более новая версия")
     };
 
-    private Control BuildUpdateSettings(CheckBox autoUpdate)
+    private Control BuildUpdateSettings(CheckBox autoUpdate, CheckBox useMirror)
     {
         var status = SettingsControl(new TextBlock
         {
@@ -69,7 +69,7 @@ public partial class MainWindow
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(14),
             Child = new StackPanel { Spacing = 12, Children = { header, versions, actions, hint } }
         };
-        var page = SettingsPage(Ui.Text("Обновления"), card, autoUpdate);
+        var page = SettingsPage(Ui.Text("Обновления"), card, autoUpdate, useMirror);
         page.AttachedToVisualTree += (_, _) =>
         {
             _workspace.RefreshUpdateSettings += Refresh;

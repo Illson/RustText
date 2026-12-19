@@ -3288,10 +3288,11 @@ public sealed class WorkspaceTests
         {
             var tab = ActiveTab(window);
             var context = Assert.IsType<ContextMenu>(Read<TabItem>(tab, "Item").ContextMenu);
-            var refresh = Assert.Single(context.Items.OfType<MenuItem>(), item => Equals(item.Header, "Автообновление с диска"));
-            Assert.Equal(MenuItemToggleType.CheckBox, refresh.ToggleType);
-            refresh.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var refresh = Assert.IsType<ToggleButton>(TabMenuAction(context, "Автообновление с диска"));
+            Assert.True(refresh.IsChecked);
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(Read<bool>(tab, "AutoRefresh"));
+            Assert.False(refresh.IsChecked);
             await File.WriteAllTextAsync(path, "changed while paused");
             await Task.Delay(700);
             Assert.Equal("before", Read<TextEditor>(tab, "Editor").Text);
@@ -3299,7 +3300,8 @@ public sealed class WorkspaceTests
             var saved = await StorageService.OpenForTesting(profile).LoadSessionAsync();
             Assert.False(Assert.Single(saved!.Tabs).AutoRefresh);
 
-            refresh.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(refresh.IsChecked);
             await HeadlessTests.WaitForAsync(() => Read<TextEditor>(tab, "Editor").Text == "changed while paused");
             var editor = Read<TextEditor>(tab, "Editor");
             editor.Document.Insert(editor.Document.TextLength, " + local");
@@ -4828,11 +4830,35 @@ public sealed class WorkspaceTests
                 window.MouseDown(point, MouseButton.Right);
                 window.MouseUp(point, MouseButton.Right);
                 Assert.True(menu.IsOpen);
-                var colors = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Применить цвет к вкладке"));
-                colors.IsSubMenuOpen = true;
-                var choice = Assert.Single(colors.Items.OfType<MenuItem>(), entry => Equals(entry.Header, label));
-                Assert.True(choice.IsEnabled);
-                choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var colorButton = Assert.IsType<Button>(TabMenuAction(menu, "Применить цвет к вкладке"));
+                Assert.True(colorButton.IsEnabled);
+                var menuTop = TopLevel.GetTopLevel(colorButton)!;
+                var buttonPoint = colorButton.TranslatePoint(
+                    new Point(colorButton.Bounds.Width / 2, colorButton.Bounds.Height / 2), menuTop)!.Value;
+                menuTop.MouseDown(buttonPoint, MouseButton.Left);
+                menuTop.MouseUp(buttonPoint, MouseButton.Left);
+                Assert.True(menu.IsOpen);
+                var flyout = Assert.IsType<Flyout>(colorButton.Flyout);
+                Assert.True(flyout.IsOpen);
+                var presenter = Assert.Single(
+                    TopLevel.GetTopLevel(colorButton)!.GetVisualDescendants().OfType<FlyoutPresenter>());
+                Assert.Same(FocusTheme.Panel, presenter.Background);
+                Assert.Same(FocusTheme.Border, presenter.BorderBrush);
+                var content = Assert.IsType<StackPanel>(flyout.Content);
+                var palette = Assert.IsType<WrapPanel>(Assert.Single(content.Children.OfType<WrapPanel>()));
+                if (label == "Сбросить цвет")
+                {
+                    var reset = Assert.Single(content.Children.OfType<Button>(), entry => Equals(entry.Content, label));
+                    Assert.True(reset.IsEnabled);
+                    reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                else
+                {
+                    var choice = Assert.Single(palette.Children.OfType<ToggleButton>(),
+                        entry => AutomationProperties.GetName(entry) == label);
+                    Assert.True(choice.IsEnabled);
+                    choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
                 menu.Close();
                 window.UpdateLayout();
             }
@@ -6631,8 +6657,8 @@ public sealed class WorkspaceTests
                 Assert.Equal("3 стр.", count.Text);
             }
             var menu = Read<TabItem>(tab, "Item").ContextMenu!;
-            menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "Переименовать вкладку…"))
-                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.IsType<Button>(TabMenuAction(menu, "Переименовать вкладку…"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var dialog = Assert.Single(window.OwnedWindows);
             await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<TextBox>().Any());
             dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = "Моя вкладка";
@@ -7078,6 +7104,11 @@ public sealed class WorkspaceTests
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static Control TabMenuAction(ContextMenu menu, string label) =>
+        Assert.Single(menu.Items.OfType<MenuItem>()
+                .SelectMany(item => item.Header is Panel panel ? panel.Children : []),
+            control => Equals(ToolTip.GetTip(control), label));
 
     private static MenuItem FormattingCommand(MainWindow window, string label)
     {

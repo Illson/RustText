@@ -842,10 +842,15 @@ public partial class MainWindow
         LogView.SavedPage? savedPage = null)
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
-            draftName, draftLineCount, console, savedPage)
+            draftName, draftLineCount, console, savedPage,
+            recordSearch: (options, series) => RecordSearch(tab, options, series),
+            showSearchHistory: (input, regex, matchCase, word, startNewSeries) =>
+                Run(() => ShowSearchHistoryAsync(tab, input, regex, matchCase, word, startNewSeries)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
-            PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
+            PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
+            CanOfferProtectedPageSave = CanOfferProtectedSave,
+            SaveProtectedPage = ConfirmElevatedPageSaveAsync
         };
         var replacedEditor = tab.Editor is not null;
         tab.Log?.Close();
@@ -1083,6 +1088,7 @@ public partial class MainWindow
         }
         else EncryptedTabFile.EnsurePlaintextTarget(path);
 
+        path = Path.GetFullPath(path);
         var changedPath = !SamePath(tab.Path, path);
         if (changedPath && FileViews(path).Any(view => !ReferenceEquals(view.Tab, tab)))
         {
@@ -1099,16 +1105,27 @@ public partial class MainWindow
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
         FileStamp stamp;
         var validUtf8 = false;
-        if (savedText.TextLength >= 64 * 1024)
+        try
         {
-            using var reader = savedText.CreateReader();
-            (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
-                expected, format.MixedEndings, _lifetime.Token);
+            if (savedText.TextLength >= 64 * 1024)
+            {
+                using var reader = savedText.CreateReader();
+                (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
+                    expected, format.MixedEndings, _lifetime.Token);
+            }
+            else
+            {
+                stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
+                    format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+            }
         }
-        else
+        catch (Exception error) when (DocumentFiles.IsWriteAccessDenied(error)
+            && savedText.TextLength <= DocumentFiles.MaximumDocumentBytes && CanOfferProtectedSave(path))
         {
-            stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
-                format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+            if (DocumentFiles.IsReadOnlyFile(path)) throw DocumentFiles.ReadOnlyFileError();
+            var elevated = await ConfirmElevatedSaveAsync(tab, path, savedText, format, expected, revision);
+            if (elevated is null) return;
+            stamp = elevated;
         }
         var views = DocumentViews(tab);
         if (changedPath)
@@ -1734,6 +1751,7 @@ public partial class MainWindow
     private sealed class WorkTab(long id, Group group)
     {
         public long Id { get; } = id;
+        public Guid SearchDraftId { get; set; } = Guid.NewGuid();
         public Group Group { get; set; } = group;
         public TabItem Item { get; } = new();
         public ProxyCheckerView? ProxyChecker => Item.Content as ProxyCheckerView;

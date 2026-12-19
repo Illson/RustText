@@ -19,6 +19,11 @@ internal sealed class StorageService
     private readonly bool _hasProfileOverride;
     private readonly SemaphoreSlim _settingsGate = new(1, 1);
     private readonly SemaphoreSlim _recentGate = new(1, 1);
+    private const int MaxSearchHistoryEntries = 200;
+    private const int MaxSearchHistoryPatternLength = 4096;
+    private readonly SemaphoreSlim _searchHistoryGate = new(1, 1);
+    private readonly object _searchHistoryQueueLock = new();
+    private Task _searchHistoryQueue = Task.CompletedTask;
     private readonly SemaphoreSlim _shellHistoryGate = new(1, 1);
     private readonly Dictionary<string, (long Length, long LastWriteTicks)> _verifiedBackupFiles = new(StringComparer.OrdinalIgnoreCase);
     private SessionState? _cachedSession;
@@ -460,6 +465,102 @@ internal sealed class StorageService
                 StorageJsonContext.Default.UserSettings, cancellationToken).ConfigureAwait(false);
         }
         finally { _settingsGate.Release(); }
+    }
+
+    internal async Task<List<SearchHistoryEntry>> LoadSearchHistoryAsync(CancellationToken token)
+    {
+        await DrainSearchHistoryAsync(token).ConfigureAwait(false);
+        await _searchHistoryGate.WaitAsync(token).ConfigureAwait(false);
+        try { return await ReadSearchHistoryCoreAsync(token).ConfigureAwait(false); }
+        finally { _searchHistoryGate.Release(); }
+    }
+
+    internal async Task DrainSearchHistoryAsync(CancellationToken token)
+    {
+        Task pending;
+        lock (_searchHistoryQueueLock) pending = _searchHistoryQueue;
+        try { await pending.WaitAsync(token).ConfigureAwait(false); }
+        catch (Exception) when ((pending.IsFaulted || pending.IsCanceled) && !token.IsCancellationRequested)
+        {
+            // The individual writer reports its error. The last saved history is still readable.
+        }
+    }
+
+    private async Task<List<SearchHistoryEntry>> ReadSearchHistoryCoreAsync(CancellationToken token, bool recoverCorrupt = true)
+    {
+        var path = Path.Combine(_root, "search-history.json");
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var history = await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.ListSearchHistoryEntry, token)
+                .ConfigureAwait(false) ?? [];
+            var valid = new List<SearchHistoryEntry>();
+            foreach (var entry in history)
+            {
+                if (entry?.Pattern is not { Length: > 0 and <= MaxSearchHistoryPatternLength }) continue;
+                try { valid.Add(entry.Path is { } file ? entry with { Path = Path.GetFullPath(file) } : entry); }
+                catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException) { }
+                if (valid.Count == MaxSearchHistoryEntries) break;
+            }
+            return valid;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+        catch (JsonException error)
+        {
+            if (!recoverCorrupt)
+                throw new InvalidDataException(Ui.Combine(Ui.Text("История поиска"), ": ", error.Message), error);
+            return [];
+        }
+    }
+
+    internal Task RecordSearchAsync(SearchHistoryEntry entry, CancellationToken token)
+    {
+        if (entry.Pattern.Length is 0 or > MaxSearchHistoryPatternLength) return Task.CompletedTask;
+        if (entry.Path is { } file) entry = entry with { Path = Path.GetFullPath(file) };
+        return QueueSearchHistoryChangeAsync(history =>
+        {
+            if (history.Count > 0 && history[0] == entry) return false;
+            history.RemoveAll(item => item.IsFor(entry.Path, entry.DraftId) &&
+                (entry.SeriesId.HasValue && item.SeriesId == entry.SeriesId ||
+                    item.Pattern == entry.Pattern && item.IsRegex == entry.IsRegex && item.MatchCase == entry.MatchCase
+                    && item.WholeWord == entry.WholeWord));
+            history.Insert(0, entry);
+            if (history.Count > MaxSearchHistoryEntries) history.RemoveAt(MaxSearchHistoryEntries);
+            return true;
+        }, token);
+    }
+
+    internal Task RemoveSearchHistoryAsync(IReadOnlySet<string> paths, IReadOnlySet<Guid> draftIds, CancellationToken token) =>
+        QueueSearchHistoryChangeAsync(history => history.RemoveAll(item =>
+            (item.Path is { } path && paths.Contains(path))
+            || (item.DraftId is { } draftId && draftIds.Contains(draftId))
+            || (item.OriginTabId is { } origin && draftIds.Contains(origin))) > 0, token, recoverCorrupt: false);
+
+    private Task QueueSearchHistoryChangeAsync(Func<List<SearchHistoryEntry>, bool> change, CancellationToken token, bool recoverCorrupt = true)
+    {
+        lock (_searchHistoryQueueLock)
+        {
+            // Schedule changes in input order, including removals during encryption.
+            _searchHistoryQueue = _searchHistoryQueue.ContinueWith(_ => WriteSearchHistoryAsync(change, token, recoverCorrupt),
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            return _searchHistoryQueue;
+        }
+    }
+
+    private async Task WriteSearchHistoryAsync(Func<List<SearchHistoryEntry>, bool> change, CancellationToken token, bool recoverCorrupt)
+    {
+        await _searchHistoryGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var history = await ReadSearchHistoryCoreAsync(token, recoverCorrupt).ConfigureAwait(false);
+            if (!change(history)) return;
+            await WriteJsonAsync(Path.Combine(_root, "search-history.json"), history,
+                StorageJsonContext.Default.ListSearchHistoryEntry, token).ConfigureAwait(false);
+        }
+        finally { _searchHistoryGate.Release(); }
     }
 
     internal event Action<ShellKind, List<string>, object?>? ShellHistorySaved;

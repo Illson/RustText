@@ -482,3 +482,12 @@ internal static class FocusTheme
 
     private static void Set(SolidColorBrush brush, string hex) => brush.Color = Color.Parse(hex);
 }
+
+
+// Expose the palette brush itself as a keyed resource so open popups update with the theme.
+internal sealed class MenuBrushExtension
+{
+    public IBrush Brush { get; set; } = Brushes.Transparent;
+
+    public IBrush ProvideValue() => Brush;
+}

@@ -121,6 +121,11 @@ public sealed class EncryptedTabDialogTests
             var document = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>(), editor => editor.Text == original);
             document.Text = changed;
             await SaveSessionAsync(window);
+            await RecordSelectionSearchAsync(window, document, changed);
+            var allTabs = (Avalonia.Controls.Primitives.ToggleButton)typeof(MainWindow).GetField("_allTabs", Private)!.GetValue(window)!;
+            allTabs.IsChecked = true;
+            await RecordSelectionSearchAsync(window, document, changed, allTabs: true);
+            await storage.RecordSearchAsync(new(other.Path, "unrelated search", false, false, false), CancellationToken.None);
             var saved = Assert.Single((await storage.LoadSessionAsync())!.Tabs);
             var draft = storage.GetDraftPath(saved);
             Assert.True(File.Exists(draft));
@@ -143,6 +148,8 @@ public sealed class EncryptedTabDialogTests
             Assert.Empty(window.GetVisualDescendants().OfType<TextEditor>());
             Assert.False(File.Exists(draft));
             Assert.Equal(other.Path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+            Assert.Equal("unrelated search", Assert.Single(await storage.LoadSearchHistoryAsync(CancellationToken.None)).Pattern);
+            Assert.Equal("", ((TextBox)typeof(MainWindow).GetField("_searchInput", Private)!.GetValue(window)!).Text);
             AssertNoEncryptedHistory(await storage.LoadSessionAsync(), source, target, saved.Id);
             AssertNoEncryptedHistory(await ReadCheckpointAsync(storage, "previous"), source, target, saved.Id);
 
@@ -352,6 +359,7 @@ public sealed class EncryptedTabDialogTests
             var document = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
             document.Text = secret;
             await SaveSessionAsync(window);
+            await RecordSelectionSearchAsync(window, document, secret);
 
             var cancelled = window.EncryptActiveTabAsync(() => Task.FromResult<string?>(target));
             var create = GetCreateDialog(window);
@@ -359,6 +367,7 @@ public sealed class EncryptedTabDialogTests
             await cancelled;
             Assert.Equal(secret, document.Text);
             Assert.False(File.Exists(target));
+            Assert.Equal(secret, Assert.Single(await storage.LoadSearchHistoryAsync(CancellationToken.None)).Pattern);
 
             var collision = window.EncryptActiveTabAsync(() => Task.FromResult<string?>(target));
             create = GetCreateDialog(window);
@@ -376,6 +385,7 @@ public sealed class EncryptedTabDialogTests
             await saved;
             Assert.Empty(document.Text);
             Assert.Empty(window.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Empty(await storage.LoadSearchHistoryAsync(CancellationToken.None));
             Assert.Equal(unrelatedEntry.Id, Assert.Single(await storage.DraftArchive.GetEntriesAsync()).Id);
             var restoredArchive = await storage.DraftArchive.RestoreAsync(unrelatedEntry);
             Assert.Equal(unrelatedArchive, await storage.LoadDraftAsync(restoredArchive));
@@ -397,6 +407,47 @@ public sealed class EncryptedTabDialogTests
             await CloseAsync(window);
         }
     });
+
+    [Fact]
+    public Task EncryptingWarnsWhenSearchHistoryCannotBeCleaned() => HeadlessTests.RunAsync(async profile =>
+    {
+        var target = Path.Combine(profile, "copy.rte");
+        var storage = StorageService.OpenDefault();
+        var historyPath = Path.Combine(storage.RootDirectory, "search-history.json");
+        const string brokenHistory = "[{\"pattern\":\"example plaintext\"";
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_restoreFinished"));
+            typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window, ["example plaintext"]);
+            await File.WriteAllTextAsync(historyPath, brokenHistory);
+
+            var saving = window.EncryptActiveTabAsync(() => Task.FromResult<string?>(target));
+            SubmitTestPassword(GetCreateDialog(window));
+            await saving;
+
+            Assert.True(File.Exists(target));
+            Assert.Equal(brokenHistory, await File.ReadAllTextAsync(historyPath));
+            var status = window.FindControl<TextBlock>("StatusText")!.Text;
+            Assert.Contains("не удалось полностью очистить историю вкладки", status);
+            Assert.Contains("История поиска", status);
+        }
+        finally
+        {
+            await CloseAsync(window);
+        }
+    });
+
+    private static async Task RecordSelectionSearchAsync(MainWindow window, TextEditor editor, string query, bool allTabs = false)
+    {
+        editor.Select(0, editor.Document.TextLength);
+        typeof(MainWindow).GetMethod("OpenSearchPanel", Private)!.Invoke(window, [false]);
+        var storage = (StorageService)typeof(MainWindow).GetField("_storage", Private)!.GetValue(window)!;
+        await (Task)typeof(MainWindow).GetMethod("FindAsync", Private)!.Invoke(window, null)!;
+        Assert.Contains(await storage.LoadSearchHistoryAsync(CancellationToken.None), entry => entry.Pattern == query
+            && (!allTabs || entry.IsFor(null, null)));
+    }
 
     [Fact]
     public Task DecryptedTextOnlyAppearsInAReadOnlyDialog() => HeadlessTests.RunAsync(async profile =>

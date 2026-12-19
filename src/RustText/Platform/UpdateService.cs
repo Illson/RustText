@@ -54,7 +54,7 @@ public static partial class UpdateService
         "av_libglesv2.dll"
     ];
 
-    private static readonly Regex StableVersionPattern = new(@"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex StableVersionPattern = new(@"\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex ChecksumPattern = new(
         @"^\s*([0-9a-fA-F]{64})\s+\*?RustText\.NET-win-x64\.zip\s*$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -77,12 +77,14 @@ public static partial class UpdateService
     }
 
     /// <summary>Checks the latest stable .NET bundle release.</summary>
-    public static async Task<UpdateRelease?> CheckLatestAsync(
-        string currentVersion,
-        CancellationToken cancellationToken = default)
+    public static Task<UpdateRelease?> CheckLatestAsync(string currentVersion, CancellationToken cancellationToken = default) =>
+        CheckLatestAsync(currentVersion, useMirror: true, cancellationToken);
+
+    public static async Task<UpdateRelease?> CheckLatestAsync(string currentVersion, bool useMirror, CancellationToken cancellationToken)
     {
         using var client = CreateClient(TimeSpan.FromSeconds(20));
-        return await CheckLatestAsync(currentVersion, client, cancellationToken).ConfigureAwait(false);
+        return (await CheckWithMirrorAsync(currentVersion, client, updatesOnly: true, cancellationToken, () => useMirror)
+            .ConfigureAwait(false)).AvailableUpdate;
     }
 
     internal static async Task<UpdateRelease?> CheckLatestAsync(
@@ -96,11 +98,10 @@ public static partial class UpdateService
     }
 
     internal static async Task<UpdateCheckResult> CheckVersionAsync(
-        string currentVersion,
-        CancellationToken cancellationToken = default)
+        string currentVersion, CancellationToken cancellationToken, Func<bool> useMirror)
     {
         using var client = CreateClient(TimeSpan.FromSeconds(20));
-        return await CheckVersionAsync(currentVersion, client, cancellationToken).ConfigureAwait(false);
+        return await CheckWithMirrorAsync(currentVersion, client, updatesOnly: false, cancellationToken, useMirror).ConfigureAwait(false);
     }
 
     internal static Task<UpdateCheckResult> CheckVersionAsync(
@@ -111,22 +112,33 @@ public static partial class UpdateService
             token => CheckVersionCoreAsync(currentVersion, client, updatesOnly: false, token));
 
     private static async Task<UpdateCheckResult> CheckVersionCoreAsync(
-        string currentVersion, HttpClient client, bool updatesOnly, CancellationToken cancellationToken)
+        string currentVersion, HttpClient client, bool updatesOnly, CancellationToken cancellationToken, bool mirror = false, Func<bool>? useMirror = null)
+    {
+        var jsonBytes = mirror
+            ? await ReadSignedManifestAsync(client, cancellationToken, useMirror).ConfigureAwait(false)
+            : await GetLimitedBytesAsync(client, new Uri(ApiUrl), MaximumReleaseJsonBytes, cancellationToken).ConfigureAwait(false);
+        return ParseLatestRelease(jsonBytes, currentVersion, updatesOnly, mirror);
+    }
+
+    internal static UpdateCheckResult ParseLatestRelease(byte[] jsonBytes, string currentVersion, bool updatesOnly, bool mirror)
     {
         var current = ParseVersion(currentVersion, allowTag: false);
-        var jsonBytes = await GetLimitedBytesAsync(client, new Uri(ApiUrl), MaximumReleaseJsonBytes, cancellationToken)
-            .ConfigureAwait(false);
         using var document = JsonDocument.Parse(jsonBytes, new JsonDocumentOptions { MaxDepth = 24 });
         var root = document.RootElement;
+        if (mirror && root.GetProperty("repository").GetString() != "Illson/RustText")
+            throw new InvalidDataException("The update mirror returned another repository.");
         if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean())
         {
+            if (mirror) throw new InvalidDataException("The update mirror returned an unstable release.");
             return new(null, null);
         }
 
         var tag = root.GetProperty("tag_name").GetString() ?? throw new InvalidDataException("The release has no tag.");
         var version = ParseVersion(tag, allowTag: true);
+        if (mirror && tag != "v" + version)
+            throw new InvalidDataException("The update mirror returned a noncanonical tag.");
         var pageUri = new Uri(root.GetProperty("html_url").GetString() ?? string.Empty);
-        if (pageUri.AbsoluteUri != ReleasePagePrefix + tag)
+        if ((mirror ? pageUri.OriginalString : pageUri.AbsoluteUri) != ReleasePagePrefix + tag)
         {
             throw new InvalidDataException("The release page points outside the RustText repository.");
         }
@@ -139,7 +151,7 @@ public static partial class UpdateService
             return new(null, null);
         }
 
-        var expectedArchive = new Uri($"{AssetPrefix}{tag}/{ArchiveName}");
+        var expectedArchive = new Uri($"{(mirror ? MirrorPrefix : AssetPrefix)}{tag}/{ArchiveName}");
         var expectedChecksum = new Uri($"{expectedArchive.AbsoluteUri}.sha256");
         var assets = root.GetProperty("assets");
         var archive = TryFindAsset(assets, ArchiveName);
@@ -152,18 +164,20 @@ public static partial class UpdateService
 
         var archiveInfo = archive.Value;
         var checksum = TryFindAsset(assets, ChecksumName);
-        if (archiveInfo.Uri != expectedArchive || archiveInfo.Size is <= 0 or > MaximumArchiveBytes)
+        if ((mirror ? archiveInfo.Uri.OriginalString != expectedArchive.AbsoluteUri : archiveInfo.Uri != expectedArchive)
+            || archiveInfo.Size is <= 0 or > MaximumArchiveBytes)
         {
             throw new InvalidDataException("The .NET update archive has an invalid URL or size.");
         }
 
-        if (checksum is { } sidecar && (sidecar.Uri != expectedChecksum || sidecar.Size is <= 0 or > MaximumChecksumBytes))
+        if (checksum is { } sidecar && ((mirror ? sidecar.Uri.OriginalString != expectedChecksum.AbsoluteUri : sidecar.Uri != expectedChecksum)
+            || sidecar.Size is <= 0 or > MaximumChecksumBytes))
         {
             throw new InvalidDataException("The .NET update checksum has an invalid URL or size.");
         }
 
         var apiDigest = archiveInfo.Digest is null ? null : ParseApiDigest(archiveInfo.Digest);
-        if (checksum is null && apiDigest is null)
+        if (apiDigest is null && (mirror || checksum is null))
         {
             throw new InvalidDataException("The update archive has no SHA-256 digest.");
         }
@@ -173,7 +187,12 @@ public static partial class UpdateService
         }
 
         var notes = GetOptionalString(root, "body");
-        var update = new UpdateRelease(version, tag, pageUri, archiveInfo.Uri, checksum?.Uri, archiveInfo.Size, apiDigest, notes);
+        var update = new UpdateRelease(version, tag, pageUri, archiveInfo.Uri, checksum?.Uri, archiveInfo.Size, apiDigest, notes)
+        {
+            FromMirror = mirror,
+            ChecksumSize = checksum?.Size,
+            ChecksumDigest = checksum?.Digest is { } digest ? ParseApiDigest(digest) : null
+        };
         return new(version, update);
     }
 
@@ -268,13 +287,20 @@ public static partial class UpdateService
     }
 
     /// <summary>Downloads and stages a verified single-executable or legacy four-file .NET bundle.</summary>
-    public static async Task<StagedUpdate> StageAsync(
-        UpdateRelease release,
-        string currentExecutable,
-        CancellationToken cancellationToken = default)
+    public static Task<StagedUpdate> StageAsync(
+        UpdateRelease release, string currentExecutable, CancellationToken cancellationToken = default) =>
+        StageAsync(release, currentExecutable, cancellationToken, static () => true);
+
+    public static Task<StagedUpdate> StageAsync(
+        UpdateRelease release, string currentExecutable, bool useMirror, CancellationToken cancellationToken) =>
+        StageAsync(release, currentExecutable, cancellationToken, () => useMirror);
+
+    internal static async Task<StagedUpdate> StageAsync(
+        UpdateRelease release, string currentExecutable, CancellationToken cancellationToken, Func<bool> useMirror)
     {
         using var client = CreateClient(TimeSpan.FromMinutes(2));
-        return await StageAsync(release, currentExecutable, client, cancellationToken).ConfigureAwait(false);
+        using var mirror = CreateMirrorClient(TimeSpan.FromMinutes(2));
+        return await StageWithMirrorAsync(release, currentExecutable, client, mirror, cancellationToken, useMirror).ConfigureAwait(false);
     }
 
     /// <summary>Uses a caller-owned HTTP client; internal so release verification can use an offline fixture handler.</summary>
@@ -286,11 +312,12 @@ public static partial class UpdateService
         WithDeadlineAsync(client, cancellationToken, token => StageCoreAsync(release, currentExecutable, client, token));
 
     private static async Task<StagedUpdate> StageCoreAsync(UpdateRelease release, string currentExecutable, HttpClient client,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<bool>? useMirror = null)
     {
         ArgumentNullException.ThrowIfNull(release);
         ArgumentException.ThrowIfNullOrWhiteSpace(currentExecutable);
         ValidateRelease(release);
+        if (release.FromMirror) EnsureMirrorEnabled(useMirror);
 
         var executablePath = Path.GetFullPath(currentExecutable);
         if (!Path.GetFileName(executablePath).Equals("rusttext.exe", StringComparison.OrdinalIgnoreCase))
@@ -310,6 +337,7 @@ public static partial class UpdateService
         try
         {
             var archivePath = Path.Combine(stagingDirectory, "download.zip");
+            if (release.FromMirror) EnsureMirrorEnabled(useMirror);
             var downloadedSize = await DownloadToFileAsync(client, release.ArchiveUri, archivePath,
                 MaximumArchiveBytes, cancellationToken).ConfigureAwait(false);
             if (downloadedSize != release.ArchiveSize)
@@ -325,8 +353,13 @@ public static partial class UpdateService
 
             if (release.ChecksumUri is { } checksumUri)
             {
+                if (release.FromMirror) EnsureMirrorEnabled(useMirror);
                 var checksumBytes = await GetLimitedBytesAsync(client, checksumUri, MaximumChecksumBytes, cancellationToken)
                     .ConfigureAwait(false);
+                if (release.FromMirror && (release.ChecksumSize is long size && checksumBytes.Length != size ||
+                    release.ChecksumDigest is { } digest &&
+                        !Convert.ToHexString(SHA256.HashData(checksumBytes)).Equals(digest, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("The mirror checksum file differs from the release metadata.");
                 var checksumMatch = ChecksumPattern.Match(Encoding.UTF8.GetString(checksumBytes));
                 if (!checksumMatch.Success || !archiveHash.Equals(checksumMatch.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
                 {
@@ -344,6 +377,7 @@ public static partial class UpdateService
             var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, BundleManifestJsonContext.Default.BundleManifest);
             await File.WriteAllBytesAsync(Path.Combine(stagingDirectory, "bundle-manifest.json"), manifestBytes, cancellationToken)
                 .ConfigureAwait(false);
+            if (release.FromMirror) EnsureMirrorEnabled(useMirror);
             return new StagedUpdate(release.Version, installDirectory, stagingDirectory, archiveHash,
                 Convert.ToHexString(SHA256.HashData(manifestBytes)));
         }
@@ -684,6 +718,9 @@ public static partial class UpdateService
         long maximumBytes,
         CancellationToken cancellationToken)
     {
+        if (initialUri.AbsoluteUri.StartsWith(MirrorPrefix, StringComparison.Ordinal))
+            return await SendMirrorRequestAsync(client, initialUri, maximumBytes, cancellationToken).ConfigureAwait(false);
+
         if (!IsAllowedInitialUri(initialUri))
         {
             throw new InvalidDataException("The update URL is outside the RustText GitHub release endpoints.");
@@ -717,7 +754,7 @@ public static partial class UpdateService
             {
                 var status = response.StatusCode;
                 response.Dispose();
-                throw new HttpRequestException($"GitHub returned HTTP {(int)status} ({status}).");
+                throw new HttpRequestException($"GitHub returned HTTP {(int)status} ({status}).", null, status);
             }
 
             if (response.Content.Headers.ContentLength is long length && length > maximumBytes)
@@ -910,11 +947,13 @@ public static partial class UpdateService
     {
         var version = ParseVersion(release.Version, allowTag: false);
         var expectedTag = "v" + version;
+        var prefix = release.FromMirror ? MirrorPrefix : AssetPrefix;
         if (release.TagName != expectedTag || release.ReleasePageUri.AbsoluteUri != ReleasePagePrefix + expectedTag ||
-            release.ArchiveUri.AbsoluteUri != $"{AssetPrefix}{expectedTag}/{ArchiveName}" ||
+            release.ArchiveUri.AbsoluteUri != $"{prefix}{expectedTag}/{ArchiveName}" ||
             (release.ChecksumUri is { } checksum
-                ? checksum.AbsoluteUri != $"{AssetPrefix}{expectedTag}/{ChecksumName}" : release.ApiSha256 is null) ||
+                ? checksum.AbsoluteUri != $"{prefix}{expectedTag}/{ChecksumName}" : release.ApiSha256 is null) ||
             release.ArchiveSize is <= 0 or > MaximumArchiveBytes ||
+            release.FromMirror && release.ApiSha256 is null ||
             release.ApiSha256 is not null && !IsSha256(release.ApiSha256))
         {
             throw new InvalidDataException("The update release metadata failed validation.");
