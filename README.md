@@ -17,7 +17,7 @@ Open **Tools → Settings… → Updates** to compare your installed version wit
 
 RustText tries the Keep2Space mirror when GitHub is unavailable. You can turn it off in **Tools → Settings… → Updates**. The updater verifies the mirror's signed release metadata or uses the known GitHub release digest. For a manual download, choose **Tools → Updates → Download manually from GitHub**. On the [latest release page](https://github.com/Illson/RustText/releases/latest), download `RustText.NET-win-x64.zip` under **Assets**. Save your work and close RustText before replacing `rusttext.exe`.
 
-RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 23 language options are built into the EXE.
+RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 8 language options are built into the EXE.
 
 The built-in workspace appears as **Default · RustText** in English. Names you give your own workspaces stay the same when you switch languages.
 

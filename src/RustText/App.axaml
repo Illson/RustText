@@ -240,7 +240,6 @@
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
         </Style>
         <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
-        <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
         <Style Selector="aeRendering|TextView">
             <Setter Property="LinkTextForegroundBrush" Value="{x:Static local:FocusTheme.Link}" />
         </Style>

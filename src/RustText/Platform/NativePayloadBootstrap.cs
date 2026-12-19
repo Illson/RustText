@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -158,7 +159,8 @@ internal static partial class NativePayloadBootstrap
                 {
                     using var resource = assembly.GetManifestResourceStream(ResourcePrefix + name)
                         ?? throw new InvalidDataException(Ui.Format($"Не найден встроенный ресурс {name}."));
-                    resource.CopyTo(stream);
+                    using var deflate = new DeflateStream(resource, CompressionMode.Decompress);
+                    deflate.CopyTo(stream);
                     stream.Flush(flushToDisk: true);
                 }
                 if (!HashMatches(path, expectedHash)) throw new IOException(Ui.Format($"Не удалось проверить кешированную библиотеку {name}."));

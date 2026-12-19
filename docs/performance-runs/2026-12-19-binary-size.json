@@ -693,5 +693,56 @@
       "baselineWorkingSetMiB": 90.8,
       "jsonOnlyWorkingSetMiB": 91.1
     }
+  },
+  "implementedFollowup": {
+    "baseRevision": "d8fbc25bc0ed7e4ec62d091df19c1ebae251da67",
+    "builds": [
+      {
+        "name": "baseline-after-main-merge",
+        "bytes": 57039872,
+        "sha256": "54b57a7b6ff1fc60e9a62ab1dc674a90944156fac9eccdd24d8e7bf6612a26b8"
+      },
+      {
+        "name": "compressed-22-languages",
+        "bytes": 44046848,
+        "sha256": "1dbcd26cdb493feb8b63e9152d5aa66a6ff698c9aa76b0912a57801309ac8956"
+      },
+      {
+        "name": "final-8-languages-no-colorpicker",
+        "bytes": 42817536,
+        "sha256": "d5498aa6782f7147538584c3d0d6b68c143c73bd96dac4305f043390b2d7d4a8"
+      }
+    ],
+    "resources": {
+      "nativeDllRawBytes": 18839080,
+      "nativeDllDeflateBytes": 7686568,
+      "languagesRawBytes": 2439043,
+      "languagesDeflateBytes": 597983,
+      "keptLanguagesRawBytes": 755408,
+      "keptLanguagesDeflateBytes": 188957,
+      "removedLanguagesDeflateBytes": 409026
+    },
+    "removedLanguages": [
+      "ar", "bn", "cs", "fa", "fr", "id", "it", "ko", "nl", "pl", "pt", "th", "tr", "uk", "vi"
+    ],
+    "keptLanguages": ["ru", "en", "de", "es", "hi", "ja", "zh-Hans", "zh-Hant"],
+    "removedPackages": ["Avalonia.Controls.ColorPicker"],
+    "systemXml": "blocked-by-avaloniaedit-highlighting-loader",
+    "checks": {
+      "tests": {
+        "command": "dotnet test RustText.slnx -c Debug --no-build",
+        "passed": 1770,
+        "failed": 0
+      },
+      "nativeSmoke": {
+        "status": "passed",
+        "language": "en",
+        "openedFile": "sample.txt",
+        "windowTitle": "sample.txt — RustText",
+        "nativeCacheHashesMatched": true,
+        "readyMs": 441.5,
+        "note": "single interactive cold-cache smoke run; not a comparative timing series"
+      }
+    }
   }
 }
