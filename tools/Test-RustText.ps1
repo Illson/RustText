@@ -418,7 +418,10 @@ catch {
 }
 finally {
     foreach ($entry in $processes) {
-        if ($null -ne $entry.Process) { Stop-ProcessTree $entry.Process }
+        if ($null -ne $entry.Process) {
+            try { Stop-ProcessTree $entry.Process }
+            finally { $entry.Process.Dispose() }
+        }
     }
     if ($locationPushed) {
         try { Pop-Location } catch { }

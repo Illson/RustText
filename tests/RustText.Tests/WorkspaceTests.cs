@@ -7041,8 +7041,7 @@ public sealed class WorkspaceTests
         var selection = new RectangleSelection(area, new TextViewPosition(1, 2), new TextViewPosition(1, 1));
         // AvaloniaEdit builds a visual line for every row in RectangleSelection (O(rows^2)).
         // Only the segment count and offsets matter for the caret-limit mouse check.
-        var segments = (List<SelectionSegment>)typeof(RectangleSelection)
-            .GetField("_segments", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(selection)!;
+        var segments = Assert.IsAssignableFrom<IList<SelectionSegment>>(selection.Segments);
         segments.Clear();
         for (var lineNumber = 1; lineNumber <= rows; lineNumber++)
         {
