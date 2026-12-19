@@ -80,7 +80,7 @@ public partial class MainWindow
                 }
             }
 
-            var dirty = tab.Dirty;
+            var dirty = tab.Dirty || HasUndoableLocalEdit(tab, editor);
             if (loaded.Document is not { } document)
             {
                 // Open the paged editor before moving the draft: opening the replacement can fail.

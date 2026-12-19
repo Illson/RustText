@@ -7211,6 +7211,88 @@ public sealed class WorkspaceTests
     });
 
     [Fact]
+    public Task SecondExternalRefreshKeepsUndoableLocalEdits() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
+        var path = Path.Combine(profile, "undoable-twice.txt");
+        await File.WriteAllTextAsync(path, "disk");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            editor.Document.Insert(editor.Document.TextLength, " + local");
+
+            await File.WriteAllTextAsync(path, "v1");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "v1");
+            Assert.False(Read<bool>(tab, "Dirty"));
+            await File.WriteAllTextAsync(path, "v2");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "v2");
+            Assert.False(Read<bool>(tab, "Dirty"));
+
+            editor.Undo();
+            Assert.Equal("v1", editor.Text);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            editor.Undo();
+            Assert.Equal("disk + local", editor.Text);
+            Assert.True(Read<bool>(tab, "Dirty"));
+            editor.Redo();
+            Assert.Equal("v1", editor.Text);
+            editor.Redo();
+            Assert.Equal("v2", editor.Text);
+            Assert.False(Read<bool>(tab, "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task UndoableRefreshPreservesEditsWhenFileSwitchesToLogView() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
+        var path = Path.Combine(profile, "undoable-growing.txt");
+        await File.WriteAllTextAsync(path, "short");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            editor.Document.Insert(editor.Document.TextLength, " + local");
+            await File.WriteAllTextAsync(path, "v1");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "v1");
+            await File.WriteAllTextAsync(path, new string('x', 65_537));
+
+            await HeadlessTests.WaitForAsync(() => Property(tab, "Log") is LogView);
+            var draft = Assert.Single(Tabs(window), candidate => Property(candidate, "Path") is null);
+            var draftEditor = Read<TextEditor>(draft, "Editor");
+            Assert.Equal("v1", draftEditor.Text);
+            draftEditor.Undo();
+            Assert.Equal("short + local", draftEditor.Text);
+            Assert.True(Read<bool>(draft, "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task TransferNoticeStopsTimeoutWhenDetached() => HeadlessTests.RunAsync(async _ =>
+    {
+        var panel = new Panel();
+        var notice = new DraftTransferNotice("Черновик", "Текст");
+        panel.Children.Add(notice);
+        var window = new Window { Content = panel, Width = 320, Height = 200 };
+        window.Show();
+        try
+        {
+            notice.Show();
+            var timer = (DispatcherTimer)typeof(DraftTransferNotice).GetField("_timeout", Private)!.GetValue(notice)!;
+            Assert.True(timer.IsEnabled);
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !timer.IsEnabled);
+            Assert.False(timer.IsEnabled);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
     public Task BackgroundConsoleDisconnectRefreshesFinalOutputAndKeepsItsIndicator() => HeadlessTests.RunAsync(async profile =>
     {
         var consolePath = Path.Combine(profile, "console.log");

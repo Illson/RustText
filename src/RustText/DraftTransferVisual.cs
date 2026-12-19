@@ -303,6 +303,12 @@ internal sealed class DraftTransferNotice : Border
         Child = content;
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _timeout.Stop();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     public void Show()
     {
         if (_closing || Parent is null) return;

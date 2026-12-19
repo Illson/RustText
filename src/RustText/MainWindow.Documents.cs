@@ -981,7 +981,8 @@ public partial class MainWindow
         bool draftPreserved = false)
     {
         var original = DocumentViews(tab);
-        if (autoRefresh && tab.Dirty && !Settings.CreateDraftOnExternalRefresh)
+        if (autoRefresh && !Settings.CreateDraftOnExternalRefresh
+            && (tab.Dirty || HasUndoableLocalEdit(tab, editor)))
         {
             var refreshViews = original.Length > 1
                 ? original.Where(view => ReferenceEquals(view.Tab, tab)
@@ -1049,6 +1050,10 @@ public partial class MainWindow
         if (createdDraft is not null) AnnounceDraftTransfer(tab, createdDraft);
     }
 
+    private static bool HasUndoableLocalEdit(WorkTab tab, TextEditor editor) =>
+        DocumentFormatHistory.For(editor.Document, tab.Format).HasUndoableLocalEdit
+        && editor.Document.UndoStack.CanUndo;
+
     private void ApplyUndoableDiskRefresh(WorkTab tab, TextEditor editor,
         (MainWindow Owner, WorkTab Tab, SessionTab State)[] savedViews, TextDocument snapshot, FileStamp stamp,
         EditorFileFormat format, TextEncodingKind? readEncoding, bool hadFocus)
@@ -1059,6 +1064,7 @@ public partial class MainWindow
         tab.Revision++;
         history.Restore(snapshot.CreateSnapshot(0, snapshot.TextLength), format);
         history.MarkSaved(format);
+        history.HasUndoableLocalEdit = true;
         foreach (var (owner, viewTab, state) in savedViews)
         {
             viewTab.Stamp = stamp;
@@ -1210,6 +1216,7 @@ public partial class MainWindow
         var history = DocumentFormatHistory.For(editor.Document, tab.Format);
         var textIsCurrent = tab.Revision == revision;
         history.MarkSaved(savedText, format, textIsCurrent);
+        history.HasUndoableLocalEdit = false;
         foreach (var (owner, savedTab) in savedViews)
         {
             savedTab.Stamp = stamp;

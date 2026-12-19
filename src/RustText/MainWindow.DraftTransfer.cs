@@ -30,9 +30,16 @@ public partial class MainWindow
         {
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
-            Margin = new Thickness(12, 46, 12, 0),
             ZIndex = 20
         };
+        void Position()
+        {
+            var headerHeight = group.Tabs.HeaderBar?.Bounds.Height ?? 0;
+            var top = (headerHeight > 0 ? headerHeight : WorkspaceTabs.HeaderRowHeight + 2) + 9;
+            if (notice.Margin.Top != top) notice.Margin = new Thickness(12, top, 12, 0);
+        }
+        Position();
+        notice.LayoutUpdated += (_, _) => Position();
         group.TransferNotice = notice;
         group.View.Children.Add(notice);
         Dispatcher.UIThread.Post(notice.Show, DispatcherPriority.Loaded);
