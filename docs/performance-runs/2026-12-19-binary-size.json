@@ -51,127 +51,127 @@
     {
       "name": "libHarfBuzzSharp.dll",
       "rawBytes": 1816088,
-      "deflateBytes": 874692
+      "deflateBytes": 870585
     },
     {
       "name": "libSkiaSharp.dll",
       "rawBytes": 11628896,
-      "deflateBytes": 4794079
+      "deflateBytes": 4768202
     },
     {
       "name": "av_libglesv2.dll",
       "rawBytes": 5394096,
-      "deflateBytes": 2061708
+      "deflateBytes": 2047781
     },
     {
       "name": "ar.json",
       "rawBytes": 115041,
-      "deflateBytes": 27575
+      "deflateBytes": 27142
     },
     {
       "name": "bn.json",
       "rawBytes": 148089,
-      "deflateBytes": 29795
+      "deflateBytes": 29068
     },
     {
       "name": "cs.json",
       "rawBytes": 101637,
-      "deflateBytes": 27858
+      "deflateBytes": 27563
     },
     {
       "name": "de.json",
       "rawBytes": 105824,
-      "deflateBytes": 28305
+      "deflateBytes": 27991
     },
     {
       "name": "en.json",
       "rawBytes": 96605,
-      "deflateBytes": 25730
+      "deflateBytes": 25424
     },
     {
       "name": "es.json",
       "rawBytes": 104894,
-      "deflateBytes": 27389
+      "deflateBytes": 27066
     },
     {
       "name": "fa.json",
       "rawBytes": 118541,
-      "deflateBytes": 28383
+      "deflateBytes": 28035
     },
     {
       "name": "fr.json",
       "rawBytes": 106804,
-      "deflateBytes": 27807
+      "deflateBytes": 27479
     },
     {
       "name": "hi.json",
       "rawBytes": 144601,
-      "deflateBytes": 29869
+      "deflateBytes": 29264
     },
     {
       "name": "id.json",
       "rawBytes": 99149,
-      "deflateBytes": 25806
+      "deflateBytes": 25514
     },
     {
       "name": "it.json",
       "rawBytes": 104851,
-      "deflateBytes": 27344
+      "deflateBytes": 27035
     },
     {
       "name": "ja.json",
       "rawBytes": 112150,
-      "deflateBytes": 27777
+      "deflateBytes": 27480
     },
     {
       "name": "ko.json",
       "rawBytes": 105142,
-      "deflateBytes": 26846
+      "deflateBytes": 26564
     },
     {
       "name": "nl.json",
       "rawBytes": 102051,
-      "deflateBytes": 27357
+      "deflateBytes": 27049
     },
     {
       "name": "pl.json",
       "rawBytes": 102763,
-      "deflateBytes": 27843
+      "deflateBytes": 27519
     },
     {
       "name": "pt.json",
       "rawBytes": 103533,
-      "deflateBytes": 27208
+      "deflateBytes": 26910
     },
     {
       "name": "th.json",
       "rawBytes": 140588,
-      "deflateBytes": 29291
+      "deflateBytes": 28744
     },
     {
       "name": "tr.json",
       "rawBytes": 101410,
-      "deflateBytes": 26868
+      "deflateBytes": 26549
     },
     {
       "name": "uk.json",
       "rawBytes": 125600,
-      "deflateBytes": 27762
+      "deflateBytes": 27150
     },
     {
       "name": "vi.json",
       "rawBytes": 108436,
-      "deflateBytes": 27013
+      "deflateBytes": 26705
     },
     {
       "name": "zh-Hans.json",
       "rawBytes": 95461,
-      "deflateBytes": 26007
+      "deflateBytes": 25655
     },
     {
       "name": "zh-Hant.json",
       "rawBytes": 95873,
-      "deflateBytes": 26439
+      "deflateBytes": 26077
     }
   ],
   "zips": [
