@@ -1,9 +1,11 @@
+using System.Buffers;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using RustText.Demo.Editor;
 
 namespace RustText.Demo;
 
@@ -31,6 +33,19 @@ public partial class MainWindow
         if (!_home || _closed) return;
 
         var search = new TextBox { PlaceholderText = Ui.Text("Поиск по имени или пути") };
+        var extension = new TextBox { PlaceholderText = Ui.Text("Расширение, например .json") };
+        var content = new TextBox { PlaceholderText = Ui.Text("Текст внутри файлов") };
+        var searchNotice = new TextBlock { Foreground = FocusTheme.Muted, TextWrapping = TextWrapping.Wrap };
+        CancellationTokenSource? contentSearch = null;
+        var searchContent = FocusButton(new Button { Content = Ui.Text("Найти в файлах") });
+        var stopSearch = FocusButton(Button(Ui.Text("Остановить поиск"), () => contentSearch?.Cancel()));
+        stopSearch.IsVisible = false;
+        var filters = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+        Grid.SetColumn(extension, 1);
+        filters.Children.Add(search);
+        filters.Children.Add(extension);
+        var searchFields = new StackPanel { Spacing = 6, Children = { filters, content, Row(searchContent, stopSearch), searchNotice } };
+        HashSet<string>? contentMatches = null;
         var sections = new StackPanel { Spacing = 10 };
         var recent = HistorySection(HistoryKind.Recent, Ui.Text("Недавние файлы"));
         var closed = HistorySection(HistoryKind.Closed, Ui.Text("Закрытые файлы"));
@@ -44,11 +59,12 @@ public partial class MainWindow
             panel.Back.Click += (_, _) => { panel.Page--; Rebuild(); };
             panel.Next.Click += (_, _) => { panel.Page++; Rebuild(); };
         }
-        search.TextChanged += (_, _) =>
-        {
-            recent.Page = closed.Page = ghosts.Page = 0;
-            Rebuild();
-        };
+        foreach (var input in new[] { search, extension, content })
+            input.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBox.TextProperty) ResetSearch();
+            };
+        searchFields.DetachedFromVisualTree += (_, _) => contentSearch?.Cancel();
 
         var head = new WrapPanel { ItemSpacing = 10, LineSpacing = 6 };
         head.Children.Add(new TextBlock { Text = Ui.Text("История файлов"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
@@ -61,11 +77,18 @@ public partial class MainWindow
             MaxWidth = 900, Margin = new Thickness(18), RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 10
         };
         var scroll = new ScrollViewer { Content = sections };
-        Grid.SetRow(search, 1);
+        Grid.SetRow(searchFields, 1);
         Grid.SetRow(scroll, 2);
         surface.Children.Add(head);
-        surface.Children.Add(search);
+        surface.Children.Add(searchFields);
         surface.Children.Add(scroll);
+        searchContent.Click += (_, _) => Run(SearchContentAsync);
+        content.KeyDown += (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Enter) return;
+            e.Handled = true;
+            Run(SearchContentAsync);
+        };
         WorkspaceHost.Content = surface;
         _lastHomeRefresh = DateTimeOffset.Now;
         _refreshHome = Rebuild;
@@ -81,11 +104,13 @@ public partial class MainWindow
         void Rebuild()
         {
             timedRows.Clear();
-            var term = search.Text?.Trim() ?? "";
-            var recentFiles = _recent.Where(item => Matches(item.Path)).ToArray();
-            var closedFiles = _closedTabs.Where(item => item.Path is { } path && (Matches(path) || Matches(ClosedTabDisplayName(item)))).ToArray();
+            var recentFiles = _recent.Where(item => MatchesFile(item.Path, item.Path)
+                && (contentMatches?.Contains(item.Path) ?? true)).ToArray();
+            var closedFiles = _closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item))
+                && (contentMatches?.Contains(path) ?? true)).ToArray();
             var storage = SessionStorage;
-            var closedDrafts = DraftHistory(storage).Where(item => Matches(item.Name)).ToArray();
+            var closedDrafts = string.IsNullOrWhiteSpace(extension.Text) && contentMatches is null
+                ? DraftHistory(storage).Where(item => MatchesName(item.Name)).ToArray() : [];
 
             FillHistory(recent, recentFiles, item =>
             {
@@ -107,7 +132,78 @@ public partial class MainWindow
             var allDraftSizes = _closedTabs.Where(item => item.Path is null && item.DraftRef is not null)
                 .DistinctBy(item => item.DraftRef, StringComparer.OrdinalIgnoreCase).Select(DraftSize).ToArray();
             _ = UpdateGhostSizeAsync(++revision, allDraftSizes, closedDrafts.Length, closedDrafts.Count(item => item.Archive is not null));
-            bool Matches(string name) => name.Contains(term, StringComparison.OrdinalIgnoreCase);
+        }
+
+        bool MatchesName(string value) => value.Contains(search.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
+
+        bool MatchesFile(string path, string name) =>
+            (MatchesName(path) || MatchesName(name)) && MatchesHistoryExtension(path, extension.Text);
+
+        void ResetSearch()
+        {
+            contentSearch?.Cancel();
+            contentMatches = null;
+            searchNotice.Text = "";
+            recent.Page = closed.Page = ghosts.Page = 0;
+            Rebuild();
+        }
+
+        async Task SearchContentAsync()
+        {
+            if (content.Text is not { Length: > 0 } query) return;
+            contentSearch?.Cancel();
+            var paths = _recent.Where(item => MatchesFile(item.Path, item.Path))
+                .Select(item => (item.Path, Encoding: RecentReadEncoding(item)))
+                .Concat(_closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item)))
+                    .Select(item => (Path: item.Path!, Encoding: item.Log is null ? SavedReadEncoding(item) : SavedLogReadEncoding(item))))
+                .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+            using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            contentSearch = source;
+            stopSearch.IsVisible = true;
+            searchNotice.Text = Ui.Text("Поиск…");
+            try
+            {
+                var (matches, skipped) = await Task.Run(() =>
+                {
+                    var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var unread = 0;
+                    foreach (var (path, encoding) in paths)
+                    {
+                        source.Token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var (match, partial) = SearchHistoryFile(path, query, source.Token, encoding);
+                            if (match) found.Add(path);
+                            else if (partial) unread++;
+                        }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+                        {
+                            unread++;
+                        }
+                    }
+                    return (found, unread);
+                }, source.Token);
+                if (source.IsCancellationRequested || !ReferenceEquals(contentSearch, source)
+                    || !ReferenceEquals(WorkspaceHost.Content, surface)) return;
+                contentMatches = matches;
+                recent.Page = closed.Page = ghosts.Page = 0;
+                Rebuild();
+                searchNotice.Text = skipped == 0 ? Ui.Format($"Найдено файлов: {matches.Count:N0}")
+                    : Ui.Format($"Найдено файлов: {matches.Count:N0}. Не проверено полностью: {skipped:N0}.");
+            }
+            catch (OperationCanceledException) when (source.IsCancellationRequested)
+            {
+                if (ReferenceEquals(contentSearch, source) && searchNotice.Text == Ui.Text("Поиск…"))
+                    searchNotice.Text = Ui.Text("Поиск остановлен");
+            }
+            finally
+            {
+                if (ReferenceEquals(contentSearch, source))
+                {
+                    contentSearch = null;
+                    stopSearch.IsVisible = false;
+                }
+            }
         }
 
         Control ClosedRow(StorageService storage, SessionTab item, string name, Task<long?> size) => HistoryRow(name, item.Path,
@@ -178,6 +274,58 @@ public partial class MainWindow
             };
             sections.Children.Add(expander);
             return panel;
+        }
+    }
+
+    internal static bool MatchesHistoryExtension(string path, string? filter)
+    {
+        var extension = filter?.Trim().TrimStart('.') ?? "";
+        return extension.Length == 0 ||
+            Path.GetExtension(path).AsSpan().TrimStart('.').Equals(extension, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static (bool Found, bool Partial) SearchHistoryFile(string path, string query, CancellationToken token,
+        TextEncodingKind? savedEncoding = null)
+    {
+        token.ThrowIfCancellationRequested();
+        using var file = DocumentFiles.OpenForRead(path);
+        var limit = file.Length;
+        const int chunkBytes = 16 * 1024;
+        Span<byte> bytes = stackalloc byte[chunkBytes];
+        var prefixLength = (int)Math.Min(3, limit);
+        var prefixRead = file.ReadAtLeast(bytes[..prefixLength], prefixLength, throwOnEndOfStream: false);
+        var prefix = bytes[..prefixRead];
+        var kind = savedEncoding ?? DocumentFiles.EncodingFromPreamble(prefix);
+        file.Position = DocumentFiles.PreambleLength(prefix, kind);
+        var remaining = limit - file.Position;
+        if (remaining == 0 || query.AsSpan().ContainsAny('\r', '\n')) return (false, file.Length < limit);
+
+        var matcher = new TextMatcher(new SearchOptions(query, false, false, false), multiline: false);
+        var encoding = DocumentFiles.GetEncoding(kind, strict: false);
+        var decoder = encoding.GetDecoder();
+        var buffer = ArrayPool<char>.Shared.Rent(checked(encoding.GetMaxCharCount(chunkBytes) + query.Length - 1));
+        try
+        {
+            var carry = 0;
+            while (remaining > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                var read = file.Read(bytes[..(int)Math.Min(chunkBytes, remaining)]);
+                token.ThrowIfCancellationRequested();
+                if (read == 0) break;
+                remaining -= read;
+                var count = decoder.GetChars(bytes[..read], buffer.AsSpan(carry), flush: remaining == 0);
+                var text = buffer.AsSpan(0, carry + count);
+                if (matcher.Enumerate(text).MoveNext()) return (true, false);
+                // Only starts within this suffix can match across the next chunk boundary.
+                carry = Math.Min(text.Length, query.Length - 1);
+                text[^carry..].CopyTo(buffer);
+            }
+            return (false, remaining != 0 || file.Length < limit);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
         }
     }
 

@@ -18,6 +18,7 @@ public sealed class UpdaterTests
 
         var newProfile = await storage.LoadSettingsAsync();
         Assert.True(newProfile.AutoCheckUpdates);
+        Assert.True(newProfile.UseUpdateMirror);
         Assert.False(newProfile.AutoCheckUpdatesChoiceMade);
         Assert.True(MainWindow.ShouldRunAutomaticUpdateCheck(newProfile.AutoCheckUpdates, isWindows: true, profileOverride: null));
         Assert.False(MainWindow.ShouldRunAutomaticUpdateCheck(newProfile.AutoCheckUpdates, isWindows: false, profileOverride: null));
@@ -26,6 +27,7 @@ public sealed class UpdaterTests
         await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":19}");
         var legacy = await storage.LoadSettingsAsync();
         Assert.True(legacy.AutoCheckUpdates);
+        Assert.True(legacy.UseUpdateMirror);
         Assert.False(legacy.AutoCheckUpdatesChoiceMade);
         Assert.Equal(19, legacy.UntitledTabLimit);
 
@@ -568,6 +570,157 @@ public sealed class UpdaterTests
             Assert.True(restarted);
             Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(directory.Path, "rusttext.exe")));
         }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    public async Task MirrorIsConsultedOnlyForTransientGitHubStatus(HttpStatusCode status, bool usesMirror)
+    {
+        using var github = new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(status)));
+        var mirrorRequests = 0;
+        using var mirror = new HttpClient(new FixtureHandler(uri =>
+        {
+            mirrorRequests++;
+            Assert.Equal("https://updates.keep2space.ru/rusttext/latest.json", uri.AbsoluteUri);
+            return new HttpResponseMessage(HttpStatusCode.Found);
+        }));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            UpdateService.CheckWithMirrorAsync("1.0.0", github, mirror, true, CancellationToken.None));
+        Assert.Equal(usesMirror ? 1 : 0, mirrorRequests);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task MirrorUnavailablePreservesGitHubTlsOrTimeoutAndHonorsOptOut(bool tls, bool enabled)
+    {
+        Exception original = tls ? new System.Security.Authentication.AuthenticationException("GitHub TLS")
+            : new TaskCanceledException("GitHub deadline", new TimeoutException());
+        using var github = new HttpClient(new FixtureHandler(_ => throw original));
+        var calls = 0;
+        using var mirror = new HttpClient(new FixtureHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+
+        var error = await Record.ExceptionAsync(() =>
+            UpdateService.CheckWithMirrorAsync("1.0.0", github, mirror, true, CancellationToken.None, () => enabled));
+        if (tls) Assert.Same(original, error);
+        else Assert.IsType<TimeoutException>(error);
+        Assert.Equal(enabled ? 1 : 0, calls);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task TurningOffMirrorDuringCheckStopsTheRemainingRequests(int disableAfter)
+    {
+        var enabled = true;
+        var mirrorRequests = 0;
+        using var github = new HttpClient(new FixtureHandler(_ =>
+        {
+            if (disableAfter == 0) enabled = false;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }));
+        using var mirror = new HttpClient(new FixtureHandler(_ =>
+        {
+            if (++mirrorRequests == disableAfter) enabled = false;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        }));
+        var error = await Record.ExceptionAsync(() =>
+            UpdateService.CheckWithMirrorAsync("1.0.0", github, mirror, true, CancellationToken.None, () => enabled));
+        if (disableAfter == 0) Assert.IsType<HttpRequestException>(error);
+        else Assert.Equal(Ui.Text("Зеркало обновлений отключено."), Assert.IsType<InvalidOperationException>(error).Message);
+        Assert.Equal(disableAfter, mirrorRequests);
+    }
+
+    [Fact]
+    public async Task DisabledMirrorDoesNotDownloadFromCachedMirrorRelease()
+    {
+        using var github = new HttpClient(new FixtureHandler(_ => throw new InvalidOperationException("Unexpected GitHub request")));
+        using var mirror = new HttpClient(new FixtureHandler(_ => throw new InvalidOperationException("Unexpected mirror request")));
+        var release = Release("1.2.3") with
+        {
+            FromMirror = true,
+            ArchiveUri = new Uri("https://updates.keep2space.ru/rusttext/v1.2.3/RustText.NET-win-x64.zip"),
+            ChecksumUri = null,
+            ApiSha256 = new string('0', 64)
+        };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            UpdateService.StageWithMirrorAsync(release, "rusttext.exe", github, mirror, CancellationToken.None, () => false));
+        Assert.Equal(Ui.Text("Зеркало обновлений отключено."), error.Message);
+    }
+
+    [Fact]
+    public void MirrorSignatureRequiresOriginalBytesAndExpectedKey()
+    {
+        using var rsa = RSA.Create(3072);
+        var json = Encoding.UTF8.GetBytes("""{"tag_name":"v1.2.3"}""");
+        var signature = rsa.SignData(json, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        var fingerprint = Convert.ToHexString(SHA256.HashData(rsa.ExportSubjectPublicKeyInfo()));
+        var pem = rsa.ExportSubjectPublicKeyInfoPem();
+        Assert.True(UpdateService.VerifyMirrorSignature(json, signature, pem, fingerprint));
+        Assert.False(UpdateService.VerifyMirrorSignature([..json, 10], signature, pem, fingerprint));
+        Assert.False(UpdateService.VerifyMirrorSignature(json, signature, pem, new string('0', 64)));
+        Assert.False(UpdateService.VerifyMirrorSignature(json, signature[..^1], pem, fingerprint));
+    }
+
+    [Fact]
+    public async Task MirrorArchiveFallbackKeepsGitHubVersionAndDigest()
+    {
+        using var directory = new TempDirectory();
+        var exe = Path.Combine(directory.Path, "rusttext.exe");
+        var image = GetCurrentPeImage();
+        await File.WriteAllBytesAsync(exe, image);
+        var archive = CreateArchive(image, includeLegacyFiles: false);
+        var release = Release("1.2.3") with
+        {
+            ChecksumUri = null, ArchiveSize = archive.Length, ApiSha256 = Convert.ToHexString(SHA256.HashData(archive))
+        };
+        using var github = new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        const string mirrorUrl = "https://updates.keep2space.ru/rusttext/v1.2.3/RustText.NET-win-x64.zip";
+        using var mirror = new HttpClient(new FixtureHandler(uri =>
+        {
+            Assert.Equal(mirrorUrl, uri.AbsoluteUri);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
+        }));
+        await using var staged = await UpdateService.StageWithMirrorAsync(release, exe, github, mirror, CancellationToken.None);
+        Assert.Equal("1.2.3", staged.Version);
+        Assert.Equal(image, await File.ReadAllBytesAsync(Path.Combine(staged.BundleDirectory, "rusttext.exe")));
+
+        var wrongHash = release with { ApiSha256 = new string('0', 64) };
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            UpdateService.StageWithMirrorAsync(wrongHash, exe, github, mirror, CancellationToken.None));
+        Assert.Single(Directory.GetDirectories(directory.Path));
+    }
+
+    [Theory]
+    [InlineData("Illson/RustText", "1.2.2", true)]
+    [InlineData("Illson/RustText", "1.2.3", false)]
+    [InlineData("Another/RustText", "1.2.2", false)]
+    public void MirrorManifestRequiresExpectedRepositoryAndNewerRelease(string repository, string current, bool hasUpdate)
+    {
+        var json = Encoding.UTF8.GetBytes($$"""
+            {"repository":"{{repository}}","draft":false,"prerelease":false,"tag_name":"v1.2.3",
+             "html_url":"https://github.com/Illson/RustText/releases/tag/v1.2.3",
+             "assets":[{"name":"RustText.NET-win-x64.zip","size":123,"digest":"sha256:{{new string('a',64)}}",
+              "browser_download_url":"https://updates.keep2space.ru/rusttext/v1.2.3/RustText.NET-win-x64.zip"}]}
+            """);
+        if (repository != "Illson/RustText")
+        {
+            Assert.Throws<InvalidDataException>(() => UpdateService.ParseLatestRelease(json, current, true, true));
+            return;
+        }
+        var result = UpdateService.ParseLatestRelease(json, current, true, true);
+        Assert.Equal(hasUpdate, result.AvailableUpdate?.FromMirror == true);
     }
 
     private static async Task<(StagedUpdate Update, byte[] Archive)> StagePackageAsync(
