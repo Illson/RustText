@@ -1,12 +1,12 @@
 namespace RustText.Demo.Platform;
 
-// Only the PowerShell host writes these frames. A prompt-like string from a child is ordinary output.
+// Per-session frames distinguish host signals from ordinary output that looks like a prompt.
 internal sealed class ShellActivityReader
 {
     internal string Prefix { get; } = "\u001b]" + Guid.NewGuid().ToString("N");
     private string _pending = "";
 
-    internal string Read(string text, Action<bool> setRunning)
+    internal string Read(string text, Action<bool> setRunning, Action? inputProcessed = null)
     {
         if (_pending.Length != 0)
         {
@@ -24,9 +24,10 @@ internal sealed class ShellActivityReader
                 return text[..index];
             }
 
-            if (tail.StartsWith(Prefix, StringComparison.Ordinal) && tail[Prefix.Length] is 'B' or 'E')
+            if (tail.StartsWith(Prefix, StringComparison.Ordinal) && tail[Prefix.Length] is 'B' or 'E' or 'R')
             {
-                setRunning(tail[Prefix.Length] == 'B');
+                if (tail[Prefix.Length] == 'R') inputProcessed?.Invoke();
+                else setRunning(tail[Prefix.Length] == 'B');
                 text = text.Remove(index, Prefix.Length + 1);
             }
             else index++;

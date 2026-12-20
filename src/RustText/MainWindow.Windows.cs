@@ -24,12 +24,12 @@ public partial class MainWindow
         public SemaphoreSlim WorkspaceSwitchGate { get; } = new(1, 1);
         public SemaphoreSlim CloseGate { get; } = new(1, 1);
         public SemaphoreSlim SettingsGate { get; } = new(1, 1);
-        public (Window Dialog, Action SelectUpdates)? SettingsDialog;
+        public (Window Dialog, Control UpdatesPage, Action SelectUpdates)? SettingsDialog;
         public DispatcherTimer? AutomaticUpdateTimer;
         public bool AutomaticUpdateStartupCheckAttempted;
         public bool UpdateCheckInProgress;
         public bool UpdateHandling;
-        public (DateTime Time, UpdateCheckResult? Result)? LastUpdateCheck;
+        public (DateTime Time, UpdateCheckResult? Result, bool SecureConnectionError)? LastUpdateCheck;
         public Action? RefreshUpdateSettings;
         public UpdateRelease? KnownUpdate;
         public string? DismissedUpdateVersion;
@@ -247,9 +247,12 @@ public partial class MainWindow
         var detachedRecovery = destination.PrepareDetachedDraftRecovery();
         var saved = CaptureTab(tab);
         var copy = destination.AddTab(tab.Id, group, select: false);
+        copy.DraftOriginName = tab.DraftOriginName;
         try
         {
             destination.SetDeferred(copy, saved);
+            copy.JsonValidationRequested = tab.JsonValidationRequested;
+            copy.SyntaxHighlightingDisabled = tab.SyntaxHighlightingDisabled;
             if (tab.Editor is { } editor)
             {
                 destination.AttachEditor(copy, editor.Document);

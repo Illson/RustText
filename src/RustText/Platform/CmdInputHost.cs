@@ -11,6 +11,39 @@ namespace RustText.Demo.Platform;
 internal static partial class CmdInputHost
 {
     internal const string Argument = "--host-cmd-input";
+    internal const string JobVariable = "RUSTTEXT_CMD_JOB";
+
+    internal static string JobName(string prefix) => "Local\\RustText.Cmd." + prefix[2..];
+
+    // Interactive children inherit PROMPT and stdout, even when /K suppresses their banner.
+    // Count exited processes too: their output may still be buffered after they have gone.
+    internal static bool CanConfirmPrompt(string prefix)
+    {
+        const uint query = 4;
+        using var job = OpenJobObject(query, 0, JobName(prefix));
+        return !job.IsInvalid && QueryInformationJobObject(job, 1, out var accounting,
+            (uint)Marshal.SizeOf<JobAccounting>(), 0) != 0 && accounting.TotalProcesses == 1;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobAccounting
+    {
+        public long TotalUserTime, TotalKernelTime, PeriodUserTime, PeriodKernelTime;
+        public uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateJobObjectW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial SafeFileHandle CreateJobObject(nint attributes, string name);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "OpenJobObjectW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial SafeFileHandle OpenJobObject(uint access, int inherit, string name);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int QueryInformationJobObject(SafeFileHandle job, int infoClass,
+        out JobAccounting accounting, uint length, nint returned);
 
     public static int Run(uint initialCodePage)
     {
@@ -34,9 +67,14 @@ internal static partial class CmdInputHost
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            info.Environment.TryGetValue(JobVariable, out var jobName);
+            info.Environment.Remove(JobVariable);
             using var cmd = Process.Start(info) ?? throw new IOException(Ui.Text("Не удалось запустить CMD."));
             try
             {
+                // Start forwarding only after accounting is in place. Failure leaves manual input available.
+                using var job = string.IsNullOrEmpty(jobName) ? null : CreateJobObject(0, jobName);
+                if (job is { IsInvalid: false }) _ = AssignProcessToJobObject(job, cmd.SafeHandle);
                 var exit = cmd.WaitForExitAsync();
                 var pump = Task.Run(() => ForwardInput(input, keyboard));
                 var stdout = cmd.StandardOutput.BaseStream.CopyToAsync(output);

@@ -15,7 +15,9 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 Open **Tools → Settings… → Updates** to compare your installed version with the latest stable Windows release, check again, or read the release history. The installed version is also listed under **Tools → Updates**.
 
-RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 23 language options are built into the EXE.
+RustText tries the Keep2Space mirror when GitHub is unavailable. You can turn it off in **Tools → Settings… → Updates**. The updater verifies the mirror's signed release metadata or uses the known GitHub release digest. For a manual download, choose **Tools → Updates → Download manually from GitHub**. On the [latest release page](https://github.com/Illson/RustText/releases/latest), download `RustText.NET-win-x64.zip` under **Assets**. Save your work and close RustText before replacing `rusttext.exe`.
+
+RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 8 language options are built into the EXE.
 
 The built-in workspace appears as **Default · RustText** in English. Names you give your own workspaces stay the same when you switch languages.
 
@@ -33,9 +35,13 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 ## What you can do
 
 - **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
-- **Keep workspaces and unsaved tabs:** restore layout and drafts, reopen closed untitled notes, and compare or restore local file versions.
+- **Search terminal output.** In CMD or PowerShell, press `Ctrl+F` to find text and `F3` or `Shift+F3` to move between matches.
+- **Find files and reuse searches.** The home page searches recent and closed files by extension and text content. The editor and log viewer keep search history, including typed and pasted queries. Filter it by the current file or untitled tab.
+- **Keep workspaces and unsaved tabs.** Restore layout and drafts, reopen closed notes, and compare or restore local file versions. Right-click a file's editor tab and choose **File versions…** to see its local snapshots. Each row shows the lines added or removed since the preceding snapshot.
+- **Save protected Windows files.** If Windows denies a save, approve UAC to save the document or log page while keeping the other tabs open. Configure file associations in **Tools → Settings… → Files and versions**.
 - **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known. For logs of 128 MiB or more, start indexing on demand. RustText can reuse a saved index when Windows confirms the file version.
-- **Run terminal commands.** Paste a multiline PowerShell script and press `Enter` to run it as a single block. Commands are highlighted above their output. Select the last command above the input field to read or copy it. Use `↑` and `↓` or **Full history** to recall commands, and `Ctrl+Enter` to skip history. **Run as administrator** accepts multiline PowerShell and CMD input. Long PowerShell and elevated commands show an activity bar and elapsed time. Scroll up to pause automatic scrolling or select **End** to follow new output.
+- **Run terminal commands.** Paste a multiline PowerShell script and press `Enter` to run it as a single block. Commands are highlighted above their output. Use `↑` and `↓` to recall commands or open **Command history** below the input to search, preview, copy, insert or rerun a saved command. Tabs running the same shell in one window share new history entries. Rerunning keeps your draft. After CMD starts an external process, direct reruns are disabled for the rest of that session. If CMD or PowerShell cannot confirm that it is ready, use **Insert** and check the prompt before pressing `Enter`. Press `Ctrl+Enter` to skip history. **Run as administrator** accepts multiline PowerShell and CMD input. Long PowerShell and elevated commands show an activity bar and elapsed time. Scroll up to pause automatic scrolling or select **End** to follow new output.
+- **Edit scripts.** PowerShell, Bash, CMD, Python, and JavaScript syntax colors follow the active theme. Files with unknown extensions open as plain text. If highlighting takes more than three seconds, choose **Wait** or **Open without highlighting**. You can keep editing either way.
 - **Work with JSON and JSON Lines:** highlighting, folding, validation, and formatting for JSON, JSONC, and JSONL/NDJSON.
 - **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists, deduplicate lines, or generate text in the same app.
 
@@ -56,6 +62,8 @@ dotnet build RustText.slnx
 dotnet test RustText.slnx
 dotnet publish src/RustText/RustText.csproj -c Release -r win-x64
 ```
+
+On Windows x64, `tools/Test-RustText.ps1` builds the solution once and runs the full test suite in parallel shards. Use `-NoBuild`, `-Configuration`, `-Shards`, and `-Filter` for repeated or targeted runs; `dotnet test RustText.slnx` remains the baseline sequential check.
 
 The Native AOT build produces `src/RustText/bin/Release/net11.0/win-x64/publish/rusttext.exe`. Windows CI also publishes a preview EXE as an artifact for successful branch builds.
 

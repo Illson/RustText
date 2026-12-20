@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace RustText.Demo;
@@ -15,45 +16,88 @@ public partial class MainWindow
         (Ui.Text("Фиолетовый"), "#A58BF0"), (Ui.Text("Серо-синий"), "#8199B6"), (Ui.Text("Серый"), "#A5ABB6"), (Ui.Text("Белый"), "#EDF0F6")
     ];
 
-    private static WrapPanel CreateWorkspaceColorPalette(ColorView editor)
+    private sealed class WorkspaceColorPicker
     {
-        var palette = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
-        var presets = new List<(Color Color, ToggleButton Button)>(ColorPresets.Length);
-        foreach (var (name, hex) in ColorPresets)
+        private readonly TextBox _hex;
+        private readonly List<(Color Shade, ToggleButton Button)> _presets = [];
+        private Color _color;
+        private bool _updating;
+
+        public WorkspaceColorPicker()
         {
-            var shade = Color.Parse(hex);
-            var button = new ToggleButton
+            _color = Color.Parse(ColorPresets[0].Hex);
+            _hex = new TextBox
             {
-                IsChecked = editor.Color == shade,
-                Content = new Border { Width = 18, Height = 18, CornerRadius = new(9), Background = new SolidColorBrush(shade) }
+                Text = RgbHex(_color), IsVisible = false, MaxLength = 7, Width = 110,
+                PlaceholderText = "#RRGGBB", HorizontalAlignment = HorizontalAlignment.Left
             };
-            button.Classes.Add("workspace-swatch");
-            AutomationProperties.SetName(button, name);
-            AutomationProperties.SetAutomationId(button, $"WorkspaceColor-{hex[1..]}");
-            ToolTip.SetTip(button, name);
-            button.Click += (_, _) =>
+            AutomationProperties.SetAutomationId(_hex, "WorkspaceColorInput");
+            AutomationProperties.SetName(_hex, Ui.Text("Точный цвет рамки"));
+            _hex.PropertyChanged += (_, change) =>
             {
-                editor.Color = shade;
-                editor.IsVisible = false;
-                button.IsChecked = true;
+                if (change.Property == TextBox.TextProperty && !_updating
+                    && Color.TryParse(_hex.Text, out var parsed))
+                    SetColor(Color.FromRgb(parsed.R, parsed.G, parsed.B), updateInput: false);
             };
-            presets.Add((shade, button));
-            palette.Children.Add(button);
+            _hex.LostFocus += (_, _) =>
+            {
+                if (!Color.TryParse(_hex.Text, out _)) _hex.Text = RgbHex(_color);
+            };
+
+            var palette = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+            foreach (var (name, hex) in ColorPresets)
+            {
+                var shade = Color.Parse(hex);
+                var button = new ToggleButton
+                {
+                    IsChecked = _color == shade,
+                    Content = new Border { Width = 18, Height = 18, CornerRadius = new(9), Background = new SolidColorBrush(shade) }
+                };
+                button.Classes.Add("workspace-swatch");
+                AutomationProperties.SetName(button, name);
+                AutomationProperties.SetAutomationId(button, $"WorkspaceColor-{hex[1..]}");
+                ToolTip.SetTip(button, name);
+                button.Click += (_, _) =>
+                {
+                    SetColor(shade);
+                    _hex.IsVisible = false;
+                };
+                _presets.Add((shade, button));
+                palette.Children.Add(button);
+            }
+
+            var custom = new Button { Content = "+", FontSize = 17 };
+            custom.Classes.Add("workspace-swatch");
+            AutomationProperties.SetName(custom, Ui.Text("Свой цвет"));
+            AutomationProperties.SetAutomationId(custom, "WorkspaceCustomColor");
+            ToolTip.SetTip(custom, Ui.Text("Свой цвет"));
+            custom.Click += (_, _) =>
+            {
+                _hex.IsVisible = !_hex.IsVisible;
+                if (!_hex.IsVisible) return;
+                _hex.Text = RgbHex(_color);
+                _hex.Focus();
+            };
+            palette.Children.Add(custom);
+            View = new StackPanel { Spacing = 5, Children = { palette, _hex } };
         }
 
-        var custom = new Button { Content = "+", FontSize = 17 };
-        custom.Classes.Add("workspace-swatch");
-        AutomationProperties.SetName(custom, Ui.Text("Свой цвет"));
-        AutomationProperties.SetAutomationId(custom, "WorkspaceCustomColor");
-        ToolTip.SetTip(custom, Ui.Text("Свой цвет"));
-        custom.Click += (_, _) => editor.IsVisible = !editor.IsVisible;
-        palette.Children.Add(custom);
-        editor.ColorChanged += (_, _) =>
+        public StackPanel View { get; }
+        public Color Color => _color;
+        public event Action<Color>? ColorChanged;
+
+        private void SetColor(Color color, bool updateInput = true)
         {
-            foreach (var (shade, button) in presets)
-                button.IsChecked = editor.Color == shade;
-        };
-        return palette;
+            _color = color;
+            if (updateInput && _hex.Text != RgbHex(color))
+            {
+                _updating = true;
+                _hex.Text = RgbHex(color);
+                _updating = false;
+            }
+            foreach (var (shade, button) in _presets) button.IsChecked = color == shade;
+            ColorChanged?.Invoke(color);
+        }
     }
 
     private static string RgbHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";

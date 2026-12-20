@@ -24,6 +24,8 @@ internal sealed class WorkspaceTabs : TabControl
     private bool _revealQueued;
     private (Rect Bounds, Size Viewport)? _visibleHeaderLayout;
     private Border? _dropMarker;
+    private Panel? _overlay;
+    private DraftTransferVisual? _transferVisual;
     private TabHeaderLayout? _headerLayout;
 
     public ScrollViewer? HeaderViewport { get; private set; }
@@ -52,9 +54,11 @@ internal sealed class WorkspaceTabs : TabControl
             previous.LayoutUpdated -= OnHeaderLayoutUpdated;
         }
 
+        CancelDraftTransfer();
         _visibleHeaderLayout = null;
         HeaderViewport = e.NameScope.Find<ScrollViewer>("TabHeaderScroll");
         HeaderBar = e.NameScope.Find<Border>("TabBar");
+        _overlay = e.NameScope.Find<Panel>("TabOverlay");
         _dropMarker = e.NameScope.Find<Border>("TabDropMarker");
         _headerLayout = e.NameScope.Find<TabHeaderLayout>("TabHeaderLayout");
         if (HeaderViewport is { } viewport)
@@ -70,8 +74,44 @@ internal sealed class WorkspaceTabs : TabControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        CancelDraftTransfer();
         FinishHeaderScroll();
         base.OnDetachedFromVisualTree(e);
+    }
+
+    public void ShowDraftTransfer(TabItem source, TabItem draft, Action? finished = null)
+    {
+        CancelDraftTransfer();
+        if (_overlay is null) return;
+        var visual = new DraftTransferVisual(source, draft);
+        visual.Completed += () =>
+        {
+            if (!ReferenceEquals(_transferVisual, visual)) return;
+            _transferVisual = null;
+            _overlay.Children.Remove(visual);
+            finished?.Invoke();
+        };
+        _transferVisual = visual;
+        _overlay.Children.Add(visual);
+        RevealTab(draft);
+    }
+
+    public void RevealTab(TabItem item)
+    {
+        if (HeaderViewport is null) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (HeaderViewport is { } viewport && viewport.IsVisualAncestorOf(item) && item.Bounds.Width > 0)
+                item.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void CancelDraftTransfer()
+    {
+        if (_transferVisual is not { } visual) return;
+        _transferVisual = null;
+        visual.Cancel();
+        _overlay?.Children.Remove(visual);
     }
 
     protected override Size MeasureOverride(Size availableSize)

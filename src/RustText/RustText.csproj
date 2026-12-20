@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>rusttext</AssemblyName>
-    <Version>2.8.22</Version>
+    <Version>2.8.26</Version>
     <ApplicationIcon>../../assets/rusttext.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -19,12 +19,15 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="4194304" />
     <RuntimeHostConfigurationOption Include="System.GC.RegionSize" Value="1048576" />
     <InternalsVisibleTo Include="RustText.Tests" />
-    <EmbeddedResource Include="Languages/*.json" LogicalName="RustText.Languages.%(Filename)%(Extension)" WithCulture="false" />
+    <LanguageResource Include="Languages/*.json" />
+    <_CompressedLanguage Include="@(LanguageResource)">
+      <Compressed>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'compressed-languages', '%(Filename)%(Extension)'))</Compressed>
+    </_CompressedLanguage>
+    <EmbeddedResource Include="@(_CompressedLanguage->'%(Compressed)')" LogicalName="RustText.Languages.%(Filename)%(Extension)" WithCulture="false" />
     <AvaloniaResource Include="../../assets/rusttext.ico" Link="Assets/rusttext.ico" />
     <AvaloniaResource Include="Assets/Fonts/Monocraft.ttf;Assets/Fonts/Monocraft-OFL.txt" />
     <AvaloniaResource Include="Assets/Fonts/JetBrainsMono-Regular.ttf;Assets/Fonts/JetBrainsMono-OFL.txt" />
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
-    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.6" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
   </ItemGroup>
@@ -36,10 +39,58 @@
     <NativePayload Include="$(NuGetPackageRoot)harfbuzzsharp.nativeassets.win32\8.3.1.3\runtimes\win-x64\native\libHarfBuzzSharp.dll" />
     <NativePayload Include="$(NuGetPackageRoot)skiasharp.nativeassets.win32\3.119.4\runtimes\win-x64\native\libSkiaSharp.dll" />
     <NativePayload Include="$(NuGetPackageRoot)avalonia.angle.windows.natives\2.1.27548.20260419\runtimes\win-x64\native\av_libglesv2.dll" />
-    <EmbeddedResource Include="@(NativePayload)">
+    <_CompressedNativePayload Include="@(NativePayload)">
+      <Compressed>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'compressed-native', '%(Filename)%(Extension)'))</Compressed>
+    </_CompressedNativePayload>
+    <EmbeddedResource Include="@(_CompressedNativePayload->'%(Compressed)')">
       <LogicalName>RustText.Demo.NativePayload.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+
+  <UsingTask TaskName="DeflateResource" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // CompressionLevel.SmallestSize is missing from the net472 task reference assembly.
+        var level = CompressionLevel.Optimal;
+        Enum.TryParse("SmallestSize", out level);
+        foreach (var file in Files)
+        {
+            var input = file.GetMetadata("FullPath");
+            var output = file.GetMetadata("Compressed");
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            using (var source = File.OpenRead(input))
+            using (var target = File.Create(output))
+            using (var deflate = new DeflateStream(target, level))
+            {
+                source.CopyTo(deflate);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="CompressLanguageResources" BeforeTargets="AssignTargetPaths"
+          Inputs="$(MSBuildProjectFullPath);@(_CompressedLanguage)" Outputs="@(_CompressedLanguage->'%(Compressed)')">
+    <DeflateResource Files="@(_CompressedLanguage)" />
+    <ItemGroup>
+      <FileWrites Include="@(_CompressedLanguage->'%(Compressed)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CompressWinX64NativePayloads" BeforeTargets="AssignTargetPaths"
+          Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64'"
+          Inputs="$(MSBuildProjectFullPath);@(_CompressedNativePayload)" Outputs="@(_CompressedNativePayload->'%(Compressed)')">
+    <DeflateResource Files="@(_CompressedNativePayload)" />
+    <ItemGroup>
+      <FileWrites Include="@(_CompressedNativePayload->'%(Compressed)')" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="CreateWinX64NativePayloadHashes" BeforeTargets="AssignTargetPaths"
           Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64'">

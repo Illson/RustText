@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -95,5 +97,49 @@ public sealed class TempDirectory : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("rusttext-tests-").FullName;
 
-    public void Dispose() => Directory.Delete(Path, recursive: true);
+    public void Dispose()
+    {
+        // A terminated shell can briefly retain its working directory on Windows.
+        const int sharingViolation = unchecked((int)0x80070020);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+                return;
+            }
+            catch (IOException error) when (error.HResult == sharingViolation && attempt < 10)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
+}
+
+public sealed class DeniedFolderWrite : IDisposable
+{
+    private readonly DirectoryInfo _directory;
+    private readonly FileSystemAccessRule _rule;
+    private bool _restored;
+
+    public DeniedFolderWrite(string path)
+    {
+        _directory = new DirectoryInfo(path);
+        var security = _directory.GetAccessControl();
+        using var identity = WindowsIdentity.GetCurrent();
+        _rule = new FileSystemAccessRule(identity.User!, FileSystemRights.CreateFiles, AccessControlType.Deny);
+        security.AddAccessRule(_rule);
+        _directory.SetAccessControl(security);
+    }
+
+    public void Restore()
+    {
+        if (_restored) return;
+        var security = _directory.GetAccessControl();
+        security.RemoveAccessRule(_rule);
+        _directory.SetAccessControl(security);
+        _restored = true;
+    }
+
+    public void Dispose() => Restore();
 }

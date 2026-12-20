@@ -23,6 +23,8 @@ internal static class Program
             return elevatedExit;
         }
 
+        if (ElevatedDocumentSave.TryRunWorker(args) is { } saveExit) return saveExit;
+
         if (ConsoleCapture.TryRunWorker(args) is { } consoleExit)
         {
             return consoleExit;

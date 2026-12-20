@@ -330,7 +330,8 @@ public partial class MainWindow
         var color = TabColorHex(tab);
         if (tab.Deferred is { } pending)
         {
-            return pending.TabColor == color ? pending : pending with { TabColor = color };
+            return pending.TabColor == color && pending.SearchDraftId == tab.SearchDraftId
+                ? pending : pending with { TabColor = color, SearchDraftId = tab.SearchDraftId };
         }
 
         if (tab.Recovery is { } recovered)
@@ -340,9 +341,10 @@ public partial class MainWindow
                 {
                     DraftOffset = preview.CurrentOffset ?? recovered.DraftOffset,
                     LineCount = preview.KnownLineCount,
-                    TabColor = color
+                    TabColor = color,
+                    SearchDraftId = tab.SearchDraftId
                 }
-                : recovered with { TabColor = color };
+                : recovered with { TabColor = color, SearchDraftId = tab.SearchDraftId };
         }
 
         var editor = tab.Editor;
@@ -368,7 +370,8 @@ public partial class MainWindow
             CustomTitle = tab.CustomTitle,
             TabColor = color,
             IsPinned = tab.IsPinned,
-            UntitledName = tab.Path is null ? UntitledName(tab) : null
+            UntitledName = tab.Path is null ? UntitledName(tab) : null,
+            SearchDraftId = tab.SearchDraftId
         };
     }
 
@@ -702,6 +705,7 @@ public partial class MainWindow
 
     private void SetDeferred(WorkTab tab, SessionTab saved)
     {
+        if (saved.SearchDraftId is { } draftId) tab.SearchDraftId = draftId;
         tab.CustomTitle = saved.CustomTitle;
         ApplyTabColor(tab, saved.TabColor is { } hex && Color.TryParse(hex, out var color) ? color : null);
         tab.IsPinned = saved.IsPinned;

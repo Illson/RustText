@@ -16,7 +16,7 @@ public partial class MainWindow
         _ => Ui.Text("Установлена более новая версия")
     };
 
-    private Control BuildUpdateSettings(CheckBox autoUpdate)
+    private Control BuildUpdateSettings(CheckBox autoUpdate, CheckBox useMirror)
     {
         var status = SettingsControl(new TextBlock
         {
@@ -56,7 +56,8 @@ public partial class MainWindow
         {
             if (_workspace.SettingsDialog is { } settings) Run(() => ShowUpdateDialogAsync(settings.Dialog, null));
         })), "SettingsUpdateHistory");
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { check, history } };
+        var manual = SettingsControl(ReleasePageButton(UpdateService.LatestReleasePage), "SettingsManualDownload");
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { check, history, manual } };
         var hint = SettingsControl(new TextBlock
         {
             Text = Ui.Text("Закройте настройки и нажмите на номер обновления в главном окне."),
@@ -68,7 +69,7 @@ public partial class MainWindow
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(14),
             Child = new StackPanel { Spacing = 12, Children = { header, versions, actions, hint } }
         };
-        var page = SettingsPage(Ui.Text("Обновления"), card, autoUpdate);
+        var page = SettingsPage(Ui.Text("Обновления"), card, autoUpdate, useMirror);
         page.AttachedToVisualTree += (_, _) =>
         {
             _workspace.RefreshUpdateSettings += Refresh;
@@ -88,6 +89,7 @@ public partial class MainWindow
             {
                 _ when checking => Ui.Text("Проверка обновлений…"),
                 null => Ui.Text("Проверка ещё не выполнялась"),
+                { SecureConnectionError: true } => SecureConnectionMessage,
                 { Result: null } => Ui.Text("Не удалось проверить обновления"),
                 { } completed => UpdateResultLabel(completed.Result)
             };

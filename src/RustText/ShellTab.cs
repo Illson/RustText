@@ -25,16 +25,21 @@ namespace RustText.Demo;
 
 internal enum ShellKind { Cmd, PowerShell }
 
-internal sealed class ShellTab : Grid, IDisposable
+internal sealed partial class ShellTab : Grid, IDisposable
 {
     private const int OutputLimit = 250_000;
     private readonly ShellKind _shell;
     private readonly StorageService _storage;
     private readonly Process _process;
-    private readonly Button _runElevated = new() { Content = Ui.Text("От администратора"), Classes = { "focus-quiet" } };
-    private readonly Button _sendWithoutHistory = new() { Content = Ui.Text("Без истории"), Classes = { "focus-outline" } };
-    private readonly Button _send = new() { Content = "▶   Enter", Classes = { "focus-primary" } };
-    private readonly Button _historyButton = new() { Content = Ui.Combine(Ui.Text("Вся история"), "  ▾"), Classes = { "focus-quiet" } };
+    private readonly Button _runElevated = ActionButton("ShellElevate", Ui.Text("От администратора"), "focus-quiet",
+        "M8,1 L14,3 V7 Q14,12 8,15 Q2,12 2,7 V3 Z M8,1 V15 M2,7 H14");
+    private readonly Button _sendWithoutHistory = ActionButton("ShellPrivate", Ui.Text("Без истории"), "focus-outline",
+        "M2,2 L14,14 M6,3.8 Q11,2 15,8 L13,11 M10,12 Q5,14 1,8 L3,5 M6,6 A3,3 0 0 0 10,10");
+    private readonly Button _send = ActionButton("ShellSend", Ui.Text("Выполнить"), "focus-primary", PlayIcon);
+    private readonly Button _historyButton = ActionButton("ShellHistory", Ui.Text("История команд"), "focus-quiet",
+        "M1,2 V6 H5 M1,6 A7,7 0 1 1 2,12 M8,4 V8 L11,10");
+    private HistoryPanel? _historyPanel;
+    private readonly Grid _session = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
     private readonly ToggleButton _wrap = new()
     {
         Content = Ui.Text("Перенос строк"), Classes = { "search-option" },
@@ -45,11 +50,11 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         Name = "ShellLastCommand", Classes = { "focus-quiet" }, IsVisible = false,
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        Padding = new Thickness(4, 1), MinHeight = 0
+        Padding = new Thickness(6, 2), MinHeight = 0, ClipToBounds = true
     };
     private readonly TextBlock _preview = new()
     {
-        Name = "ShellCommandPreview", Foreground = FocusTheme.Link, TextTrimming = TextTrimming.CharacterEllipsis
+        Name = "ShellCommandPreview", Foreground = FocusTheme.Muted, TextTrimming = TextTrimming.CharacterEllipsis
     };
     private readonly SelectableTextBlock _commandText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly CommandColorizer _commands;
@@ -66,8 +71,13 @@ internal sealed class ShellTab : Grid, IDisposable
     };
     private readonly Stopwatch _duration = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    private readonly ShellActivityReader? _activityReader;
+    private readonly ShellActivityReader _activityReader = new();
     private bool _running;
+    private bool _initialCmdPrompt = true;
+    private bool _ambiguousCmdPrompt;
+    private long _unconfirmedLines;
+
+    private bool CanReplayHistory => !_running && !_ambiguousCmdPrompt && _unconfirmedLines == 0;
     private readonly Border _sessionLight = new()
     {
         Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = FocusTheme.Success
@@ -82,7 +92,8 @@ internal sealed class ShellTab : Grid, IDisposable
         PlaceholderText = Ui.Text("Введите команды и нажмите Enter"),
         AcceptsReturn = true,
         TextWrapping = TextWrapping.Wrap,
-        Padding = new Thickness(9, 7),
+        Padding = new Thickness(9, 8),
+        CornerRadius = new CornerRadius(5),
         MinHeight = 36,
         MaxHeight = 180,
         VerticalContentAlignment = VerticalAlignment.Top,
@@ -93,6 +104,7 @@ internal sealed class ShellTab : Grid, IDisposable
     private List<string> _history;
     private int _historyIndex = -1;
     private string? _historyDraft;
+    private string? _recalledText;
     private bool? _globalWrap;
     private bool _sending;
     private bool _elevating;
@@ -105,11 +117,13 @@ internal sealed class ShellTab : Grid, IDisposable
         _shell = shell;
         _storage = storage;
         _history = history;
-        RowDefinitions = new RowDefinitions("Auto,*,Auto");
+        Children.Add(_session);
         Background = FocusTheme.Editor;
         SetAppearance(fontSize, wordWrap, font);
         _commands = new CommandColorizer(_output.Document);
         _output.TextArea.TextView.LineTransformers.Add(_commands);
+        Highlights = new SearchHighlights(_output) { ReplayWithoutResults = true };
+        _output.TextArea.TextView.BackgroundRenderers.Add(Highlights);
         SelectionAutoScroll.Attach(_output.TextArea);
         _output.AddHandler(ScrollViewer.ScrollChangedEvent, OnOutputScrollChanged);
         _output.Options.AllowScrollBelowDocument = false;
@@ -117,17 +131,16 @@ internal sealed class ShellTab : Grid, IDisposable
         AutomationProperties.SetName(_output, Ui.Text("Текст консоли"));
         AutomationProperties.SetName(_input, _input.PlaceholderText!);
         var header = CreateHeader();
-        Children.Add(header);
+        _session.Children.Add(header);
         SetRow(_output, 1);
-        Children.Add(_output);
+        _session.Children.Add(_output);
         var composer = CreateComposer(header);
         SetRow(composer, 2);
-        Children.Add(composer);
+        _session.Children.Add(composer);
         SizeChanged += (_, _) => UpdateShellName();
 
         _timer.Tick += (_, _) => ShowActivity();
-        _activityReader = shell == ShellKind.PowerShell ? new ShellActivityReader() : null;
-        _process = Start(shell, workingDirectory, _activityReader?.Prefix);
+        _process = Start(shell, workingDirectory, _activityReader.Prefix);
         _input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         _input.TextChanged += (_, _) =>
         {
@@ -138,18 +151,23 @@ internal sealed class ShellTab : Grid, IDisposable
         _send.Click += (_, _) => SubmitInput(record: true);
         _sendWithoutHistory.Click += (_, _) => SubmitInput(record: false);
         _runElevated.Click += RunElevated;
+        _storage.ShellHistorySaved += OnShellHistorySaved;
         UpdateInputButtons();
         _ = ObserveAsync();
     }
 
     internal TextEditor Output => _output;
+    internal SearchHighlights Highlights { get; }
+    internal bool HasEarlierOutput { get; private set; }
     internal bool IsFollowingOutput => _output.SelectionLength == 0
         && _output.VerticalOffset >= _output.ExtentHeight - _output.ViewportHeight - 1;
 
     internal void SetAppearance(double fontSize, bool wrap, FontFamily? font)
     {
         _preview.FontFamily = _commandText.FontFamily = _output.FontFamily = _input.FontFamily = font ?? FocusTheme.DefaultLogFont;
-        _preview.FontSize = _commandText.FontSize = _output.FontSize = _input.FontSize = fontSize;
+        _preview.FontSize = Math.Min(14, fontSize);
+        _commandText.FontSize = _output.FontSize = _input.FontSize = fontSize;
+        _historyPanel?.SetAppearance(_input.FontFamily, fontSize);
         if (wrap == _globalWrap) return;
         _globalWrap = wrap;
         SetWrap(wrap);
@@ -164,10 +182,6 @@ internal sealed class ShellTab : Grid, IDisposable
 
     private Grid CreateHeader()
     {
-        var history = new MenuFlyout();
-        history.Opening += (_, _) => PopulateHistory(history);
-        _historyButton.Flyout = history;
-        ToolTip.SetTip(_historyButton, Ui.Combine(Ui.Text("Вся история"), "   Ctrl+↑ / Ctrl+↓"));
         _wrap.Click += (_, _) => SetWrap(_wrap.IsChecked == true);
         ToolTip.SetTip(_wrap, Ui.Text("Переносить длинные строки"));
         var end = new Button { Content = Ui.Combine("↓  ", Ui.Text("Конец")), Classes = { "focus-quiet" } };
@@ -179,7 +193,7 @@ internal sealed class ShellTab : Grid, IDisposable
         var actions = new WrapPanel
         {
             ItemSpacing = 6, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _historyButton, _wrap, end }
+            Children = { _wrap, end }
         };
         _shellName.Text = _shell == ShellKind.Cmd ? "CMD" : "PowerShell";
         var title = new StackPanel
@@ -203,7 +217,30 @@ internal sealed class ShellTab : Grid, IDisposable
     private void SetRunning(bool running)
     {
         _running = running;
+        _historyPanel?.UpdateActions();
         UpdateActivity();
+    }
+
+    private void OnInputProcessed()
+    {
+        // The first CMD prompt can arrive after the user has already queued input.
+        if (_shell == ShellKind.Cmd)
+        {
+            if (_initialCmdPrompt)
+            {
+                _initialCmdPrompt = false;
+                return;
+            }
+            if (_ambiguousCmdPrompt) return;
+            if (!CmdInputHost.CanConfirmPrompt(_activityReader.Prefix))
+            {
+                _ambiguousCmdPrompt = true;
+                _historyPanel?.UpdateActions();
+                return;
+            }
+        }
+        if (_unconfirmedLines > 0) _unconfirmedLines--;
+        if (_unconfirmedLines == 0) _historyPanel?.UpdateActions();
     }
 
     private void UpdateActivity()
@@ -235,12 +272,40 @@ internal sealed class ShellTab : Grid, IDisposable
         UpdateShellName();
     }
 
+    private const string PlayIcon = "M4,2 L14,8 L4,14 Z";
+
+    private static Button ActionButton(string name, string label, string style, string icon)
+    {
+        var button = new Button
+        {
+            Name = name, Content = label, Classes = { style }, Padding = new Thickness(9, 4), MinHeight = 30,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            ContentTemplate = new FuncDataTemplate<string>((text, _) => new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 7,
+                Children =
+                {
+                    new Avalonia.Controls.Shapes.Path
+                    {
+                        Width = 16, Height = 16, Data = Geometry.Parse(icon),
+                        Stroke = style == "focus-quiet" ? FocusTheme.Link : FocusTheme.Text,
+                        Fill = icon == PlayIcon ? FocusTheme.Text : null,
+                        StrokeThickness = 1.4, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+                        VerticalAlignment = VerticalAlignment.Center
+                    },
+                    new TextBlock { Classes = { "shell-label" }, Text = text, VerticalAlignment = VerticalAlignment.Center }
+                }
+            })
+        };
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
+        return button;
+    }
+
     private ScrollViewer CreateComposer(Control header)
     {
-        var marker = new TextBlock { Text = "❯  ", Foreground = FocusTheme.Link };
-        var expand = new TextBlock { Text = "  ▴", Foreground = FocusTheme.Muted };
-        DockPanel.SetDock(expand, Dock.Right);
-        _lastCommand.Content = new DockPanel { Children = { marker, expand, _preview } };
+        var divider = new Border { Width = 1, Height = 16, Margin = new Thickness(0, 0, 12, 0), Background = FocusTheme.Border };
+        _lastCommand.Content = new DockPanel { Children = { divider, _preview } };
         var viewer = new ScrollViewer
         {
             Content = _commandText, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
@@ -255,42 +320,35 @@ internal sealed class ShellTab : Grid, IDisposable
         _lastCommand.Flyout = flyout;
         _input.InnerLeftContent = new TextBlock
         {
-            Text = "❯", Foreground = FocusTheme.Accent, Margin = new Thickness(10, 7, 0, 0),
+            Text = "❯", Foreground = FocusTheme.Link, Margin = new Thickness(12, 8, 0, 0),
             VerticalAlignment = VerticalAlignment.Top
         };
-        AutomationProperties.SetName(_send, _input.PlaceholderText!);
-        ToolTip.SetTip(_send, _input.PlaceholderText);
+        var shortcut = new TextBlock
+        {
+            Text = Ui.Combine(Ui.Text("Новая строка"), "  Shift+Enter"), Foreground = FocusTheme.Muted, FontSize = 12
+        };
+        _input.InnerRightContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 9, 10, 0), Spacing = 12, Children = { _lineCount, shortcut }
+        };
+        _historyButton.Click += (_, _) => ShowHistory();
+        _historyButton.Foreground = FocusTheme.Text;
+        ToolTip.SetTip(_historyButton, Ui.Combine(Ui.Text("История команд"), "   Ctrl+↑ / Ctrl+↓"));
+        ToolTip.SetTip(_send, Ui.Combine(Ui.Text("Выполнить"), "   Enter"));
         ToolTip.SetTip(_sendWithoutHistory, Ui.Text("Отправить ответ или команду без записи в историю (Ctrl+Enter)"));
         ToolTip.SetTip(_runElevated, Ui.Text("Выполнить весь ввод в отдельном процессе с подтверждением UAC"));
-        _sendWithoutHistory.ContentTemplate = new FuncDataTemplate<string>((text, _) => new StackPanel
+        var toolbar = new Grid
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, Children =
-            {
-                new TextBlock { Text = text },
-                new TextBlock { Text = "Ctrl+Enter", Foreground = FocusTheme.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
-            }
-        });
-        var shortcut = new TextBlock { Text = "Shift+Enter  ↵", Foreground = FocusTheme.Muted, FontSize = 12 };
-        var hints = new WrapPanel
-        {
-            ItemSpacing = 10, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true,
-            Children = { shortcut, _lineCount }
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 5,
+            Children = { _historyButton, _lastCommand, _runElevated, _sendWithoutHistory, _send }
         };
-        hints.SizeChanged += (_, e) => shortcut.IsVisible = e.NewSize.Width >= 88;
-        var actions = new WrapPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Right, ItemSpacing = 6, LineSpacing = 4,
-            Children = { _runElevated, _sendWithoutHistory, _send }
-        };
-        DockPanel.SetDock(actions, Dock.Right);
-        var toolbar = new DockPanel { Children = { actions, hints } };
+        for (var i = 0; i < toolbar.Children.Count; i++) SetColumn(toolbar.Children[i], i);
         var content = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Children = { _lastCommand, _input, toolbar }
+            RowDefinitions = new RowDefinitions("Auto,Auto"), Children = { _input, toolbar }
         };
-        SetColumnSpan(_input, 2);
+        SetRow(toolbar, 1);
         var frame = new Border
         {
             Background = FocusTheme.Panel, BorderBrush = FocusTheme.Border,
@@ -307,17 +365,14 @@ internal sealed class ShellTab : Grid, IDisposable
         void ArrangeComposer()
         {
             var compact = Bounds.Height < 200;
-            var useOneToolbar = compact && Bounds.Width >= 600;
             _input.MaxHeight = compact ? 40 : Math.Clamp(Bounds.Height * 0.4, 48, 260);
-            frame.Padding = compact ? new Thickness(10, 3) : new Thickness(10, 8);
+            frame.Padding = compact ? new Thickness(8, 3) : new Thickness(10, 8);
             content.RowSpacing = compact ? 2 : 6;
-            hints.IsVisible = !useOneToolbar;
-            SetRow(_input, useOneToolbar ? 0 : 1);
-            SetRow(_lastCommand, useOneToolbar ? 1 : 0);
-            SetRow(toolbar, useOneToolbar ? 1 : 2);
-            SetColumnSpan(_lastCommand, useOneToolbar ? 1 : 2);
-            SetColumnSpan(toolbar, useOneToolbar ? 1 : 2);
-            SetColumn(toolbar, useOneToolbar ? 1 : 0);
+            shortcut.IsVisible = Bounds.Width >= 700;
+            _runElevated.Classes.Set("shell-compact", Bounds.Width < 840);
+            _sendWithoutHistory.Classes.Set("shell-compact", Bounds.Width < 650);
+            _historyButton.Classes.Set("shell-compact", Bounds.Width < 510);
+            _send.Classes.Set("shell-compact", Bounds.Width < 370);
             // Reserve a row of output while keeping the composer scrollable in small panes.
             var view = _output.TextArea.TextView;
             var reserved = Math.Ceiling(view.DefaultLineHeight) + _output.Margin.Top + _output.Margin.Bottom + 1;
@@ -342,35 +397,11 @@ internal sealed class ShellTab : Grid, IDisposable
         _lastCommand.IsVisible = true;
     }
 
-    private void PopulateHistory(MenuFlyout menu)
-    {
-        menu.Items.Clear();
-        for (var i = 0; i < _history.Count; i++)
-        {
-            var index = i;
-            var command = _history[i];
-            var item = new MenuItem
-            {
-                Header = new TextBlock
-                {
-                    Text = Preview(command), TextTrimming = TextTrimming.CharacterEllipsis,
-                    FontFamily = _input.FontFamily, MaxWidth = Math.Min(540, Bounds.Width * 0.75)
-                }
-            };
-            item.Click += (_, _) =>
-            {
-                RecallCommand(index);
-                _input.Focus();
-            };
-            menu.Items.Add(item);
-        }
-    }
-
     internal static string GetExecutablePath(ShellKind shell) => shell == ShellKind.Cmd
         ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
         : Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
 
-    private static Process Start(ShellKind shell, string workingDirectory, string? activityPrefix)
+    private static Process Start(ShellKind shell, string workingDirectory, string activityPrefix)
     {
         var codePage = CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
         var encoding = shell == ShellKind.Cmd && codePage != Encoding.UTF8.CodePage
@@ -398,6 +429,10 @@ internal sealed class ShellTab : Grid, IDisposable
             if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 info.ArgumentList.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
             info.WindowStyle = ProcessWindowStyle.Hidden;
+            // CMD expands $E to ESC only when rendering its command prompt, not during set /p.
+            info.Environment[CmdInputHost.JobVariable] = CmdInputHost.JobName(activityPrefix);
+            info.Environment.TryGetValue("PROMPT", out var prompt);
+            info.Environment["PROMPT"] = (string.IsNullOrEmpty(prompt) ? "$P$G" : prompt) + "$E" + activityPrefix[1..] + "R";
             info.ArgumentList.Add(CmdInputHost.Argument);
             info.ArgumentList.Add(encoding.CodePage.ToString(CultureInfo.InvariantCulture));
         }
@@ -410,6 +445,20 @@ internal sealed class ShellTab : Grid, IDisposable
                 New-Variable -Name rustTextActivity -Option Constant -Value (
                     [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $OutputEncoding))
                 $rustTextActivity.AutoFlush = $true
+                # A line can be a command or a reply read inside a script. Count both, but acknowledge
+                # them only when the host reaches its next prompt. Unobserved reads never enable replay.
+                class RustTextInput : System.IO.StreamReader {
+                    [long] $Lines
+                    RustTextInput() : base([Console]::OpenStandardInput(), [Console]::InputEncoding, $false) {}
+                    [string] ReadLine() {
+                        $line = ([IO.StreamReader]$this).ReadLine()
+                        if ($null -eq $line) { return [System.Management.Automation.Language.NullString]::Value }
+                        $this.Lines++
+                        return $line
+                    }
+                }
+                New-Variable -Name rustTextInput -Option Constant -Value ([RustTextInput]::new())
+                [Console]::SetIn($rustTextInput)
                 $ProgressPreference = "SilentlyContinue"
                 # Show error messages without source excerpts, which can contain private input.
                 # Leave the streams separate so native stderr still works with ErrorActionPreference=Stop.
@@ -438,6 +487,10 @@ internal sealed class ShellTab : Grid, IDisposable
                 function Invoke-RustTextCommand { Invoke-Expression $rustTextCommand }
                 while ($true) {
                     [Console]::Write("PS $($ExecutionContext.SessionState.Path.CurrentLocation)> ")
+                    while ($rustTextInput.Lines -gt 0) {
+                        $rustTextInput.Lines--
+                        $rustTextActivity.Write('{{activityPrefix}}R')
+                    }
                     $rustTextCommand = [Console]::ReadLine()
                     if ($null -eq $rustTextCommand) { break }
                     if ($rustTextCommand.Length -gt 0 -and $rustTextCommand[0] -eq [char]0) {
@@ -457,7 +510,10 @@ internal sealed class ShellTab : Grid, IDisposable
         return Process.Start(info) ?? throw new InvalidOperationException(Ui.Text("Не удалось запустить оболочку."));
     }
 
-    public void FocusInput() => _input.Focus();
+    public void FocusInput()
+    {
+        if (!_input.Focus()) _output.TextArea.Focus();
+    }
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
@@ -483,15 +539,18 @@ internal sealed class ShellTab : Grid, IDisposable
         SubmitInput(record: e.KeyModifiers == KeyModifiers.None);
     }
 
-    private void SubmitInput(bool record)
+    private void SubmitInput(bool record, string? historyCommand = null)
     {
-        if (_elevating || _disposed || _sessionEnded) return;
-        var text = (_input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        if (_historyPanel is not null || _elevating || _disposed || _sessionEnded) return;
+        var text = (historyCommand ?? _input.Text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _pendingInput.Enqueue((text, record));
         if (record && !string.IsNullOrWhiteSpace(text)) ShowLastCommand(text);
-        _input.Text = "";
-        _historyIndex = -1;
-        _historyDraft = null;
+        if (historyCommand is null)
+        {
+            _input.Text = "";
+            _historyIndex = -1;
+            _historyDraft = null;
+        }
         _input.Focus();
         if (!_sending) _ = SendPendingInputAsync();
     }
@@ -508,7 +567,7 @@ internal sealed class ShellTab : Grid, IDisposable
                 if (input.Record && input.Text.Length <= StorageService.MaxShellHistoryEntryLength
                     && !string.IsNullOrWhiteSpace(input.Text))
                 {
-                    try { _history = await _storage.RecordShellCommandAsync(_shell, input.Text, token); }
+                    try { await _storage.RecordShellCommandAsync(_shell, input.Text, token, this); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
                     {
                         if (!_disposed) AppendNotice(Ui.Format($"Не удалось сохранить историю терминала. {error.Message}"));
@@ -526,6 +585,9 @@ internal sealed class ShellTab : Grid, IDisposable
                 // PowerShell reads one line per script. Leave single-line answers to stdin readers unchanged.
                 if (_shell == ShellKind.PowerShell && (payload[0] == '\0' || payload.AsSpan(..^1).Contains('\n')))
                     payload = "\0" + Convert.ToBase64String(Encoding.UTF8.GetBytes(input.Text)) + Environment.NewLine;
+                // Each CMD line or encoded PowerShell block needs its own acknowledgement.
+                // A prompt for an earlier submission must not release a later command.
+                _unconfirmedLines += payload.AsSpan().Count('\n');
                 await _process.StandardInput.WriteAsync(payload.AsMemory(), token);
             }
         }
@@ -542,13 +604,55 @@ internal sealed class ShellTab : Grid, IDisposable
         }
     }
 
-    private bool IsHistoryPreview => _historyIndex >= 0 && _input.Text == _history[_historyIndex];
+    private bool IsHistoryPreview => _historyIndex >= 0 && _input.Text == _recalledText;
+
+    internal void SetInitialHistory(List<string> history)
+    {
+        // A save in another tab may have delivered a newer, always nonempty list while the file was read.
+        if (_history.Count != 0) return;
+        _history = history;
+        UpdateInputButtons();
+    }
+
+    private void OnShellHistorySaved(ShellKind shell, List<string> updated, object? source)
+    {
+        if (shell != _shell) return;
+        // Storage publishes in write order, potentially from a background thread.
+        Dispatcher.Post(() =>
+        {
+            if (_disposed) return;
+            var shift = IsHistoryPreview || _historyPanel is not null ? HistoryShift(updated) : 0;
+            if (IsHistoryPreview)
+            {
+                if (shift >= 0 && _historyIndex + shift < updated.Count) _historyIndex += shift;
+                else if (ReferenceEquals(source, this)) RecallCommand(-1);
+                // A different tab must never replace text the user could be about to submit.
+                else _historyIndex = updated.Count;
+            }
+            else _historyIndex = -1;
+            _history = updated;
+            _historyPanel?.Refresh(shift);
+            UpdateInputButtons();
+        });
+    }
+
+    private int HistoryShift(List<string> updated)
+    {
+        // Match the retained suffix so duplicate commands keep their original positions.
+        for (var shift = Math.Max(0, updated.Count - _history.Count); shift < updated.Count; shift++)
+        {
+            if (updated[shift] == _history[0] && updated.Skip(shift).SequenceEqual(_history.Take(updated.Count - shift)))
+                return shift;
+        }
+        return -1;
+    }
 
     private void RecallCommand(int index)
     {
         if (!IsHistoryPreview) _historyDraft = _input.Text;
         _historyIndex = index;
-        _input.Text = index == -1 ? _historyDraft : _history[index];
+        _recalledText = index == -1 ? null : _history[index];
+        _input.Text = _recalledText ?? _historyDraft;
         _input.CaretIndex = _input.Text?.Length ?? 0;
     }
 
@@ -559,7 +663,7 @@ internal sealed class ShellTab : Grid, IDisposable
 
     internal async Task RunElevatedAsync(Func<ShellKind, string, Func<string, Task>, CancellationToken, Task<int?>> run)
     {
-        if (_disposed || _sending || _elevating || _sessionEnded
+        if (_historyPanel is not null || _disposed || _sending || _elevating || _sessionEnded
             || _input.Text is not { } command || string.IsNullOrWhiteSpace(command)) return;
 
         _elevating = true;
@@ -607,7 +711,8 @@ internal sealed class ShellTab : Grid, IDisposable
     private void UpdateInputButtons()
     {
         _send.IsEnabled = _sendWithoutHistory.IsEnabled = !_sessionEnded && !_elevating;
-        _historyButton.IsEnabled = _send.IsEnabled && !_sending && _history.Count > 0;
+        _historyButton.IsEnabled = !_elevating && !_sending && _history.Count > 0;
+        _historyPanel?.UpdateActions();
         _runElevated.IsEnabled = _sendWithoutHistory.IsEnabled && !_sending
             && !string.IsNullOrWhiteSpace(_input.Text);
         _runElevated.Opacity = _runElevated.IsEnabled ? 1 : 0.6;
@@ -654,7 +759,7 @@ internal sealed class ShellTab : Grid, IDisposable
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_disposed) return;
-            if (activity != null) text = activity.Read(text, SetRunning);
+            if (activity != null) text = activity.Read(text, SetRunning, OnInputProcessed);
             if (text.Length != 0) Append(text);
         }, DispatcherPriority.Background, token);
     }
@@ -718,6 +823,7 @@ internal sealed class ShellTab : Grid, IDisposable
     {
         var document = _output.Document;
         var excess = document.TextLength + text.Length - OutputLimit;
+        if (excess > 0) HasEarlierOutput = true;
         var view = _output.TextArea.TextView;
         var scroll = excess > 0 && !IsFollowingOutput ? view.FindAncestorOfType<ScrollViewer>() : null;
         // For a partial first line, trim whole wrapped rows from the existing layout.
@@ -749,7 +855,9 @@ internal sealed class ShellTab : Grid, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        _storage.ShellHistorySaved -= OnShellHistorySaved;
         _disposed = true;
+        Highlights.Pattern = null;
         UpdateActivity();
         _pendingInput.Clear();
         _lifetime.Cancel();

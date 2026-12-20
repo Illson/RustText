@@ -32,6 +32,14 @@ public partial class MainWindow
         var limit = SettingsInput(initial.UntitledTabLimit, "SettingsDraftTitleLimit");
         var perFile = SettingsInput(initial.VersionFileLimitBytes / (1024 * 1024), "SettingsVersionFileLimit");
         var total = SettingsInput(initial.VersionTotalLimitBytes / (1024 * 1024), "SettingsVersionTotalLimit");
+        var draftOnRefreshLabel = Ui.Text("Создавать вкладку черновика при обновлении файла с диска");
+        var draftOnRefresh = SettingsControl(new CheckBox
+        {
+            Content = new TextBlock { Text = draftOnRefreshLabel, TextWrapping = TextWrapping.Wrap },
+            IsChecked = initial.CreateDraftOnExternalRefresh
+        }, "SettingsDraftOnExternalRefresh");
+        AutomationProperties.SetName(draftOnRefresh, draftOnRefreshLabel);
+        ToolTip.SetTip(draftOnRefresh, Ui.Text("Включено: несохранённые правки переносятся в соседнюю вкладку-черновик,\nа вкладка файла показывает актуальный текст с диска.\nВыключено: вкладка не разделяется. В редакторе обновление применяется\nв этой же вкладке как отменяемое действие: Ctrl+Z возвращает\nнесохранённые правки, Ctrl+Y повторяет обновление.\nНезавершённая правка страницы лога остаётся до сохранения или отмены.\nЕсли обновлённый файл перестаёт помещаться в редактор, правки сохраняются в черновике."));
         var draftLines = SettingsControl(new CheckBox
         {
             Content = Ui.Text("Показывать число строк у вкладок без имени"),
@@ -46,6 +54,11 @@ public partial class MainWindow
             IsChecked = initial.AutoCheckUpdates
         }, "SettingsAutoUpdates");
         AutomationProperties.SetName(autoUpdate, updateLabel);
+        var useMirror = SettingsControl(new CheckBox
+        {
+            Content = Ui.Text("Использовать зеркало обновлений Keep2Space"),
+            IsChecked = initial.UseUpdateMirror
+        }, "SettingsUseUpdateMirror");
         var wordWrap = SettingsControl(new CheckBox
         {
             Content = Ui.Text("Переносить длинные строки"),
@@ -153,7 +166,7 @@ public partial class MainWindow
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var drafts = SettingsPage(Ui.Text("Черновики и архив"), draftLines,
+        var drafts = SettingsPage(Ui.Text("Черновики и архив"), draftOnRefresh, draftLines,
             SettingsRow(Ui.Text("Символов в заголовке пустой вкладки (1–200)"), limit),
             archiveAfter.Fields, archiveRetention.Fields,
             new TextBlock
@@ -162,7 +175,7 @@ public partial class MainWindow
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = FocusTheme.Muted
             });
-        var updates = BuildUpdateSettings(autoUpdate);
+        var updates = BuildUpdateSettings(autoUpdate, useMirror);
 
         var sections = new ListBox { SelectionMode = SelectionMode.AlwaysSelected, Background = Brushes.Transparent };
         AutomationProperties.SetName(sections, Ui.Text("Разделы настроек"));
@@ -233,6 +246,12 @@ public partial class MainWindow
         layout.Children.Add(footerBar);
 
         var dialog = SettingsControl(Dialog(Ui.Text("Настройки"), layout, 690, scrollContent: false), "SettingsDialog");
+        if (OperatingSystem.IsWindows())
+        {
+            var associations = SettingsControl(FocusButton(Button(Ui.Text("Настроить открытие файлов в Windows…"),
+                () => Run(() => RegisterAssociationsAsync(dialog)))), "SettingsFileAssociations");
+            files.Children.Add(associations);
+        }
         dialog.SizeToContent = SizeToContent.Manual;
         dialog.MinWidth = 570;
         dialog.MinHeight = 340;
@@ -264,7 +283,7 @@ public partial class MainWindow
         var originalLanguage = Ui.Language;
         var saved = false;
         var previous = Settings;
-        _workspace.SettingsDialog = (dialog, () => sections.SelectedIndex = updatesIndex);
+        _workspace.SettingsDialog = (dialog, updates, () => sections.SelectedIndex = updatesIndex);
         language.SelectionChanged += PreviewLanguage;
         try
         {
@@ -290,11 +309,14 @@ public partial class MainWindow
                 VersionFileLimitBytes = Changed(initial.VersionFileLimitBytes, edited.VersionFileLimitBytes, current.VersionFileLimitBytes),
                 VersionTotalLimitBytes = Changed(initial.VersionTotalLimitBytes, edited.VersionTotalLimitBytes, current.VersionTotalLimitBytes),
                 ShowDraftLineCount = Changed(initial.ShowDraftLineCount, edited.ShowDraftLineCount, current.ShowDraftLineCount),
+                CreateDraftOnExternalRefresh = Changed(initial.CreateDraftOnExternalRefresh, edited.CreateDraftOnExternalRefresh,
+                    current.CreateDraftOnExternalRefresh),
                 MaxTabRows = Changed(initial.MaxTabRows, edited.MaxTabRows, current.MaxTabRows),
                 CloseTabOnDoubleClick = Changed(initial.CloseTabOnDoubleClick, edited.CloseTabOnDoubleClick, current.CloseTabOnDoubleClick),
                 ShowTabSplitButtons = Changed(initial.ShowTabSplitButtons, edited.ShowTabSplitButtons, current.ShowTabSplitButtons),
                 AutoCheckUpdates = Changed(initial.AutoCheckUpdates, edited.AutoCheckUpdates, current.AutoCheckUpdates),
                 AutoCheckUpdatesChoiceMade = true,
+                UseUpdateMirror = Changed(initial.UseUpdateMirror, edited.UseUpdateMirror, current.UseUpdateMirror),
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
                 ShowToolbar = Changed(initial.ShowToolbar, edited.ShowToolbar, current.ShowToolbar),
                 WordWrap = Changed(initial.WordWrap, edited.WordWrap, current.WordWrap),
@@ -309,6 +331,11 @@ public partial class MainWindow
             };
         }
 
+        if (!Settings.UseUpdateMirror && _workspace.KnownUpdate?.FromMirror == true)
+        {
+            _workspace.LastUpdateCheck = null;
+            PresentUpdate(null);
+        }
         var turnedOn = !previous.AutoCheckUpdates && Settings.AutoCheckUpdates;
         SynchronizeAutomaticUpdateTimer(runImmediately: turnedOn, forceImmediateCheck: turnedOn);
         foreach (var window in _workspace.Windows)
@@ -387,10 +414,12 @@ public partial class MainWindow
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
                 ShowDraftLineCount = draftLines.IsChecked == true,
+                CreateDraftOnExternalRefresh = draftOnRefresh.IsChecked == true,
                 MaxTabRows = tabRowLimit,
                 CloseTabOnDoubleClick = closeTabOnDoubleClick.IsChecked == true,
                 ShowTabSplitButtons = showTabSplitButtons.IsChecked == true,
                 AutoCheckUpdates = autoUpdate.IsChecked == true,
+                UseUpdateMirror = useMirror.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
                 ShowToolbar = showToolbar.IsChecked == true,
                 WordWrap = wordWrap.IsChecked == true,

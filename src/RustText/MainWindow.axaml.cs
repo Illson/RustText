@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private Group _active;
     private bool _home;
     private bool _closing;
+    private Task _closeAttempt = Task.CompletedTask;
     private bool _closed;
     private bool _restartingForUpdate;
     private bool _restoreFinished;
@@ -269,7 +270,7 @@ public partial class MainWindow : Window
     private WorkTab AddTab(long? id = null, Group? group = null, bool select = true) =>
         AddTabTo(_tabs, group ?? _active, id, select);
 
-    private WorkTab AddTabTo(Dictionary<long, WorkTab> tabs, Group group, long? id, bool select)
+    private WorkTab AddTabTo(Dictionary<long, WorkTab> tabs, Group group, long? id, bool select, int? insertIndex = null)
     {
         var tab = new WorkTab(id ?? NextId(), group);
         _workspace.NextId = Math.Max(_workspace.NextId, tab.Id);
@@ -302,6 +303,16 @@ public partial class MainWindow : Window
             Stroke = FocusTheme.Accent, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0), IsVisible = false, IsHitTestVisible = false
         };
+        var draftMark = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 12, Height = 12,
+            Data = Geometry.Parse("M 4.8,7.2 L 7.2,4.8 M 6.3,4.1 L 8.1,2.3 A 2.1,2.1 0 0 1 11.1,5.3 L 9.3,7.1 M 5.7,7.9 L 3.9,9.7 A 2.1,2.1 0 0 1 .9,6.7 L 2.7,4.9"),
+            Stroke = FocusTheme.Warning, StrokeThickness = 1.25, StrokeLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            IsVisible = false, IsHitTestVisible = false
+        };
+        var draftLabel = Ui.Text("Черновик");
+        AutomationProperties.SetName(draftMark, draftLabel);
         title.Children.Add(pinMark);
         title.Children.Add(label);
         var loadMark = new TextBlock
@@ -312,6 +323,7 @@ public partial class MainWindow : Window
         };
         var marks = new Grid { Width = 13, Background = Brushes.Transparent };
         marks.Children.Add(dirtyMark);
+        marks.Children.Add(draftMark);
         marks.Children.Add(loadMark);
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(marks, Dock.Right);
@@ -322,6 +334,7 @@ public partial class MainWindow : Window
         header.Children.Add(title);
         tab.Label = label;
         tab.PinMark = pinMark;
+        tab.DraftMark = draftMark;
         tab.DirtyMark = dirtyMark;
         tab.LoadMark = loadMark;
         tab.HeaderMarks = marks;
@@ -335,19 +348,17 @@ public partial class MainWindow : Window
         }, RoutingStrategies.Tunnel);
         var filter = Command(Ui.Text("Фильтр по уровню…"), () => Run(() => OpenTabLevelFilterAsync(tab)));
         var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
-        var autoRefresh = Command(Ui.Text("Автообновление с диска"), () => SetTabAutoRefresh(tab, !TabAutoRefresh(tab)));
-        autoRefresh.ToggleType = MenuItemToggleType.CheckBox;
         var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
         logMode.ToggleType = MenuItemToggleType.CheckBox;
-        var reveal = Command(Ui.Text("Показать в Проводнике"), () => RevealTab(tab));
+        var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
-        var context = CreateTabCloseMenu(tab,
-            Command(Ui.Text("Переименовать вкладку…"), () => Run(() => RenameTabAsync(tab))),
-            reveal, copyPath, filter, saveCopy, logMode, autoRefresh, moveWindow);
+        var context = CreateTabCloseMenu(tab, copyPath, versions, filter, saveCopy, logMode, moveWindow);
         context.Opening += (_, _) =>
         {
-            reveal.IsVisible = copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            versions.IsVisible = tab.Path is not null && !tab.IsTransient;
+            versions.IsEnabled = CanShowVersions(tab);
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
@@ -357,9 +368,6 @@ public partial class MainWindow : Window
                     && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));
             saveCopy.IsVisible = tab.Recovery is not null;
             saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
-            autoRefresh.IsVisible = tab.Path is not null && tab.Recovery is null;
-            autoRefresh.IsEnabled = !tab.Loading;
-            autoRefresh.IsChecked = TabAutoRefresh(tab);
         };
         SetTabContextMenu(tab, context);
         RegisterTabDrag(tab, close);
@@ -378,7 +386,11 @@ public partial class MainWindow : Window
             if (Settings.CloseTabOnDoubleClick && _draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
         };
         tabs.Add(tab.Id, tab);
-        try { group.Tabs.Items.Add(tab.Item); }
+        try
+        {
+            if (insertIndex is { } index) group.Tabs.Items.Insert(Math.Clamp(index, 0, group.Tabs.Items.Count), tab.Item);
+            else group.Tabs.Items.Add(tab.Item);
+        }
         catch
         {
             RemoveTab(tab, tabs);
@@ -648,6 +660,8 @@ public partial class MainWindow : Window
 
         _active = tab.Group;
         tab.LastWorked = DateTimeOffset.Now;
+        if (tab.Shell?.HistorySearch is { } search)
+            QueueTabFocus(tab, null, () => tab.Shell?.HistorySearch == search ? search : null);
         if (tab.Deferred is not null && !tab.Loading && !tab.CheckingSession && !_mountingSessionTabs)
         {
             Run(() => OpenDeferredTabAsync(tab));
@@ -732,6 +746,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        // A page prompt or a failed session save can still leave this window open.
+        var closeAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _closeAttempt = closeAttempt.Task;
         _closing = true;
         foreach (var tab in _tabs.Values)
             tab.Log?.SetWindowCloseInputBlocked(true);
@@ -797,6 +814,7 @@ public partial class MainWindow : Window
                 await SaveSessionAsync();
             }
             await PreserveDetachedDraftsOnCloseAsync();
+            await _storage.DrainSearchHistoryAsync(CancellationToken.None);
             sessionSaved = true;
 
             CloseWorkspaceContents();
@@ -826,6 +844,7 @@ public partial class MainWindow : Window
             foreach (var (editor, wasEnabled) in closingEditors) editor.IsEnabled = wasEnabled;
             if (switchGateHeld) _workspace.WorkspaceSwitchGate.Release();
             if (closeGateHeld) _workspace.CloseGate.Release();
+            closeAttempt.SetResult();
         }
     }
 
@@ -953,5 +972,6 @@ public partial class MainWindow : Window
         public Group? First { get; set; }
         public Group? Second { get; set; }
         public double Ratio { get; set; } = .5;
+        public DraftTransferNotice? TransferNotice { get; set; }
     }
 }

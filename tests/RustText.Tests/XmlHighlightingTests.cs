@@ -45,6 +45,7 @@ public sealed class XmlHighlightingTests
                 return Assert.IsAssignableFrom<ISolidColorBrush>(element.TextRunProperties.ForegroundBrush).Color;
             }
 
+            await HeadlessTests.WaitForAsync(() => ColorAt("<item") == FocusTheme.JsonKey.Color);
             foreach (var theme in new[] { AppTheme.Focus, AppTheme.Neon, AppTheme.ViceCity, AppTheme.Focus })
             {
                 FocusTheme.Apply(theme);

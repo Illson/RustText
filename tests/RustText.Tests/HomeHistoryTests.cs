@@ -20,6 +20,87 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class HomeHistoryTests
 {
+    [Theory]
+    [InlineData(TextEncodingKind.Utf8)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    [InlineData(TextEncodingKind.Windows1251)]
+    public async Task HomeSearchFindsContentAndTreatsExtensionIndependently(TextEncodingKind encoding)
+    {
+        using var profile = new TempDirectory();
+        var path = Path.Combine(profile.Path, "sample.JSON");
+        await DocumentFiles.SaveAsync(path, "{\"name\":\"Нужная строка\"}\n", encoding, LineEndingKind.CrLf, null);
+        Assert.True(MainWindow.MatchesHistoryExtension(path, ".json"));
+        Assert.True(MainWindow.MatchesHistoryExtension(path, "JSON"));
+        Assert.False(MainWindow.MatchesHistoryExtension(path, "js"));
+        var savedEncoding = encoding == TextEncodingKind.Windows1251 ? encoding : (TextEncodingKind?)null;
+        Assert.Equal((true, false), MainWindow.SearchHistoryFile(path, "нужная строка", CancellationToken.None, savedEncoding));
+        Assert.Equal((false, false), MainWindow.SearchHistoryFile(path, "sample", CancellationToken.None));
+        Assert.Throws<OperationCanceledException>(() => MainWindow.SearchHistoryFile(path, "строка", new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task HomeSearchFindsContentOnAnOversizedJsonLine()
+    {
+        using var profile = new TempDirectory();
+        var path = Path.Combine(profile.Path, "minified.json");
+        const string prefix = "{\"name\":\"";
+        const string marker = "key:Нужная строка";
+        // Split both the marker and its first Cyrillic character at a read boundary.
+        var padding = new string('x', 2 * 1024 * 1024 - prefix.Length - "key:".Length - 1);
+        await File.WriteAllTextAsync(path, prefix + padding + marker + "\"}");
+
+        Assert.Equal((true, false), MainWindow.SearchHistoryFile(path, "KEY:нужная строка", CancellationToken.None));
+        Assert.Equal((false, false), MainWindow.SearchHistoryFile(path, "нет совпадений", CancellationToken.None));
+    }
+
+    [Fact]
+    public Task NewHomeSearchStartsBeforeThePreviousSearchFinishesCancelling() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "second.txt");
+        await File.WriteAllTextAsync(path, "second");
+        var storage = StorageService.OpenForTesting(profile);
+        await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => Equals(label.Text, Path.GetFileName(path))));
+            var input = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), control =>
+                Equals(control.PlaceholderText, "Текст внутри файлов"));
+            var find = Assert.Single(window.GetVisualDescendants().OfType<Button>(), control => Equals(control.Content, "Найти в файлах"));
+            input.Text = "first";
+            find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            input.Text = "second";
+            Assert.True(find.IsEnabled);
+            find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => label.Text == "Найдено файлов: 1"));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Fact]
+    public async Task SearchHistoryKeepsFileScopeAndFlagsAcrossProfileReopen()
+    {
+        using var profile = new TempDirectory();
+        var storage = StorageService.OpenForTesting(profile.Path);
+        var a = new SearchHistoryEntry(Path.Combine(profile.Path, "a.txt"), "find", false, false, false);
+        var b = new SearchHistoryEntry(Path.Combine(profile.Path, "b.txt"), "find", true, true, false);
+        var global = new SearchHistoryEntry(null, "find", false, false, true);
+        await storage.RecordSearchAsync(a, CancellationToken.None);
+        await storage.RecordSearchAsync(b, CancellationToken.None);
+        await storage.RecordSearchAsync(global, CancellationToken.None);
+        await storage.RecordSearchAsync(a, CancellationToken.None);
+
+        var reopened = StorageService.OpenForTesting(profile.Path);
+        Assert.Equal(new[] { a, global, b }, await reopened.LoadSearchHistoryAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task RecentFileErrorsUseTheLanguageAtDisplayTime()
     {
@@ -964,6 +1045,7 @@ public sealed class HomeHistoryTests
 
     private static async Task HoverPreviewAsync(Control row, string text)
     {
+        ToolTip.SetShowDelay(row, 0);
         await MovePointerToAsync(row);
         await HeadlessTests.WaitForAsync(() => ToolTip.GetIsOpen(row) && ToolTip.GetTip(row) is StackPanel preview
             && preview.Children.OfType<Border>().Single().Child is TextBlock body && body.Text == text);

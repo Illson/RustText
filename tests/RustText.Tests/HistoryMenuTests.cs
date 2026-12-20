@@ -45,13 +45,13 @@ public sealed class HistoryMenuTests
                 Assert.DoesNotContain(fileCommands, item => MenuHeader(item) == "Шифрование");
                 Assert.DoesNotContain(fileCommands, item => MenuHeader(item) == "Удалить с диска");
                 Assert.DoesNotContain(fileCommands, item => MenuHeader(item) == "Подключиться к консоли…");
-                Assert.Single(fileCommands, item => MenuHeader(item) == "Настроить открытие файлов в Windows…");
+                Assert.DoesNotContain(fileCommands, item => MenuHeader(item) == "Настроить открытие файлов в Windows…");
 
                 var toolsGroups = toolsMenu.Items.OfType<MenuItem>().ToArray();
                 Assert.Equal(new[]
                 {
-                    "Терминал", "Редактор и просмотр", "Форматирование и данные", "Шифрование", "История и черновики", "Удалить с диска", "Обновления",
-                    "Поиск процессов", "Прокси-чекер…", "Настройки…"
+                    "Терминал", "Редактор и просмотр", "Форматирование и данные", "Шифрование", "История и черновики", "Удалить с диска",
+                    "Поиск процессов", "Прокси-чекер…", "Обновления", "Настройки…"
                 }, toolsGroups.Select(MenuHeader));
 
                 var terminalGroup = toolsGroups.Single(item => MenuHeader(item) == "Терминал");
@@ -77,7 +77,8 @@ public sealed class HistoryMenuTests
                 var deletionGroup = toolsGroups.Single(item => MenuHeader(item) == "Удалить с диска");
                 Assert.Equal(new[] { "Выбрать файл…", "Выбрать папку…" }, MenuLabels(deletionGroup));
                 var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
-                Assert.Equal(new[] { $"RustText {version}  ·  Настройки…", "Проверить обновления…", "История выпусков…" },
+                Assert.Equal(new[] { $"RustText {version}  ·  Настройки…", "Проверить обновления…", "История выпусков…",
+                    "Скачать вручную с GitHub" },
                     MenuLabels(updatesGroup));
 
                 await (Task)Invoke(window, "ShowHomeAsync")!;

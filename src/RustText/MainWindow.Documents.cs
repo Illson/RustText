@@ -14,7 +14,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Highlighting;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
@@ -447,7 +446,7 @@ public partial class MainWindow
         editor.TextArea.TextView.LineTransformers.Add(logLevels);
         editor.TextArea.TextView.BackgroundRenderers.Add(logLevels);
         tab.Editor = editor;
-        SetSyntax(editor, tab.Path);
+        SetSyntax(tab);
         var jsonFolding = new JsonFolding(editor, jsonColorizer);
         tab.JsonFolding = jsonFolding;
         if (resetDirtyState)
@@ -483,6 +482,7 @@ public partial class MainWindow
         });
         var disable = Button(Ui.Text("Отключить проверку"), () =>
         {
+            tab.JsonValidationRequested = false;
             tab.JsonDisabled = true;
             ScheduleJsonValidation(tab);
         });
@@ -502,8 +502,30 @@ public partial class MainWindow
         tab.JsonMessage = warning;
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        Grid.SetColumnSpan(banner, 2);
-        grid.Children.Add(banner);
+        var notices = new StackPanel { Children = { banner } };
+        Grid.SetColumnSpan(notices, 2);
+        grid.Children.Add(notices);
+        Control? slowNotice = null;
+        editor.SlowHighlighting = visible =>
+        {
+            if (slowNotice is not null) notices.Children.Remove(slowNotice);
+            slowNotice = null;
+            if (!visible || !ReferenceEquals(tab.Editor, editor)) return;
+            slowNotice = SlowHighlightingNotice(
+                wait: () =>
+                {
+                    editor.SlowHighlighting?.Invoke(false);
+                    editor.TextArea.Focus();
+                },
+                skip: () =>
+                {
+                    if (!ReferenceEquals(tab.Editor, editor)) return;
+                    tab.SyntaxHighlightingDisabled = true;
+                    editor.SyntaxHighlighting = null;
+                    editor.TextArea.Focus();
+                });
+            notices.Children.Add(slowNotice);
+        };
         Grid.SetRow(editor, 2);
         grid.Children.Add(editor);
         var minimap = new DocumentMinimap(editor);
@@ -548,7 +570,7 @@ public partial class MainWindow
             tab.LastWorked = DateTimeOffset.Now;
             if (tab.Path is null)
             {
-                SetSyntax(editor, null);
+                SetSyntax(tab);
             }
             UpdateTab(tab);
             ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
@@ -621,6 +643,32 @@ public partial class MainWindow
         UpdateTab(tab);
         ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
         RefreshSearchAfterAttach(tab, replacedView);
+    }
+
+    private static Control SlowHighlightingNotice(Action wait, Action skip)
+    {
+        var message = new TextBlock
+        {
+            Text = Ui.Text("Подсветка синтаксиса занимает больше 3 секунд."),
+            Foreground = FocusTheme.Text,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap
+        };
+        var buttons = new WrapPanel
+        {
+            ItemSpacing = 8, LineSpacing = 5,
+            Children =
+            {
+                FocusButton(Button(Ui.Text("Подождать"), wait)),
+                FocusButton(Button(Ui.Text("Открыть без подсветки"), skip), primary: true)
+            }
+        };
+        return new Border
+        {
+            Background = FocusTheme.Panel,
+            Padding = new Thickness(10, 8),
+            Child = new StackPanel { Spacing = 6, Children = { message, buttons } }
+        };
     }
 
     private void ShowEditorLevelFilter(WorkTab tab)
@@ -773,6 +821,7 @@ public partial class MainWindow
         tab.Minimap = null;
         tab.MinimapDock = null;
         var document = editor.Document;
+        editor.SyntaxHighlighting = null;
         editor.Document = new TextDocument();
         tab.Editor = null;
         tab.MultiCaret = null;
@@ -793,10 +842,16 @@ public partial class MainWindow
         LogView.SavedPage? savedPage = null)
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
-            draftName, draftLineCount, console, savedPage)
+            draftName, draftLineCount, console, savedPage,
+            recordSearch: (options, series) => RecordSearch(tab, options, series),
+            showSearchHistory: (input, regex, matchCase, word, startNewSeries) =>
+                Run(() => ShowSearchHistoryAsync(tab, input, regex, matchCase, word, startNewSeries)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
-            PreserveExternalPageEdit = text => PreservePageDraft(tab, text)
+            PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
+            AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
+            CanOfferProtectedPageSave = CanOfferProtectedSave,
+            SaveProtectedPage = ConfirmElevatedPageSaveAsync
         };
         var replacedEditor = tab.Editor is not null;
         tab.Log?.Close();
@@ -926,6 +981,25 @@ public partial class MainWindow
         bool draftPreserved = false)
     {
         var original = DocumentViews(tab);
+        if (autoRefresh && !Settings.CreateDraftOnExternalRefresh
+            && (tab.Dirty || HasUndoableLocalEdit(tab, editor)))
+        {
+            var refreshViews = original.Length > 1
+                ? original.Where(view => ReferenceEquals(view.Tab, tab)
+                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray()
+                : original;
+            var savedViews = refreshViews.Select(view =>
+                (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
+            var hadFocus = editor.IsKeyboardFocusWithin;
+            if (refreshViews.Length != original.Length)
+            {
+                var replacement = new TextDocument(editor.Document.CreateSnapshot());
+                foreach (var (owner, viewTab, _) in savedViews) owner.AttachEditor(viewTab, replacement);
+                editor = tab.Editor!;
+            }
+            ApplyUndoableDiskRefresh(tab, editor, savedViews, snapshot, stamp, format, readEncoding, hadFocus);
+            return;
+        }
         var views = original;
         if (original.Length > 1)
         {
@@ -935,6 +1009,7 @@ public partial class MainWindow
                     || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
         }
         string? diskStatus = null;
+        WorkTab? createdDraft = null;
         if (autoRefresh && tab.Dirty)
         {
             // Incompatible decoders refresh independently. Reuse a draft only while
@@ -946,6 +1021,7 @@ public partial class MainWindow
                 var draft = AddExternalDraft(tab, document);
                 if (split) draft.ExternalDraftSource = new(editor.Document.Version);
                 RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
+                createdDraft = draft;
             }
             diskStatus = ExternalDraftStatus;
         }
@@ -960,6 +1036,7 @@ public partial class MainWindow
                     if (peer.Stamp != stamp) peer.FileWatch?.Schedule(force: true);
                     else peer.DecodedSnapshot = (stamp, peer.ReadEncoding);
                 }
+                if (createdDraft is not null) AnnounceDraftTransfer(tab, createdDraft);
                 return;
             }
 
@@ -970,6 +1047,38 @@ public partial class MainWindow
         foreach (var (owner, viewTab) in views)
             owner.ReplaceDiskView(viewTab, snapshot, stamp, format,
                 ReferenceEquals(viewTab, tab) ? readEncoding : viewTab.ReadEncoding, diskStatus);
+        if (createdDraft is not null) AnnounceDraftTransfer(tab, createdDraft);
+    }
+
+    private static bool HasUndoableLocalEdit(WorkTab tab, TextEditor editor) =>
+        DocumentFormatHistory.For(editor.Document, tab.Format).HasUndoableLocalEdit
+        && editor.Document.UndoStack.CanUndo;
+
+    private void ApplyUndoableDiskRefresh(WorkTab tab, TextEditor editor,
+        (MainWindow Owner, WorkTab Tab, SessionTab State)[] savedViews, TextDocument snapshot, FileStamp stamp,
+        EditorFileFormat format, TextEncodingKind? readEncoding, bool hadFocus)
+    {
+        var document = editor.Document;
+        var history = DocumentFormatHistory.For(document, tab.Format);
+        foreach (var view in savedViews) view.Tab.RestoredDirty = false;
+        tab.Revision++;
+        history.Restore(snapshot.CreateSnapshot(0, snapshot.TextLength), format);
+        history.MarkSaved(format);
+        history.HasUndoableLocalEdit = true;
+        foreach (var (owner, viewTab, state) in savedViews)
+        {
+            viewTab.Stamp = stamp;
+            viewTab.DiskEncoding = format.Encoding;
+            viewTab.Format = history.Current;
+            viewTab.DecodedSnapshot = (stamp, ReferenceEquals(viewTab, tab) ? readEncoding : viewTab.ReadEncoding);
+            viewTab.DiskStatus = ExternalUndoStatus;
+            viewTab.RestoredDirty = false;
+            RestoreEditorView(viewTab, state);
+            owner.UpdateTab(viewTab);
+            owner.RefreshSearchAfterAttach(viewTab, replacedEditor: true);
+        }
+        if (ReferenceEquals(tab, ActiveTab) && hadFocus) editor.Focus();
+        AnnounceUndoableRefresh(tab);
     }
 
     private void ReplaceDiskView(WorkTab tab, TextDocument snapshot, FileStamp stamp, EditorFileFormat format,
@@ -1034,6 +1143,7 @@ public partial class MainWindow
         }
         else EncryptedTabFile.EnsurePlaintextTarget(path);
 
+        path = Path.GetFullPath(path);
         var changedPath = !SamePath(tab.Path, path);
         if (changedPath && FileViews(path).Any(view => !ReferenceEquals(view.Tab, tab)))
         {
@@ -1050,18 +1160,34 @@ public partial class MainWindow
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
         FileStamp stamp;
         var validUtf8 = false;
-        if (savedText.TextLength >= 64 * 1024)
+        try
         {
-            using var reader = savedText.CreateReader();
-            (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
-                expected, format.MixedEndings, _lifetime.Token);
+            if (savedText.TextLength >= 64 * 1024)
+            {
+                using var reader = savedText.CreateReader();
+                (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
+                    expected, format.MixedEndings, _lifetime.Token);
+            }
+            else
+            {
+                stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
+                    format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+            }
         }
-        else
+        catch (Exception error) when (DocumentFiles.IsWriteAccessDenied(error)
+            && savedText.TextLength <= DocumentFiles.MaximumDocumentBytes && CanOfferProtectedSave(path))
         {
-            stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
-                format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+            if (DocumentFiles.IsReadOnlyFile(path)) throw DocumentFiles.ReadOnlyFileError();
+            var elevated = await ConfirmElevatedSaveAsync(tab, path, savedText, format, expected, revision);
+            if (elevated is null) return;
+            stamp = elevated;
         }
         var views = DocumentViews(tab);
+        if (changedPath)
+        {
+            tab.JsonValidationRequested = false;
+            tab.SyntaxHighlightingDisabled = false;
+        }
         if (changedPath && views.Length > 1)
         {
             // Save As gives this view a distinct file identity. Keep the old views and their undo state.
@@ -1073,7 +1199,8 @@ public partial class MainWindow
             editor = tab.Editor!;
         }
         tab.Path = path;
-        SetSyntax(editor, path);
+        tab.DraftOriginName = null;
+        SetSyntax(tab);
         if (changedPath)
         {
             ScheduleJsonValidation(tab, tab.JsonFolding?.Schedule(path));
@@ -1089,6 +1216,7 @@ public partial class MainWindow
         var history = DocumentFormatHistory.For(editor.Document, tab.Format);
         var textIsCurrent = tab.Revision == revision;
         history.MarkSaved(savedText, format, textIsCurrent);
+        history.HasUndoableLocalEdit = false;
         foreach (var (owner, savedTab) in savedViews)
         {
             savedTab.Stamp = stamp;
@@ -1395,7 +1523,12 @@ public partial class MainWindow
     private void SelectText(WorkTab tab, int offset, int count, bool focusEditor = true, TextEditor? searchEditor = null)
     {
         if (searchEditor is null && tab.EditorLogFilter?.IsFiltering == true) CloseEditorLevelFilter(tab);
-        if (focusEditor) Select(tab);
+        if (focusEditor)
+        {
+            Select(tab);
+            // Only explicit navigation should uncover a match behind command history.
+            if (searchEditor is not null) tab.Shell?.RevealOutput();
+        }
         if ((searchEditor ?? tab.SearchEditor) is not { } editor)
         {
             return;
@@ -1405,14 +1538,21 @@ public partial class MainWindow
         count = Math.Clamp(count, 0, editor.Document.TextLength - offset);
         if (ReferenceEquals(tab.Editor, editor)) tab.JsonFolding?.Reveal(offset);
         editor.Select(offset, count);
-        editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
-        if (focusEditor) editor.Focus();
-        else
-        {
-            // Measure the new lines before scrolling horizontally to an off-screen match.
-            editor.TextArea.TextView.EnsureVisualLines();
-            editor.TextArea.Caret.BringCaretToView();
-        }
+        if (searchEditor is null)
+            editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
+        else ScrollToSearchHit(editor, offset);
+        if (!focusEditor) return;
+        if (tab.Shell is not null) editor.TextArea.Focus();
+        else editor.Focus();
+    }
+
+    private static void ScrollToSearchHit(TextEditor editor, int offset)
+    {
+        // Reveal both ends. Scrolling only to the caret can hide the match on Shift+F3.
+        var location = editor.Document.GetLocation(offset);
+        editor.ScrollTo(location.Line, location.Column);
+        editor.TextArea.TextView.EnsureVisualLines();
+        editor.TextArea.Caret.BringCaretToView();
     }
 
     private static Control LoadingSurface(CancellationTokenSource source, string message)
@@ -1434,6 +1574,9 @@ public partial class MainWindow
         var title = tab.CustomTitle ?? (tab.Path is { } path ? Path.GetFileName(path) : DisplayUntitledName(UntitledName(tab)));
         UpdateDraftLineCount(tab);
         tab.Label.Text = title;
+        var draftFromFile = tab.DraftOriginName is not null;
+        tab.Item.Classes.Set("draft-tab", draftFromFile);
+        tab.Label.FontWeight = draftFromFile ? FontWeight.SemiBold : FontWeight.Normal;
         tab.RefreshHeaderMark();
         tab.PinMark.IsVisible = tab.IsPinned;
         AutomationProperties.SetName(tab.Item, title + (tab.IsPinned ? Ui.Text(", закреплено") : "") + (tab.Dirty ? Ui.Text(", изменено") : ""));
@@ -1527,13 +1670,15 @@ public partial class MainWindow
     private static string FormatCaretStatus(long line, int selected, bool isPageLine = false) =>
         Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
 
-    private static void SetSyntax(TextEditor editor, string? path)
+    private static void SetSyntax(WorkTab tab)
     {
+        var editor = tab.Editor!;
+        var path = tab.Path;
         var view = editor.TextArea.TextView;
         var colorizer = view.LineTransformers.OfType<JsonColorizer>().Single();
         var enabled = JsonColorizer.Applies(path, editor.Document);
-        editor.SyntaxHighlighting = enabled || path is null ? null
-            : HighlightingManager.Instance.GetDefinitionByExtension(Path.GetExtension(path));
+        editor.SyntaxHighlighting = enabled || path is null || tab.SyntaxHighlightingDisabled ? null
+            : ScriptHighlighting.ForExtension(Path.GetExtension(path));
 
         var changed = colorizer.SetMode(view, enabled, enabled && !TextOperations.IsJsonLinesPath(path));
         var levels = view.LineTransformers.OfType<LogLevelColorizer>().Single();
@@ -1572,7 +1717,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!ShouldCheckJson(editor.Document, tab.Path))
+        if (!tab.JsonValidationRequested && !ShouldCheckJson(editor.Document, tab.Path))
         {
             return;
         }
@@ -1589,7 +1734,8 @@ public partial class MainWindow
         {
             await Task.Delay(270, source.Token);
             var path = tab.Path;
-            if (LogLevels.IsLogPath(path) && !MightBeJsonLogLinesPrefix(editor.Document))
+            var requested = tab.JsonValidationRequested;
+            if (!requested && LogLevels.IsLogPath(path) && !MightBeJsonLogLinesPrefix(editor.Document))
             {
                 return;
             }
@@ -1599,7 +1745,7 @@ public partial class MainWindow
                 : await sharedTextTask;
             var problem = text is null
                 ? null
-                : await Task.Run(() => TextOperations.LooksLikeJson(text, path)
+                : await Task.Run(() => requested || TextOperations.LooksLikeJson(text, path)
                     ? TextOperations.ValidateJson(text, path, source.Token)
                     : null, source.Token);
             if (!source.IsCancellationRequested && ReferenceEquals(tab.Editor, editor) && problem is not null)
@@ -1630,9 +1776,8 @@ public partial class MainWindow
 
     private static bool ShouldCheckJson(TextDocument document, string? path)
     {
-        if (TextOperations.IsCfgPath(path)) return false;
-        if (TextOperations.IsJsonPath(path)) return true;
-        if (LogLevels.IsLogPath(path)) return MightBeJsonLogLinesPrefix(document);
+        if (path is not null)
+            return TextOperations.IsJsonPath(path) || LogLevels.IsLogPath(path) && MightBeJsonLogLinesPrefix(document);
 
         // A comment or long whitespace prefix is inconclusive. Check the complete text on the worker.
         var end = Math.Min(document.TextLength, 64);
@@ -1666,6 +1811,7 @@ public partial class MainWindow
     private sealed class WorkTab(long id, Group group)
     {
         public long Id { get; } = id;
+        public Guid SearchDraftId { get; set; } = Guid.NewGuid();
         public Group Group { get; set; } = group;
         public TabItem Item { get; } = new();
         public ProxyCheckerView? ProxyChecker => Item.Content as ProxyCheckerView;
@@ -1691,6 +1837,9 @@ public partial class MainWindow
         public TextBlock Label { get; set; } = null!;
         public Control DirtyMark { get; set; } = null!;
         public Control PinMark { get; set; } = null!;
+        public Control DraftMark { get; set; } = null!;
+        // shortcut: the marker lives only until restart; persist it if restored drafts need the same link.
+        public string? DraftOriginName { get; set; }
         public TextBlock LoadMark { get; set; } = null!;
         public Control HeaderMarks { get; set; } = null!;
         public string? Path { get; set; }
@@ -1698,7 +1847,9 @@ public partial class MainWindow
         public ConsoleTextView? ConsoleText => Item.Content as ConsoleTextView;
         public string? ConsoleDisconnectStatus { get; set; }
         public TextEditor? Editor { get; set; }
-        public TextEditor? SearchEditor => EditorLogFilter is { } filter ? filter.SearchEditor : Editor ?? ConsoleText?.Editor;
+        public TextEditor? SearchEditor => EditorLogFilter is { } filter
+            ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;
+        public SearchHighlights? SearchHighlights => EditorLogFilter?.Highlights ?? Highlights ?? ConsoleText?.Highlights ?? Shell?.Highlights;
         public EditorLogFilter? EditorLogFilter { get; set; }
         public MultiCaretEditing? MultiCaret { get; set; }
         public LogView? Log { get; set; }
@@ -1744,6 +1895,8 @@ public partial class MainWindow
         public bool AutoRefresh { get; set; } = true;
         public EditorFileWatch? FileWatch { get; set; }
         public bool JsonDisabled { get; set; }
+        public bool JsonValidationRequested { get; set; }
+        public bool SyntaxHighlightingDisabled { get; set; }
         public JsonFolding? JsonFolding { get; set; }
         public JsonErrorMarker? JsonErrorMarker { get; set; }
         public long Revision { get; set; }
@@ -1762,11 +1915,15 @@ public partial class MainWindow
         {
             var loading = Loading || CheckingSession || OpeningPage;
             var waiting = Deferred is not null;
+            var draftFromFile = DraftOriginName is not null;
             LoadMark.IsVisible = loading || waiting;
             LoadMark.Text = loading ? "↻" : "◷";
-            DirtyMark.Opacity = !LoadMark.IsVisible && Dirty ? 1 : 0;
-            var status = loading ? Ui.Text("Загрузка вкладки") : waiting ? Ui.Text("Загрузится при выборе") : null;
+            DraftMark.IsVisible = draftFromFile && !LoadMark.IsVisible;
+            DirtyMark.Opacity = !LoadMark.IsVisible && !draftFromFile && Dirty ? 1 : 0;
+            var status = loading ? Ui.Text("Загрузка вкладки") : waiting ? Ui.Text("Загрузится при выборе")
+                : draftFromFile ? Ui.Text("Черновик") : null;
             AutomationProperties.SetName(LoadMark, status);
+            AutomationProperties.SetName(DraftMark, status);
             ToolTip.SetTip(HeaderMarks, status);
         }
     }

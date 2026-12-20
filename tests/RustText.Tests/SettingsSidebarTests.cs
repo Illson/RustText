@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
@@ -24,6 +25,32 @@ public sealed class SettingsSidebarTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
+    public Task WindowsAssociationsOpenFromFileSettings() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var top = window.FindControl<Menu>("TopMenu")!;
+            var file = top.Items.OfType<MenuItem>().First();
+            Assert.DoesNotContain(file.Items.OfType<MenuItem>(),
+                item => Equals(item.Header, Ui.Text("Настроить открытие файлов в Windows…")));
+            var tools = top.Items.OfType<MenuItem>().Single(item => item.Classes.Contains("tools-menu"));
+            tools.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+            var settings = window.OwnedWindows.Single();
+            SelectSection(settings, "SettingsSectionFilesVersions");
+            var associations = FindControl<Button>(settings, "SettingsFileAssociations");
+            associations.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => settings.OwnedWindows.Any(d => d.IsVisible));
+            settings.OwnedWindows.Single().Close();
+            settings.Close();
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task UpdateMenuOpensVersionsWithoutNetworkAndManualCheckCanRetry() => HeadlessTests.RunAsync(async profile =>
     {
         await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings
@@ -33,12 +60,19 @@ public sealed class SettingsSidebarTests
         var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
         var response = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var requests = 0;
+        var opened = new List<string>();
         var window = new MainWindow([])
         {
+            LaunchReleasePage = uri => opened.Add(uri.AbsoluteUri),
             FetchUpdateVersion = (current, _) =>
             {
                 Assert.Equal(version, current);
-                return ++requests == 1 ? response.Task : Task.FromResult(new UpdateCheckResult(current, null));
+                return ++requests switch
+                {
+                    1 => response.Task,
+                    2 => throw new HttpRequestException(HttpRequestError.SecureConnectionError, "TLS handshake failed"),
+                    _ => Task.FromResult(new UpdateCheckResult(current, null))
+                };
             }
         };
         window.Show();
@@ -47,6 +81,10 @@ public sealed class SettingsSidebarTests
             await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
             var tools = window.FindControl<Menu>("TopMenu")!.Items.OfType<MenuItem>().Single(item => Header(item) == "_Инструменты");
             var group = tools.Items.OfType<MenuItem>().Single(item => Header(item) == "Обновления");
+            group.Items.OfType<MenuItem>().Single(item => Header(item) == "Скачать вручную с GitHub")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            const string page = "https://github.com/Illson/RustText/releases/latest";
+            Assert.Equal(page, Assert.Single(opened));
             group.Items.OfType<MenuItem>().First().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
             var dialog = window.OwnedWindows.OfType<Window>().Single();
@@ -76,6 +114,18 @@ public sealed class SettingsSidebarTests
 
             check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(2, requests);
+            Assert.Equal("Secure connection error (SSL/TLS)", status.Text);
+            Assert.Equal("Retry", check.Content);
+            Assert.Equal("—", latest.Text);
+            Assert.Empty(dialog.OwnedWindows);
+            Assert.Single(opened);
+            var manual = FindControl<Button>(dialog, "SettingsManualDownload");
+            Assert.Equal("Download manually from GitHub", manual.Content);
+            manual.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { page, page }, opened);
+
+            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(3, requests);
             Assert.Equal(version, latest.Text);
             Assert.Equal("You're up to date", status.Text);
             Assert.StartsWith("Last checked", FindControl<TextBlock>(dialog, "SettingsUpdateTime").Text);
@@ -87,7 +137,7 @@ public sealed class SettingsSidebarTests
             dialog = window.OwnedWindows.OfType<Window>().Single();
             SelectSection(dialog, "SettingsSectionUpdates");
             Assert.Equal("Установлена последняя версия", FindControl<TextBlock>(dialog, "SettingsUpdateStatus").Text);
-            Assert.Equal(2, requests);
+            Assert.Equal(3, requests);
             dialog.Close();
             await show;
         }
@@ -98,6 +148,351 @@ public sealed class SettingsSidebarTests
             Ui.Initialize("ru");
         }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ManualUpdateTlsFailureOffersLatestReleaseAndCopyableUrlIfBrowserFails(bool duringDownload) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var release = new UpdateRelease("99.0.0", "v99.0.0",
+                new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+                new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+                null, 123, new string('a', 64));
+            Uri? launched = null;
+            var window = new MainWindow([])
+            {
+                FetchUpdateVersion = (_, _) => duringDownload
+                    ? Task.FromResult(new UpdateCheckResult(release.Version, release))
+                    : throw new HttpRequestException(HttpRequestError.SecureConnectionError),
+                StageUpdate = (_, _, _) => throw new HttpRequestException("TLS", new System.Security.Authentication.AuthenticationException()),
+                LaunchReleasePage = uri =>
+                {
+                    launched = uri;
+                    throw new System.ComponentModel.Win32Exception(1155);
+                }
+            };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                // A modeless tool must not hide a failure from the main menu.
+                if (!duringDownload) new Window().Show(window);
+                var check = CallAsync(window, "CheckUpdatesAsync", true);
+                var notice = window.FindControl<Border>("UpdateNotice")!;
+                if (duringDownload)
+                {
+                    await check;
+                    window.FindControl<Button>("UpdateNoticeDetails")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var notes = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    notes.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Скачать и перезапустить"))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>().Any(w =>
+                    w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Ошибка защищённого соединения (SSL/TLS)")));
+                var error = window.OwnedWindows.OfType<Window>().Single(w => w.IsDialog);
+                Assert.Null(launched);
+                error.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Скачать вручную с GitHub"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                const string page = "https://github.com/Illson/RustText/releases/latest";
+                Assert.Equal(page, launched?.AbsoluteUri);
+                var fallback = Assert.IsType<Window>(Assert.Single(error.OwnedWindows));
+                Assert.Contains(fallback.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text == page);
+                fallback.Close();
+                error.Close();
+                await check;
+                await HeadlessTests.WaitForAsync(() => notice.IsVisible == duringDownload);
+                Assert.True(window.IsVisible);
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(window);
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task KnownUpdateWaitsForRepeatedCheck(bool failure) => HeadlessTests.RunAsync(async _ =>
+    {
+        var release = new UpdateRelease("99.0.0", "v99.0.0",
+            new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+            new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+            null, 123, new string('a', 64));
+        var available = new UpdateCheckResult(release.Version, release);
+        var response = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checks = 0;
+        var window = new MainWindow([])
+        {
+            FetchUpdateVersion = (_, _) => ++checks == 1 ? Task.FromResult(available) : response.Task
+        };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            await CallAsync(window, "CheckUpdatesAsync", true);
+            var details = window.FindControl<Button>("UpdateNoticeDetails")!;
+            Assert.True(details.IsEffectivelyVisible && details.IsEnabled);
+
+            var check = CallAsync(window, "CheckUpdatesAsync", true);
+            Assert.False(details.IsEnabled);
+            var blocked = CallAsync(window, "OpenUpdateNoticeAsync");
+            Assert.Empty(window.OwnedWindows);
+            await blocked;
+
+            if (failure)
+            {
+                response.SetException(new HttpRequestException(HttpRequestError.SecureConnectionError));
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count > 0);
+                Assert.False(details.IsEnabled);
+                Assert.Single(window.OwnedWindows).Close();
+            }
+            else response.SetResult(available);
+            await check;
+
+            Assert.True(details.IsEffectivelyVisible && details.IsEnabled);
+            var open = CallAsync(window, "OpenUpdateNoticeAsync");
+            Assert.Single(window.OwnedWindows).Close();
+            await open;
+        }
+        finally
+        {
+            response.TrySetResult(available);
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ManualUpdateFailureWaitsForAnotherDialogAndRespectsWindowClose(bool closeOwner) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var response = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow([]) { FetchUpdateVersion = (_, _) => response.Task };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                var check = CallAsync(window, "CheckUpdatesAsync", true);
+                var prompt = CallAsync(window, "PromptAsync", "Переименовать вкладку", "Название", "");
+                var rename = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                response.SetException(new HttpRequestException(HttpRequestError.SecureConnectionError));
+                var status = window.FindControl<TextBlock>("StatusText")!;
+                await HeadlessTests.WaitForAsync(() => status.Text?.Contains("SSL/TLS") == true);
+                Assert.Same(rename, Assert.Single(window.OwnedWindows));
+                Assert.Empty(rename.OwnedWindows);
+                Assert.False(check.IsCompleted);
+
+                if (closeOwner) await CloseAsync(window);
+                else rename.Close();
+                await prompt;
+                await HeadlessTests.WaitForAsync(() => check.IsCompleted || window.OwnedWindows.Count > 0);
+                if (!closeOwner)
+                {
+                    var error = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    Assert.Contains(error.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Скачать вручную с GitHub"));
+                    Assert.Contains(error.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains(UpdateService.ArchiveName) == true);
+                    error.Close();
+                }
+                Assert.Empty(window.OwnedWindows);
+                await check;
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                if (window.IsVisible) await CloseAsync(window);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task ManualUpdateFailureWhileEditingSettings(bool selectUpdates, bool download) =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var check = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stage = new TaskCompletionSource<StagedUpdate>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow([])
+            {
+                FetchUpdateVersion = (version, _) => check.Task.IsCompleted
+                    ? Task.FromResult(new UpdateCheckResult(version, null)) : check.Task,
+                StageUpdate = (_, _, _) => stage.Task
+            };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                var operation = CallAsync(window, "CheckUpdatesAsync", true);
+                var notice = window.FindControl<Border>("UpdateNotice")!;
+                if (download)
+                {
+                    var release = new UpdateRelease("99.0.0", "v99.0.0",
+                        new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+                        new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip"),
+                        null, 123, new string('a', 64));
+                    check.SetResult(new UpdateCheckResult(release.Version, release));
+                    await operation;
+                    operation = CallAsync(window, "OpenUpdateNoticeAsync");
+                    var notes = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    notes.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Скачать и перезапустить"))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await HeadlessTests.WaitForAsync(() => !notice.IsVisible);
+                }
+
+                var show = CallAsync(window, "ShowSettingsAsync");
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count > 0);
+                var settings = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                Assert.True(FindControl<ListBoxItem>(settings, "SettingsSectionEditor").IsSelected);
+                var error = new HttpRequestException(HttpRequestError.SecureConnectionError);
+                if (download) stage.SetException(error);
+                else check.SetException(error);
+                await HeadlessTests.WaitForAsync(() => window.FindControl<TextBlock>("StatusText")!.Text?.Contains("SSL/TLS") == true);
+                Assert.Same(settings, Assert.Single(window.OwnedWindows));
+                Assert.Empty(settings.OwnedWindows);
+                if (selectUpdates)
+                {
+                    SelectSection(settings, "SettingsSectionUpdates");
+                    var retry = FindControl<Button>(settings, "SettingsCheckUpdates");
+                    if (download) Assert.False(retry.IsEnabled);
+                    else
+                    {
+                        await HeadlessTests.WaitForAsync(() => retry.IsEnabled);
+                        var status = FindControl<TextBlock>(settings, "SettingsUpdateStatus");
+                        Assert.Contains("SSL/TLS", status.Text);
+                        Assert.Equal("Повторить", retry.Content);
+                        retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Assert.Equal("Установлена последняя версия", status.Text);
+                    }
+                }
+
+                settings.Close();
+                await show;
+                await HeadlessTests.WaitForAsync(() => operation.IsCompleted || window.OwnedWindows.Count > 0);
+                if (!selectUpdates || download)
+                {
+                    var fallback = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    Assert.Contains(fallback.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Скачать вручную с GitHub"));
+                    fallback.Close();
+                }
+                await operation;
+                Assert.Empty(window.OwnedWindows);
+                Assert.Equal(download, notice.IsVisible);
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(window);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task InterruptedUpdateResponseOffersManualDownloadOnlyForManualNetworkFailures(
+        bool interruptChecksum, bool resetConnection) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var exe = Path.Combine(profile, "rusttext.exe");
+            await File.WriteAllTextAsync(exe, "original");
+            var archive = new Uri("https://github.com/Illson/RustText/releases/download/v99.0.0/RustText.NET-win-x64.zip");
+            var release = new UpdateRelease("99.0.0", "v99.0.0", new Uri("https://github.com/Illson/RustText/releases/tag/v99.0.0"),
+                archive, new Uri(archive.AbsoluteUri + ".sha256"), 123, null);
+            var handler = new InterruptedResponseHandler(interruptChecksum, resetConnection);
+            using var client = new HttpClient(handler);
+            var checks = 0;
+            var window = new MainWindow([])
+            {
+                FetchUpdateVersion = (version, token) => ++checks == 1
+                    ? UpdateService.CheckVersionAsync(version, client, token)
+                    : Task.FromResult(new UpdateCheckResult(release.Version, release)),
+                StageUpdate = (update, _, token) => UpdateService.StageAsync(update, exe, client, token),
+                LaunchReleasePage = _ => Assert.Fail("Opening the browser requires a click.")
+            };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+                await CheckFallbackAsync(CallAsync(window, "CheckUpdatesAsync", true));
+                await CallAsync(window, "CheckUpdatesAsync", true);
+                var notice = window.FindControl<Border>("UpdateNotice")!;
+                Assert.True(notice.IsVisible);
+
+                await CallAsync(window, "HandleUpdateAsync", release, true);
+                Assert.Equal(2, handler.Interruptions);
+                Assert.Empty(window.OwnedWindows);
+
+                var download = CallAsync(window, "OpenUpdateNoticeAsync");
+                var notes = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                notes.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Скачать и перезапустить"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await CheckFallbackAsync(download);
+                Assert.Equal(3, handler.Interruptions);
+                Assert.True(notice.IsVisible);
+                Assert.Equal("original", await File.ReadAllTextAsync(exe));
+                Assert.Empty(Directory.GetDirectories(profile, ".rusttext-dotnet-update-*"));
+
+                // A missing installation is a local I/O error, even when the network is also unavailable.
+                File.Delete(exe);
+                await Assert.ThrowsAsync<FileNotFoundException>(() => CallAsync(window, "HandleUpdateAsync", release, true));
+
+                async Task CheckFallbackAsync(Task operation)
+                {
+                    await HeadlessTests.WaitForAsync(() => operation.IsCompleted || window.OwnedWindows.Count > 0);
+                    if (operation.IsCompleted) await operation;
+                    var error = Assert.IsType<Window>(Assert.Single(window.OwnedWindows));
+                    Assert.Contains(error.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Скачать вручную с GitHub"));
+                    error.Close();
+                    await operation;
+                }
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                await CloseAsync(window);
+            }
+        });
+
+    [Fact]
+    public async Task ConnectionResetDuringCancellationRemainsCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var client = new HttpClient(new InterruptedResponseHandler(false, true, cancellation.Cancel));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            UpdateService.CheckVersionAsync("1.0.0", client, cancellation.Token));
+    }
+
+    private sealed class InterruptedResponseHandler(bool interruptChecksum, bool resetConnection, Action? beforeFailure = null)
+        : HttpMessageHandler
+    {
+        public int Interruptions { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var completeArchive = interruptChecksum && request.RequestUri!.AbsolutePath.EndsWith(".zip", StringComparison.Ordinal);
+            if (!completeArchive) Interruptions++;
+            HttpContent content = completeArchive ? new ByteArrayContent(new byte[123])
+                : new StreamContent(new InterruptedStream(resetConnection, beforeFailure));
+            content.Headers.ContentLength = 123;
+            return Task.FromResult(new HttpResponseMessage { Content = content });
+        }
+    }
+
+    private sealed class InterruptedStream(bool resetConnection, Action? beforeFailure) : MemoryStream([42])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0) return base.ReadAsync(buffer, cancellationToken);
+            beforeFailure?.Invoke();
+            if (resetConnection) throw new IOException("Connection reset", new SocketException((int)SocketError.ConnectionReset));
+            throw new HttpIOException(HttpRequestError.ResponseEnded);
+        }
+    }
 
     [Fact]
     public Task UpdateSettingsShowNewReleaseAndRestoreDismissedNoticeOnlyAfterManualCheck() =>
@@ -134,9 +529,12 @@ public sealed class SettingsSidebarTests
                     dialog.Width = dialog.MinWidth;
                     await HeadlessTests.WaitForAsync(() => dialog.Bounds.Width == dialog.MinWidth);
                     dialog.UpdateLayout();
-                    var history = FindControl<Button>(dialog, "SettingsUpdateHistory");
-                    var right = history.TranslatePoint(new Point(history.Bounds.Width, 0), dialog)!.Value.X;
-                    Assert.InRange(right, 1, dialog.ClientSize.Width);
+                    foreach (var id in new[] { "SettingsUpdateHistory", "SettingsManualDownload" })
+                    {
+                        var button = FindControl<Button>(dialog, id);
+                        var right = button.TranslatePoint(new Point(button.Bounds.Width, 0), dialog)!.Value.X;
+                        Assert.InRange(right, 1, dialog.ClientSize.Width);
+                    }
                     dialog.Close();
                     await show;
                     window.FindControl<Button>("UpdateNoticeDismiss")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -595,6 +993,9 @@ public sealed class SettingsSidebarTests
 
             SelectSection(dialog, "SettingsSectionUpdates");
             var autoUpdates = FindControl<CheckBox>(dialog, "SettingsAutoUpdates");
+            var mirror = FindControl<CheckBox>(dialog, "SettingsUseUpdateMirror");
+            Assert.True(mirror.IsChecked);
+            mirror.IsChecked = false;
             var expectedAutoUpdates = autoUpdates.IsChecked != true;
             autoUpdates.IsChecked = expectedAutoUpdates;
 
@@ -611,11 +1012,54 @@ public sealed class SettingsSidebarTests
             Assert.Equal(4, saved.MaxTabRows);
             Assert.False(saved.CloseTabOnDoubleClick);
             Assert.Equal(expectedAutoUpdates, saved.AutoCheckUpdates);
+            Assert.False(saved.UseUpdateMirror);
             Assert.True(saved.OpenLargeFilesAsLog);
             Assert.Equal(WorkspaceStartupMode.Specific, saved.WorkspaceStartupMode);
             Assert.Equal(namedWorkspace.Id, saved.StartupWorkspaceId);
             Assert.Equal(12, saved.ArchiveClosedDraftAfterMinutes);
             Assert.Equal(21, saved.ArchivedDraftRetentionDays);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task DraftTabSettingDefaultsOnExplainsUndoAndPersists() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":12}");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var showSettings = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
+                .Any(dialog => AutomationProperties.GetAutomationId(dialog) == "SettingsDialog"));
+            var dialog = window.OwnedWindows.OfType<Window>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
+            SelectSection(dialog, "SettingsSectionDraftArchive");
+            var flag = FindControl<CheckBox>(dialog, "SettingsDraftOnExternalRefresh");
+            Assert.True(flag.IsChecked);
+            var hint = Assert.IsType<string>(ToolTip.GetTip(flag));
+            Assert.Contains("Ctrl+Z", hint);
+            Assert.Contains("Ctrl+Y", hint);
+            Assert.Contains("вкладку-черновик", hint);
+            flag.IsChecked = false;
+            FindControl<Button>(dialog, "SettingsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await showSettings;
+            Assert.False((await storage.LoadSettingsAsync()).CreateDraftOnExternalRefresh);
+
+            var reopened = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.OfType<Window>()
+                .Any(dialog => AutomationProperties.GetAutomationId(dialog) == "SettingsDialog"));
+            dialog = window.OwnedWindows.OfType<Window>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "SettingsDialog");
+            SelectSection(dialog, "SettingsSectionDraftArchive");
+            Assert.False(FindControl<CheckBox>(dialog, "SettingsDraftOnExternalRefresh").IsChecked);
+            dialog.Close();
+            await reopened;
         }
         finally
         {

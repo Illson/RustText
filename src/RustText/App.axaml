@@ -8,6 +8,21 @@
              xmlns:local="using:RustText.Demo"
              x:Class="RustText.Demo.App" RequestedThemeVariant="Dark">
     <Application.Resources>
+        <local:MenuBrush x:Key="MenuFlyoutPresenterBackground" Brush="{x:Static local:FocusTheme.Panel}" />
+        <local:MenuBrush x:Key="MenuFlyoutPresenterBorderBrush" Brush="{x:Static local:FocusTheme.Border}" />
+        <local:MenuBrush x:Key="FlyoutPresenterBackground" Brush="{x:Static local:FocusTheme.Panel}" />
+        <local:MenuBrush x:Key="FlyoutBorderThemeBrush" Brush="{x:Static local:FocusTheme.Border}" />
+        <local:MenuBrush x:Key="MenuFlyoutItemForeground" Brush="{x:Static local:FocusTheme.Text}" />
+        <local:MenuBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Brush="{x:Static local:FocusTheme.Hover}" />
+        <local:MenuBrush x:Key="MenuFlyoutItemBackgroundPressed" Brush="{x:Static local:FocusTheme.Selection}" />
+        <local:MenuBrush x:Key="MenuFlyoutItemForegroundPointerOver" Brush="{x:Static local:FocusTheme.Text}" />
+        <local:MenuBrush x:Key="MenuFlyoutItemForegroundPressed" Brush="{x:Static local:FocusTheme.Text}" />
+        <local:MenuBrush x:Key="MenuFlyoutSubItemChevron" Brush="{x:Static local:FocusTheme.Muted}" />
+        <local:MenuBrush x:Key="MenuFlyoutSubItemChevronPointerOver" Brush="{x:Static local:FocusTheme.Text}" />
+        <local:MenuBrush x:Key="MenuFlyoutSubItemChevronSubMenuOpened" Brush="{x:Static local:FocusTheme.Link}" />
+        <Thickness x:Key="MenuFlyoutPresenterThemePadding">5</Thickness>
+        <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+
         <ControlTheme x:Key="FocusDocumentTab" TargetType="TabItem">
             <Setter Property="Background" Value="{x:Static local:FocusTheme.InactiveTab}" />
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Muted}" />
@@ -23,6 +38,9 @@
                                 CornerRadius="6,6,0,0" />
                         <Border Name="TabTint" Background="{TemplateBinding (local:WorkspaceTabs.TabTint)}"
                                 CornerRadius="6,6,0,0" IsHitTestVisible="False" />
+                        <Border Name="DraftGlow" Height="2.5" Margin="4,0" VerticalAlignment="Top"
+                                CornerRadius="1.5" Background="{x:Static local:FocusTheme.Warning}"
+                                IsVisible="False" IsHitTestVisible="False" />
                         <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
                                           ContentTemplate="{TemplateBinding HeaderTemplate}"
                                           Padding="{TemplateBinding Padding}"
@@ -45,6 +63,9 @@
                 <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
             </Style>
             <Style Selector="^:selected /template/ Border#SelectedUnderline">
+                <Setter Property="IsVisible" Value="True" />
+            </Style>
+            <Style Selector="^.draft-tab /template/ Border#DraftGlow">
                 <Setter Property="IsVisible" Value="True" />
             </Style>
             <Style Selector="^:disabled">
@@ -175,11 +196,13 @@
                                     </ScrollViewer.Styles>
                                     <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
                                 </ScrollViewer>
-                                <Canvas IsHitTestVisible="False" ClipToBounds="True">
-                                    <Border Name="TabDropMarker" IsVisible="False" Width="2"
-                                            Height="{x:Static local:WorkspaceTabs.HeaderRowHeight}"
-                                            Background="{x:Static local:FocusTheme.Accent}" />
-                                </Canvas>
+                                <Panel Name="TabOverlay" ClipToBounds="True" IsHitTestVisible="False">
+                                    <Canvas>
+                                        <Border Name="TabDropMarker" IsVisible="False" Width="2"
+                                                Height="{x:Static local:WorkspaceTabs.HeaderRowHeight}"
+                                                Background="{x:Static local:FocusTheme.Accent}" />
+                                    </Canvas>
+                                </Panel>
                                 <ContentPresenter Content="{TemplateBinding HeaderActions}"
                                                   VerticalAlignment="Top" Margin="4,3,0,3" />
                             </local:TabHeaderLayout>
@@ -225,7 +248,6 @@
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
         </Style>
         <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
-        <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
         <Style Selector="aeRendering|TextView">
             <Setter Property="LinkTextForegroundBrush" Value="{x:Static local:FocusTheme.Link}" />
         </Style>
@@ -308,6 +330,20 @@
             <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Accent}" />
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
         </Style>
+        <Style Selector="ListBox.shell-history ListBoxItem">
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="0" />
+        </Style>
+        <Style Selector="ListBox.shell-history ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.shell-history ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{x:Static local:FocusTheme.Selection}" />
+            <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Link}" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
         <Style Selector="TextBox.focus-log-editor">
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="BorderThickness" Value="0" />
@@ -328,6 +364,64 @@
         <Style Selector="Menu.focus-menu > MenuItem">
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Muted}" />
             <Setter Property="Padding" Value="9,5" />
+        </Style>
+        <Style Selector="Menu.focus-menu MenuItem MenuItem:not(:separator), ContextMenu MenuItem:not(:separator),
+                         MenuFlyoutPresenter MenuItem:not(:separator)">
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Menu.focus-menu MenuItem MenuItem /template/ Border#PART_LayoutRoot,
+                         ContextMenu MenuItem /template/ Border#PART_LayoutRoot,
+                         MenuFlyoutPresenter MenuItem /template/ Border#PART_LayoutRoot">
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
+        <Style Selector="Button.tab-menu-action, ToggleButton.tab-menu-action">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Toolbar}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.tab-menu-action:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         ToggleButton.tab-menu-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{x:Static local:FocusTheme.Hover}" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="ToggleButton.tab-menu-action:checked /template/ ContentPresenter#PART_ContentPresenter,
+                         ToggleButton.tab-menu-action:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{x:Static local:FocusTheme.Selection}" />
+            <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action Path, ToggleButton.tab-menu-action Path">
+            <Setter Property="Stroke" Value="{x:Static local:FocusTheme.Toolbar}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action:pointerover Path,
+                         ToggleButton.tab-menu-action:pointerover Path,
+                         ToggleButton.tab-menu-action:checked Path">
+            <Setter Property="Stroke" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action Border">
+            <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Toolbar}" />
+        </Style>
+        <Style Selector="Button.tab-menu-action:pointerover Border">
+            <Setter Property="BorderBrush" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="ContextMenu MenuItem.tab-menu-strip">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="4,3" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Header}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                          HorizontalContentAlignment="Stretch" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
         </Style>
         <Style Selector="Button.focus-quiet, Button.focus-icon, ToggleButton.focus-icon">
             <Setter Property="Background" Value="Transparent" />
@@ -398,6 +492,9 @@
                          Button.focus-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{x:Static local:FocusTheme.Hover}" />
             <Setter Property="Foreground" Value="{x:Static local:FocusTheme.Text}" />
+        </Style>
+        <Style Selector="Button.shell-compact TextBlock.shell-label">
+            <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Button.focus-primary">
             <Setter Property="Background" Value="{x:Static local:FocusTheme.Selection}" />
