@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using AvaloniaEdit.Utils;
 
 namespace AvaloniaEdit.Rendering;
 
@@ -25,10 +26,12 @@ public partial class TextView
             if (!visual.PlainAscii) continue;
             var line = visual.FirstDocumentLine;
             if (!Inside(old.SurroundingSegment, line) || !Inside(next.SurroundingSegment, line)) continue;
-            if (!ReferenceEquals(visual.Elements[0].TextRunProperties.ForegroundBrush, area.SelectionForeground))
+            var style = visual.Elements[0].TextRunProperties;
+            if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)
+                || style.FontRenderingEmSize != FontSize || !style.Typeface.Equals(this.CreateTypeface()))
                 return false;
             // A line first built under a full selection may hide a different original brush.
-            if ((old.IsEmpty || visual.SelectionUniform) && !visual.RetainSelection)
+            if (old.IsEmpty && !visual.RetainSelection)
                 visual.RetainSelection = HasSeparateGlyphs(visual);
             return visual.RetainSelection;
         }
@@ -72,29 +75,19 @@ public partial class TextView
 
     internal bool KeepSelectionOnRewrap(TextArea area, VisualLine visual)
     {
-        // Check the unsplit text before SelectionColorizer can hide its original brush.
-        if (_paragraph?.Owner is not { IsDisposed: true, RetainSelection: true }
-            && HasSelectionOverlay && IsSingleText(visual)
-            && area.Selection is SimpleSelection current && !current.IsEmpty && !current.EnableVirtualSpace
-            && Inside(current.SurroundingSegment, visual.FirstDocumentLine)
-            && (current.SurroundingSegment.Offset > visual.FirstDocumentLine.Offset
-                || current.SurroundingSegment.EndOffset < visual.FirstDocumentLine.EndOffset)
-            && ReferenceEquals(visual.Elements[0].TextRunProperties.ForegroundBrush, area.SelectionForeground)
-            && visual.FirstDocumentLine.Length is > 4096 and <= 2097152
-            && IsSafeUnsplitText(visual))
-            visual.SelectionUniform = true;
-
-        // Only transfer an already verified selection when the same runs are rewrapped.
-        if (_paragraph?.Owner is not { IsDisposed: true, RetainSelection: true } previous
-            || previous.FirstDocumentLine != visual.FirstDocumentLine
-            || area.Selection is not SimpleSelection selection || selection.EnableVirtualSpace
-            || !Inside(selection.SurroundingSegment, visual.FirstDocumentLine)
-            || !IsSingleText(visual)
-            || !ReferenceEquals(visual.Elements[0].TextRunProperties.ForegroundBrush, area.SelectionForeground)
-            || !_paragraph.Matches(visual.Elements[0].TextRunProperties))
+        var line = visual.FirstDocumentLine;
+        if (!HasSelectionOverlay || line.Length is <= 4096 or > 2097152 || !IsSingleText(visual)
+            || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace
+            || !Inside(selection.SurroundingSegment, line))
             return false;
-        visual.RetainSelection = true;
-        return true;
+        var style = visual.Elements[0].TextRunProperties;
+        if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
+
+        // Splitting identical runs can change wrap points and freeze a copy of the selection brush.
+        visual.RetainSelection = (_paragraph?.Owner is { IsDisposed: true, RetainSelection: true } previous
+            && previous.FirstDocumentLine == line && _paragraph.Matches(style))
+            || IsSafeUnsplitText(visual);
+        return visual.RetainSelection;
     }
 
     private static bool IsSafeUnsplitText(VisualLine visual)
@@ -121,13 +114,12 @@ public partial class TextView
     {
         var visual = source.VisualLine;
         var line = visual.FirstDocumentLine;
-        if (line.Length <= 4096 || !IsSingleText(visual) && !SelectionOnlySplit(visual)) return null;
+        if (line.Length <= 4096 || !IsSingleText(visual)) return null;
 
         // GetText also supplies the formatter. Splitting a joined script can change its glyphs.
         var text = source.GetText(line.Offset, line.Length);
         visual.PlainAscii = text.Text.AsSpan(text.Offset, text.Count).IndexOfAnyExceptInRange(' ', '~') < 0;
-        if (!visual.PlainAscii || !IsSingleText(visual) && !visual.RetainSelection
-            || _canHorizontallyScroll || line.Length > 2 * 1024 * 1024
+        if (!visual.PlainAscii || _canHorizontallyScroll || line.Length > 2 * 1024 * 1024
             || VisualRoot == null || _paragraph != null && _paragraph.Owner.FirstDocumentLine != line)
             return null;
 
@@ -149,34 +141,6 @@ public partial class TextView
                 return false;
         return true;
     }
-
-    private static bool SelectionOnlySplit(VisualLine visual)
-    {
-        if (!visual.SelectionUniform || visual.LastDocumentLine != visual.FirstDocumentLine
-            || visual.Elements.Count < 2) return false;
-        var style = visual.Elements[0].TextRunProperties;
-        var end = 0;
-        foreach (var element in visual.Elements)
-        {
-            var other = element.TextRunProperties;
-            if (element.GetType() != typeof(VisualLineText) || element.VisualColumn != end
-                || element.DocumentLength != element.VisualLength
-                || !Equals(style.Typeface, other.Typeface)
-                || !SameBrush(style.ForegroundBrush, other.ForegroundBrush)
-                || !Equals(style.BackgroundBrush, other.BackgroundBrush)
-                || !Equals(style.TextDecorations, other.TextDecorations)
-                || !Equals(style.CultureInfo, other.CultureInfo)
-                || style.FontRenderingEmSize != other.FontRenderingEmSize
-                || style.BaselineAlignment != other.BaselineAlignment)
-                return false;
-            end += element.VisualLength;
-        }
-        return end == visual.FirstDocumentLine.Length;
-    }
-
-    private static bool SameBrush(IBrush first, IBrush second) =>
-        ReferenceEquals(first, second) || first is ISolidColorBrush a && second is ISolidColorBrush b
-        && a.Color == b.Color && a.Opacity == b.Opacity;
 
     private void RewrapLines()
     {
