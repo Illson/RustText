@@ -65,6 +65,8 @@ dotnet publish src/RustText/RustText.csproj -c Release -r win-x64
 
 On Windows x64, `tools/Test-RustText.ps1` builds the solution once and runs the full test suite in parallel shards. Use `-NoBuild`, `-Configuration`, `-Shards`, and `-Filter` for repeated or targeted runs; `dotnet test RustText.slnx` remains the baseline sequential check.
 
+For optimization work, start with `pwsh -NoProfile -File tools/Measure-RustTextPerformance.ps1 -Extended -Smoke -Iterations 2`. The [paired comparison guide](docs/performance.md) covers full runs, independent confirmation and `-ReleaseCheck` against a stable tag. Full GUI runs create a 10 GiB log.
+
 The Native AOT build produces `src/RustText/bin/Release/net11.0/win-x64/publish/rusttext.exe`. Windows CI also publishes a preview EXE as an artifact for successful branch builds.
 
 [Development workflow (Russian)](docs/development.md) · [Performance tests and results (Russian)](docs/performance.md) · [Original Rust implementation](archive/README.md)

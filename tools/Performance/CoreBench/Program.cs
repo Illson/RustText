@@ -16,6 +16,7 @@ if (args is not [var count, var size, var logPath] ||
     throw new ArgumentException("Usage: CoreBench <even iterations 2–100> <fixture bytes 2–64 MiB> <new log path>");
 }
 
+using var process = Process.GetCurrentProcess();
 var fixture = CreateLog(logPath, targetBytes);
 using (var file = File.OpenRead(logPath))
 {
@@ -90,13 +91,15 @@ void Measure<T>(string name, Func<T> baseline, Func<T> candidate, Action<T> chec
 
         void Sample(string app, Func<T> operation, int order)
         {
+            var cpu = process.TotalProcessorTime;
             long before = GC.GetAllocatedBytesForCurrentThread();
             long started = Stopwatch.GetTimestamp();
             T result = operation();
             double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            double cpuMs = (process.TotalProcessorTime - cpu).TotalMilliseconds;
             check(result);
-            Console.WriteLine($"sample\t{name}\t{app}\t{i}\t{order}\t{ms:F6}\t{allocated}");
+            Console.WriteLine($"sample\t{name}\t{app}\t{i}\t{order}\t{ms:F6}\t{allocated}\t{cpuMs:F6}");
         }
     }
 }

@@ -27,8 +27,17 @@ try {
     Assert-OpenedMode @(@{ path = $expected; view_as_log = $true; log = @{} }) $null
     Assert-OpenedMode @(@{ path = $expected; view_as_log = $true; log = @{ edit_pages = $true } }) 'paged-editor'
     Assert-OpenedMode @(@{ path = $expected; view_as_log = $true; log = @{ edit_pages = $false } }) 'log'
+    $source = Join-Path $directory.FullName 'actions.txt'
+    $copy = Join-Path $directory.FullName 'copy.txt'
+    [IO.File]::WriteAllText($source, "first`nNEEDLE_42")
+    [IO.File]::WriteAllText($copy, "first`nFOUND")
+    Assert-PerformanceSave $source $copy
+    foreach ($bad in "first`nNEEDLE_42", 'FOUND', "first`r`nFOUND", "`u{feff}first`nFOUND") {
+        [IO.File]::WriteAllText($copy, $bad)
+        try { Assert-PerformanceSave $source $copy } catch { continue }
+        throw 'Accepted an unchanged or damaged working copy.'
+    }
     Write-Host 'Performance document readiness checks passed.'
 } finally {
-    if ([IO.File]::Exists($recent)) { [IO.File]::Delete($recent) }
-    $directory.Delete()
+    $directory.Delete($true)
 }

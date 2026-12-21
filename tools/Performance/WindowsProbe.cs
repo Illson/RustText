@@ -69,6 +69,8 @@ public sealed class RustTextPerformanceOutput
     private readonly StringBuilder _text = new StringBuilder();
     private readonly Task _reader;
     private double? _markerMs;
+    private double? _layoutMs;
+    private long? _managedBytes;
 
     public RustTextPerformanceOutput(StreamReader reader, Stopwatch clock)
     {
@@ -79,6 +81,13 @@ public sealed class RustTextPerformanceOutput
                 lock (_gate)
                 {
                     _text.AppendLine(line);
+                    const string layout = "RUSTTEXT layout_bytes=";
+                    if (line.StartsWith(layout, StringComparison.Ordinal) &&
+                        long.TryParse(line.Substring(layout.Length), out var bytes))
+                    {
+                        _layoutMs = clock.Elapsed.TotalMilliseconds;
+                        _managedBytes = bytes;
+                    }
                     if (!_markerMs.HasValue && line.StartsWith(Marker, StringComparison.Ordinal) &&
                         long.TryParse(line.Substring(Marker.Length), out _))
                     {
@@ -90,6 +99,8 @@ public sealed class RustTextPerformanceOutput
     }
 
     public double? MarkerMs { get { lock (_gate) return _markerMs; } }
+    public double? LayoutMs { get { lock (_gate) return _layoutMs; } }
+    public long? ManagedBytes { get { lock (_gate) return _managedBytes; } }
     public string Text { get { lock (_gate) return _text.ToString(); } }
     public bool Finish(int timeoutMs) => _reader.Wait(timeoutMs);
 }

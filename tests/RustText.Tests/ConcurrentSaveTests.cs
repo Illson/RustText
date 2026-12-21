@@ -52,34 +52,46 @@ public sealed class ConcurrentSaveTests
         }
     }
 
-    [Fact]
-    public async Task FailedSnapshotNeverReplacesTargetOrLeavesPartialData()
+    [Theory]
+    [InlineData(32767)]
+    [InlineData(32768)]
+    [InlineData(32769)]
+    [InlineData(2 * 1024 * 1024)]
+    public async Task FailedSnapshotNeverReplacesTargetOrLeavesPartialData(int length)
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "kept.txt");
         await File.WriteAllTextAsync(path, "before");
         var stamp = await DocumentFiles.GetStampAsync(path);
-        var prefix = new string('a', 2 * 1024 * 1024);
+        var prefix = new string('a', length);
         Task Save(TextReader reader, CancellationToken token = default) =>
             DocumentFiles.SaveSnapshotAsync(path, reader, TextEncodingKind.Utf8, LineEndingKind.Lf, stamp, null, token);
 
         await Assert.ThrowsAsync<EncoderFallbackException>(() => Save(new StringReader(prefix + "\ud800")));
-        using var stop = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Save(new CancelAfterRead(prefix, stop), stop.Token));
         Assert.Equal(stamp, await DocumentFiles.GetStampAsync(path));
-        await File.WriteAllTextAsync(path, "edited");
+        Assert.Equal([path], Directory.GetFiles(directory.Path));
+        using var stop = new CancellationTokenSource();
+        using var canceled = new CancelAfterRead(prefix, stop, atEnd: length <= 32 * 1024 + 1);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Save(canceled, stop.Token));
+        Assert.Equal(stamp, await DocumentFiles.GetStampAsync(path));
+        Assert.Equal([path], Directory.GetFiles(directory.Path));
+        await Save(new StringReader(prefix + "😀\r\n"));
+        Assert.Equal(prefix + "😀\n", await File.ReadAllTextAsync(path));
+        stamp = await DocumentFiles.GetStampAsync(path);
+        var external = prefix + "other";
+        await File.WriteAllTextAsync(path, external);
         File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
         await Assert.ThrowsAsync<IOException>(() => Save(new StringReader(prefix)));
-        Assert.Equal("edited", await File.ReadAllTextAsync(path));
+        Assert.Equal(external, await File.ReadAllTextAsync(path));
         Assert.Equal([path], Directory.GetFiles(directory.Path));
     }
 
-    private sealed class CancelAfterRead(string text, CancellationTokenSource stop) : StringReader(text)
+    private sealed class CancelAfterRead(string text, CancellationTokenSource stop, bool atEnd) : StringReader(text)
     {
         public override int Read(char[] buffer, int index, int count)
         {
             var read = base.Read(buffer, index, count);
-            stop.Cancel();
+            if (!atEnd || read == 0) stop.Cancel();
             return read;
         }
     }

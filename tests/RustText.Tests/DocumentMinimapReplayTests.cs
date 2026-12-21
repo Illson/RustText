@@ -99,7 +99,7 @@ public sealed class DocumentMinimapReplayTests
     public Task TallPreviewBoundsItsSamplesAndReleasesThemWhileDetached() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("row\n", 3000)) + "last" };
-        using var minimap = new DocumentMinimap(editor) { Height = 1400 };
+        using var minimap = new DocumentMinimap(editor);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(minimap, 1);
         grid.Children.Add(editor);
@@ -109,17 +109,20 @@ public sealed class DocumentMinimapReplayTests
         try
         {
             var field = typeof(DocumentMinimap).GetField("_previewSamples", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            await RenderAtHeight(1400);
-            AssertSamples(512);
+            foreach (var rows in new[] { 511, 512, 513 })
+            {
+                await RenderAtHeight(6 + 2 * rows);
+                AssertSamples(Math.Min(rows, 512));
+            }
             grid.Children.Remove(minimap);
             Assert.Empty(Samples());
-            minimap.Height = 64;
             grid.Children.Add(minimap);
             await RenderAtHeight(64);
             AssertSamples(29);
 
             async Task RenderAtHeight(int height)
             {
+                minimap.Height = height;
                 var view = editor.TextArea.TextView;
                 window.UpdateLayout();
                 view.EnsureVisualLines();
@@ -204,7 +207,7 @@ public sealed class DocumentMinimapReplayTests
     public Task SearchSpanningMoreThan128RowsReusesTheDecisionToSkipReplay() => HeadlessTests.RunAsync(async _ =>
     {
         const string row = "needle content\n";
-        const int rowCount = 200;
+        const int rowCount = 129;
         var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat(row, rowCount)), FontSize = 13 };
         using var minimap = new DocumentMinimap(editor);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -242,6 +245,9 @@ public sealed class DocumentMinimapReplayTests
             Assert.NotNull(accepted);
             Assert.NotSame(rejected, accepted);
             Assert.NotNull(accepted.GetType().GetProperty("Positions")!.GetValue(accepted));
+            minimap.SetSearchOffsets(offsets[..127]);
+            bitmap.Render(minimap);
+            Assert.NotNull(accepted.GetType().GetProperty("Positions")!.GetValue(field.GetValue(minimap)));
         }
         finally { window.Close(); }
     });
@@ -269,7 +275,7 @@ public sealed class DocumentMinimapReplayTests
         {
             await Ready();
             // Exercise both sides of the marker budget while every offset belongs to one logical line.
-            foreach (var (count, eligible) in new[] { (63, false), (64, true), (2048, true), (2049, false) })
+            foreach (var (count, eligible) in new[] { (63, false), (64, true), (65, true), (2047, true), (2048, true), (2049, false) })
             {
                 minimap.SetSearchOffsets(Enumerable.Range(0, count).ToArray());
                 minimap.ShowSearch(true, false, null);

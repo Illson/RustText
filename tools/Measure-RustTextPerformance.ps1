@@ -9,8 +9,11 @@ param(
     [Parameter(ParameterSetName = 'Measure')][string]$OutputDirectory,
     [Parameter(ParameterSetName = 'Measure')][switch]$Smoke,
     [Parameter(ParameterSetName = 'Measure')][switch]$CoreOnly,
+    [Parameter(ParameterSetName = 'Measure')][switch]$Extended,
+    [Parameter(ParameterSetName = 'Measure')][switch]$ReleaseCheck,
     [Parameter(ParameterSetName = 'Render', Mandatory)][switch]$RenderFromRawJson,
     [Parameter(ParameterSetName = 'Render', Mandatory)][string]$RawJsonPath,
+    [Parameter(ParameterSetName = 'Render')][string]$RepeatRawJsonPath,
     [Parameter(ParameterSetName = 'Render', Mandatory)][string]$ReportPath
 )
 
@@ -21,9 +24,18 @@ if ($RenderFromRawJson) {
     $raw = (Resolve-Path -LiteralPath $RawJsonPath).Path
     $report = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath)
     if (Test-Path -LiteralPath $report) { throw "Choose a new report path: $report" }
-    $link = [IO.Path]::GetRelativePath((Split-Path -Parent $report), $raw).Replace('\', '/')
-    $link = ($link.Split('/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
-    Write-PerformanceReport (Get-Content -LiteralPath $raw -Raw -Encoding utf8 | ConvertFrom-Json) $report $link
+    function Get-RawLink([string]$Path) {
+        $link = [IO.Path]::GetRelativePath((Split-Path -Parent $report), $Path).Replace('\', '/')
+        ($link.Split('/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+    }
+    $repeat = $null
+    if ($PSBoundParameters.ContainsKey('RepeatRawJsonPath')) {
+        $repeatPath = (Resolve-Path -LiteralPath $RepeatRawJsonPath).Path
+        $repeat = Get-Content -LiteralPath $repeatPath -Raw -Encoding utf8 | ConvertFrom-Json -NoEnumerate
+        if ($repeat -is [array] -or !$repeat.schema) { throw 'Expected a performance run in the repeat JSON.' }
+        $repeatLink = Get-RawLink $repeatPath
+    }
+    Write-PerformanceReport (Get-Content -LiteralPath $raw -Raw -Encoding utf8 | ConvertFrom-Json) $report (Get-RawLink $raw) $repeat $repeatLink
     return
 }
 
@@ -34,6 +46,16 @@ if (-not $CoreOnly -and (-not [Environment]::UserInteractive -or (Get-Process -I
     throw 'GUI scenarios require an interactive Windows session. Use -CoreOnly without a desktop.'
 }
 if ($Iterations % 2 -ne 0) { throw '-Iterations must be even to alternate the order of the paired samples.' }
+if (-not $Smoke -and $Iterations -lt 6) { throw 'Use at least six pairs for full inputs.' }
+if ($ReleaseCheck) {
+    if ($Smoke -or !$PSBoundParameters.ContainsKey('BaselineRef') -or $BaselineRef -cnotmatch '^v\d+\.\d+\.\d+$') {
+        throw 'Release checks require full inputs and an explicit stable tag, e.g. -BaselineRef v2.8.26.'
+    }
+    $BaselineRef = "refs/tags/$BaselineRef"
+    $Extended = $true
+}
+if ($Extended -and $CoreOnly) { throw 'Extended scenarios require a desktop.' }
+if ($Extended -and !$PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = 'origin/main' }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 function Resolve-PerformanceRef([string]$Ref) {
     $sha = & git -C $root rev-parse --verify --end-of-options "$Ref^{commit}"
@@ -118,12 +140,15 @@ function Remove-PerformanceDirectory([string]$Path) {
 }
 
 $data = [ordered]@{
-    schema = 'rusttext-performance-v1'; status = 'running'; startedUtc = [datetime]::UtcNow.ToString('o')
+    schema = 'rusttext-performance-v2'; status = 'running'; startedUtc = [datetime]::UtcNow.ToString('o')
+    runId = [guid]::NewGuid().ToString('N')
     smoke = [bool]$Smoke; coreOnly = [bool]$CoreOnly; iterations = $Iterations
+    extended = [bool]$Extended; releaseCheck = [bool]$ReleaseCheck
     guiReadiness = $(if (-not $CoreOnly) { 'isolated-recent-files-v1' })
     memorySampleTargetMs = $MemorySampleMs; orderSeed = $OrderSeed; revisions = $revisions
     environment = $null; harness = @(); binaries = [ordered]@{}; guiFixtures = @(); coreFixtures = @()
     guiRuns = [Collections.Generic.List[object]]::new(); coreRuns = [Collections.Generic.List[object]]::new()
+    editorRuns = [Collections.Generic.List[object]]::new()
     error = $null; cleanupError = $null
 }
 $rawPath = Join-Path $runRoot 'raw.json'
@@ -133,6 +158,7 @@ try {
     $fixtureRoot = Join-Path $workRoot 'fixtures'
     $null = New-Item -ItemType Directory -Path $fixtureRoot
     $data.environment = [ordered]@{
+        machine = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([Environment]::MachineName)))
         os = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
         cpu = @(Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors)
         physicalMemoryBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
@@ -145,6 +171,7 @@ try {
         'Performance/Report.ps1', 'Performance/CoreBench/CoreBench.csproj', 'Performance/CoreBench/Baseline/Baseline.csproj',
         'Performance/CoreBench/Candidate/Candidate.csproj', 'Performance/CoreBench/CoreAdapter.props',
         'Performance/CoreBench/EditorCaretStub.cs', 'Performance/CoreBench/CoreAdapter.cs', 'Performance/CoreBench/Program.cs')
+    if ($Extended) { $harnessFiles += 'Performance/EditorProbe.cs', 'Performance/ProbeChecks.cs' }
     $harness = Join-Path $workRoot 'harness'
     $data.harness = @(foreach ($file in $harnessFiles) {
         $dest = Join-Path $harness $file
@@ -171,6 +198,16 @@ try {
             }
             $data.environment.dotnetSdk = $sdk
             if (-not $CoreOnly) {
+                if ($Extended) {
+                    $window = Join-Path $source 'src/RustText/MainWindow.axaml.cs'
+                    $code = [IO.File]::ReadAllText($window)
+                    $hook = 'SynchronizeAutomaticUpdateTimer(runImmediately: true);'
+                    $index = $code.LastIndexOf($hook, [StringComparison]::Ordinal)
+                    if ($index -lt 0) { throw "Unsupported startup sequence in $sha." }
+                    [IO.File]::WriteAllText($window, $code.Insert($index + $hook.Length, "`n        await RunPerformanceProbeAsync();"))
+                    Copy-Item -LiteralPath (Join-Path $harness 'Performance/EditorProbe.cs') -Destination 'src/RustText'
+                    Copy-Item -LiteralPath (Join-Path $harness 'Performance/ProbeChecks.cs') -Destination 'src/RustText'
+                }
                 $output = Join-Path $workRoot "$app-publish"
                 $null = Invoke-LoggedCommand "$app-publish" dotnet @('publish', 'src/RustText/RustText.csproj',
                     '-c', 'Release', '-r', 'win-x64', "-p:SourceRevisionId=$sha", '-o', $output, '--nologo')
@@ -216,6 +253,21 @@ try {
             @{ Name = 'json'; Cache = 'warm'; Path = $json },
             @{ Name = 'log'; Cache = 'warm'; Path = $log }
         )
+        if ($Extended) {
+            $data.tabs = if ($Smoke) { 8 } else { 100 }
+            $data.idleMs = if ($Smoke) { 300 } else { 3000 }
+            $single = Join-Path $fixtureRoot 'single.json'
+            $actions = Join-Path $fixtureRoot 'actions.txt'
+            $data.guiFixtures += @(
+                New-PerformanceFixture $single $(if ($Smoke) { 64KB } else { 1048591 }) '{"profiles":[' '{"name":"sample frame","samples":[1,2,3]},' 'null]}'
+                New-PerformanceFixture $actions $(if ($Smoke) { 64KB } else { 1MB }) '' "Text for editing, scrolling, search and replacement.`n" 'NEEDLE_42'
+            )
+            $cases += @(
+                @{ Name = 'single-line'; Cache = 'warm'; Path = $single },
+                @{ Name = 'restore'; Cache = 'warm' },
+                @{ Name = 'editing'; Cache = 'warm'; Path = $actions }
+            )
+        }
         $warm = @{}
         foreach ($app in $apps) {
             $null = Invoke-PerformanceGuiSample @{ Name = 'warmup'; Cache = 'cold' } $app $executables[$app] 0 0 $MemorySampleMs ''
@@ -223,6 +275,11 @@ try {
             $dlls = @(Get-ChildItem -LiteralPath $warm[$app] -Filter '*.dll' -Recurse -File)
             if ($dlls.Count -eq 0) { throw "No extracted DLLs in the $app warm profile." }
             $data.binaries[$app].extractedDllBytes = ($dlls | Measure-Object -Property Length -Sum).Sum
+            if ($Extended) {
+                foreach ($case in $cases) {
+                    $null = Invoke-PerformanceGuiSample $case $app $executables[$app] 0 0 $MemorySampleMs $warm[$app]
+                }
+            }
         }
         $random = [Random]::new($OrderSeed)
         for ($iteration = 1; $iteration -le $Iterations; $iteration++) {
@@ -238,6 +295,14 @@ try {
             }
             Save-PerformanceJson $data $rawPath
         }
+        if ($Extended) {
+            foreach ($file in $data.guiFixtures) {
+                if ($file.name -eq 'events.log') { continue }
+                if ((Get-PerformanceFileIdentity (Join-Path $fixtureRoot $file.name)).sha256 -cne $file.sha256) {
+                    throw "Editor fixture changed during the run: $($file.name)"
+                }
+            }
+        }
     }
 
     $coreSize = if ($Smoke) { 2MB } else { 64MB }
@@ -245,16 +310,16 @@ try {
     $culture = [Globalization.CultureInfo]::InvariantCulture
     foreach ($line in Get-Content -LiteralPath $coreLog -Encoding utf8) {
         $fields = $line.Split("`t")
-        if ($fields[0] -ceq 'sample' -and $fields.Count -eq 7) {
+        if ($fields[0] -ceq 'sample' -and $fields.Count -eq 8) {
             $data.coreRuns.Add([ordered]@{
                 scenario = $fields[1]; app = $fields[2]; iteration = [int]$fields[3]; order = [int]$fields[4]
-                ms = [double]::Parse($fields[5], $culture); managedBytes = [long]$fields[6]; status = 'ok'
+                ms = [double]::Parse($fields[5], $culture); managedBytes = [long]$fields[6]
+                cpuMs = [double]::Parse($fields[7], $culture); status = 'ok'
             })
         } elseif ($fields[0] -ceq 'fixture' -and $fields.Count -eq 4 -and $fields[3] -match '^[a-f0-9]{64}$') {
             $data.coreFixtures += [ordered]@{ name = $fields[1]; bytes = [long]$fields[2]; sha256 = $fields[3].ToLowerInvariant() }
         } else { throw "Unexpected core benchmark output: $line" }
     }
-    if ((($data.coreFixtures.name | Sort-Object) -join ',') -cne 'editor,json,log') { throw 'Incomplete core fixtures.' }
     foreach ($file in $data.harness) {
         if ((Get-PerformanceFileIdentity (Join-Path $harness $file.path)).sha256 -cne $file.sha256) {
             throw "Harness snapshot changed during the run: $($file.path)"
