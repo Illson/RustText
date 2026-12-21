@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using AvaloniaEdit;
 using AvaloniaEdit.Rendering;
 using RustText.Demo;
@@ -141,12 +142,14 @@ public sealed class LongLineLayoutTests
     });
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task SelectionCanSplitAnAsciiLigature(bool wrap) => HeadlessTests.RunAsync(_ =>
+    [InlineData("Monocraft", true)]
+    [InlineData("Monocraft", false)]
+    [InlineData("JetBrains Mono", true)]
+    [InlineData("JetBrains Mono", false)]
+    public Task SelectionCanSplitAnAsciiLigature(string font, bool wrap) => HeadlessTests.RunAsync(_ =>
     {
-        var editor = Create("x!=y" + new string('a', 5000), wrap);
-        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
+        var editor = Create("x!=y " + new string('a', 5000), wrap);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#" + font);
         editor.FontSize = 13;
         var view = editor.TextArea.TextView;
         var window = new Window { Content = editor, Width = 800, Height = 500 };
@@ -155,16 +158,23 @@ public sealed class LongLineLayoutTests
         {
             view.EnsureVisualLines();
             var cell = Width(0, 1);
+            var face = new Typeface(editor.FontFamily).GlyphTypeface;
+            Assert.Equal(font, face.FamilyName);
             editor.Select(1, 1);
             Assert.Equal("!", editor.SelectedText);
             Assert.Equal(cell, Width(1, 2), 3);
+            Assert.Equal(face.CharacterToGlyphMap['!'], Glyph(1));
             editor.Select(1, 2);
             Assert.Equal(cell * 2, Width(1, 3), 3);
             editor.Select(2, 1);
             Assert.Equal(cell, Width(2, 3), 3);
+            Assert.Equal(face.CharacterToGlyphMap['='], Glyph(2));
         }
         finally { window.Close(); }
         return Task.CompletedTask;
+
+        ushort Glyph(int index) => view.VisualLines[0].TextLines.SelectMany(row => row.TextRuns)
+            .OfType<ShapedTextRun>().SelectMany(run => run.ShapedBuffer).ElementAt(index).GlyphIndex;
 
         double Width(int start, int end)
         {

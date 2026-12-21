@@ -39,7 +39,12 @@ public partial class TextView
 
     private static bool HasSeparateGlyphs(VisualLine visual)
     {
-        // Even ASCII can form ligatures. GetTextBounds selects the whole cluster.
+        // A ligature can span one cluster or replace glyphs in separate cells.
+        var face = visual.Elements[0].TextRunProperties.Typeface.GlyphTypeface;
+        var map = face.CharacterToGlyphMap;
+        Span<ushort> ascii = stackalloc ushort[128];
+        for (var c = 0; c < ascii.Length; c++) ascii[c] = map[c];
+
         foreach (var row in visual.TextLines)
         {
             var runs = row.TextRuns;
@@ -49,10 +54,16 @@ public partial class TextView
                 if (run is TextEndOfLine) continue;
                 if (run is not ShapedTextRun shaped) return false;
                 var glyphs = shaped.ShapedBuffer;
-                if (glyphs.Length != shaped.Length || glyphs.Length == 0) return false;
+                var text = shaped.Text.Span;
+                if (glyphs.Length != text.Length || glyphs.Length == 0 || glyphs.GlyphTypeface != face)
+                    return false;
                 var first = glyphs[0].GlyphCluster;
-                for (var i = 1; i < glyphs.Length; i++)
-                    if (glyphs[i].GlyphCluster != first + i) return false;
+                for (var i = 0; i < glyphs.Length; i++)
+                {
+                    var glyph = glyphs[i];
+                    if (glyph.GlyphCluster != first + i || text[i] >= ascii.Length || glyph.GlyphIndex != ascii[text[i]])
+                        return false;
+                }
             }
         }
         return true;
