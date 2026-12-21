@@ -156,7 +156,7 @@ public sealed class SlowHighlightingTests
         return Assert.IsAssignableFrom<ISolidColorBrush>(element.TextRunProperties.ForegroundBrush).Color;
     }
 
-    private sealed class DelayedDefinition(IHighlightingDefinition source, ManualResetEventSlim release)
+    internal sealed class DelayedDefinition(IHighlightingDefinition source, ManualResetEventSlim release)
         : IHighlightingDefinition
     {
         private readonly int _uiThread = Environment.CurrentManagedThreadId;

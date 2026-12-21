@@ -58,13 +58,14 @@ public sealed class SyntaxPagesTests
     });
 
     [Fact]
-    public Task EditAndDisposeCancelPendingSyntaxAndPreventLatePublication() => HeadlessTests.RunAsync(async _ =>
+    public Task EditAndDisposeCancelPendingSyntaxAndPreventLatePublication() => HeadlessTests.RunAsync(async profile =>
     {
         var editor = new DocumentEditor { Text = "if (ready) run();" };
         var document = editor.Document;
         var callbacks = new List<bool>();
-        var pages = new SyntaxPages(ScriptHighlighting.ForExtension(".js")!, editor.TextArea.TextView,
-            document, callbacks.Add);
+        using var release = new ManualResetEventSlim();
+        var slow = new SlowHighlightingTests.DelayedDefinition(ScriptHighlighting.ForExtension(".js")!, release);
+        var pages = new SyntaxPages(slow, editor.TextArea.TextView, document, callbacks.Add);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var work = typeof(SyntaxPages).GetField("_work", flags)!;
         CancellationTokenSource Start()
@@ -74,14 +75,27 @@ public sealed class SyntaxPagesTests
         }
 
         var stale = Start();
-        document.Insert(0, "//");
-        Assert.True(stale.IsCancellationRequested);
-        var pending = Start();
-        pages.Dispose();
+        CancellationTokenSource pending;
+        try
+        {
+            await slow.Started.WaitAsync(TimeSpan.FromSeconds(8));
+            document.Insert(0, "//");
+            Assert.True(stale.IsCancellationRequested);
+            pending = Start();
+        }
+        finally
+        {
+            pages.Dispose();
+            release.Set();
+        }
         Assert.True(pending.IsCancellationRequested);
-        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
-        Assert.Throws<ObjectDisposedException>(() => stale.Token);
-        Assert.Throws<ObjectDisposedException>(() => pending.Token);
+        await slow.Resumed.WaitAsync(TimeSpan.FromSeconds(8));
+        static bool Disposed(CancellationTokenSource source)
+        {
+            try { _ = source.Token; return false; }
+            catch (ObjectDisposedException) { return true; }
+        }
+        await HeadlessTests.WaitForAsync(() => Disposed(stale) && Disposed(pending));
         Assert.Null(work.GetValue(pages));
         Assert.Empty(Assert.IsAssignableFrom<System.Collections.IDictionary>(
             typeof(SyntaxPages).GetField("_pages", flags)!.GetValue(pages)));
