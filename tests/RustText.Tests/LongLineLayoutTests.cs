@@ -191,6 +191,7 @@ public sealed class LongLineLayoutTests
             "{\"name\":\"frame\",\"file\":\"demo.cs\",\"line\":42,\"column\":3}", 20000)) + "]";
         var path = Path.Combine(profile, "long.json");
         await File.WriteAllTextAsync(path, text);
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = wrap });
         var window = new MainWindow([path]) { Width = 1080, Height = 700 };
         window.Show();
         window.Activate();
@@ -198,7 +199,7 @@ public sealed class LongLineLayoutTests
         {
             await HeadlessTests.WaitForAsync(() => Restored(window));
             var editor = ActiveEditor(window);
-            editor.WordWrap = wrap;
+            Assert.Equal(wrap, editor.WordWrap);
             editor.CaretOffset = text.Length / 2;
             for (var i = 0; i < 3; i++)
                 EditingCommands.SelectRightByCharacter.Execute(null, editor.TextArea);
@@ -217,14 +218,13 @@ public sealed class LongLineLayoutTests
         {
             await HeadlessTests.WaitForAsync(() => Restored(window) && ActiveEditor(window).Text == text);
             var editor = ActiveEditor(window);
-            editor.WordWrap = wrap;
-            await HeadlessTests.WaitForAsync(() => JsonFinished(window));
-            // Headless does not raise Loaded for the restored TextArea.
-            EditorSelection.Attach(editor.TextArea);
+            Assert.Equal(wrap, editor.WordWrap);
+            await HeadlessTests.WaitForAsync(() => JsonFinished(window) && editor.TextArea.IsLoaded);
             var view = editor.TextArea.TextView;
-            view.Redraw();
+            Assert.Single(view.Layers.OfType<EditorSelection>());
             window.UpdateLayout();
             view.EnsureVisualLines();
+            Assert.Equal(text.Length / 2, editor.SelectionStart);
             Assert.Equal(3, editor.SelectionLength);
             var visual = view.GetVisualLine(1)!;
             var reused = 0;
@@ -239,6 +239,7 @@ public sealed class LongLineLayoutTests
                 durations.Add(timer.Elapsed.TotalMilliseconds);
                 if (ReferenceEquals(visual, view.GetVisualLine(1))) reused++;
                 visual = view.GetVisualLine(1)!;
+                Assert.Equal(text.Length / 2, editor.SelectionStart);
                 Assert.Equal(length, editor.SelectionLength);
                 Assert.Equal(text.Substring(text.Length / 2, length), editor.SelectedText);
                 Assert.Contains($"Выделено {length} симв.", window.FindControl<TextBlock>("FormatText")!.Text);
@@ -247,6 +248,9 @@ public sealed class LongLineLayoutTests
             Assert.Equal(5, reused);
             ApplicationCommands.Copy.Execute(null, editor.TextArea);
             Assert.Equal(editor.SelectedText, await window.Clipboard!.TryGetTextAsync());
+            editor.SelectedText = "X";
+            Assert.True(editor.Undo());
+            Assert.Equal(text, editor.Text);
         }
         finally
         {
