@@ -36,7 +36,8 @@ function Get-PerformancePairs($Rows, [string]$Metric, [int]$Iterations, [bool]$S
         }
         $b = $base[0].$Metric
         $c = $candidate[0].$Metric
-        if ($null -eq $b -or $null -eq $c -or -not [double]::IsFinite($b) -or -not [double]::IsFinite($c) -or
+        if ($b -isnot [ValueType] -or $c -isnot [ValueType] -or $b -is [bool] -or $c -is [bool] -or
+            -not [double]::IsFinite($b) -or -not [double]::IsFinite($c) -or
             $b -lt 0 -or $c -lt 0) {
             throw "Invalid or missing $Metric."
         }
@@ -74,7 +75,8 @@ function Get-PerformanceMeasurements($Data) {
     if ($current) {
         if ($Data.revisions.baseline -cnotmatch '^[a-f0-9]{40}$' -or $Data.revisions.candidate -cnotmatch '^[a-f0-9]{40}$' -or
             $Data.smoke -isnot [bool] -or $Data.coreOnly -isnot [bool] -or ($Data.coreOnly -and $Data.extended) -or
-            (!$Data.coreOnly -and $Data.guiReadiness -cne 'isolated-recent-files-v1')) {
+            (!$Data.coreOnly -and $Data.guiReadiness -cne 'isolated-recent-files-v1') -or
+            ($Data.extended -and ($Data.tabs -lt 1 -or $Data.idleMs -lt 1))) {
             throw 'Missing revision or incompatible run mode.'
         }
         $fixtures = @('editor', 'json', 'log')
@@ -138,12 +140,17 @@ function Get-PerformanceMeasurements($Data) {
 
 function Assert-IndependentRepeat($Data, $Repeat) {
     if ($Data.schema -cne 'rusttext-performance-v2' -or $Repeat.schema -cne $Data.schema -or
-        !$Data.runId -or !$Repeat.runId -or $Data.runId -eq $Repeat.runId -or $Data.startedUtc -eq $Repeat.startedUtc -or
+        !$Data.runId -or !$Repeat.runId -or $Data.runId -eq $Repeat.runId -or
+        !$Data.startedUtc -or !$Repeat.startedUtc -or $Data.startedUtc -eq $Repeat.startedUtc -or
+        !$Data.harness.Count -or !$Data.environment.dotnetSdk -or $Data.iterations -lt 6 -or $Repeat.iterations -lt 6 -or
         $Data.smoke -or $Repeat.smoke -or !$Data.environment.machine -or $Data.environment.machine -cne $Repeat.environment.machine -or
         $Data.environment.dotnetSdk -cne $Repeat.environment.dotnetSdk) {
         throw 'Confirmation requires two independent full runs on the same machine and SDK.'
     }
-    foreach ($key in 'revisions', 'harness', 'guiFixtures', 'coreFixtures', 'coreOnly', 'extended', 'tabs', 'idleMs', 'memorySampleTargetMs') {
+    foreach ($file in $Data.harness) {
+        if (!$file.path -or $file.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing harness identity.' }
+    }
+    foreach ($key in 'revisions', 'harness', 'guiFixtures', 'coreFixtures', 'coreOnly', 'extended', 'releaseCheck', 'tabs', 'idleMs', 'memorySampleTargetMs') {
         if ((ConvertTo-Json -InputObject $Data.$key -Compress) -cne (ConvertTo-Json -InputObject $Repeat.$key -Compress)) {
             throw "Incompatible repeat: $key."
         }
@@ -215,6 +222,8 @@ function Write-PerformanceReport($Data, [string]$Path, [string]$RawLink = 'raw.j
         } elseif ($Repeat -and $repeated[$key] -and !$row.signal) {
             $result = 'сигнал только в повторе'
             $summary['Требуют повтора'] += $key
+        } elseif ($row.signal) {
+            $result = 'неопределённо: сигнал не повторился'
         }
         $lines.Add("| $($row.scenario) | $($row.text) | $result |")
     }

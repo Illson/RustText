@@ -48,20 +48,33 @@ $b = $a | ConvertTo-Json -Depth 10 | ConvertFrom-Json
 $b.runId = [guid]::NewGuid().ToString('N')
 $b.startedUtc = $a.startedUtc.AddDays(1)
 $b.coreRuns[1].ms = 9
+$a.coreRuns[-1].ms = 10
 $report = Join-Path (Split-Path -Parent $RawJsonPath) 'classifier-test.md'
 if (Test-Path -LiteralPath $report) { throw "File already exists: $report" }
 try {
     Write-PerformanceReport $a $report 'a.json' $b 'b.json'
     $text = Get-Content -Raw -LiteralPath $report
     foreach ($expected in 'Подтверждённые регрессии: literal-miss/ms', 'Подтверждённые улучшения: log-index/managedBytes',
-        '+10.00% | неопределённо', 'Не проверено: empty-cold') {
+        '+10.00% | неопределённо', 'сигнал только в повторе', 'Не проверено: empty-cold') {
         if (!$text.Contains($expected)) { throw "Missing $expected" }
     }
     Must-Fail { Assert-IndependentRepeat $a $a }
+    $b.environment.machine += '-other'
+    Must-Fail { Assert-IndependentRepeat $a $b }
+    $b.environment.machine = $a.environment.machine
+    $harness = $a.harness
+    $a.harness = $b.harness = @()
+    Must-Fail { Assert-IndependentRepeat $a $b }
+    $a.harness = $b.harness = $harness
     $b.coreFixtures[0].bytes++
     Must-Fail { Assert-IndependentRepeat $a $b }
     $a.coreRuns[0].order = 2
     Must-Fail { Get-PerformanceMeasurements $a }
+    $a.coreRuns[0].order = 1
+    $a.coreRuns[0].ms = $null
+    Must-Fail { Get-PerformanceMeasurements $a }
+    $b.coreRuns = $b.coreRuns[1..($b.coreRuns.Count - 1)]
+    Must-Fail { Get-PerformanceMeasurements $b }
 } finally {
     Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
 }
