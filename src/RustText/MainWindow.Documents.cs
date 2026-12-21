@@ -25,7 +25,10 @@ public partial class MainWindow
     private const long LargeFilePromptBytes = 100L * 1024 * 1024;
     private const int BackgroundDocumentLength = 1024 * 1024;
     internal StartupDocument? Startup { get; init; }
-    private static FilePickerFileType TextFiles => new(Ui.Text("Текст и логи")) { Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml"] };
+    private static FilePickerFileType TextFiles => new(Ui.Text("Текст и логи"))
+    {
+        Patterns = ["*.txt", "*.log", "*.json", "*.jsonc", "*.jsonl", "*.ndjson", "*.xml", .. MarkdownFormat.Extensions.Select(ext => "*" + ext)]
+    };
     private static FilePickerFileType OpenableFiles => new(Ui.Text("Текст, логи и зашифрованные файлы"))
     {
         Patterns = [.. TextFiles.Patterns!, "*" + EncryptedTabFile.Extension]
@@ -415,6 +418,7 @@ public partial class MainWindow
     {
         EnsureIdleUnloadTimer();
         // Keep listening across a replacement. WatchEditorFile below reconciles path and settings.
+        var wasPreview = tab.MarkdownPreview is not null;
         var replacedView = DetachEditor(tab, keepFileWatch: true) is not null || tab.Log is not null;
         tab.Log?.Close();
         tab.Log = null;
@@ -570,10 +574,8 @@ public partial class MainWindow
             tab.Revision++;
             tab.ExternalDraftSource = null;
             tab.LastWorked = DateTimeOffset.Now;
-            if (tab.Path is null)
-            {
-                SetSyntax(tab);
-            }
+            if (MarkdownFormat.DetectByContent(Path.GetExtension(tab.Path))) SetSyntax(tab);
+            if (tab.MarkdownPreview is { } preview) Run(() => preview.ShowAsync(document));
             UpdateTab(tab);
             ScheduleJsonValidation(tab, updateFolding: true);
             if (PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true))
@@ -641,6 +643,7 @@ public partial class MainWindow
         ];
         tab.Minimap = minimap;
         tab.MinimapDock = minimapDock;
+        if (wasPreview && tab.MarkdownButton is not null) ShowMarkdownPreview(tab);
         WatchEditorFile(tab);
         UpdateTab(tab);
         ScheduleJsonValidation(tab, updateFolding: true);
@@ -676,6 +679,7 @@ public partial class MainWindow
     private void ShowEditorLevelFilter(WorkTab tab)
     {
         if (tab.Editor is not { Parent: Grid grid } editor || tab.EditorLogFilter is not null) return;
+        ShowMarkdownSource(tab);
         var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab),
             () => RefreshSearchForLevelFilter(tab));
         tab.EditorLogFilter = filter;
@@ -795,6 +799,7 @@ public partial class MainWindow
         tab.DecodedSnapshot = null;
         // An idle unload or mode switch preserves the draft. Only an edit invalidates its source.
         CloseEditorLevelFilter(tab);
+        SetMarkdownAvailable(tab, false);
         if (tab.Editor is not { } editor)
         {
             return null;
@@ -1504,7 +1509,8 @@ public partial class MainWindow
     private void QueueEditorFocus(WorkTab tab, IInputElement? previouslyFocused)
     {
         if (tab.Editor is { } editor)
-            QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Editor, editor) ? editor.TextArea : null);
+            QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Editor, editor)
+                ? (Control?)tab.MarkdownPreview ?? editor.TextArea : null);
     }
 
     private void QueueTabFocus(WorkTab tab, IInputElement? previouslyFocused, Func<Control?> focusTarget)
@@ -1524,6 +1530,7 @@ public partial class MainWindow
 
     private void SelectText(WorkTab tab, int offset, int count, bool focusEditor = true, TextEditor? searchEditor = null)
     {
+        ShowMarkdownSource(tab);
         if (searchEditor is null && tab.EditorLogFilter?.IsFiltering == true) CloseEditorLevelFilter(tab);
         if (focusEditor)
         {
@@ -1672,15 +1679,20 @@ public partial class MainWindow
     private static string FormatCaretStatus(long line, int selected, bool isPageLine = false) =>
         Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
 
-    private static void SetSyntax(WorkTab tab)
+    private void SetSyntax(WorkTab tab)
     {
         var editor = tab.Editor!;
         var path = tab.Path;
         var view = editor.TextArea.TextView;
         var colorizer = view.LineTransformers.OfType<JsonColorizer>().Single();
-        var enabled = JsonColorizer.Applies(path, editor.Document);
-        editor.SyntaxHighlighting = enabled || path is null || tab.SyntaxHighlightingDisabled ? null
-            : ScriptHighlighting.ForExtension(Path.GetExtension(path));
+        var extension = Path.GetExtension(path);
+        if (MarkdownFormat.DetectByContent(extension))
+            extension = MarkdownFormat.LooksLikeMarkdown(editor.Document) ? ".md" : null;
+        var markdown = MarkdownFormat.IsExtension(extension);
+        SetMarkdownAvailable(tab, markdown);
+        var enabled = !markdown && JsonColorizer.Applies(path, editor.Document);
+        editor.SyntaxHighlighting = enabled || extension is null || tab.SyntaxHighlightingDisabled
+            ? null : ScriptHighlighting.ForExtension(extension);
 
         var changed = colorizer.SetMode(view, enabled, enabled && !TextOperations.IsJsonLinesPath(path));
         var levels = view.LineTransformers.OfType<LogLevelColorizer>().Single();
@@ -1726,7 +1738,7 @@ public partial class MainWindow
             return Task.CompletedTask;
         }
 
-        if (!tab.JsonValidationRequested && !ShouldCheckJson(editor.Document, tab.Path))
+        if (!tab.JsonValidationRequested && (tab.MarkdownButton is not null || !ShouldCheckJson(editor.Document, tab.Path)))
         {
             return Task.CompletedTask;
         }
@@ -1857,6 +1869,8 @@ public partial class MainWindow
         public ConsoleTextView? ConsoleText => Item.Content as ConsoleTextView;
         public string? ConsoleDisconnectStatus { get; set; }
         public TextEditor? Editor { get; set; }
+        public Button? MarkdownButton { get; set; }
+        public MarkdownPreview? MarkdownPreview { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter
             ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;
         public SearchHighlights? SearchHighlights => EditorLogFilter?.Highlights ?? Highlights ?? ConsoleText?.Highlights ?? Shell?.Highlights;

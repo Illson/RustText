@@ -214,6 +214,7 @@ public partial class MainWindow
 
     private void OpenSearchPanel(bool replace = false)
     {
+        if (ActiveTab is { } active) ShowMarkdownSource(active);
         if (ActiveTab?.IsTool == true) return;
         if (!replace && ActiveTab?.Log is { } log)
         {

@@ -273,6 +273,7 @@ public partial class MainWindow
                     restore += shell.Output.ScrollToEnd;
                     continue;
                 }
+                if (tab.MarkdownPreview is not null) continue;
                 var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor
                     ?? tab.Shell?.Output ?? tab.Log?.VisiblePageEditor;
                 restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();
@@ -285,6 +286,7 @@ public partial class MainWindow
         foreach (var tab in _tabs.Values)
         {
             if (tab.Editor is { } editor) ApplyEditorAppearance(editor);
+            tab.MarkdownPreview?.SetZoom(_fontSize);
             if (tab.EditorLogFilter is { IsFiltering: true } filter) ApplyEditorAppearance(filter.VisibleEditor);
 
             tab.Log?.SetFont(font, _fontSize);

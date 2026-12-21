@@ -347,18 +347,18 @@ public partial class MainWindow : Window
             Run(() => CloseTabAsync(tab));
         }, RoutingStrategies.Tunnel);
         AttachTabMenu(tab);
-        RegisterTabDrag(tab, close);
+        RegisterTabDrag(tab);
         tab.Item.AddHandler(PointerReleasedEvent, (_, e) =>
         {
             if (!e.Handled && e.InitialPressMouseButton == MouseButton.Left && _draggedTabId != tab.Id
-                && ReferenceEquals(tab, ActiveTab) && !IsWithin(e.Source as Visual, close))
+                && ReferenceEquals(tab, ActiveTab) && !IsTabButton(e.Source))
             {
                 QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         tab.Item.DoubleTapped += (_, e) =>
         {
-            if (IsWithin(e.Source as Visual, close)) return;
+            if (IsTabButton(e.Source)) return;
             e.Handled = true;
             if (Settings.CloseTabOnDoubleClick && _draggedTabId != tab.Id) Run(() => CloseTabAsync(tab));
         };

@@ -61,12 +61,13 @@ internal sealed class DocumentEditor : TextEditor
             {
                 "XmlTag" or "HtmlTag" or "Tags" or "ScriptTag" or "JavaScriptTag" or "JScriptTag"
                     or "VBScriptTag" or "UnknownScriptTag" or "Variable" or "This" or "ThisOrBaseReference"
-                    => FocusTheme.JsonKey,
+                    or "Heading" => FocusTheme.JsonKey,
                 "AttributeValue" or "CData" or "String" or "Character" or "Char" or "Regex" or "XmlString"
                     or "DateLiteral" => FocusTheme.JsonString,
                 "Entity" or "EntityReference" or "Entities" or "Digits" or "NumberLiteral" or "Type" or "DataTypes" or "ValueTypes" or "ReferenceTypes"
                     or "ValueTypeKeywords" or "ReferenceTypeKeywords" or "JavaScriptIntrinsics" or "Void" => FocusTheme.JsonNumber,
-                "Command" or "MethodCall" or "FunctionCall" or "MethodName" or "JavaScriptGlobalFunctions" => FocusTheme.Link,
+                "Command" or "MethodCall" or "FunctionCall" or "MethodName" or "JavaScriptGlobalFunctions"
+                    or "Code" or "Link" => FocusTheme.Link,
                 "AttributeName" or "Attributes" or "UnknownAttribute" or "Keywords" or "Operator" or "Operators"
                     or "Modifiers" or "Visibility" or "ControlFlow"
                     or "JavaScriptKeyWords" or "JavaScriptLiterals" or "TrueFalse" or "BooleanConstants" or "Constants"
