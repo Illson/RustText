@@ -15,7 +15,8 @@ public sealed class HtmlHighlightingTests
     [InlineData(".htm")]
     public Task HtmlUsesTheCurrentTheme(string extension) => HeadlessTests.RunAsync(async profile =>
     {
-        const string html = "<!-- note -->\n<div class=\"card\" custom='x'>&amp; text</div>\n<script>if (ready) run();</script>";
+        const string html = "<!-- note -->\n<div class=\"card\" custom='x'>&amp; text</div>\n" +
+            "<span title='x'>X</span> <SPAN>Y</SPAN> <title>T</title>\n<script>if (ready) run();</script>";
         var path = Path.Combine(profile, "sample" + extension);
         await File.WriteAllTextAsync(path, html);
         var window = new MainWindow([path]) { Width = 900, Height = 600 };
@@ -26,9 +27,9 @@ public sealed class HtmlHighlightingTests
             var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
             Assert.Equal("HTML", editor.SyntaxHighlighting?.Name);
             var view = editor.TextArea.TextView;
-            Color ColorAt(string fragment)
+            Color ColorAt(string fragment, int index = 0)
             {
-                var offset = html.IndexOf(fragment, StringComparison.Ordinal);
+                var offset = html.IndexOf(fragment, StringComparison.Ordinal) + index;
                 var line = editor.Document.GetLineByOffset(offset);
                 var column = offset - line.Offset;
                 var element = Assert.Single(view.GetOrConstructVisualLine(line).Elements,
@@ -45,6 +46,11 @@ public sealed class HtmlHighlightingTests
                 view.EnsureVisualLines();
                 Assert.Equal(FocusTheme.JsonKey.Color, ColorAt("<div"));
                 Assert.Equal(FocusTheme.JsonKey.Color, ColorAt("</div"));
+                Assert.Equal(FocusTheme.JsonKey.Color, ColorAt("<span", 1));
+                Assert.Equal(FocusTheme.JsonKey.Color, ColorAt("</span", 2));
+                Assert.Equal(FocusTheme.JsonKey.Color, ColorAt("<SPAN", 1));
+                Assert.Equal(FocusTheme.JsonKey.Color, ColorAt("<title", 1));
+                Assert.Equal(FocusTheme.JsonLiteral.Color, ColorAt("title="));
                 Assert.Equal(FocusTheme.JsonLiteral.Color, ColorAt("class"));
                 Assert.Equal(FocusTheme.JsonLiteral.Color, ColorAt("custom"));
                 Assert.Equal(FocusTheme.JsonString.Color, ColorAt("card"));

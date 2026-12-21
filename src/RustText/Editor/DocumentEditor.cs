@@ -41,6 +41,14 @@ internal sealed class DocumentEditor : TextEditor
             foreach (var section in sections)
             {
                 var start = line.Offset + section.Offset;
+                // The built-in HTML grammar also lists lowercase tag names like "span" as attributes.
+                if (section.Color.Name == "Attributes" && definition.Name == "HTML" && section.Offset > 0)
+                {
+                    var document = CurrentContext.Document;
+                    var previous = document.GetCharAt(start - 1);
+                    if (previous == '<' || previous == '/' && section.Offset > 1 && document.GetCharAt(start - 2) == '<')
+                        continue;
+                }
                 ChangeLinePart(start, start + section.Length, element => ApplyColorToElement(element, section.Color));
             }
         }
