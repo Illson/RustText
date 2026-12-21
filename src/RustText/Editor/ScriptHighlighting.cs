@@ -13,8 +13,12 @@ internal static class ScriptHighlighting
         ".sh" or ".bash" or ".zsh" => Bash.Value,
         ".bat" or ".cmd" => Batch.Value,
         ".mjs" or ".cjs" => HighlightingManager.Instance.GetDefinitionByExtension(".js"),
-        _ => HighlightingManager.Instance.GetDefinitionByExtension(extension)
+        _ => HighlightingManager.Instance.GetDefinitionByExtension(extension) is { } definition && HasTheme(definition.Name)
+            ? definition : null
     };
+
+    internal static bool HasTheme(string name) => name is "HTML" or "XML" or "Python" or "JavaScript" or "TSQL"
+        or "C#" or "C++" or "Java" or "PHP" or "VB";
 
     private static IHighlightingDefinition Load(string name, string rules)
     {

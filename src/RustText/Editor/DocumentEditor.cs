@@ -18,8 +18,7 @@ internal sealed class DocumentEditor : TextEditor
         : HighlightingColorizer
     {
         private readonly bool _customScript = definition.Name is "PowerShell" or "Bash" or "Batch";
-        private readonly bool _themed = definition.Name is "XML" or "Python" or "JavaScript" or "TSQL"
-            or "C#" or "C++" or "Java" or "PHP" or "VB";
+        private readonly bool _themed = ScriptHighlighting.HasTheme(definition.Name);
         private SyntaxPages? _pages;
 
         protected override IHighlighter CreateHighlighter(TextView view, TextDocument document)
@@ -42,6 +41,14 @@ internal sealed class DocumentEditor : TextEditor
             foreach (var section in sections)
             {
                 var start = line.Offset + section.Offset;
+                // The built-in HTML grammar also lists lowercase tag names like "span" as attributes.
+                if (section.Color.Name == "Attributes" && definition.Name == "HTML" && section.Offset > 0)
+                {
+                    var document = CurrentContext.Document;
+                    var previous = document.GetCharAt(start - 1);
+                    if (previous == '<' || previous == '/' && section.Offset > 1 && document.GetCharAt(start - 2) == '<')
+                        continue;
+                }
                 ChangeLinePart(start, start + section.Length, element => ApplyColorToElement(element, section.Color));
             }
         }
@@ -52,13 +59,16 @@ internal sealed class DocumentEditor : TextEditor
             if (!_customScript && !_themed) return;
             var brush = color.Name switch
             {
-                "XmlTag" or "Variable" or "This" or "ThisOrBaseReference" => FocusTheme.JsonKey,
+                "XmlTag" or "HtmlTag" or "Tags" or "ScriptTag" or "JavaScriptTag" or "JScriptTag"
+                    or "VBScriptTag" or "UnknownScriptTag" or "Variable" or "This" or "ThisOrBaseReference"
+                    => FocusTheme.JsonKey,
                 "AttributeValue" or "CData" or "String" or "Character" or "Char" or "Regex" or "XmlString"
                     or "DateLiteral" => FocusTheme.JsonString,
-                "Entity" or "Digits" or "NumberLiteral" or "Type" or "DataTypes" or "ValueTypes" or "ReferenceTypes"
+                "Entity" or "EntityReference" or "Entities" or "Digits" or "NumberLiteral" or "Type" or "DataTypes" or "ValueTypes" or "ReferenceTypes"
                     or "ValueTypeKeywords" or "ReferenceTypeKeywords" or "JavaScriptIntrinsics" or "Void" => FocusTheme.JsonNumber,
                 "Command" or "MethodCall" or "FunctionCall" or "MethodName" or "JavaScriptGlobalFunctions" => FocusTheme.Link,
-                "AttributeName" or "Keywords" or "Operator" or "Operators" or "Modifiers" or "Visibility" or "ControlFlow"
+                "AttributeName" or "Attributes" or "UnknownAttribute" or "Keywords" or "Operator" or "Operators"
+                    or "Modifiers" or "Visibility" or "ControlFlow"
                     or "JavaScriptKeyWords" or "JavaScriptLiterals" or "TrueFalse" or "BooleanConstants" or "Constants"
                     or "Literals" or "Preprocessor" or "GetSetAddRemove" or "ParameterModifiers" or "AccessModifiers"
                     or "Friend" => FocusTheme.JsonLiteral,
