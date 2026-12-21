@@ -52,6 +52,15 @@ function Get-PerformanceOpenedMode([string]$RecentPath, [string]$ExpectedPath) {
     }
 }
 
+function Assert-PerformanceSave([string]$Fixture, [string]$WorkingCopy) {
+    $original = [IO.File]::ReadAllText($Fixture)
+    if (!$original.EndsWith('NEEDLE_42', [StringComparison]::Ordinal)) { throw 'Missing editing marker.' }
+    $expected = [Text.Encoding]::UTF8.GetBytes($original.Substring(0, $original.Length - 'NEEDLE_42'.Length) + 'FOUND')
+    if (![Linq.Enumerable]::SequenceEqual[byte]($expected, [IO.File]::ReadAllBytes($WorkingCopy))) {
+        throw 'Saved working copy differs from the expected edit.'
+    }
+}
+
 function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$Iteration, [int]$Order,
                                     [int]$SampleMs, [string]$WarmNative) {
     $id = "$($Case.Name)-$Iteration-$App"
@@ -83,7 +92,7 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
     $start.Environment['RUSTTEXT_PROFILE_DIR'] = $profile
     $start.Environment['RUSTTEXT_MEASURE'] = '1'
     if ($Extended) {
-        $start.RedirectStandardInput = $Case.Name -in 'text', 'json', 'single-line', 'editing'
+        $start.RedirectStandardInput = $Case.Name -in 'text', 'json', 'single-line', 'editing', 'log', 'restore'
         $start.Environment['RUSTTEXT_CASE'] = $Case.Name
         $start.Environment['RUSTTEXT_TABS'] = "$($data.tabs)"
         $start.Environment['RUSTTEXT_IDLE_MS'] = "$($data.idleMs)"
@@ -207,6 +216,7 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
                 }
                 if ($sample.killed -or $sample.exitCode -ne 0) { throw 'Process failed to shut down normally.' }
                 if ($Case.Name -ne 'log' -and $null -ne $sample.logMarkerMs) { throw 'Unexpected log view.' }
+                if ($Case.Name -eq 'editing') { Assert-PerformanceSave $Case.Path $inputPath }
             }
         } catch {
             $sample.status = 'failed'

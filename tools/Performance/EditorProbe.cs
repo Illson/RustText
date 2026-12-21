@@ -38,10 +38,20 @@ public partial class MainWindow
                     throw new InvalidDataException("Incomplete document or session.");
             }
             Console.WriteLine($"RUSTTEXT layout_bytes={GC.GetTotalAllocatedBytes(true)}");
-            if (scenario is not ("text" or "json" or "single-line" or "editing")) return;
+            if (scenario is not ("text" or "json" or "single-line" or "editing" or "log" or "restore")) return;
             // Read the fixture only after the parent has sampled startup memory.
             if (await Task.Run(Console.ReadLine) != "start") throw new IOException("Missing start signal.");
             if (scenario == "editing") await MeasureEditorAsync(ActiveTab!);
+            else if (scenario == "log")
+                ProbeChecks.FirstPage(ActiveTab!.Log!.VisibleLogText.Text, Environment.GetCommandLineArgs()[1]);
+            else if (scenario == "restore")
+            {
+                for (var id = 1; id <= count; id++)
+                {
+                    var tab = _tabs[id];
+                    await ProbeChecks.DraftAsync(id, tab.Editor?.Text, tab.Deferred, SessionStorage, _lifetime.Token);
+                }
+            }
             else ProbeChecks.Document(ActiveTab!.Editor!.Document, Environment.GetCommandLineArgs()[1]);
             Console.WriteLine("RUSTTEXT editor_done");
         }

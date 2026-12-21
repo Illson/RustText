@@ -7,6 +7,20 @@ namespace RustText.Demo;
 
 internal static class ProbeChecks
 {
+    public static void FirstPage(string? displayed, string path)
+    {
+        var rows = File.ReadLines(path).Take(Logs.LogDataReader.DefaultPageSize).ToArray();
+        if (rows.Length != Logs.LogDataReader.DefaultPageSize || displayed != string.Join(Environment.NewLine, rows))
+            throw new InvalidDataException("Incorrect first log page.");
+    }
+
+    public static async Task DraftAsync(long id, string? text, SessionTab? deferred, StorageService storage, CancellationToken token)
+    {
+        if (text is null && deferred is { DraftRef: not null } && deferred.Id == id)
+            text = await storage.LoadDraftAsync(deferred, token);
+        if (text != $"draft-{id}") throw new InvalidDataException($"Missing or incorrect draft {id}.");
+    }
+
     public static void Document(TextDocument document, string path)
     {
         using var expected = File.OpenText(path);

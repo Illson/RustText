@@ -66,6 +66,10 @@ try {
     $a.harness = $b.harness = @()
     Must-Fail { Assert-IndependentRepeat $a $b }
     $a.harness = $b.harness = $harness
+    $b.revisions = [ordered]@{ candidate = $a.revisions.candidate; baseline = $a.revisions.baseline }
+    $first = $a.coreFixtures[0]
+    $b.coreFixtures[0] = [ordered]@{ sha256 = $first.sha256; bytes = $first.bytes; name = $first.name }
+    Assert-IndependentRepeat $a $b
     $b.coreFixtures[0].bytes++
     Must-Fail { Assert-IndependentRepeat $a $b }
     $a.coreRuns[0].order = 2
@@ -93,6 +97,24 @@ $marker = $log.logMarkerMs
 $ready = $log.readyMs
 $target = $repeat.memorySampleTargetMs
 try {
+    foreach ($app in 'baseline', 'candidate') {
+        $repeat.binaries.$app.version = "1.0.0+$('0' * 40)"
+        Must-Fail { Get-PerformanceMeasurements $repeat }
+        $repeat.binaries.$app.version = $full.binaries.$app.version
+    }
+    foreach ($invalid in $true, 'false', $null) {
+        $log.killed = $invalid
+        Must-Fail { Get-PerformanceMeasurements $repeat }
+    }
+    $log.killed = $false
+    foreach ($invalid in 17, '0', $null) {
+        $log.exitCode = $invalid
+        Must-Fail { Get-PerformanceMeasurements $repeat }
+    }
+    $log.exitCode = 0
+    $log.cache = 'cold'
+    Must-Fail { Get-PerformanceMeasurements $repeat }
+    $log.cache = 'warm'
     foreach ($invalid in 499, 60001, 2200.5, '2200', $null) {
         $repeat.memorySampleTargetMs = $invalid
         Must-Fail { Get-PerformanceMeasurements $repeat }

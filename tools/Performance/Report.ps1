@@ -97,11 +97,22 @@ function Get-PerformanceMeasurements($Data) {
         throw 'Incomplete or unexpected set of performance scenarios.'
     }
     if ($current -and !$Data.coreOnly) {
+        foreach ($app in 'baseline', 'candidate') {
+            if ($Data.binaries.$app.version -isnot [string] -or $Data.binaries.$app.version -cnotlike "*+$($Data.revisions.$app)") {
+                throw "Unexpected $app EXE revision metadata."
+            }
+        }
         $target = $Data.memorySampleTargetMs
         if (!(Test-PerformanceValue $target) -or $target -lt 500 -or $target -gt 60000 -or $target % 1) {
             throw 'Invalid memory sample target.'
         }
         foreach ($sample in $Data.guiRuns) {
+            $cache = if ($sample.scenario -ceq 'empty-cold') { 'cold' } else { 'warm' }
+            if ($sample.killed -isnot [bool] -or $sample.killed -or
+                !(Test-PerformanceValue $sample.exitCode) -or $sample.exitCode -ne 0 -or
+                $sample.cache -isnot [string] -or $sample.cache -cne $cache) {
+                throw "Invalid process exit or cache mode for $($sample.scenario), $($sample.app), iteration $($sample.iteration)."
+            }
             if (!(Test-PerformanceValue $sample.memorySampleMs) -or !(Test-PerformanceValue $sample.readyMs) -or
                 $sample.memorySampleMs -lt $target -or $sample.memorySampleMs -gt ($target + 100) -or
                 $sample.windowMs -gt $sample.responsiveMs -or $sample.responsiveMs -gt $sample.readyMs -or
@@ -172,7 +183,9 @@ function Assert-IndependentRepeat($Data, $Repeat) {
         if (!$file.path -or $file.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing harness identity.' }
     }
     foreach ($key in 'revisions', 'harness', 'guiFixtures', 'coreFixtures', 'coreOnly', 'extended', 'releaseCheck', 'tabs', 'idleMs', 'memorySampleTargetMs') {
-        if ((ConvertTo-Json -InputObject $Data.$key -Compress) -cne (ConvertTo-Json -InputObject $Repeat.$key -Compress)) {
+        $left = [System.Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json -InputObject $Data.$key -Depth 10 -Compress))
+        $right = [System.Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json -InputObject $Repeat.$key -Depth 10 -Compress))
+        if (![System.Text.Json.Nodes.JsonNode]::DeepEquals($left, $right)) {
             throw "Incompatible repeat: $key."
         }
     }
