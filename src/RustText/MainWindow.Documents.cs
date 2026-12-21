@@ -573,7 +573,7 @@ public partial class MainWindow
                 SetSyntax(tab);
             }
             UpdateTab(tab);
-            ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
+            ScheduleJsonValidation(tab, updateFolding: true);
             if (PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true))
             {
                 ScheduleSearch();
@@ -641,7 +641,7 @@ public partial class MainWindow
         tab.MinimapDock = minimapDock;
         WatchEditorFile(tab);
         UpdateTab(tab);
-        ScheduleJsonValidation(tab, jsonFolding.Schedule(tab.Path));
+        ScheduleJsonValidation(tab, updateFolding: true);
         RefreshSearchAfterAttach(tab, replacedView);
     }
 
@@ -1203,7 +1203,7 @@ public partial class MainWindow
         SetSyntax(tab);
         if (changedPath)
         {
-            ScheduleJsonValidation(tab, tab.JsonFolding?.Schedule(path));
+            ScheduleJsonValidation(tab, updateFolding: true);
         }
         tab.Stamp = stamp;
         WatchEditorFile(tab);
@@ -1701,34 +1701,41 @@ public partial class MainWindow
 
     private bool SamePath(string? left, string? right) => string.Equals(left, right, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    private void ScheduleJsonValidation(WorkTab tab, Task<string?>? sharedTextTask = null)
+    private void ScheduleJsonValidation(WorkTab tab, bool updateFolding = false)
+    {
+        var work = updateFolding ? tab.JsonFolding?.Schedule(tab.Path) : null;
+        var validation = StartJsonValidation(tab, work?.Text);
+        if (work is { } shared) _ = JsonBuffer.ReleaseAfterAnalysisAsync(shared.Text, shared.Folding, validation);
+    }
+
+    private Task StartJsonValidation(WorkTab tab, Task<JsonBuffer>? sharedTextTask)
     {
         tab.JsonCancellation?.Cancel();
         tab.JsonError = null;
         tab.JsonErrorMarker?.SetOffset(null);
         if (tab.JsonBanner is not { } banner || tab.Editor is not { } editor)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         banner.IsVisible = false;
         if (tab.JsonDisabled || _closed)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         if (!tab.JsonValidationRequested && !ShouldCheckJson(editor.Document, tab.Path))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         tab.JsonCancellation = source;
-        _ = ValidateJsonAsync(tab, editor, source, sharedTextTask);
+        return ValidateJsonAsync(tab, editor, source, sharedTextTask);
     }
 
     private async Task ValidateJsonAsync(WorkTab tab, TextEditor editor, CancellationTokenSource source,
-        Task<string?>? sharedTextTask)
+        Task<JsonBuffer>? sharedTextTask)
     {
         try
         {
@@ -1740,14 +1747,15 @@ public partial class MainWindow
                 return;
             }
 
-            var text = sharedTextTask is null
-                ? await JsonFolding.ReadDocumentTextAsync(editor.Document, source.Token)
-                : await sharedTextTask;
-            var problem = text is null
-                ? null
-                : await Task.Run(() => requested || TextOperations.LooksLikeJson(text, path)
-                    ? TextOperations.ValidateJson(text, path, source.Token)
-                    : null, source.Token);
+            var text = await (sharedTextTask ?? JsonBuffer.ReadAsync(editor.Document, source.Token));
+            var problem = await Task.Run(() =>
+            {
+                using var owned = sharedTextTask is null ? text : null;
+                source.Token.ThrowIfCancellationRequested();
+                return requested || TextOperations.LooksLikeJson(text.Memory, path)
+                    ? TextOperations.ValidateJson(text.Memory, path, source.Token)
+                    : null;
+            });
             if (!source.IsCancellationRequested && ReferenceEquals(tab.Editor, editor) && problem is not null)
             {
                 tab.JsonError = problem;

@@ -4,7 +4,7 @@ namespace RustText.Demo.Editor;
 
 internal static class JsonFoldRanges
 {
-    public static List<NewFolding> Create(string text, CancellationToken cancellationToken)
+    public static List<NewFolding> Create(ReadOnlySpan<char> text, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -29,15 +29,15 @@ internal static class JsonFoldRanges
 
             if (character == '"')
             {
-                index += JsonLexing.StringLength(text.AsSpan(index), out _, cancellationToken) - 1;
+                index += JsonLexing.StringLength(text[index..], out _, cancellationToken) - 1;
                 continue;
             }
 
             if (character == '/')
             {
-                var length = JsonLexing.CommentLength(text.AsSpan(index), out _);
+                var length = JsonLexing.CommentLength(text[index..], out _);
                 if (length == 0) continue;
-                var newline = text.AsSpan(index, length).LastIndexOfAny('\r', '\n');
+                var newline = text.Slice(index, length).LastIndexOfAny('\r', '\n');
                 if (newline >= 0) lastLineBreak = index + newline;
                 index += length - 1;
                 continue;

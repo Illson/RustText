@@ -9,7 +9,7 @@ internal sealed class JsonFolding(TextEditor editor, JsonColorizer colorizer) : 
     private FoldingManager? _manager;
     private CancellationTokenSource? _pending;
 
-    public Task<string?>? Schedule(string? path)
+    public (Task<JsonBuffer> Text, Task Folding)? Schedule(string? path)
     {
         _pending?.Cancel();
         var document = editor.Document;
@@ -22,37 +22,23 @@ internal sealed class JsonFolding(TextEditor editor, JsonColorizer colorizer) : 
         var source = new CancellationTokenSource();
         _pending = source;
         var textTask = ReadTextAsync(document, source.Token);
-        _ = UpdateAsync(textTask, source);
-        return textTask;
+        return (textTask, UpdateAsync(textTask, source));
     }
 
-    private static async Task<string?> ReadTextAsync(TextDocument document, CancellationToken token)
+    private static async Task<JsonBuffer> ReadTextAsync(TextDocument document, CancellationToken token)
     {
         await Task.Delay(200, token);
-        return await ReadDocumentTextAsync(document, token);
+        return await JsonBuffer.ReadAsync(document, token);
     }
 
-    internal static Task<string> ReadDocumentTextAsync(TextDocument document, CancellationToken token)
-    {
-        var snapshot = document.CreateSnapshot();
-        return Task.Run(() =>
-        {
-            var text = snapshot.Text;
-            token.ThrowIfCancellationRequested();
-            return text;
-        }, token);
-    }
-
-    private async Task UpdateAsync(Task<string?> textTask, CancellationTokenSource source)
+    private async Task UpdateAsync(Task<JsonBuffer> textTask, CancellationTokenSource source)
     {
         var token = source.Token;
         try
         {
             var text = await textTask;
             token.ThrowIfCancellationRequested();
-            if (text is null) return;
-
-            var ranges = await Task.Run(() => JsonFoldRanges.Create(text, token), token);
+            var ranges = await Task.Run(() => JsonFoldRanges.Create(text.Memory.Span, token), token);
             token.ThrowIfCancellationRequested();
 
             if (ranges.Count == 0)
