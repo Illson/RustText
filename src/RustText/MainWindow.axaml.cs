@@ -346,30 +346,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             Run(() => CloseTabAsync(tab));
         }, RoutingStrategies.Tunnel);
-        var filter = Command(Ui.Text("Фильтр по уровню…"), () => Run(() => OpenTabLevelFilterAsync(tab)));
-        var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
-        var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
-        logMode.ToggleType = MenuItemToggleType.CheckBox;
-        var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
-        var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
-        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
-        var context = CreateTabCloseMenu(tab, copyPath, versions, filter, saveCopy, logMode, moveWindow);
-        context.Opening += (_, _) =>
-        {
-            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
-            versions.IsVisible = tab.Path is not null && !tab.IsTransient;
-            versions.IsEnabled = CanShowVersions(tab);
-            logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
-            logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
-                || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
-            filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
-            filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
-                || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved
-                    && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));
-            saveCopy.IsVisible = tab.Recovery is not null;
-            saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
-        };
-        SetTabContextMenu(tab, context);
+        AttachTabMenu(tab);
         RegisterTabDrag(tab, close);
         tab.Item.AddHandler(PointerReleasedEvent, (_, e) =>
         {

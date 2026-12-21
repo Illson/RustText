@@ -20,7 +20,6 @@ public partial class MainWindow
             tab.IsTransient = true;
             tab.CustomTitle = Ui.Text("Поиск процессов");
             tab.Item.Content = new ProcessFinderView();
-            SetTabContextMenu(tab, CreateTabCloseMenu(tab));
             UpdateTab(tab);
         }
 

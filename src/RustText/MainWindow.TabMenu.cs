@@ -3,8 +3,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using RustText.Demo.Logs;
 
 namespace RustText.Demo;
 
@@ -73,7 +75,7 @@ public partial class MainWindow
             Padding = new Thickness(4, 3)
         };
         item.Classes.Add("tab-menu-strip");
-        context.Opening += (_, _) =>
+        void Refresh()
         {
             close.IsEnabled = TabCloseEnabled(tab);
             pin.IsVisible = !tab.IsTransient;
@@ -88,7 +90,10 @@ public partial class MainWindow
             autoRefresh.IsVisible = tab.Path is not null && tab.Recovery is null;
             autoRefresh.IsEnabled = !tab.Loading;
             autoRefresh.IsChecked = TabAutoRefresh(tab);
-        };
+        }
+        context.Opening += (_, _) => Refresh();
+        context.Opened += (_, _) => Refresh();
+        Refresh();
         return item;
     }
 
@@ -127,19 +132,65 @@ public partial class MainWindow
         return button;
     }
 
-    private ContextMenu CreateTabCloseMenu(WorkTab tab, params MenuItem[] documentCommands)
+    private void AttachTabMenu(WorkTab tab)
+    {
+        // ContextRequested preserves pointer/keyboard placement; Opened covers UI Automation.
+        tab.Item.ContextRequested += Populate;
+        tab.Item.ContextMenu = new ContextMenu();
+        tab.Item.ContextMenu.Opened += (_, _) => Populate();
+
+        void Populate(object? sender = null, ContextRequestedEventArgs? e = null)
+        {
+            tab.Item.ContextRequested -= Populate;
+            var context = tab.Item.ContextMenu!;
+            if (context.Items.Count != 0) return;
+            context.Items.Add(CreateTabActionStrip(tab, context));
+            context.Items.Add(new Separator());
+            AddTabCloseCommands(tab, context);
+            if (!tab.IsTool) AddDocumentCommands(tab, context);
+        }
+    }
+
+    private void AddDocumentCommands(WorkTab tab, ContextMenu context)
+    {
+        var filter = Command(Ui.Text("Фильтр по уровню…"), () => Run(() => OpenTabLevelFilterAsync(tab)));
+        var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
+        var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
+        logMode.ToggleType = MenuItemToggleType.CheckBox;
+        var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
+        var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
+        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
+        context.Items.Add(new Separator());
+        foreach (var command in new[] { copyPath, versions, filter, saveCopy, logMode, moveWindow })
+            context.Items.Add(command);
+        void Refresh()
+        {
+            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            versions.IsVisible = tab.Path is not null && !tab.IsTransient;
+            versions.IsEnabled = CanShowVersions(tab);
+            logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
+            logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
+                || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
+            filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
+            filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
+                || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved
+                    && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));
+            saveCopy.IsVisible = tab.Recovery is not null;
+            saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
+        }
+        context.Opening += (_, _) => Refresh();
+        context.Opened += (_, _) => Refresh();
+        Refresh();
+    }
+
+    private void AddTabCloseCommands(WorkTab tab, ContextMenu context)
     {
         var actions = TabCloseCommands.Select(command =>
             Command(Ui.TranslateLabel(command.Label), () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
         var closeGroup = MenuGroup(Ui.Text("Закрытие вкладок"), actions);
-        var context = new ContextMenu { Items = { closeGroup } };
-        if (documentCommands.Length > 0)
-        {
-            context.Items.Add(new Separator());
-            foreach (var command in documentCommands) context.Items.Add(command);
-        }
+        context.Items.Add(closeGroup);
 
-        context.Opening += (_, _) =>
+        void Refresh()
         {
             var available = CanStartTabBatch() && IsOpenTab(tab);
             var canCloseBatch = available && !_tabs.Values.Any(candidate => candidate.Closing);
@@ -150,8 +201,10 @@ public partial class MainWindow
                     actions[i].IsEnabled = TabCloseTargets(tabs, tab, TabCloseCommands[i].Target).Any();
             }
             closeGroup.IsEnabled = canCloseBatch && actions.Any(action => action.IsEnabled);
-        };
-        return context;
+        }
+        context.Opening += (_, _) => Refresh();
+        context.Opened += (_, _) => Refresh();
+        Refresh();
     }
 
     private bool IsOpenTab(WorkTab tab) =>

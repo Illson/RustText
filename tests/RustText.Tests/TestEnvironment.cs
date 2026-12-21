@@ -22,6 +22,15 @@ public sealed class HeadlessCollection
 
 public static class HeadlessTests
 {
+    internal static ContextMenu TabCommands(TabItem item)
+    {
+        item.RaiseEvent(new ContextRequestedEventArgs());
+        var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+        Assert.True(menu.IsOpen);
+        menu.Close();
+        return menu;
+    }
+
     internal static int[] FindColorRows(Control control, int x, Color color)
     {
         var size = new PixelSize((int)control.Bounds.Width, (int)control.Bounds.Height);

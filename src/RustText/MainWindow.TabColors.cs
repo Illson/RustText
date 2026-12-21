@@ -9,13 +9,6 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private void SetTabContextMenu(WorkTab tab, ContextMenu context)
-    {
-        context.Items.Insert(0, CreateTabActionStrip(tab, context));
-        context.Items.Insert(1, new Separator());
-        tab.Item.ContextMenu = context;
-    }
-
     private Button CreateTabColorButton(WorkTab tab, ContextMenu context)
     {
         var ring = new Border
@@ -74,7 +67,7 @@ public partial class MainWindow
         };
         button.Flyout = flyout;
         context.Closed += (_, _) => flyout.Hide();
-        context.Opening += (_, _) =>
+        void Refresh()
         {
             var selected = WorkspaceTabs.GetTabTint(tab.Item)?.Color;
             ring.Background = selected is { } shade ? new SolidColorBrush(shade) : Brushes.Transparent;
@@ -85,7 +78,10 @@ public partial class MainWindow
                 swatch.IsEnabled = button.IsEnabled;
             }
             reset.IsEnabled = button.IsEnabled;
-        };
+        }
+        context.Opening += (_, _) => Refresh();
+        context.Opened += (_, _) => Refresh();
+        Refresh();
         return button;
     }
 

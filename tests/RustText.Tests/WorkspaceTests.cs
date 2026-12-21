@@ -3325,7 +3325,7 @@ public sealed class WorkspaceTests
         try
         {
             var tab = ActiveTab(window);
-            var context = Assert.IsType<ContextMenu>(Read<TabItem>(tab, "Item").ContextMenu);
+            var context = HeadlessTests.TabCommands(Read<TabItem>(tab, "Item"));
             var refresh = Assert.IsType<ToggleButton>(TabMenuAction(context, "Автообновление с диска"));
             Assert.True(refresh.IsChecked);
             refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4933,7 +4933,6 @@ public sealed class WorkspaceTests
 
             var item = Read<TabItem>(tab, "Item");
             var menu = item.ContextMenu!;
-            var command = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Фильтр по уровню…"));
             OpenLevels();
             if (unloaded) await HeadlessTests.WaitForAsync(() => Property(tab, "Deferred") is null);
             Assert.Same(tab, ActiveTab(window));
@@ -4959,6 +4958,7 @@ public sealed class WorkspaceTests
                 window.MouseUp(point, MouseButton.Right);
                 Assert.True(menu.IsOpen);
                 Assert.Same(other, ActiveTab(window));
+                var command = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Header, "Фильтр по уровню…"));
                 Assert.True(command.IsVisible);
                 Assert.True(command.IsEnabled);
                 command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -5193,7 +5193,7 @@ public sealed class WorkspaceTests
                 Invoke(original, "Select", tab);
 
                 var item = Read<TabItem>(tab, "Item");
-                var move = item.ContextMenu!.Items.OfType<MenuItem>()
+                var move = HeadlessTests.TabCommands(item).Items.OfType<MenuItem>()
                     .Single(menu => Equals(menu.Header, "Переместить в новое окно"));
                 move.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 detached = Assert.IsType<MainWindow>(original.FindOtherWindow());
@@ -5256,7 +5256,7 @@ public sealed class WorkspaceTests
             try
             {
                 var tab = ActiveTab(original);
-                var move = Read<TabItem>(tab, "Item").ContextMenu!.Items.OfType<MenuItem>()
+                var move = HeadlessTests.TabCommands(Read<TabItem>(tab, "Item")).Items.OfType<MenuItem>()
                     .Single(menu => Equals(menu.Header, "Переместить в новое окно"));
                 move.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
@@ -6852,7 +6852,7 @@ public sealed class WorkspaceTests
                 Read<TextEditor>(tab, "Editor").Document.Insert(0, "zero\n");
                 Assert.Equal("3 стр.", count.Text);
             }
-            var menu = Read<TabItem>(tab, "Item").ContextMenu!;
+            var menu = HeadlessTests.TabCommands(Read<TabItem>(tab, "Item"));
             Assert.IsType<Button>(TabMenuAction(menu, "Переименовать вкладку…"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var dialog = Assert.Single(window.OwnedWindows);
@@ -7049,7 +7049,7 @@ public sealed class WorkspaceTests
             editor.Document.Insert(editor.Document.TextLength, "ERR unsaved");
             editor.Select(0, 3);
             var document = editor.Document;
-            var command = Read<TabItem>(tab, "Item").ContextMenu!.Items.OfType<MenuItem>()
+            var command = HeadlessTests.TabCommands(Read<TabItem>(tab, "Item")).Items.OfType<MenuItem>()
                 .Single(item => Equals(item.Header, "Фильтр по уровню…"));
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var panel = Assert.Single(window.GetVisualDescendants().OfType<LogLevelFilterPanel>());
