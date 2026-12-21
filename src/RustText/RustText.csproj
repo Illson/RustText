@@ -27,7 +27,7 @@
     <AvaloniaResource Include="../../assets/rusttext.ico" Link="Assets/rusttext.ico" />
     <AvaloniaResource Include="Assets/Fonts/Monocraft.ttf;Assets/Fonts/Monocraft-OFL.txt" />
     <AvaloniaResource Include="Assets/Fonts/JetBrainsMono-Regular.ttf;Assets/Fonts/JetBrainsMono-OFL.txt" />
-    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
+    <ProjectReference Include="../AvaloniaEdit/AvaloniaEdit.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
   </ItemGroup>
@@ -103,6 +103,14 @@
     <ItemGroup>
       <EmbeddedResource Include="$(IntermediateOutputPath)native-payload.sha256" LogicalName="RustText.Demo.NativePayload.sha256" />
       <FileWrites Include="$(IntermediateOutputPath)native-payload.sha256" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Project references lack the resources metadata that NuGet supplies for satellite assemblies. -->
+  <Target Name="IncludeAvaloniaEditTranslations" BeforeTargets="_ComputeIlcCompileInputs">
+    <ItemGroup>
+      <IlcSatelliteAssembly Include="@(ResolvedFileToPublish)"
+                            Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'AvaloniaEdit.resources.dll' and '%(ResolvedFileToPublish.AssetType)' != 'resources'" />
     </ItemGroup>
   </Target>
 

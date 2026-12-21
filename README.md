@@ -54,7 +54,7 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 
 ## Build from source
 
-Install the .NET 11 SDK. For a Windows x64 Native AOT publish, install the Visual Studio **Desktop development with C++** workload and a Windows SDK. Run from the repository root:
+Install the .NET 11 SDK and Git. The build applies a [local layout patch to AvaloniaEdit 12.0.0](src/AvaloniaEdit/README.md). For a Windows x64 Native AOT publish, install the Visual Studio **Desktop development with C++** workload and a Windows SDK. Run from the repository root:
 
 ```powershell
 dotnet run --project src/RustText -- 'C:\logs\example.log'

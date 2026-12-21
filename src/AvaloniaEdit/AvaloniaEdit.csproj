@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Version>12.0.0</Version>
+    <IsPackable>false</IsPackable>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <PublishDebugSymbols>false</PublishDebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <InternalsVisibleTo Include="rusttext" />
+  </ItemGroup>
+
+  <!-- Keep the pinned source pristine. Debug, Release and RID builds use separate copies. -->
+  <Target Name="PrepareAvaloniaEdit" Inputs="AvaloniaEdit-12.0.0.zip;layout.patch;$(MSBuildProjectFullPath)"
+          Outputs="$(IntermediateOutputPath)upstream/patched">
+    <VerifyFileHash File="AvaloniaEdit-12.0.0.zip" Algorithm="SHA256"
+                    Hash="dd4a59b2b2cc3853fc92d0fffb14b42c0e730b473be602f8b82a6af85071cfac" />
+    <RemoveDir Directories="$(IntermediateOutputPath)upstream" />
+    <Unzip SourceFiles="AvaloniaEdit-12.0.0.zip" DestinationFolder="$(IntermediateOutputPath)upstream" />
+    <Exec WorkingDirectory="$(IntermediateOutputPath)upstream" EnvironmentVariables="GIT_CEILING_DIRECTORIES=$(MSBuildProjectDirectory)"
+          Command="git apply --no-index &quot;$(MSBuildProjectDirectory)/layout.patch&quot;" />
+    <Touch Files="$(IntermediateOutputPath)upstream/patched" AlwaysCreate="true" />
+  </Target>
+  <Target Name="IncludeAvaloniaEdit" BeforeTargets="PrepareForBuild" DependsOnTargets="PrepareAvaloniaEdit">
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)upstream/**/*.cs" />
+      <_Styles Include="$(IntermediateOutputPath)upstream/**/*.xaml" />
+      <AvaloniaResource Include="@(_Styles)" Link="%(_Styles.RecursiveDir)%(_Styles.Filename).xaml" />
+      <_Syntax Include="$(IntermediateOutputPath)upstream/Highlighting/Resources/*.xshd" />
+      <EmbeddedResource Include="@(_Syntax)" LogicalName="AvaloniaEdit.Highlighting.Resources.%(_Syntax.Filename).xshd" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)upstream/SR.resx" ManifestResourceName="AvaloniaEdit.SR" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)upstream/SR.zh-Hans.resx" ManifestResourceName="AvaloniaEdit.SR.zh-Hans" />
+    </ItemGroup>
+  </Target>
+</Project>
