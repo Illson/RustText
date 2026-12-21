@@ -18,7 +18,7 @@ Release Native AOT. Каждый вариант измерен отдельно,
 | Повторный перенос, 1 120 001 символ | 501,37 → 192,03 мс | 0,325–0,405 |
 | [Восстановление 100 вкладок (`d92aa89`)](https://github.com/Illson/RustText/blob/d92aa897eac1f72411174ebadbe1027ad55c3129/docs/performance-runs/2026-12-21-tab-menus.md) | 197,39 → 86,91 мс | 0,351–0,676 |
 | Первое открытие меню вкладки в том же сеансе | 4,45 → 8,73 мс | 0,183–3,160 |
-| [Повторный анализ JSON, 200 000 записей (`d918c3b`)](https://github.com/Illson/RustText/blob/d918c3b5780e4bacf7cc3f21e9ce98f1688890fc/docs/performance-runs/2026-12-21-json-analysis.md) | 63,36 → 60,44 мс | 0,903–1,020 |
+| [Повторный анализ JSON, 200 000 записей (`d918c3b`)](https://github.com/Illson/RustText/blob/d918c3b5780e4bacf7cc3f21e9ce98f1688890fc/docs/performance-runs/2026-12-21-json-analysis.md) | 63,36 → 60,44 мс | 0,903–1,019 |
 
 Переиспользование раскладки ограничено однородным печатным ASCII. Часть затрат
 восстановления перенесена на первое открытие меню. Для JSON результат устойчив
