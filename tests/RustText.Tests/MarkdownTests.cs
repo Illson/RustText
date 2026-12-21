@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -34,13 +35,15 @@ public sealed class MarkdownTests
     public void RecognizesMessageStructure(string text, bool expected) =>
         Assert.Equal(expected, MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
 
-    [Fact]
-    public Task HeaderAndMenuSwitchTheSameUnsavedDocument() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData("api.MD")]
+    [InlineData("api.mdx")]
+    public Task HeaderAndMenuSwitchTheSameUnsavedDocument(string name) => HeadlessTests.RunAsync(async profile =>
     {
         const string markdown = """
             # Документация HTTP API — `status`
 
-            Сервис **проверки** статуса. [Справка](https://example.org)
+            Сервис **проверки** статуса. [Справка](https://example.org) ~~Архив~~
 
             ---
 
@@ -63,7 +66,7 @@ public sealed class MarkdownTests
             # не заголовок
             ```
             """;
-        var path = Path.Combine(profile, "api.MD");
+        var path = Path.Combine(profile, name);
         await File.WriteAllTextAsync(path, markdown);
         var window = new MainWindow([path]) { Width = 1080, Height = 820 };
         window.Show();
@@ -83,6 +86,11 @@ public sealed class MarkdownTests
             var heading = view.GetOrConstructVisualLine(first).Elements;
             Assert.Equal(FocusTheme.JsonKey.Color, ((ISolidColorBrush)heading.First().TextRunProperties.ForegroundBrush!).Color);
             Assert.Equal(FocusTheme.Link.Color, ((ISolidColorBrush)heading.Last().TextRunProperties.ForegroundBrush!).Color);
+            var decorations = view.GetOrConstructVisualLine(document.GetLineByNumber(3)).Elements
+                .SelectMany(element => element.TextRunProperties.TextDecorations ?? [])
+                .Select(decoration => decoration.Location).ToArray();
+            Assert.Contains(TextDecorationLocation.Underline, decorations);
+            Assert.Contains(TextDecorationLocation.Strikethrough, decorations);
             Assert.Equal("Просмотр Markdown", ToolTip.GetTip(button));
 
             document.Insert(document.TextLength, "\n\nНовая строка");
@@ -143,7 +151,10 @@ public sealed class MarkdownTests
             Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await HeadlessTests.WaitForAsync(() => Shows("Draft"));
             window.KeyPress(Key.S, RawInputModifiers.Control, PhysicalKey.S, "s");
-            await HeadlessTests.WaitForAsync(() => File.ReadAllText(path) == "# Note\r\n**Draft**");
+            var tab = typeof(MainWindow).GetProperty("ActiveTab", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var saving = tab.GetType().GetProperty("Saving")!;
+            await HeadlessTests.WaitForAsync(() => saving.GetValue(tab) is false);
+            Assert.Equal("# Note\r\n**Draft**", await File.ReadAllTextAsync(path));
             await File.WriteAllTextAsync(path, "# On disk");
             await HeadlessTests.WaitForAsync(() => Shows("On disk"));
             Assert.False(Shows("Draft"));
