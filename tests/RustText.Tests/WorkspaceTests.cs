@@ -5931,6 +5931,44 @@ public sealed class WorkspaceTests
         }
     });
 
+    [Theory]
+    [InlineData(65535)]
+    [InlineData(65536)]
+    [InlineData(65537)]
+    public Task LongFirstLineUsesFinalWidthAndScrollbarReturnsToAuto(int length) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "first.txt");
+        await File.WriteAllTextAsync(path, new string('a', length));
+        var layouts = new HashSet<VisualLine>();
+        using var watch = TextView.DocumentProperty.Changed.AddClassHandler<TextView>((view, _) =>
+        {
+            if (view.Document?.TextLength != length) return;
+            view.VisualLinesChanged += (_, _) =>
+            {
+                if (view.VisualLinesValid && view.VisualLines.Count > 0) layouts.Add(view.VisualLines[0]);
+            };
+        });
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var bar = Assert.Single(window.GetVisualDescendants().OfType<ViewportScrollBar>());
+            await HeadlessTests.WaitForAsync(() => bar.IsLoaded && bar.IsVisible && bar.Maximum > 0);
+            Assert.NotEmpty(layouts);
+            if (length >= 65536) Assert.Single(layouts);
+            Assert.Equal(ScrollBarVisibility.Auto, bar.Visibility);
+            Invoke(window, "ToggleWrap");
+            await HeadlessTests.WaitForAsync(() => !bar.IsVisible);
+            Invoke(window, "ToggleWrap");
+            await HeadlessTests.WaitForAsync(() => bar.IsVisible);
+            editor.Document.Remove(1, length - 1);
+            await HeadlessTests.WaitForAsync(() => !bar.IsVisible);
+            editor.Undo();
+            await HeadlessTests.WaitForAsync(() => bar.IsVisible);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task EditorWrapKeepsLongRowsInTheViewportBesideMinimap() => HeadlessTests.RunAsync(async profile =>
     {

@@ -534,6 +534,13 @@ public partial class MainWindow
         var minimapDock = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         minimapDock.Children.Add(minimap);
         var verticalScrollBar = new ViewportScrollBar();
+        if (editor.WordWrap && document.GetLineByNumber(1).Length >= 64 * 1024)
+        {
+            // Reserve the bar before the first measure so its appearance doesn't rewrap the entire line.
+            verticalScrollBar.Visibility = ScrollBarVisibility.Visible;
+            verticalScrollBar.Loaded += static (sender, _) =>
+                ((ViewportScrollBar)sender!).Visibility = ScrollBarVisibility.Auto;
+        }
         Grid.SetColumn(verticalScrollBar, 1);
         minimapDock.Children.Add(verticalScrollBar);
         void AttachViewportScrollBar()
