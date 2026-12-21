@@ -3889,6 +3889,89 @@ public sealed class WorkspaceTests
         });
 
     [Fact]
+    public Task IdenticalPasteDoesNotCopyTheSelectionOrInvalidateUndo() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new DocumentEditor();
+        foreach (var length in new[] { 12, 255, 256, 257, 1023, 1024, 1025, 1024 * 1024 })
+        {
+            var text = length < 1024 * 1024 ? new string('я', length)
+                : string.Concat(Enumerable.Repeat("\n" + new string('я', 127), length / 128));
+            editor.Text = "[" + text + "]";
+            editor.Select(1, length);
+            var version = editor.Document.Version;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            EditorClipboard.PasteText(editor, text);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Same(version, editor.Document.Version);
+            Assert.Equal(0, editor.SelectionLength);
+            Assert.Equal(length + 1, editor.CaretOffset);
+            if (length > 1025) Assert.True(allocated < length * sizeof(char), $"Paste allocated {allocated} bytes.");
+            editor.Select(1, length);
+            EditorClipboard.PasteText(editor, text[..^1] + "!");
+            Assert.Equal('!', editor.Document.GetCharAt(length));
+            editor.Undo();
+            Assert.Equal("[" + text + "]", editor.Text);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ZoomThemeWrapAndTabSwitchKeepUndoAndRestoreTheEditedSession() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "wrapped.txt");
+        var original = new string('w', 1024) + "\nконец";
+        await File.WriteAllTextAsync(path, original);
+        var window = await OpenWorkspaceAsync(path);
+        var expected = original.Insert(256, "😀");
+        double font;
+        bool wrap;
+        try
+        {
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            var minimap = Read<DocumentMinimap>(tab, "Minimap");
+            font = editor.FontSize + 2;
+            wrap = !editor.WordWrap;
+            editor.Document.Insert(256, "😀");
+            Invoke(window, "ResizeText", 2d);
+            Invoke(window, "ToggleWrap");
+            Invoke(window, "NewTab", "second");
+            await CallAsync(window, "SelectThemeAsync", "saturn");
+            Invoke(window, "Select", tab);
+            window.UpdateLayout();
+            Assert.Same(editor, Read<TextEditor>(tab, "Editor"));
+            Assert.True(minimap.IsAttachedToVisualTree());
+            Assert.Equal(font, editor.FontSize);
+            Assert.Equal(wrap, editor.WordWrap);
+            editor.Undo();
+            Assert.Equal(original, editor.Text);
+            Assert.False(Read<bool>(tab, "Dirty"));
+            editor.Redo();
+            Assert.Equal(expected, editor.Text);
+            Assert.True(Read<bool>(tab, "Dirty"));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync();
+        try
+        {
+            Assert.Equal(2, Tabs(window).Count());
+            var tab = ActiveTab(window);
+            var editor = Read<TextEditor>(tab, "Editor");
+            Assert.Equal(path, Property(tab, "Path"));
+            Assert.Equal(expected, editor.Text);
+            Assert.Equal(font, editor.FontSize);
+            Assert.Equal(wrap, editor.WordWrap);
+            Assert.Equal(AppTheme.Saturn, FocusTheme.Current);
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+            await CallAsync(window, "SaveAsync", false);
+            Assert.False(Read<bool>(tab, "Dirty"));
+            Assert.Equal(expected, await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task IdenticalPastePreservesEarlierChangesAndTheirUndoEntry() => HeadlessTests.RunAsync(async profile =>
     {
         var prefix = new string('x', 8192);

@@ -9,6 +9,40 @@ namespace RustText.Tests;
 
 public sealed class OpenedFileTextTests
 {
+    [Theory]
+    [InlineData(128)]
+    [InlineData(OpenedFileText.StreamingThresholdBytes - 1)]
+    [InlineData(OpenedFileText.StreamingThresholdBytes)]
+    [InlineData(OpenedFileText.StreamingThresholdBytes + 1)]
+    public async Task RepeatedRefreshSkipsConstructionUntilBytesChange(int length)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "refresh.txt");
+        var bytes = Enumerable.Repeat((byte)'a', length).ToArray();
+        for (var i = 127; i < length; i += 128) bytes[i] = (byte)'\n';
+        await File.WriteAllBytesAsync(path, bytes);
+        var opened = await OpenedFileText.ReadAsync(path, null, default);
+        var builds = 0;
+        Task<EditorRefresh> Refresh(FileStamp stamp) =>
+            OpenedFileText.ReadRefreshAsync(path, null, stamp, true, file =>
+            {
+                builds++;
+                return Task.FromResult(new AvaloniaEdit.Document.TextDocument(file.Text));
+            }, default);
+
+        Assert.Null((await Refresh(opened.Stamp)).Document);
+        Assert.Null((await Refresh(opened.Stamp)).Document);
+        Assert.Equal(0, builds);
+        bytes[^2] = (byte)'!';
+        await File.WriteAllBytesAsync(path, bytes);
+        File.SetLastWriteTimeUtc(path, opened.Stamp.LastWriteUtc);
+        var changed = await Refresh(opened.Stamp);
+        Assert.NotNull(changed.Document);
+        Assert.Equal(await DocumentFiles.GetStampAsync(path), changed.Stamp);
+        Assert.Null((await Refresh(changed.Stamp)).Document);
+        Assert.Equal(1, builds);
+    }
+
     [Fact]
     public async Task UniformLfBlocksKeepTheirMapWhenALaterBlockContainsCr()
     {

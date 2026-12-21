@@ -1,5 +1,7 @@
+using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -10,6 +12,82 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class SyntaxPagesTests
 {
+    [Fact]
+    public Task CachedLinesDoNotRestartWorkOrRedrawUncolouredText() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new DocumentEditor { Text = new string(' ', 4097) + new string('\n', 63) +
+            string.Concat(Enumerable.Repeat("if (ready) run();\n", 17 * 64)) };
+        var document = editor.Document;
+        var view = editor.TextArea.TextView;
+        var window = new Window { Content = editor, Width = 600, Height = 300 };
+        window.Show();
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            view.EnsureVisualLines();
+            var first = view.GetVisualLine(1);
+            Assert.NotNull(first);
+            var completed = 0;
+            using var pages = new SyntaxPages(ScriptHighlighting.ForExtension(".js")!, view, document,
+                visible => { if (!visible) completed++; });
+            var line = document.GetLineByNumber(64);
+            Assert.Null(pages.GetSections(line));
+            Assert.Null(pages.GetSections(document.GetLineByNumber(63)));
+            await HeadlessTests.WaitForAsync(() => completed == 1);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Same(first, view.GetVisualLine(1));
+            var cached = pages.GetSections(line);
+            Assert.NotNull(cached);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 256; i++)
+                if (!ReferenceEquals(cached, pages.GetSections(line))) Assert.Fail("Cached line was rebuilt.");
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1024);
+
+            for (var page = 1; page <= 16; page++)
+            {
+                var next = document.GetLineByNumber(page * 64 + 1);
+                Assert.Null(pages.GetSections(next));
+                await HeadlessTests.WaitForAsync(() => completed == page + 1);
+                Assert.NotNull(pages.GetSections(next));
+                if (page is 14 or 15) Assert.Same(cached, pages.GetSections(line));
+            }
+            Assert.Null(pages.GetSections(line)); // Page 17 evicted the farthest one.
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task EditAndDisposeCancelPendingSyntaxAndPreventLatePublication() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = new DocumentEditor { Text = "if (ready) run();" };
+        var document = editor.Document;
+        var callbacks = new List<bool>();
+        var pages = new SyntaxPages(ScriptHighlighting.ForExtension(".js")!, editor.TextArea.TextView,
+            document, callbacks.Add);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var work = typeof(SyntaxPages).GetField("_work", flags)!;
+        CancellationTokenSource Start()
+        {
+            Assert.Null(pages.GetSections(document.GetLineByNumber(1)));
+            return Assert.IsType<CancellationTokenSource>(work.GetValue(pages));
+        }
+
+        var stale = Start();
+        document.Insert(0, "//");
+        Assert.True(stale.IsCancellationRequested);
+        var pending = Start();
+        pages.Dispose();
+        Assert.True(pending.IsCancellationRequested);
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.Throws<ObjectDisposedException>(() => stale.Token);
+        Assert.Throws<ObjectDisposedException>(() => pending.Token);
+        Assert.Null(work.GetValue(pages));
+        Assert.Empty(Assert.IsAssignableFrom<System.Collections.IDictionary>(
+            typeof(SyntaxPages).GetField("_pages", flags)!.GetValue(pages)));
+        Assert.Equal([false, false], callbacks);
+    });
+
     [Theory]
     [InlineData(".ps1", "<#", "#>", "Get-Item $path")]
     [InlineData(".js", "/*", "*/", "if (ready) run();")]
