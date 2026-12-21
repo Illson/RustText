@@ -65,6 +65,12 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
     if ($Case.Cache -eq 'warm') {
         Copy-Item -LiteralPath $WarmNative -Destination (Join-Path $profile 'native') -Recurse
     }
+    if ($Case.Name -eq 'restore') {
+        $seed = Join-Path (Split-Path -Parent $WarmNative) 'seed/dotnet-demo'
+        foreach ($folder in 'session', 'drafts') {
+            Copy-Item -LiteralPath (Join-Path $seed $folder) -Destination $settings -Recurse
+        }
+    }
 
     $start = [Diagnostics.ProcessStartInfo]::new($Exe)
     $start.UseShellExecute = $false
@@ -76,11 +82,21 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
     }
     $start.Environment['RUSTTEXT_PROFILE_DIR'] = $profile
     $start.Environment['RUSTTEXT_MEASURE'] = '1'
-    $expectedTitle = 'RustText'
+    if ($Extended) {
+        $start.Environment['RUSTTEXT_CASE'] = $Case.Name
+        $start.Environment['RUSTTEXT_TABS'] = "$($data.tabs)"
+        $start.Environment['RUSTTEXT_IDLE_MS'] = "$($data.idleMs)"
+    }
+    $expectedTitle = if ($Case.Name -eq 'restore') { 'draft-1 — RustText' } else { 'RustText' }
     $expectedMode = $null
-    if ($Case.Path) {
-        $start.ArgumentList.Add($Case.Path)
-        $expectedTitle = "$([IO.Path]::GetFileName($Case.Path)) — RustText"
+    $inputPath = $Case.Path
+    if ($Case.Name -eq 'editing') {
+        $start.RedirectStandardInput = $true
+        $inputPath = (Copy-Item -LiteralPath $Case.Path -Destination $profile -PassThru).FullName
+    }
+    if ($inputPath) {
+        $start.ArgumentList.Add($inputPath)
+        $expectedTitle = "$([IO.Path]::GetFileName($inputPath)) — RustText"
         $expectedMode = if ($Case.Name -eq 'log') { 'log' } else { 'editor' }
     }
 
@@ -99,6 +115,7 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
         $stdout = [RustTextPerformanceOutput]::new($process.StandardOutput, $clock)
         $stderr = [RustTextPerformanceOutput]::new($process.StandardError, $clock)
         while (-not $process.HasExited -and $clock.ElapsedMilliseconds -lt [Math]::Max(15000, $SampleMs + 5000)) {
+            if ($Extended -and $stdout.Text.Contains('RUSTTEXT probe_failed')) { throw 'Window probe failed.' }
             if ($null -eq $sample.memorySampleMs -and $clock.ElapsedMilliseconds -ge $SampleMs) {
                 $process.Refresh()
                 $sample.memorySampleMs = $clock.Elapsed.TotalMilliseconds
@@ -118,7 +135,7 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
                 $sample.title = [RustTextPerformanceWindows]::Title($window)
                 if ($null -eq $sample.readyMs -and $null -ne $sample.responsiveMs -and $sample.title -ceq $expectedTitle) {
                     if ($expectedMode -and -not $sample.openedMode) {
-                        $sample.openedMode = Get-PerformanceOpenedMode $recentPath $Case.Path
+                        $sample.openedMode = Get-PerformanceOpenedMode $recentPath $inputPath
                     }
                     if (-not $expectedMode -or ($sample.openedMode -ceq $expectedMode -and
                         ($expectedMode -ne 'log' -or $null -ne $stdout.MarkerMs))) {
@@ -135,6 +152,32 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
         if ($sample.memorySampleMs - $SampleMs -gt 100) { throw 'Memory sample missed its 100 ms sampling window.' }
         if ($null -eq $sample.readyMs -or $sample.readyMs -gt $sample.memorySampleMs) {
             throw "Expected '$expectedTitle' with confirmed mode '$expectedMode' before the memory sample; observed '$($sample.openedMode)'."
+        }
+        if ($Extended) {
+            $sample.layoutMs = $stdout.LayoutMs
+            $sample.managedBytes = $stdout.ManagedBytes
+            if (!$sample.layoutMs -or $sample.layoutMs -gt $sample.memorySampleMs) { throw 'Layout not ready at memory sample.' }
+        }
+        if ($Case.Name -eq 'editing') {
+            $process.StandardInput.WriteLine('start')
+            while (!$stdout.Text.Contains('RUSTTEXT editor_done')) {
+                if ($process.HasExited -or $stdout.Text.Contains('RUSTTEXT probe_failed') -or $clock.ElapsedMilliseconds -gt $SampleMs + 60000) {
+                    throw 'Editor actions failed or timed out.'
+                }
+                Start-Sleep -Milliseconds 20
+            }
+            $lines = @($stdout.Text -split '\r?\n' | Where-Object { $_.StartsWith("editor`t") })
+            if ($lines.Count -ne $editorOperations.Count) { throw 'Incomplete editor actions.' }
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                $fields = $lines[$i].Split("`t")
+                if ($fields.Count -ne 8 -or $fields[1] -cne $editorOperations[$i]) { throw "Invalid editor observation: $($lines[$i])" }
+                $row = [ordered]@{
+                    scenario = $fields[1]; app = $App; iteration = $Iteration; order = $Order; status = 'ok'
+                    ms = [double]$fields[2]; responseMs = [double]$fields[3]; cpuMs = [double]$fields[4]
+                    workingSetBytes = [long]$fields[5]; peakWorkingSetBytes = [long]$fields[6]; managedBytes = [long]$fields[7]
+                }
+                if ($Iteration) { $data.editorRuns.Add($row) }
+            }
         }
         $sample.status = 'ok'
     } catch {
@@ -172,6 +215,6 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
         }
     }
     if ($sample.status -ne 'ok') { throw "${id}: $($sample.error) See gui/$id.json." }
-    if ($Iteration -ne 0) { Remove-PerformanceDirectory $profile }
+    if ($Case.Name -ne 'warmup') { Remove-PerformanceDirectory $profile }
     return $sample
 }
