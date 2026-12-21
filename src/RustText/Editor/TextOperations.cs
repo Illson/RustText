@@ -440,10 +440,12 @@ internal static partial class TextOperations
             || extension.Equals(".jsonc", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool LooksLikeJson(string text, string? path)
+    public static bool LooksLikeJson(string text, string? path) => LooksLikeJson(text.AsMemory(), path);
+
+    internal static bool LooksLikeJson(ReadOnlyMemory<char> text, string? path)
     {
         if (path is null)
-            return JsonLexing.SkipTrivia(text.AsSpan().TrimStart().TrimStart('\uFEFF')) is ['{' or '[', ..];
+            return JsonLexing.SkipTrivia(text.Span.TrimStart().TrimStart('\uFEFF')) is ['{' or '[', ..];
         if (!LogLevels.IsLogPath(path)) return IsJsonPath(path);
 
         var input = JsonInput(text);
@@ -467,7 +469,10 @@ internal static partial class TextOperations
             : value[0] is '"' or '{' or '[' or ']' or '-' or >= '0' and <= '9' or 't' or 'f' or 'n';
     }
 
-    public static JsonProblem? ValidateJson(string text, string? path, CancellationToken cancellationToken = default)
+    public static JsonProblem? ValidateJson(string text, string? path, CancellationToken cancellationToken = default) =>
+        ValidateJson(text.AsMemory(), path, cancellationToken);
+
+    internal static JsonProblem? ValidateJson(ReadOnlyMemory<char> text, string? path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var input = JsonInput(text);
@@ -539,9 +544,9 @@ internal static partial class TextOperations
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var input = JsonInput(text);
+        var input = JsonInput(text.AsMemory());
         var utf8Length = CheckJsonSize(input);
-        var jsonLines = UsesJsonLines(containingText is null ? input : JsonInput(containingText), path);
+        var jsonLines = UsesJsonLines(containingText is null ? input : JsonInput(containingText.AsMemory()), path);
         if (!jsonLines)
         {
             if (JsonLexing.FindComment(input.Span, cancellationToken) >= 0)
@@ -633,8 +638,8 @@ internal static partial class TextOperations
         return separator + (span[separator..] is ['\r', '\n', ..] ? 2 : 1);
     }
 
-    private static ReadOnlyMemory<char> JsonInput(string text) =>
-        text.AsMemory(text.Length - text.AsSpan().TrimStart('\uFEFF').Length);
+    private static ReadOnlyMemory<char> JsonInput(ReadOnlyMemory<char> text) =>
+        text[(text.Length - text.Span.TrimStart('\uFEFF').Length)..];
 
     private static JsonDocument ParseJson(ReadOnlyMemory<char> input) =>
         JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 128 });

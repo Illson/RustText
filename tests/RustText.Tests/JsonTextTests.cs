@@ -21,17 +21,42 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class JsonTextTests
 {
-    [Fact]
-    public async Task JsonMaterializationKeepsTheCapturedTextAndHonorsCancellation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelledReaderCannotReleaseAnotherReadersJsonBuffer(bool cancelFolding)
     {
-        var padding = new string(' ', 4096);
+        var json = "[\n" + new string(' ', 70000) + "42\n]";
+        var text = JsonBuffer.ReadAsync(new TextDocument(json), default);
+        var buffer = await text;
+        var folding = new TaskCompletionSource();
+        var validation = new TaskCompletionSource();
+        var release = JsonBuffer.ReleaseAfterAnalysisAsync(text, folding.Task, validation.Task);
+        (cancelFolding ? folding : validation).SetCanceled();
+        Assert.False(release.IsCompleted);
+        Assert.Equal(json, buffer.Memory.ToString());
+        (cancelFolding ? validation : folding).SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => release);
+        Assert.True(buffer.Memory.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(4096)]
+    [InlineData(65531)]
+    public async Task JsonMaterializationKeepsTheCapturedTextAndHonorsCancellation(int size)
+    {
+        var padding = new string(' ', size);
         var document = new TextDocument("{\r\n" + padding + "\"имя\": \"📦\"\r\n}");
         document.Insert(3, padding);
-        var read = JsonFolding.ReadDocumentTextAsync(document, CancellationToken.None);
+        var read = JsonBuffer.ReadAsync(document, CancellationToken.None);
         document.Remove(3, padding.Length);
-        var canceled = JsonFolding.ReadDocumentTextAsync(document, new CancellationToken(canceled: true));
+        var canceled = JsonBuffer.ReadAsync(document, new CancellationToken(canceled: true));
 
-        Assert.Equal("{\r\n" + padding + padding + "\"имя\": \"📦\"\r\n}", await read);
+        using var buffer = await read;
+        var expected = "{\r\n" + padding + padding + "\"имя\": \"📦\"\r\n}";
+        Assert.Equal(expected, buffer.Memory.ToString());
+        Assert.Null(TextOperations.ValidateJson(buffer.Memory, "doc.json", default));
+        Assert.Equal(expected.Length, Assert.Single(JsonFoldRanges.Create(buffer.Memory.Span, default)).EndOffset);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled);
     }
 
@@ -533,7 +558,7 @@ public sealed class JsonTextTests
     public Task JsonDiagnosticMarkerTracksInvalidTokenAndClearsAfterCorrection() =>
         HeadlessTests.RunAsync(async profile =>
         {
-            const string invalidJson = "{\n  \"имя\": [\n    1,\n    ]\n}\n";
+            var invalidJson = "{\n  \"имя\": [\n    1,\n" + new string(' ', 70000) + "]\n}\n";
             const string intermediateJson = "{\n  \"устаревшее\": {\n  }\n}\n";
             var invalidOffset = invalidJson.IndexOf(']');
             var path = Path.Combine(profile, "invalid.json");
