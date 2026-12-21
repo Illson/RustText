@@ -1,0 +1,58 @@
+--- a/Editing/SelectionColorizer.cs
++++ b/Editing/SelectionColorizer.cs
+@@ -35,3 +35,4 @@
+             // if SelectionForeground is null, keep the existing foreground color
+-            if (_textArea.SelectionForeground == null)
++            if (_textArea.SelectionForeground == null
++                || context.TextView.KeepSelectionOnRewrap(_textArea, context.VisualLine))
+                 return;
+--- a/Editing/TextArea.cs
++++ b/Editing/TextArea.cs
+@@ -465,3 +465,3 @@
+                 {
+-                    if (TextView != null)
++                    if (TextView != null && !TextView.KeepSelectionLayout(this, value))
+                     {
+--- a/Rendering/TextView.cs
++++ b/Rendering/TextView.cs
+@@ -54,2 +54,2 @@
+-    public class TextView : Control, ITextEditorComponent, ILogicalScrollable
++    public partial class TextView : Control, ITextEditorComponent, ILogicalScrollable
+     {
+@@ -175,3 +175,4 @@
+         {
++            ReleaseParagraph();
+             Redraw(e.Offset, e.RemovalLength);
+         }
+@@ -722,2 +723,3 @@
+             _visibleVisualLines = null;
++            if (_paragraph?.Owner == visualLine) ReleaseParagraph();
+             visualLine.Dispose();
+@@ -879,4 +881,4 @@
+             if (!_canHorizontallyScroll && !availableSize.Width.IsClose(_lastAvailableSize.Width))
+             {
+-                ClearVisualLines();
++                RewrapLines();
+             }
+@@ -911,3 +913,4 @@
+                 {
+                     _inMeasure = false;
++                    if (_paragraph?.Owner.IsDisposed == true) ReleaseParagraph();
+                 }
+@@ -1082,3 +1085,4 @@
+             visualLine.RunTransformers(textSource, lineTransformersArray);
++            var runs = PrepareParagraph(textSource);
+
+             // now construct textLines:
+@@ -1095,3 +1099,3 @@
+                     paragraphProperties,
+-                    lastLineBreak
++                    lastLineBreak, runs
+                 );
+--- a/Rendering/VisualLine.cs
++++ b/Rendering/VisualLine.cs
+@@ -55,2 +55,4 @@
+         internal bool HasInlineObjects;
++        internal bool PlainAscii;
++        internal bool RetainSelection;
+         private LifetimePhase _phase;

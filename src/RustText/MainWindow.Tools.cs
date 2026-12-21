@@ -307,7 +307,10 @@ public partial class MainWindow
                 editor.HorizontalScrollBarVisibility = _wordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             }
             editor.FontFamily = editorFont;
+            if (editor.FontSize == _fontSize) return;
             editor.FontSize = _fontSize;
+            // An unwrapped line can still have the inherited size from before the zoom.
+            editor.TextArea.TextView.Redraw();
         }
     }
 

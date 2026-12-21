@@ -1,4 +1,6 @@
 /target/
+/src/AvaloniaEdit/bin/
+/src/AvaloniaEdit/obj/
 /src/RustText/bin/
 /src/RustText/obj/
 /tests/RustText.Tests/bin/

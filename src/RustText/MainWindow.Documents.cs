@@ -437,6 +437,8 @@ public partial class MainWindow
             Document = document
         };
         GroupedLineNumberMargin.ReplaceExisting(editor);
+        // A restored selection is formatted before TextArea.Loaded.
+        EditorSelection.Attach(editor.TextArea);
         SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
         editor.Options.ShowBoxForControlCharacters = true;

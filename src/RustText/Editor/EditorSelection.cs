@@ -21,6 +21,8 @@ internal sealed class EditorSelection : Control
         IsHitTestVisible = false;
         // AvaloniaEdit appends replaced layer visuals; the selection must stay behind the text.
         ZIndex = -1;
+        _view.HasSelectionOverlay = true;
+        _area.SelectionChanged += (_, _) => InvalidateVisual();
         _view.VisualLinesChanged += (_, _) => InvalidateVisual();
         _view.ScrollOffsetChanged += (_, _) => InvalidateVisual();
     }

@@ -1,0 +1,31 @@
+# AvaloniaEdit 12.0.0
+
+`TextArea.Selection` directly calls the non-virtual `TextView.Redraw`. The local
+project keeps the changes to these classes in [layout.patch](layout.patch).
+The implementation lives in [LongLineLayout.cs](LongLineLayout.cs). Only RustText
+enables the selection shortcut, when it installs its own selection layer.
+
+The [MIT-licensed](LICENSE) source archive contains the 240 `.cs`, `.xaml`,
+`.resx` and `.xshd` files under
+[`src/AvaloniaEdit` at 86fdebec](https://github.com/AvaloniaUI/AvaloniaEdit/tree/86fdebec4cff7affb0e14c7885df71d28edce777/src/AvaloniaEdit).
+It includes original copyright notices. The build checks the archive, unpacks
+it in `obj` and runs `git apply` there. No upstream checkout is needed to build.
+
+To audit the archive, extract the upstream GitHub source ZIP with LF endings.
+Run the following from the repository root, substituting the upstream directory:
+
+```python
+from pathlib import Path
+from zipfile import ZipFile
+
+src = Path("upstream/src/AvaloniaEdit")
+files = {p.relative_to(src).as_posix(): p for p in src.rglob("*")
+         if p.suffix in {".cs", ".xaml", ".resx", ".xshd"}}
+with ZipFile("src/AvaloniaEdit/AvaloniaEdit-12.0.0.zip") as archive:
+    assert len(files) == len(archive.namelist()) == 240
+    assert all(archive.read(name) == path.read_bytes() for name, path in files.items())
+```
+
+When updating the dependency, check upstream resource names, review the patch
+and recheck `TextRunCache` ownership (preview API in Avalonia 12.1.6).
+Run `LongLineLayoutTests` and `WrappedSelectionTests` before the full suite.
