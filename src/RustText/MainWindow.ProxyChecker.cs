@@ -22,7 +22,6 @@ public partial class MainWindow
         tab.IsTransient = true;
         tab.CustomTitle = Ui.Text("Прокси-чекер");
         tab.Item.Content = view;
-        SetTabContextMenu(tab, CreateTabCloseMenu(tab));
         UpdateTab(tab);
         Select(tab);
     }

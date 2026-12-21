@@ -27,6 +27,26 @@ public sealed class MainWindowTabCloseMenuTests
     private const string CloseUnchanged = "Закрыть все без изменений";
 
     [Fact]
+    public Task OnlyRequestedTabBuildsCommandsAndReusesThemForMouseAndKeyboard() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = await WriteFixtureAsync(profile, "first.txt");
+        var other = await WriteFixtureAsync(profile, "other.txt");
+        var window = await OpenWindowAsync(path, other);
+        try
+        {
+            var tab = FileTab(window, path);
+            Assert.Empty(Item(tab).ContextMenu!.Items);
+            var commands = HeadlessTests.TabCommands(Item(tab)).Items.ToArray();
+            Assert.NotEmpty(commands);
+            var menu = OpenMenu(window, tab);
+            Assert.Equal(commands, menu.Items.ToArray());
+            menu.Close();
+            Assert.Empty(Item(FileTab(window, other)).ContextMenu!.Items);
+        }
+        finally { await CloseWindowAsync(window); }
+    });
+
+    [Fact]
     public Task TabContextMenuShowsCompactHorizontalActionStripWithTooltips() => HeadlessTests.RunAsync(async profile =>
     {
         var path = await WriteFixtureAsync(profile, "strip.txt");

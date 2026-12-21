@@ -9,13 +9,6 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private void SetTabContextMenu(WorkTab tab, ContextMenu context)
-    {
-        context.Items.Insert(0, CreateTabActionStrip(tab, context));
-        context.Items.Insert(1, new Separator());
-        tab.Item.ContextMenu = context;
-    }
-
     private Button CreateTabColorButton(WorkTab tab, ContextMenu context)
     {
         var ring = new Border

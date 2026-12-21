@@ -1666,7 +1666,7 @@ public sealed class LogUiTests
             await HeadlessTests.WaitForAsync(() => Page(log) is not null && !(bool)Field(log, "_busy"));
             var tab = (TabItem)Active(window).GetType().GetProperty("Item")!.GetValue(Active(window))!;
             Assert.Same(log, tab.Content);
-            Assert.Contains(tab.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "Сохранить копию…"));
+            Assert.Contains(HeadlessTests.TabCommands(tab).Items.OfType<MenuItem>(), item => Equals(item.Header, "Сохранить копию…"));
 
             Assert.False(log.IsReadOnly);
             Assert.False(((Button)Field(log, "_editPageButton")).IsVisible);

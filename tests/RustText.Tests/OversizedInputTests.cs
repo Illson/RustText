@@ -231,7 +231,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             Invoke(window, "NewTab", original);
             var tab = ActiveTab(window);
             var item = Assert.IsType<TabItem>(Property(tab, "Item"));
-            var toggle = item.ContextMenu!.Items.OfType<MenuItem>().Single(menu => Equals(menu.Header, "Режим лога"));
+            var toggle = HeadlessTests.TabCommands(item).Items.OfType<MenuItem>().Single(menu => Equals(menu.Header, "Режим лога"));
             toggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await HeadlessTests.WaitForAsync(() => Property(tab, "Loading") is false && Property(tab, "Log") is LogView);
             var log = Assert.IsType<LogView>(Property(tab, "Log"));

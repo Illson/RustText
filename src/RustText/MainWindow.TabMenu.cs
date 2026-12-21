@@ -3,8 +3,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using RustText.Demo.Logs;
 
 namespace RustText.Demo;
 
@@ -127,17 +129,58 @@ public partial class MainWindow
         return button;
     }
 
-    private ContextMenu CreateTabCloseMenu(WorkTab tab, params MenuItem[] documentCommands)
+    private void AttachTabMenu(WorkTab tab)
+    {
+        // Populate before Avalonia handles the same request, including Opening and keyboard placement.
+        tab.Item.ContextRequested += Populate;
+        tab.Item.ContextMenu = new ContextMenu();
+
+        void Populate(object? sender, ContextRequestedEventArgs e)
+        {
+            tab.Item.ContextRequested -= Populate;
+            var context = tab.Item.ContextMenu!;
+            context.Items.Add(CreateTabActionStrip(tab, context));
+            context.Items.Add(new Separator());
+            AddTabCloseCommands(tab, context);
+            if (!tab.IsTool) AddDocumentCommands(tab, context);
+        }
+    }
+
+    private void AddDocumentCommands(WorkTab tab, ContextMenu context)
+    {
+        var filter = Command(Ui.Text("Фильтр по уровню…"), () => Run(() => OpenTabLevelFilterAsync(tab)));
+        var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
+        var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
+        logMode.ToggleType = MenuItemToggleType.CheckBox;
+        var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
+        var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
+        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
+        context.Items.Add(new Separator());
+        foreach (var command in new[] { copyPath, versions, filter, saveCopy, logMode, moveWindow })
+            context.Items.Add(command);
+        context.Opening += (_, _) =>
+        {
+            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            versions.IsVisible = tab.Path is not null && !tab.IsTransient;
+            versions.IsEnabled = CanShowVersions(tab);
+            logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
+            logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
+                || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
+            filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
+            filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
+                || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved
+                    && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));
+            saveCopy.IsVisible = tab.Recovery is not null;
+            saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
+        };
+    }
+
+    private void AddTabCloseCommands(WorkTab tab, ContextMenu context)
     {
         var actions = TabCloseCommands.Select(command =>
             Command(Ui.TranslateLabel(command.Label), () => Run(() => CloseTabBatchAsync(tab, command.Target)))).ToArray();
         var closeGroup = MenuGroup(Ui.Text("Закрытие вкладок"), actions);
-        var context = new ContextMenu { Items = { closeGroup } };
-        if (documentCommands.Length > 0)
-        {
-            context.Items.Add(new Separator());
-            foreach (var command in documentCommands) context.Items.Add(command);
-        }
+        context.Items.Add(closeGroup);
 
         context.Opening += (_, _) =>
         {
@@ -151,7 +194,6 @@ public partial class MainWindow
             }
             closeGroup.IsEnabled = canCloseBatch && actions.Any(action => action.IsEnabled);
         };
-        return context;
     }
 
     private bool IsOpenTab(WorkTab tab) =>
