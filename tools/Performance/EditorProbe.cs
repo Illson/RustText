@@ -38,10 +38,11 @@ public partial class MainWindow
                     throw new InvalidDataException("Incomplete document or session.");
             }
             Console.WriteLine($"RUSTTEXT layout_bytes={GC.GetTotalAllocatedBytes(true)}");
-            if (scenario != "editing") return;
-            // The parent takes the startup memory sample before allowing any edit.
+            if (scenario is not ("text" or "json" or "single-line" or "editing")) return;
+            // Read the fixture only after the parent has sampled startup memory.
             if (await Task.Run(Console.ReadLine) != "start") throw new IOException("Missing start signal.");
-            await MeasureEditorAsync(ActiveTab!);
+            if (scenario == "editing") await MeasureEditorAsync(ActiveTab!);
+            else ProbeChecks.Document(ActiveTab!.Editor!.Document, Environment.GetCommandLineArgs()[1]);
             Console.WriteLine("RUSTTEXT editor_done");
         }
         catch (Exception error)
@@ -119,6 +120,7 @@ public partial class MainWindow
         });
         await Measure("save", () => SaveAsync());
         Require(!tab.Dirty && !tab.Saving && File.ReadAllBytes(tab.Path!).AsSpan().SequenceEqual(System.Text.Encoding.UTF8.GetBytes(expected)));
+        ProbeChecks.Minimap(bitmap);
 
         bool FoundAtEnd() => _searchResults.Items.Count == 1 &&
             _searchResults.Items[0] is ListBoxItem { Tag: EditorSearchResult result } &&

@@ -83,6 +83,7 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
     $start.Environment['RUSTTEXT_PROFILE_DIR'] = $profile
     $start.Environment['RUSTTEXT_MEASURE'] = '1'
     if ($Extended) {
+        $start.RedirectStandardInput = $Case.Name -in 'text', 'json', 'single-line', 'editing'
         $start.Environment['RUSTTEXT_CASE'] = $Case.Name
         $start.Environment['RUSTTEXT_TABS'] = "$($data.tabs)"
         $start.Environment['RUSTTEXT_IDLE_MS'] = "$($data.idleMs)"
@@ -91,7 +92,6 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
     $expectedMode = $null
     $inputPath = $Case.Path
     if ($Case.Name -eq 'editing') {
-        $start.RedirectStandardInput = $true
         $inputPath = (Copy-Item -LiteralPath $Case.Path -Destination $profile -PassThru).FullName
     }
     if ($inputPath) {
@@ -158,14 +158,16 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
             $sample.managedBytes = $stdout.ManagedBytes
             if (!$sample.layoutMs -or $sample.layoutMs -gt $sample.memorySampleMs) { throw 'Layout not ready at memory sample.' }
         }
-        if ($Case.Name -eq 'editing') {
+        if ($start.RedirectStandardInput) {
             $process.StandardInput.WriteLine('start')
             while (!$stdout.Text.Contains('RUSTTEXT editor_done')) {
                 if ($process.HasExited -or $stdout.Text.Contains('RUSTTEXT probe_failed') -or $clock.ElapsedMilliseconds -gt $SampleMs + 60000) {
-                    throw 'Editor actions failed or timed out.'
+                    throw 'Editor verification failed or timed out.'
                 }
                 Start-Sleep -Milliseconds 20
             }
+        }
+        if ($Case.Name -eq 'editing') {
             $lines = @($stdout.Text -split '\r?\n' | Where-Object { $_.StartsWith("editor`t") })
             if ($lines.Count -ne $editorOperations.Count) { throw 'Incomplete editor actions.' }
             for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -187,7 +189,7 @@ function Invoke-PerformanceGuiSample($Case, [string]$App, [string]$Exe, [int]$It
             if ($process) {
                 if (-not $process.HasExited) {
                     if ($window -ne [IntPtr]::Zero) { [RustTextPerformanceWindows]::Close($window, $process.Id) }
-                    if ($window -eq [IntPtr]::Zero -or -not $process.WaitForExit(1500)) {
+                    if ($window -eq [IntPtr]::Zero -or -not $process.WaitForExit(5000)) {
                         $sample.killed = $true
                         try { $process.Kill($true) } catch { if (-not $process.HasExited) { throw } }
                         if (-not $process.WaitForExit(3000)) { throw 'Process did not exit after termination.' }

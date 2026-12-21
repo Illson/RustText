@@ -170,7 +170,7 @@ try {
         'Performance/Report.ps1', 'Performance/CoreBench/CoreBench.csproj', 'Performance/CoreBench/Baseline/Baseline.csproj',
         'Performance/CoreBench/Candidate/Candidate.csproj', 'Performance/CoreBench/CoreAdapter.props',
         'Performance/CoreBench/EditorCaretStub.cs', 'Performance/CoreBench/CoreAdapter.cs', 'Performance/CoreBench/Program.cs')
-    if ($Extended) { $harnessFiles += 'Performance/EditorProbe.cs' }
+    if ($Extended) { $harnessFiles += 'Performance/EditorProbe.cs', 'Performance/ProbeChecks.cs' }
     $harness = Join-Path $workRoot 'harness'
     $data.harness = @(foreach ($file in $harnessFiles) {
         $dest = Join-Path $harness $file
@@ -205,6 +205,7 @@ try {
                     if ($index -lt 0) { throw "Unsupported startup sequence in $sha." }
                     [IO.File]::WriteAllText($window, $code.Insert($index + $hook.Length, "`n        await RunPerformanceProbeAsync();"))
                     Copy-Item -LiteralPath (Join-Path $harness 'Performance/EditorProbe.cs') -Destination 'src/RustText'
+                    Copy-Item -LiteralPath (Join-Path $harness 'Performance/ProbeChecks.cs') -Destination 'src/RustText'
                 }
                 $output = Join-Path $workRoot "$app-publish"
                 $null = Invoke-LoggedCommand "$app-publish" dotnet @('publish', 'src/RustText/RustText.csproj',
@@ -292,6 +293,14 @@ try {
                 }
             }
             Save-PerformanceJson $data $rawPath
+        }
+        if ($Extended) {
+            foreach ($file in $data.guiFixtures) {
+                if ($file.name -eq 'events.log') { continue }
+                if ((Get-PerformanceFileIdentity (Join-Path $fixtureRoot $file.name)).sha256 -cne $file.sha256) {
+                    throw "Editor fixture changed during the run: $($file.name)"
+                }
+            }
         }
     }
 

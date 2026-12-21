@@ -16,6 +16,10 @@ function Get-PerformanceRange([double[]]$Values) {
     }
 }
 
+function Test-PerformanceValue($Value) {
+    return $Value -is [ValueType] -and $Value -isnot [bool] -and [double]::IsFinite($Value) -and $Value -ge 0
+}
+
 function Get-PerformancePairs($Rows, [string]$Metric, [int]$Iterations, [bool]$Smoke) {
     $unit = if ($Metric -like '*Bytes' -and $Metric -ne 'managedBytes') { 1MB } else { 1 }
     $floor = if ($Metric -eq 'managedBytes') { 64KB } else { $unit }
@@ -36,9 +40,7 @@ function Get-PerformancePairs($Rows, [string]$Metric, [int]$Iterations, [bool]$S
         }
         $b = $base[0].$Metric
         $c = $candidate[0].$Metric
-        if ($b -isnot [ValueType] -or $c -isnot [ValueType] -or $b -is [bool] -or $c -is [bool] -or
-            -not [double]::IsFinite($b) -or -not [double]::IsFinite($c) -or
-            $b -lt 0 -or $c -lt 0) {
+        if (!(Test-PerformanceValue $b) -or !(Test-PerformanceValue $c)) {
             throw "Invalid or missing $Metric."
         }
         $baseValues.Add($b / $Unit)
@@ -93,6 +95,25 @@ function Get-PerformanceMeasurements($Data) {
     $expectedGui = if ($Data.coreOnly) { 0 } else { $cases.Count * $iterations * 2 }
     if ($Data.guiRuns.Count -ne $expectedGui -or $Data.coreRuns.Count -ne $coreScenarios.Count * $iterations * 2) {
         throw 'Incomplete or unexpected set of performance scenarios.'
+    }
+    if ($current -and !$Data.coreOnly) {
+        $target = $Data.memorySampleTargetMs
+        if (!(Test-PerformanceValue $target) -or $target -lt 500 -or $target -gt 60000 -or $target % 1) {
+            throw 'Invalid memory sample target.'
+        }
+        foreach ($sample in $Data.guiRuns) {
+            if (!(Test-PerformanceValue $sample.memorySampleMs) -or !(Test-PerformanceValue $sample.readyMs) -or
+                $sample.memorySampleMs -lt $target -or $sample.memorySampleMs -gt ($target + 100) -or
+                $sample.windowMs -gt $sample.responsiveMs -or $sample.responsiveMs -gt $sample.readyMs -or
+                ($sample.scenario -ceq 'log' -and $sample.logMarkerMs -gt $sample.readyMs)) {
+                throw "Inconsistent GUI timing for $($sample.scenario), $($sample.app), iteration $($sample.iteration)."
+            }
+        }
+        if ($Data.extended) {
+            foreach ($action in $Data.editorRuns) {
+                if ($action.ms -gt $action.responseMs) { throw "Response precedes completion of $($action.scenario)." }
+            }
+        }
     }
     if ($Data.guiReadiness -ceq 'isolated-recent-files-v1') {
         foreach ($sample in $Data.guiRuns) {

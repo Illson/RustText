@@ -84,5 +84,39 @@ $path = Join-Path $PSScriptRoot '../../docs/performance-runs/2026-12-21-guards-f
 $full = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
 $metrics = @(Get-PerformanceMeasurements $full)
 if ($metrics.Count -ne 161) { throw 'Expected 65 startup, 66 editor and 30 core measurements.' }
+$repeat = $full | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+$repeat.runId = [guid]::NewGuid().ToString('N')
+$repeat.startedUtc = $full.startedUtc.AddDays(1)
+$log = ($repeat.guiRuns | Where-Object scenario -eq log)[0]
+$sample = $log.memorySampleMs
+$marker = $log.logMarkerMs
+$ready = $log.readyMs
+$target = $repeat.memorySampleTargetMs
+try {
+    foreach ($invalid in 499, 60001, 2200.5, '2200', $null) {
+        $repeat.memorySampleTargetMs = $invalid
+        Must-Fail { Get-PerformanceMeasurements $repeat }
+    }
+    $repeat.memorySampleTargetMs = $target
+    foreach ($age in ($target - 1), ($target + 101), 'later', $null) {
+        $log.memorySampleMs = $age
+        Must-Fail { Write-PerformanceReport $full $report 'a.json' $repeat 'b.json' }
+    }
+    $log.memorySampleMs = $sample
+    $log.logMarkerMs = $ready + 1
+    Must-Fail { Write-PerformanceReport $repeat $report 'b.json' $full 'a.json' }
+    $log.logMarkerMs = $marker
+    foreach ($time in -1, '12', $false, [double]::NaN, [double]::PositiveInfinity, ($marker - 1)) {
+        $log.readyMs = $time
+        Must-Fail { Get-PerformanceMeasurements $repeat }
+    }
+    $log.readyMs = $ready
+    $log.memorySampleMs = $target + 100
+    Write-PerformanceReport $full $report 'a.json' $repeat 'b.json'
+    $repeat.editorRuns[0].responseMs = $repeat.editorRuns[0].ms - 1
+    Must-Fail { Get-PerformanceMeasurements $repeat }
+} finally {
+    Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
+}
 $full.guiRuns[0].layoutMs = $full.guiRuns[0].memorySampleMs + 1
 Must-Fail { Get-PerformanceMeasurements $full }
