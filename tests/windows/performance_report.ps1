@@ -78,3 +78,11 @@ try {
 } finally {
     Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
 }
+
+# Validate all extended columns without creating a desktop or a large log on the runner.
+$path = Join-Path $PSScriptRoot '../../docs/performance-runs/2026-12-21-guards-full.json'
+$full = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+$metrics = @(Get-PerformanceMeasurements $full)
+if ($metrics.Count -ne 161) { throw 'Expected 65 startup, 66 editor and 30 core measurements.' }
+$full.guiRuns[0].layoutMs = $full.guiRuns[0].memorySampleMs + 1
+Must-Fail { Get-PerformanceMeasurements $full }
