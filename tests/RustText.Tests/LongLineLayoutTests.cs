@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
@@ -13,12 +14,17 @@ using AvaloniaEdit.Rendering;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace RustText.Tests;
 
 [Collection(HeadlessCollection.Name)]
 public sealed class LongLineLayoutTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public LongLineLayoutTests(ITestOutputHelper output) => _output = output;
+
     [Theory]
     [InlineData(true, 1.25)]
     [InlineData(false, 1.5)]
@@ -142,6 +148,259 @@ public sealed class LongLineLayoutTests
     });
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectionBuiltBeforeFirstLayoutCanBeExtended(bool wrap) => HeadlessTests.RunAsync(async _ =>
+    {
+        var text = "[" + string.Join(",", Enumerable.Repeat(
+            "{\"name\":\"frame\",\"file\":\"demo.cs\",\"line\":42,\"column\":3}", 20000)) + "]";
+        Assert.Equal(1100001, text.Length);
+        var editor = Create(text, wrap);
+        var area = editor.TextArea;
+        editor.CaretOffset = text.Length / 2;
+        editor.Select(editor.CaretOffset, 3);
+        var window = new Window { Content = editor, Width = 1080, Height = 500 };
+        window.Show();
+        try
+        {
+            var view = area.TextView;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var initial = view.VisualLines[0];
+            for (var i = 4; i <= 8; i++)
+            {
+                EditingCommands.SelectRightByCharacter.Execute(null, area);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                Assert.Same(initial, view.VisualLines[0]);
+                Assert.Equal(i, editor.SelectionLength);
+                Assert.Equal(text.Substring(text.Length / 2, i), editor.SelectedText);
+            }
+            ApplicationCommands.Copy.Execute(null, area);
+            Assert.Equal(editor.SelectedText, await window.Clipboard!.TryGetTextAsync());
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task RestoredMainWindowSelectionKeepsItsVisualLine(bool wrap) => HeadlessTests.RunAsync(async profile =>
+    {
+        var text = "[" + string.Join(",", Enumerable.Repeat(
+            "{\"name\":\"frame\",\"file\":\"demo.cs\",\"line\":42,\"column\":3}", 20000)) + "]";
+        var path = Path.Combine(profile, "long.json");
+        await File.WriteAllTextAsync(path, text);
+        var window = new MainWindow([path]) { Width = 1080, Height = 700 };
+        window.Show();
+        window.Activate();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Restored(window));
+            var editor = ActiveEditor(window);
+            editor.WordWrap = wrap;
+            editor.CaretOffset = text.Length / 2;
+            for (var i = 0; i < 3; i++)
+                EditingCommands.SelectRightByCharacter.Execute(null, editor.TextArea);
+            Assert.Equal(3, editor.SelectionLength);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+
+        window = new MainWindow { Width = 1080, Height = 700 };
+        window.Show();
+        window.Activate();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Restored(window) && ActiveEditor(window).Text == text);
+            var editor = ActiveEditor(window);
+            editor.WordWrap = wrap;
+            await HeadlessTests.WaitForAsync(() => JsonFinished(window));
+            // Headless does not raise Loaded for the restored TextArea.
+            EditorSelection.Attach(editor.TextArea);
+            var view = editor.TextArea.TextView;
+            view.Redraw();
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Equal(3, editor.SelectionLength);
+            var visual = view.GetVisualLine(1)!;
+            var reused = 0;
+            var durations = new List<double>();
+            for (var length = 4; length <= 8; length++)
+            {
+                var timer = Stopwatch.StartNew();
+                EditingCommands.SelectRightByCharacter.Execute(null, editor.TextArea);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                timer.Stop();
+                durations.Add(timer.Elapsed.TotalMilliseconds);
+                if (ReferenceEquals(visual, view.GetVisualLine(1))) reused++;
+                visual = view.GetVisualLine(1)!;
+                Assert.Equal(length, editor.SelectionLength);
+                Assert.Equal(text.Substring(text.Length / 2, length), editor.SelectedText);
+                Assert.Contains($"Выделено {length} симв.", window.FindControl<TextBlock>("FormatText")!.Text);
+            }
+            _output.WriteLine($"restore wrap={wrap}: retained={reused}/5, ms={string.Join("; ", durations.Select(v => v.ToString("F3")))}");
+            Assert.Equal(5, reused);
+            ApplicationCommands.Copy.Execute(null, editor.TextArea);
+            Assert.Equal(editor.SelectedText, await window.Clipboard!.TryGetTextAsync());
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+
+        static object ActiveTab(MainWindow window) =>
+            typeof(MainWindow).GetProperty("ActiveTab", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        static TextEditor ActiveEditor(MainWindow window) =>
+            (TextEditor)ActiveTab(window).GetType().GetProperty("Editor")!.GetValue(ActiveTab(window))!;
+        static bool Restored(MainWindow window) =>
+            typeof(MainWindow).GetField("_restoreFinished", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true;
+        static bool JsonFinished(MainWindow window) =>
+            ActiveTab(window).GetType().GetProperty("JsonCancellation")!.GetValue(ActiveTab(window)) is null;
+    });
+
+    [Theory]
+    [InlineData("zoom")]
+    [InlineData("theme")]
+    [InlineData("wrap")]
+    [InlineData("width")]
+    public Task ChangedLayoutWithActiveSelectionCanBeExtended(string change) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create(new string('a', 20000), true);
+        var area = editor.TextArea;
+        var window = new Window { Content = editor, Width = 1080, Height = 500 };
+        window.Show();
+        try
+        {
+            editor.CaretOffset = 100;
+            for (var i = 0; i < 3; i++)
+                EditingCommands.SelectRightByCharacter.Execute(null, area);
+            window.UpdateLayout();
+            var before = area.TextView.GetVisualLine(1)!;
+            switch (change)
+            {
+                case "zoom": editor.FontSize += 1; break;
+                case "theme":
+                    area.SelectionForeground = Brushes.Blue;
+                    editor.Foreground = Brushes.Blue;
+                    break;
+                case "wrap": editor.WordWrap = false; break;
+                case "width": window.Width = 855; break;
+            }
+            window.UpdateLayout();
+            area.TextView.EnsureVisualLines();
+            var rebuilt = area.TextView.GetVisualLine(1)!;
+            Assert.NotSame(before, rebuilt);
+            for (var length = 4; length <= 8; length++)
+            {
+                EditingCommands.SelectRightByCharacter.Execute(null, area);
+                window.UpdateLayout();
+                area.TextView.EnsureVisualLines();
+                Assert.Same(rebuilt, area.TextView.GetVisualLine(1));
+                Assert.Equal(length, editor.SelectionLength);
+                Assert.Equal(new string('a', length), editor.SelectedText);
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("Monocraft", true)]
+    [InlineData("Monocraft", false)]
+    [InlineData("JetBrains Mono", true)]
+    [InlineData("JetBrains Mono", false)]
+    public Task SelectionBeforeLayoutDoesNotHideLigatures(string font, bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("x!=y " + new string('a', 5000), wrap);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#" + font);
+        editor.FontSize = 13;
+        editor.Select(1, 1);
+        var window = new Window { Content = editor, Width = 800, Height = 500 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            view.EnsureVisualLines();
+            var before = view.VisualLines[0];
+            var width = BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, before, 1, 2).Sum(r => r.Width);
+            Assert.Equal(BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, before, 0, 1).Sum(r => r.Width), width, 3);
+            Assert.Equal(new Typeface(editor.FontFamily).GlyphTypeface.CharacterToGlyphMap['!'],
+                before.TextLines.SelectMany(r => r.TextRuns).OfType<ShapedTextRun>()
+                    .SelectMany(r => r.ShapedBuffer).ElementAt(1).GlyphIndex);
+            editor.Select(1, 2);
+            view.EnsureVisualLines();
+            Assert.NotSame(before, view.VisualLines[0]);
+            Assert.Equal("!=", editor.SelectedText);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DifferentSelectionForegroundStillRecolorsFirstSelectedLayout(bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create(new string('a', 20000), wrap);
+        editor.TextArea.SelectionForeground = Brushes.Red;
+        editor.Select(100, 3);
+        var window = new Window { Content = editor, Width = 700, Height = 400 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            view.EnsureVisualLines();
+            var before = view.VisualLines[0];
+            Assert.Contains(before.Elements, e => Equals(e.TextRunProperties.ForegroundBrush, Brushes.Red));
+            editor.Select(100, 4);
+            view.EnsureVisualLines();
+            Assert.NotSame(before, view.VisualLines[0]);
+            Assert.Equal("aaaa", editor.SelectedText);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task JetBrainsMonoSelectionAcrossWrapBoundaryKeepsBothCharacters() => HeadlessTests.RunAsync(async _ =>
+    {
+        var editor = Create("x!=y" + new string('a', 5000), true);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#JetBrains Mono");
+        editor.FontSize = 13;
+        var window = new Window { Content = editor, Width = 70, Height = 400 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            var boundary = false;
+            for (var width = 60; width <= 150; width += 2)
+            {
+                window.Width = width;
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                if (view.VisualLines[0].TextLines[0].Length != 2) continue;
+                boundary = true;
+                break;
+            }
+            Assert.True(boundary, "The wrap must fall between ! and =.");
+            editor.Select(1, 2);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Equal("!=", editor.SelectedText);
+            Assert.Equal(2, editor.SelectionLength);
+            ApplicationCommands.Copy.Execute(null, editor.TextArea);
+            Assert.Equal("!=", await window.Clipboard!.TryGetTextAsync());
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData("Monocraft", true)]
     [InlineData("Monocraft", false)]
     [InlineData("JetBrains Mono", true)]
@@ -157,10 +416,13 @@ public sealed class LongLineLayoutTests
         try
         {
             view.EnsureVisualLines();
+            var before = view.VisualLines[0];
             var cell = Width(0, 1);
             var face = new Typeface(editor.FontFamily).GlyphTypeface;
             Assert.Equal(font, face.FamilyName);
             editor.Select(1, 1);
+            view.EnsureVisualLines();
+            Assert.NotSame(before, view.VisualLines[0]);
             Assert.Equal("!", editor.SelectedText);
             Assert.Equal(cell, Width(1, 2), 3);
             Assert.Equal(face.CharacterToGlyphMap['!'], Glyph(1));
