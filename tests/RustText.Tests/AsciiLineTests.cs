@@ -31,7 +31,6 @@ public sealed class AsciiLineTests
         var text = string.Concat(Enumerable.Repeat(Record, length / Record.Length + 1))[..length];
         using var normal = new Sample(text, wrap, false);
         using var fast = new Sample(text, wrap, true);
-        Assert.Equal(length >= 65536, fast.Virtual);
         Compare(normal, fast);
         normal.Window.Width = fast.Window.Width = 485;
         Compare(normal, fast);
@@ -71,7 +70,6 @@ public sealed class AsciiLineTests
         using var normal = new Sample(text, true, false);
         using var fast = new Sample(text, true, true);
         if (family != null) normal.Editor.FontFamily = fast.Editor.FontFamily = new FontFamily(family);
-        Assert.True(fast.Virtual);
         Compare(normal, fast);
         return Task.CompletedTask;
     });
@@ -90,6 +88,7 @@ public sealed class AsciiLineTests
         {
             var before = normal.Render(fraction);
             var after = fast.Render(fraction);
+            Assert.False(normal.Virtual);
             Assert.Same(line, fast.Line);
             Assert.Equal(before, after);
 
@@ -161,6 +160,8 @@ public sealed class AsciiLineTests
     {
         var expected = normal.Line;
         var actual = fast.Line;
+        Assert.False(normal.Virtual);
+        Assert.Equal(fast.Editor.Document.TextLength >= 65536, fast.Virtual);
         Assert.Equal(expected.Height, actual.Height, 4);
         Assert.Equal(expected.TextLines.Select(r => r.Length), actual.TextLines.Select(r => r.Length));
         foreach (var i in new[] { 0, actual.TextLines.Count / 2, actual.TextLines.Count - 1 })
