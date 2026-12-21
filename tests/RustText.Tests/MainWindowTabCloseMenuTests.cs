@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -25,6 +26,62 @@ public sealed class MainWindowTabCloseMenuTests
     private const string CloseLeft = "Закрыть все вкладки слева";
     private const string CloseRight = "Закрыть все вкладки справа";
     private const string CloseUnchanged = "Закрыть все без изменений";
+
+    [Theory]
+    [InlineData("document")]
+    [InlineData("processes")]
+    [InlineData("proxy")]
+    public Task AutomationOpensTheFullMenuOnFirstAndSubsequentRequests(string kind) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = await WriteFixtureAsync(profile, "automation.txt");
+        var other = await WriteFixtureAsync(profile, "other.txt");
+        var window = await OpenWindowAsync(path, other);
+        try
+        {
+            if (kind == "processes") Invoke(window, "ShowProcessFinder");
+            if (kind == "proxy") Invoke(window, "ShowProxyChecker");
+            var tab = kind == "document" ? FileTab(window, path) : ActiveTab(window);
+            var item = Item(tab);
+            var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+            Assert.Empty(menu.Items);
+            object?[]? commands = null;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                ControlAutomationPeer.CreatePeerForElement(item)!.ShowContextMenu();
+                Assert.True(menu.IsOpen);
+                Assert.Equal(kind == "document" ? 10 : 3, menu.Items.Count);
+                window.UpdateLayout();
+                Assert.Contains(menu.GetVisualDescendants().OfType<MenuItem>(),
+                    command => Equals(command.Header, "Закрытие вкладок"));
+                Assert.True(FindTabAction(menu, "Закрыть вкладку").IsEnabled);
+                if (commands is not null) Assert.Equal(commands, menu.Items.ToArray());
+                commands = menu.Items.ToArray();
+                Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Закрытие вкладок"));
+                if (kind == "document")
+                {
+                    Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Скопировать путь")).IsVisible);
+                    Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Режим лога")).IsChecked);
+                    var pin = Assert.IsType<ToggleButton>(FindTabAction(menu, attempt == 0 ? "Закрепить вкладку" : "Открепить вкладку"));
+                    Assert.Equal(attempt == 1, pin.IsChecked);
+                    Assert.True(pin.IsEnabled);
+                }
+                else Assert.False(FindTabAction(menu, "Закрепить вкладку").IsVisible);
+                menu.Close();
+                if (attempt == 0 && kind == "document") await (Task)Invoke(window, "ToggleTabPinAsync", tab)!;
+            }
+            if (kind == "document")
+            {
+                var mouseMenu = OpenMenu(window, tab);
+                Assert.Equal(commands, mouseMenu.Items.ToArray());
+                mouseMenu.Close();
+                item.RaiseEvent(new ContextRequestedEventArgs());
+                Assert.Equal(commands, menu.Items.ToArray());
+                menu.Close();
+            }
+            Assert.Empty(Item(FileTab(window, other)).ContextMenu!.Items);
+        }
+        finally { await CloseWindowAsync(window); }
+    });
 
     [Fact]
     public Task OnlyRequestedTabBuildsCommandsAndReusesThemForMouseAndKeyboard() => HeadlessTests.RunAsync(async profile =>

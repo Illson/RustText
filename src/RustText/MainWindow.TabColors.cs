@@ -67,7 +67,7 @@ public partial class MainWindow
         };
         button.Flyout = flyout;
         context.Closed += (_, _) => flyout.Hide();
-        context.Opening += (_, _) =>
+        void Refresh()
         {
             var selected = WorkspaceTabs.GetTabTint(tab.Item)?.Color;
             ring.Background = selected is { } shade ? new SolidColorBrush(shade) : Brushes.Transparent;
@@ -78,7 +78,10 @@ public partial class MainWindow
                 swatch.IsEnabled = button.IsEnabled;
             }
             reset.IsEnabled = button.IsEnabled;
-        };
+        }
+        context.Opening += (_, _) => Refresh();
+        context.Opened += (_, _) => Refresh();
+        Refresh();
         return button;
     }
 
