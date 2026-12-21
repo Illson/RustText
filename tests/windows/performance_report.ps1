@@ -120,3 +120,18 @@ try {
 }
 $full.guiRuns[0].layoutMs = $full.guiRuns[0].memorySampleMs + 1
 Must-Fail { Get-PerformanceMeasurements $full }
+
+# An explicit repeat must never silently become a single-run report.
+$bench = Join-Path $PSScriptRoot '../../tools/Measure-RustTextPerformance.ps1'
+$invalidRepeat = New-TemporaryFile
+try {
+    foreach ($json in '', 'null', '[]', 'false', '0') {
+        [IO.File]::WriteAllText($invalidRepeat.FullName, $json)
+        Must-Fail { & $bench -RenderFromRawJson -RawJsonPath $path -RepeatRawJsonPath $invalidRepeat.FullName -ReportPath $report }
+        if (Test-Path -LiteralPath $report) { throw 'Invalid repeat produced a report.' }
+    }
+    & $bench -RenderFromRawJson -RawJsonPath $path -ReportPath $report
+    if (!(Test-Path -LiteralPath $report)) { throw 'Single-run report missing.' }
+} finally {
+    Remove-Item -LiteralPath $invalidRepeat.FullName, $report -ErrorAction SilentlyContinue
+}

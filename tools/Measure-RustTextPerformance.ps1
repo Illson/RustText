@@ -29,9 +29,10 @@ if ($RenderFromRawJson) {
         ($link.Split('/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
     }
     $repeat = $null
-    if ($RepeatRawJsonPath) {
+    if ($PSBoundParameters.ContainsKey('RepeatRawJsonPath')) {
         $repeatPath = (Resolve-Path -LiteralPath $RepeatRawJsonPath).Path
-        $repeat = Get-Content -LiteralPath $repeatPath -Raw -Encoding utf8 | ConvertFrom-Json
+        $repeat = Get-Content -LiteralPath $repeatPath -Raw -Encoding utf8 | ConvertFrom-Json -NoEnumerate
+        if ($repeat -is [array] -or !$repeat.schema) { throw 'Expected a performance run in the repeat JSON.' }
         $repeatLink = Get-RawLink $repeatPath
     }
     Write-PerformanceReport (Get-Content -LiteralPath $raw -Raw -Encoding utf8 | ConvertFrom-Json) $report (Get-RawLink $raw) $repeat $repeatLink
