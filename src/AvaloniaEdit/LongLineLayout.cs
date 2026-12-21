@@ -43,6 +43,7 @@ public partial class TextView
 
     private static bool HasSeparateGlyphs(VisualLine visual)
     {
+        if (visual.TextLines[0] is AsciiLine) return true;
         // A ligature can span one cluster or replace glyphs in separate cells.
         var face = visual.Elements[0].TextRunProperties.Typeface.GlyphTypeface;
         var map = face.CharacterToGlyphMap;
@@ -76,7 +77,7 @@ public partial class TextView
     internal bool KeepSelectionOnRewrap(TextArea area, VisualLine visual)
     {
         var line = visual.FirstDocumentLine;
-        if (!HasSelectionOverlay || line.Length is <= 4096 or > 2097152 || !IsSingleText(visual)
+        if (!HasSelectionOverlay || line.Length <= 4096 || !IsSingleText(visual)
             || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace
             || !Inside(selection.SurroundingSegment, line))
             return false;
@@ -93,9 +94,12 @@ public partial class TextView
     private static bool IsSafeUnsplitText(VisualLine visual)
     {
         var line = visual.FirstDocumentLine;
+        var style = visual.Elements[0].TextRunProperties;
+        var fixedCells = line.Length >= AsciiLine.MinimumLength && AsciiLine.CellWidth(style) > 0;
+        if (!fixedCells && line.Length > 2097152) return false;
         var text = visual.Document.GetText(line.Offset, line.Length);
         return text.AsSpan().IndexOfAnyExceptInRange(' ', '~') < 0
-            && HasUnsplitGlyphs(text.AsMemory(), visual.Elements[0].TextRunProperties);
+            && (fixedCells || HasUnsplitGlyphs(text.AsMemory(), style));
     }
 
     private bool IsSingleText(VisualLine visual) =>
@@ -110,20 +114,31 @@ public partial class TextView
 
     private Paragraph _paragraph;
 
-    private TextRunCache PrepareParagraph(VisualLineTextSource source)
+    private TextRunCache PrepareParagraph(VisualLineTextSource source, double width, out AsciiLine.Layout cells)
     {
+        cells = null;
         var visual = source.VisualLine;
         var line = visual.FirstDocumentLine;
         if (line.Length <= 4096 || !IsSingleText(visual)) return null;
 
         // GetText also supplies the formatter. Splitting a joined script can change its glyphs.
         var text = source.GetText(line.Offset, line.Length);
-        visual.PlainAscii = text.Text.AsSpan(text.Offset, text.Count).IndexOfAnyExceptInRange(' ', '~') < 0;
-        if (!visual.PlainAscii || _canHorizontallyScroll || line.Length > 2 * 1024 * 1024
+        var memory = text.Text.AsMemory(text.Offset, text.Count);
+        visual.PlainAscii = memory.Span.IndexOfAnyExceptInRange(' ', '~') < 0;
+        if (!visual.PlainAscii) return null;
+
+        var style = visual.Elements[0].TextRunProperties;
+        if (HasSelectionOverlay && line.Length >= AsciiLine.MinimumLength
+            && style.Typeface == source.GlobalTextRunProperties.Typeface && style.FontRenderingEmSize == FontSize
+            && AsciiLine.CellWidth(style) is > 0 and var cell)
+        {
+            cells = new AsciiLine.Layout(memory, style, cell, width, !_canHorizontallyScroll);
+            return null;
+        }
+        if (_canHorizontallyScroll || line.Length > 2 * 1024 * 1024
             || VisualRoot == null || _paragraph != null && _paragraph.Owner.FirstDocumentLine != line)
             return null;
 
-        var style = visual.Elements[0].TextRunProperties;
         if (_paragraph != null && !_paragraph.Matches(style)) ReleaseParagraph();
         _paragraph = new Paragraph(visual, style, _paragraph?.Runs ?? new TextRunCache());
         return _paragraph.Runs;

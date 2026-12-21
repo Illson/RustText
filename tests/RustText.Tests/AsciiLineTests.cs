@@ -1,0 +1,235 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
+using Avalonia.VisualTree;
+using AvaloniaEdit;
+using AvaloniaEdit.Rendering;
+using RustText.Demo;
+using RustText.Demo.Editor;
+using Xunit;
+
+namespace RustText.Tests;
+
+[Collection(HeadlessCollection.Name)]
+public sealed class AsciiLineTests
+{
+    private const string Record = """{"name":"sample frame","samples":[1,2,3]},""";
+
+    [Theory]
+    [InlineData(true, 65535)]
+    [InlineData(true, 65536)]
+    [InlineData(true, 65537)]
+    [InlineData(false, 65536)]
+    public Task GeometryMatchesTheNormalFormatter(bool wrap, int length) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = string.Concat(Enumerable.Repeat(Record, length / Record.Length + 1))[..length];
+        using var normal = new Sample(text, wrap, false);
+        using var fast = new Sample(text, wrap, true);
+        Assert.Equal(length >= 65536, fast.Virtual);
+        Compare(normal, fast);
+        normal.Window.Width = fast.Window.Width = 485;
+        Compare(normal, fast);
+        normal.Editor.FontSize = fast.Editor.FontSize = 17;
+        Compare(normal, fast);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task RebuildingOneMiBDoesNotAllocateGlyphsForTheWholeLine() => HeadlessTests.RunAsync(_ =>
+    {
+        var text = "{\"profiles\":[" + string.Concat(Enumerable.Repeat(Record, 24966)) + "null]}";
+        Assert.Equal(1048591, text.Length);
+        using var sample = new Sample(text, true, true);
+        Assert.True(sample.Virtual);
+        var original = sample.Line;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        sample.View.Redraw();
+        var rebuilt = sample.Line;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.NotSame(original, rebuilt);
+        Assert.Equal(text.Length + 1, rebuilt.TextLines.Sum(row => row.Length));
+        // A single GlyphInfo per character would already cost 32 MiB before pooling.
+        Assert.InRange(allocated, 0, 16 * 1024 * 1024);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Consolas")]
+    [InlineData("Lucida Console")]
+    public Task PunctuationSpacesAndLongWordsKeepTheSameBreaks(string? family) => HeadlessTests.RunAsync(_ =>
+    {
+        var random = new Random(186);
+        var text = "  " + new string(Enumerable.Range(0, 66000).Select(_ => (char)random.Next(32, 127)).ToArray())
+            + new string('x', 5000) + new string(' ', 5000) + "next   ";
+        using var normal = new Sample(text, true, false);
+        using var fast = new Sample(text, true, true);
+        if (family != null) normal.Editor.FontFamily = fast.Editor.FontFamily = new FontFamily(family);
+        Assert.True(fast.Virtual);
+        Compare(normal, fast);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ScrollingPaintsOnlyTheViewportAndKeepsTheSamePixels(bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = string.Concat(Enumerable.Range(0, 5000).Select(i => $"item-{i:D4} {Record}")) + "END";
+        using var normal = new Sample(text, wrap, false);
+        using var fast = new Sample(text, wrap, true);
+        var line = fast.Line;
+        Assert.True(fast.Virtual);
+        foreach (var fraction in new[] { 0, .5, 1 })
+        {
+            var before = normal.Render(fraction);
+            var after = fast.Render(fraction);
+            Assert.Same(line, fast.Line);
+            Assert.Equal(before, after);
+
+            // A clipped bitmap alone would not detect drawing thousands of off-screen rows.
+            var drawing = new DrawingGroup();
+            var visual = fast.View.GetVisualDescendants().OfType<Control>()
+                .Single(c => c.GetType().Name == "VisualLineDrawingVisual");
+            using (var context = drawing.Open()) visual.Render(context);
+            var bounds = drawing.GetBounds();
+            Assert.InRange(bounds.Width, 1, fast.View.Bounds.Width + fast.View.WideSpaceWidth * 4);
+            Assert.InRange(bounds.Height, 1, fast.View.Bounds.Height + fast.View.DefaultLineHeight * 4);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectionEditingAndUndoAtTheEnd(bool wrap) => HeadlessTests.RunAsync(async _ =>
+    {
+        var text = new string('x', 65536) + " END";
+        using var sample = new Sample(text, wrap, true);
+        var editor = sample.Editor;
+        var area = editor.TextArea;
+        sample.Window.Activate();
+        area.Focus();
+        editor.CaretOffset = text.Length - 3;
+        area.Caret.BringCaretToView();
+        var initial = sample.Line;
+        Assert.True(sample.Virtual);
+        for (var i = 0; i < 3; i++)
+        {
+            EditingCommands.SelectRightByCharacter.Execute(null, area);
+            Assert.Same(initial, sample.Line);
+        }
+        Assert.Equal("END", editor.SelectedText);
+        ApplicationCommands.Copy.Execute(null, area);
+        Assert.Equal("END", await sample.Window.Clipboard!.TryGetTextAsync());
+        area.PerformTextInput("Ж");
+        Assert.False(sample.Virtual);
+        Assert.True(editor.Undo());
+        Assert.Equal(text, editor.Text);
+        Assert.True(sample.Virtual);
+
+        var point = sample.View.TranslatePoint(new Point(18, 8), sample.Window)!.Value;
+        sample.Window.MouseDown(point, MouseButton.Left);
+        sample.Window.MouseMove(point + new Vector(65, 0), RawInputModifiers.LeftMouseButton);
+        sample.Window.MouseUp(point + new Vector(65, 0), MouseButton.Left);
+        Assert.True(editor.SelectionLength > 0);
+        Assert.Equal(text.Substring(editor.SelectionStart, editor.SelectionLength), editor.SelectedText);
+    });
+
+    [Fact]
+    public Task LigaturesAndMixedStylesStayWithTheFormatter() => HeadlessTests.RunAsync(_ =>
+    {
+        using var sample = new Sample("!=" + new string('a', 65536), true, true);
+        sample.Editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#JetBrains Mono");
+        Assert.False(sample.Virtual);
+        sample.Editor.FontFamily = FocusTheme.DefaultEditorFont;
+        Assert.True(sample.Virtual);
+        sample.Editor.TextArea.SelectionForeground = Brushes.Red;
+        sample.Editor.Select(5, 4);
+        Assert.False(sample.Virtual);
+        Assert.Contains(sample.Line.Elements, e => Equals(e.TextRunProperties.ForegroundBrush, Brushes.Red));
+        return Task.CompletedTask;
+    });
+
+    private static void Compare(Sample normal, Sample fast)
+    {
+        var expected = normal.Line;
+        var actual = fast.Line;
+        Assert.Equal(expected.Height, actual.Height, 4);
+        Assert.Equal(expected.TextLines.Select(r => r.Length), actual.TextLines.Select(r => r.Length));
+        foreach (var i in new[] { 0, actual.TextLines.Count / 2, actual.TextLines.Count - 1 })
+        {
+            var a = expected.TextLines[i];
+            var b = actual.TextLines[i];
+            Assert.Equal(a.FirstTextSourceIndex, b.FirstTextSourceIndex);
+            Assert.Equal(a.TrailingWhitespaceLength, b.TrailingWhitespaceLength);
+            Assert.Equal(a.WidthIncludingTrailingWhitespace, b.WidthIncludingTrailingWhitespace, 4);
+            Assert.Equal(a.Width, b.Width, 4);
+            Assert.Equal(a.Baseline, b.Baseline, 5);
+            foreach (var column in new[] { 0, b.Length / 2, b.Length - 1 })
+            {
+                var hit = new CharacterHit(b.FirstTextSourceIndex + column);
+                var x = a.GetDistanceFromCharacterHit(hit);
+                Assert.Equal(x, b.GetDistanceFromCharacterHit(hit), 4);
+                Assert.Equal(expected.GetVisualColumn(a, x + 1, false), actual.GetVisualColumn(b, x + 1, false));
+            }
+            var bounds = a.GetTextBounds(a.FirstTextSourceIndex, 3).Single().Rectangle;
+            var rect = b.GetTextBounds(b.FirstTextSourceIndex, 3).Single().Rectangle;
+            Assert.Equal(bounds.Left, rect.Left, 5);
+            Assert.Equal(bounds.Right, rect.Right, 5);
+        }
+    }
+
+    private sealed class Sample : IDisposable
+    {
+        public readonly TextEditor Editor;
+        public readonly Window Window;
+        public TextView View => Editor.TextArea.TextView;
+        public VisualLine Line
+        {
+            get
+            {
+                Window.UpdateLayout();
+                View.EnsureVisualLines();
+                return View.VisualLines[0];
+            }
+        }
+        public bool Virtual => Line.TextLines[0].TextRuns[0] is TextCharacters;
+
+        public byte[] Render(double fraction)
+        {
+            Window.UpdateLayout();
+            var scroll = Editor.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            scroll.Offset = scroll.ScrollBarMaximum * fraction;
+            Window.UpdateLayout();
+            View.EnsureVisualLines();
+            if (fraction > 0) Assert.True(Editor.WordWrap ? View.ScrollOffset.Y > 0 : View.ScrollOffset.X > 0);
+            using var bitmap = new RenderTargetBitmap(new PixelSize((int)View.Bounds.Width, (int)View.Bounds.Height));
+            bitmap.Render(View);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+            return stream.ToArray();
+        }
+
+        public Sample(string text, bool wrap, bool fast)
+        {
+            Editor = new TextEditor
+            {
+                Text = text, WordWrap = wrap, Foreground = FocusTheme.Text, FontFamily = FocusTheme.DefaultEditorFont,
+                FontSize = 12, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
+            };
+            if (fast) EditorSelection.Attach(Editor.TextArea);
+            Editor.TextArea.SelectionForeground = Editor.Foreground;
+            Window = new Window { Content = Editor, Width = 720, Height = 410 };
+            Window.Show();
+        }
+
+        public void Dispose() => Window.Close();
+    }
+}

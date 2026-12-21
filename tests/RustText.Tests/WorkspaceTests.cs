@@ -6143,11 +6143,13 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task TextMinimapReusesWrappedSearchRowsUntilTheWindowReflows() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(560)]
+    [InlineData(7000)]
+    public Task TextMinimapReusesWrappedSearchRowsUntilTheWindowReflows(int repeats) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "search-reflow.txt");
-        var text = "needle " + string.Concat(Enumerable.Repeat("wrap word ", 560)) + "needle " + new string('x', 1800);
+        var text = "needle " + string.Concat(Enumerable.Repeat("wrap word ", repeats)) + "needle " + new string('x', 1800);
         await File.WriteAllTextAsync(path, text);
         var window = await OpenWorkspaceAsync(path);
         try

@@ -5,6 +5,11 @@ project keeps the changes to these classes in [layout.patch](layout.patch).
 The implementation lives in [LongLineLayout.cs](LongLineLayout.cs). Only RustText
 enables the selection shortcut, when it installs its own selection layer.
 
+[AsciiLine.cs](AsciiLine.cs) stores row offsets for uniform printable ASCII
+lines of at least 65,536 characters in Cascadia Mono, Consolas or Lucida Console.
+It checks the font's glyphs and advances, then draws only the visible rows and
+columns. Other fonts, mixed styles, tabs and Unicode use the normal formatter.
+
 The [MIT-licensed](LICENSE) source archive contains the 240 `.cs`, `.xaml`,
 `.resx` and `.xshd` files under
 [`src/AvaloniaEdit` at 86fdebec](https://github.com/AvaloniaUI/AvaloniaEdit/tree/86fdebec4cff7affb0e14c7885df71d28edce777/src/AvaloniaEdit).
@@ -28,4 +33,6 @@ with ZipFile("src/AvaloniaEdit/AvaloniaEdit-12.0.0.zip") as archive:
 
 When updating the dependency, check upstream resource names, review the patch
 and recheck `TextRunCache` ownership (preview API in Avalonia 12.1.6).
-Run `LongLineLayoutTests` and `WrappedSelectionTests` before the full suite.
+Check the `TextBounds` and `TextRunBounds` constructor signatures used by
+`UnsafeAccessor` and compare line breaks, hits and pixels with the formatter.
+Run `AsciiLineTests`, `LongLineLayoutTests` and `WrappedSelectionTests` before the full suite.
