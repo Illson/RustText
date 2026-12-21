@@ -10,7 +10,7 @@ RustText использует .NET 11, Avalonia и AvaloniaEdit. Файл `rustt
 & .\rusttext.exe 'C:\логи\пример.log'
 ```
 
-Для разработки установите SDK .NET 11. Для выпуска Native AOT нужен компонент Visual Studio «Разработка классических приложений на C++» с Windows SDK. Команды выполняются из корня репозитория.
+Для разработки установите SDK .NET 11 и Git. При сборке `git apply` применяет [локальный патч AvaloniaEdit](../src/AvaloniaEdit/README.md). Для выпуска Native AOT нужен компонент Visual Studio «Разработка классических приложений на C++» с Windows SDK. Команды выполняются из корня репозитория.
 
 ```powershell
 dotnet run --project src/RustText -- 'C:\логи\пример.log'

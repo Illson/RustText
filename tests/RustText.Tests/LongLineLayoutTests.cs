@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -101,6 +102,110 @@ public sealed class LongLineLayoutTests
         }
         finally { window.Close(); }
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ContinuingSelectionAfterRewrapKeepsTheNewLayout() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create(new string('a', 20000), true);
+        var view = editor.TextArea.TextView;
+        var window = new Window { Content = editor, Width = 760, Height = 400 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            var initial = view.VisualLines[0];
+            var runs = Runs(view);
+            Assert.NotNull(runs);
+            editor.Select(100, 3);
+            editor.CaretOffset = 103;
+            window.Width = 430;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var wrapped = view.VisualLines[0];
+            Assert.NotSame(initial, wrapped);
+            Assert.Same(runs, Runs(view));
+            for (var length = 4; length <= 8; length++)
+            {
+                EditingCommands.SelectRightByCharacter.Execute(null, editor.TextArea);
+                view.EnsureVisualLines();
+                Assert.Equal(length, editor.SelectionLength);
+                Assert.Same(wrapped, view.VisualLines[0]);
+            }
+            editor.TextArea.SelectionForeground = Brushes.Red;
+            view.EnsureVisualLines();
+            Assert.Contains(view.VisualLines[0].Elements, e => Equals(e.TextRunProperties.ForegroundBrush, Brushes.Red));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectionCanSplitAnAsciiLigature(bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("x!=y" + new string('a', 5000), wrap);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
+        editor.FontSize = 13;
+        var view = editor.TextArea.TextView;
+        var window = new Window { Content = editor, Width = 800, Height = 500 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            var cell = Width(0, 1);
+            editor.Select(1, 1);
+            Assert.Equal("!", editor.SelectedText);
+            Assert.Equal(cell, Width(1, 2), 3);
+            editor.Select(1, 2);
+            Assert.Equal(cell * 2, Width(1, 3), 3);
+            editor.Select(2, 1);
+            Assert.Equal(cell, Width(2, 3), 3);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+
+        double Width(int start, int end)
+        {
+            view.EnsureVisualLines();
+            return BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, view.VisualLines[0], start, end)
+                .Sum(rect => rect.Width);
+        }
+    });
+
+    [Fact]
+    public Task EditsBelowCachedLineReleaseUndoneText() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create(new string('a', 20000) + "\nrest\nlast", true);
+        var view = editor.TextArea.TextView;
+        var window = new Window { Content = editor, Width = 700, Height = 430 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            var first = view.VisualLines[0];
+            Assert.NotNull(Runs(view));
+            var text = InsertAndUndo(editor);
+            view.EnsureVisualLines();
+            Assert.Same(first, view.VisualLines[0]);
+            GC.Collect();
+            Assert.False(text.IsAlive);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference InsertAndUndo(TextEditor editor)
+        {
+            var doc = editor.Document;
+            var value = new string('b', 65536);
+            doc.Insert(doc.TextLength, value);
+            doc.UndoStack.Undo();
+            doc.Insert(doc.TextLength, "z");
+            doc.UndoStack.ClearAll();
+            return new WeakReference(value);
+        }
     });
 
     [Fact]
