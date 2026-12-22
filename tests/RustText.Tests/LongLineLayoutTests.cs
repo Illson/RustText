@@ -648,6 +648,69 @@ public sealed class LongLineLayoutTests
         }
     });
 
+    [Theory]
+    [InlineData("Monocraft", true)]
+    [InlineData("Monocraft", false)]
+    [InlineData("JetBrains Mono", true)]
+    [InlineData("JetBrains Mono", false)]
+    public Task HighlightedSelectionCanSplitALigatureOffScreen(string font, bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var prefix = string.Concat(Enumerable.Repeat("ordinary filler\n", 40));
+        var editor = Create(prefix + "x!=y " + new string('a', 5000), wrap);
+        editor.SyntaxHighlighting = ScriptHighlighting.ForExtension(".ps1");
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#" + font);
+        editor.FontSize = 13;
+        var area = editor.TextArea;
+        var view = area.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var window = new Window { Content = editor, Width = 800, Height = 430 };
+        window.Show();
+        try
+        {
+            var lineNumber = editor.Document.LineCount;
+            editor.CaretOffset = prefix.Length + 1;
+            editor.ScrollTo(lineNumber, 2);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var original = Assert.Single(view.VisualLines, line => line.FirstDocumentLine.LineNumber == lineNumber);
+            var face = new Typeface(editor.FontFamily).GlyphTypeface;
+            Assert.Equal(font, face.FamilyName);
+            var cell = Width(original, 0, 1);
+            var exclamation = face.CharacterToGlyphMap['!'];
+            Assert.NotEqual(exclamation, Glyph(original));
+
+            editor.ScrollToHome();
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Null(view.GetVisualLine(lineNumber));
+            Assert.Equal(prefix.Length + 1, editor.CaretOffset);
+            EditingCommands.SelectRightByCharacter.Execute(null, area);
+            Check();
+            view.Redraw();
+            Check();
+
+            void Check()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var line = Assert.Single(view.VisualLines, line => line.FirstDocumentLine.LineNumber == lineNumber);
+                Assert.Equal("!", editor.SelectedText);
+                Assert.Equal(cell, Width(line, 1, 2), 3);
+                Assert.Equal(exclamation, Glyph(line));
+            }
+
+            double Width(VisualLine line, int start, int end) =>
+                BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, line, start, end).Sum(rect => rect.Width);
+
+            static ushort Glyph(VisualLine line) => line.TextLines[0].TextRuns.OfType<ShapedTextRun>()
+                .SelectMany(run => run.ShapedBuffer).ElementAt(1).GlyphIndex;
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task EditsBelowCachedLineReleaseUndoneText() => HeadlessTests.RunAsync(_ =>
     {

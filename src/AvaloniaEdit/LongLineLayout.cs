@@ -31,7 +31,8 @@ public partial class TextView
             if (Options.ShowEndOfLine) return false;
             var oldRange = old.SurroundingSegment;
             var nextRange = next.SurroundingSegment;
-            foreach (var visual in VisualLines)
+            // Caret navigation can build a line before scrolling it into view.
+            foreach (var visual in _allVisualLines)
             {
                 if (visual.RetainSelection || visual.Elements.Count == 0) continue;
                 var line = visual.FirstDocumentLine;
