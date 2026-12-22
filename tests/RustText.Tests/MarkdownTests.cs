@@ -845,6 +845,28 @@ public sealed class MarkdownTests
             Assert.Same(focusPreview ? (Control)editor.TextArea : neighbor, window.FocusManager!.GetFocusedElement());
         }, name, "# Title\n\nOther");
 
+    [Fact]
+    public Task RemovingMarkdownInTheOtherWindowKeepsInputThereThroughUndo() =>
+        WithSharedPreviewAsync(async (window, other, preview, document) =>
+        {
+            var peer = Assert.Single(other.GetVisualDescendants().OfType<DocumentEditor>());
+            Assert.True(preview.Focus());
+            other.Activate();
+            Assert.True(peer.TextArea.Focus());
+            peer.Document.Remove(0, 2);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Null(Mode(window));
+            Assert.True(peer.TextArea.IsKeyboardFocusWithin);
+
+            peer.Undo();
+            await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
+            Assert.Empty(window.GetVisualDescendants().OfType<MarkdownPreview>());
+            Assert.Equal("# Title", document.Text);
+            var caret = peer.CaretOffset;
+            other.KeyTextInput("X");
+            Assert.Equal("# Title".Insert(caret, "X"), document.Text);
+        }, "shared.txt", "# Title");
+
     private static Task WithSharedPreviewAsync(Func<MainWindow, MainWindow, MarkdownPreview, TextDocument, Task> test,
         string name = "shared.md", string? markdown = null) =>
         HeadlessTests.RunAsync(async profile =>
@@ -936,7 +958,8 @@ public sealed class MarkdownTests
     {
         var plain = Path.Combine(profile, "plain.txt");
         var path = Path.Combine(profile, "other.md");
-        await File.WriteAllTextAsync(plain, "plain");
+        const string neighbor = "abc and abc";
+        await File.WriteAllTextAsync(plain, neighbor);
         await File.WriteAllTextAsync(path, "# abc");
         var window = new MainWindow([plain, path]) { Width = 1000, Height = 700 };
         window.Show();
@@ -991,7 +1014,7 @@ public sealed class MarkdownTests
             Assert.Equal("# abc", await File.ReadAllTextAsync(path));
 
             Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, plainTab));
-            Assert.Equal("plain", Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()).Text);
+            Assert.Equal(neighbor, Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()).Text);
             Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, markdownTab));
             Assert.Same(editor, Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()));
             Assert.True(editor.IsVisible && !editor.IsReadOnly);
@@ -1002,6 +1025,8 @@ public sealed class MarkdownTests
             search.Text = "XYZ";
             window.KeyPress(Key.F3, RawInputModifiers.None, PhysicalKey.F3, "");
             await HeadlessTests.WaitForAsync(() => editor.SelectedText == "XYZ");
+            editor.Undo();
+            Assert.Equal("# abc", editor.Text);
 
             void ClickReplace()
             {
