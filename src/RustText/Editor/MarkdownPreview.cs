@@ -15,6 +15,7 @@ using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
 using Markdig.Parsers;
+using Markdig.Parsers.Inlines;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -74,17 +75,21 @@ internal sealed class MarkdownPreview : ScrollViewer
                     {
                         pending.Token.ThrowIfCancellationRequested();
                         var text = snapshot.Text;
-                        if (!SafeToParse(text)) return null;
+                        if (!SafeToParse(text, pending.Token)) return null;
                         if (format is { Ending: not LineEndingKind.Lf } && text.Contains('\n'))
                             text = DocumentFiles.RestoreLineEndingMap(text, format.Ending, format.MixedEndings?.ToImmutableArray() ?? []);
-                        var parsed = Markdown.Parse(text, Pipeline, new TableBudget());
+                        var parsed = Markdown.Parse(text, Pipeline, new TableBudget(pending.Token));
+                        pending.Token.ThrowIfCancellationRequested();
                         return parsed.Descendants().Skip(10_000).Any()
                             || parsed.Descendants().OfType<LeafBlock>().Any(block =>
-                                block.Lines.Count > 2048 || block.Span.Length > 64 * 1024)
+                            {
+                                pending.Token.ThrowIfCancellationRequested();
+                                return block.Lines.Count > 2048 || block.Span.Length > 64 * 1024;
+                            })
                             ? null : parsed;
                     }, pending.Token);
                 }
-                catch (TableLimitException) { document = null; }
+                catch (ParseLimitException) { document = null; }
                 finally { ParseGate.Release(); }
                 if (!Current()) return;
                 if (document is not null)
@@ -117,7 +122,9 @@ internal sealed class MarkdownPreview : ScrollViewer
     private static MarkdownPipeline CreatePipeline()
     {
         var builder = new MarkdownPipelineBuilder { MaximumNestingDepth = 32 }.DisableHtml()
-            .UseTaskLists().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough);
+            .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough);
+        builder.InlineParsers.InsertBefore<LinkInlineParser>(new MarkdownTaskListParser());
+        builder.InlineParsers.InsertBefore<LinkInlineParser>(new ParseGuardParser());
         // GFM expands short rows during block parsing. Charge only rows accepted by Markdig.
         var parsers = builder.BlockParsers;
         var original = parsers.ToArray();
@@ -127,18 +134,24 @@ internal sealed class MarkdownPreview : ScrollViewer
         return builder.Build();
     }
 
-    private sealed class TableBudget : MarkdownParserContext
+    private const int MaxInlineBracketNesting = 64;
+
+    private sealed class TableBudget(CancellationToken token) : MarkdownParserContext
     {
         public int Remaining = 8000;
         public int Columns;
+        public CancellationToken Token { get; } = token;
     }
 
-    private sealed class TableLimitException : Exception;
+    private class ParseLimitException : Exception;
+    private sealed class TableLimitException : ParseLimitException;
+    private sealed class InlineLimitException : ParseLimitException;
 
     private sealed class LimitedTableParser(BlockParser parser) : BlockParser
     {
         public override BlockState TryOpen(BlockProcessor processor)
         {
+            if (processor.Context is TableBudget { Token: var token }) token.ThrowIfCancellationRequested();
             var header = processor.CurrentBlock is ParagraphBlock;
             var line = processor.Line;
             var state = parser.TryOpen(processor);
@@ -152,8 +165,72 @@ internal sealed class MarkdownPreview : ScrollViewer
         }
     }
 
+    private sealed class GuardState
+    {
+        public int Depth;
+    }
+
+    // Checks cancellation during inline parsing and bounds the lookahead of unclosed link labels.
+    private sealed class ParseGuardParser : InlineParser
+    {
+        private static readonly char[] Opening =
+            ['[', ']', '!', '*', '_', '~', '`', '<', '&', '\\', '\r', '\n'];
+
+        public ParseGuardParser() => OpeningCharacters = Opening;
+
+        public override bool Match(InlineProcessor processor, ref StringSlice slice)
+        {
+            if (processor.Context is TableBudget { Token: var token }) token.ThrowIfCancellationRequested();
+            var state = processor.GetParserState<GuardState>(this);
+            switch (slice.CurrentChar)
+            {
+                case '[':
+                    if (++state.Depth > MaxInlineBracketNesting) throw new InlineLimitException();
+                    break;
+                case '!':
+                    if (slice.PeekChar() == '[' && ++state.Depth > MaxInlineBracketNesting)
+                        throw new InlineLimitException();
+                    break;
+                case ']':
+                    if (state.Depth > 0) state.Depth--;
+                    break;
+            }
+            return false;
+        }
+    }
+
+    // GFM task markers only appear at the start of the first paragraph of a list item.
+    private sealed class MarkdownTaskListParser : InlineParser
+    {
+        public MarkdownTaskListParser() => OpeningCharacters = ['['];
+
+        public override bool Match(InlineProcessor processor, ref StringSlice slice)
+        {
+            if (processor.Block is not ParagraphBlock paragraph
+                || paragraph.Parent is not ListItemBlock item || item.Count == 0 || item[0] != paragraph
+                || slice.CurrentChar != '[' || slice.Start != paragraph.Span.Start
+                || slice.Start + 2 > slice.End) return false;
+            var text = slice.Text;
+            var mark = text[slice.Start + 1];
+            if (mark is not (' ' or 'x' or 'X') || text[slice.Start + 2] != ']') return false;
+            var after = slice.Start + 3;
+            if (after <= slice.End && text[after] is not (' ' or '\t' or '\r' or '\n')) return false;
+
+            var task = new TaskList { Checked = mark is 'x' or 'X' };
+            var position = processor.GetSourcePosition(slice.Start, out var line, out var column);
+            task.Span = new SourceSpan(position, position + 2);
+            task.Line = line;
+            task.Column = column;
+            slice.SkipChar();
+            slice.SkipChar();
+            slice.SkipChar();
+            processor.Inline = task;
+            return true;
+        }
+    }
+
     // shortcut: large blocks use the source view; virtualize preview to lift these limits.
-    private static bool SafeToParse(string text)
+    private static bool SafeToParse(string text, CancellationToken token)
     {
         var lines = 0;
         var consecutive = 0;
@@ -161,6 +238,7 @@ internal sealed class MarkdownPreview : ScrollViewer
         var source = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').AsSpan();
         foreach (var range in source.Split('\n'))
         {
+            token.ThrowIfCancellationRequested();
             var line = source[range];
             if (++lines > 4096 || line.Length > 16 * 1024) return false;
             if (line.Trim().IsEmpty) consecutive = 0;
@@ -373,6 +451,7 @@ internal sealed class MarkdownPreview : ScrollViewer
                     case EmphasisInline: span.FontStyle = FontStyle.Italic; break;
                     case LinkInline: span.Foreground = FocusTheme.Link; break;
                 }
+                if (nested is DelimiterInline delimiter) span.Inlines.Add(new Run(delimiter.ToLiteral()));
                 Append(span.Inlines, nested, depth + 1);
                 target.Add(span);
                 continue;

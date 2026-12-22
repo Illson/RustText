@@ -12,7 +12,10 @@ internal static class MarkdownFences
         {
             var count = 0;
             while (count < text.Length && text[count] == marker) count++;
-            return count >= length && text[count..].Trim().IsEmpty;
+            if (count < length) return false;
+            foreach (var c in text[count..])
+                if (c is not (' ' or '\t')) return false;
+            return true;
         }
     }
 
@@ -182,7 +185,7 @@ internal static class MarkdownFences
         var fence = column - indent <= 3 ? Open(text) : null;
         var next = Block.None;
         var cells = 0;
-        if (fence is null && !text.IsEmpty && !IsHeading(text, paragraph)
+        if (fence is null && !text.IsEmpty && !(column - indent <= 3 && IsHeading(text, paragraph))
             && (column - indent <= 3 || paragraph && depth == matched))
         {
             var same = depth == matched && matched == widths.Length;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
@@ -41,6 +42,163 @@ public sealed class MarkdownTests
     [InlineData("обычный текст", false)]
     public void RecognizesMessageStructure(string text, bool expected) =>
         Assert.Equal(expected, MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
+
+    [Theory]
+    [InlineData("Текст [пример", "Текст [пример")]
+    [InlineData("Текст ![пример", "Текст ![пример")]
+    [InlineData("Текст [пример](https://example.org)", "Текст пример")]
+    public Task UnclosedLabelKeepsLiteralMarker(string markdown, string expected) => HeadlessTests.RunAsync(async _ =>
+    {
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(new TextDocument(markdown));
+            window.UpdateLayout();
+            var paragraph = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal(expected, paragraph.Inlines?.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("- [x] Готово", "☑ Готово")]
+    [InlineData("- [ ] Готово", "☐ Готово")]
+    [InlineData("- [x](https://example.org)", "x")]
+    [InlineData("- список [x] текст", "список [x] текст")]
+    [InlineData("- [X]test", "[X]test")]
+    public Task TaskListOnlyRecognizesItemPrefix(string markdown, string expected) => HeadlessTests.RunAsync(async _ =>
+    {
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(new TextDocument(markdown));
+            window.UpdateLayout();
+            var paragraph = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal(expected, paragraph.Inlines?.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task TaskListRequiresFirstParagraph() => HeadlessTests.RunAsync(async _ =>
+    {
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(new TextDocument("- item\n\n  [x] text"));
+            window.UpdateLayout();
+            var paragraphs = preview.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Select(paragraph => paragraph.Inlines?.Text ?? "").ToArray();
+            Assert.Equal(["item", "[x] text"], paragraphs);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task IndentedHeadingKeepsParagraphAndFenceInSync() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string markdown = "intro\n    # literal\n2. ~~~\n   # Title";
+        var document = new TextDocument(markdown);
+        var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
+        for (var number = 1; number <= document.LineCount; number++)
+        {
+            var result = MarkdownFences.Process(engine, document, document.GetLineByNumber(number), true, default);
+            if (number >= 3)
+                Assert.DoesNotContain(result!.Sections, section => section.Color.Name == "Code");
+        }
+
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(document);
+            window.UpdateLayout();
+            var texts = preview.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+            Assert.Contains(texts, text => text.Inlines?.Text == "Title" && text.FontSize == 28);
+            Assert.DoesNotContain(preview.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "MarkdownCopyCode");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task ClosingFenceRejectsUnicodeLineSeparator() => HeadlessTests.RunAsync(async _ =>
+    {
+        const string markdown = "~~~\n~~~\u2028\n# внутри\n~~~\n# снаружи";
+        var document = new TextDocument(markdown);
+        var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
+        var code = new bool[6];
+        for (var number = 1; number <= 5; number++)
+            code[number] = MarkdownFences.Process(engine, document, document.GetLineByNumber(number), true, default)!
+                .Sections.Any(section => section.Color.Name == "Code");
+        Assert.True(code[3]);
+        Assert.False(code[5]);
+
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(document);
+            window.UpdateLayout();
+            var texts = preview.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+            Assert.Contains(texts, text => text.FontSize == 14 && text.Text?.Contains("# внутри") == true);
+            Assert.Contains(texts, text => text.FontSize == 28 && text.Inlines?.Text == "снаружи");
+            Assert.DoesNotContain(texts, text => text.FontSize == 28 && text.Inlines?.Text == "внутри");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task DeepUnclosedInlineDelimitersAreRejectedPromptly() => HeadlessTests.RunAsync(async _ =>
+    {
+        var text = string.Join("\n\n", Enumerable.Repeat(new string('[', 10000), 20));
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            await preview.ShowAsync(new TextDocument(text));
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(1), timer.Elapsed.ToString());
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.Text?.Contains("Слишком большой документ") == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task CancelingLargePreviewReleasesQueueAndKeepsSource() => HeadlessTests.RunAsync(async _ =>
+    {
+        var source = new TextDocument(string.Join("\n\n",
+            Enumerable.Repeat(new string('[', 64) + new string('a', 16_000), 60)));
+        var first = new MarkdownPreview(14);
+        var second = new MarkdownPreview(14);
+        var window = new Window { Content = new StackPanel { Children = { first, second } } };
+        window.Show();
+        try
+        {
+            var firstTask = first.ShowAsync(source);
+            await Task.Delay(20);
+            first.Cancel();
+            var timer = Stopwatch.StartNew();
+            await second.ShowAsync(new TextDocument("# Short"));
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(1), timer.Elapsed.ToString());
+            var shortText = Assert.Single(second.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal("Short", shortText.Inlines?.Text);
+            await firstTask.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.StartsWith("[[[", source.Text);
+            Assert.Equal(60 * 16_064 + 59 * 2, source.TextLength);
+        }
+        finally { window.Close(); }
+    });
 
     private static string Table(int columns, int rows, string dash = "---", int groups = 1)
     {
