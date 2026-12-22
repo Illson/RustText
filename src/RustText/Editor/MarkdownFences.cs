@@ -1,5 +1,6 @@
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Highlighting;
+using Markdig.Helpers;
 
 namespace RustText.Demo.Editor;
 
@@ -14,7 +15,7 @@ internal static class MarkdownFences
             while (count < text.Length && text[count] == marker) count++;
             if (count < length) return false;
             foreach (var c in text[count..])
-                if (c is not (' ' or '\t')) return false;
+                if (!CharHelper.IsWhitespace(c)) return false;
             return true;
         }
     }

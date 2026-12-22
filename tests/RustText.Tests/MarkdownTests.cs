@@ -68,6 +68,13 @@ public sealed class MarkdownTests
     [InlineData("- [x](https://example.org)", "x")]
     [InlineData("- список [x] текст", "список [x] текст")]
     [InlineData("- [X]test", "[X]test")]
+    [InlineData("- [x] first\n  continuation", "☑ first continuation")]
+    [InlineData("- [ ] first\n  continuation", "☐ first continuation")]
+    [InlineData("# Title\n\n- [x] first\n  continuation", "☑ first continuation")]
+    [InlineData("> - [x] first\n>   continuation", "☑ first continuation")]
+    [InlineData("- - [X] first\n    continuation", "☑ first continuation")]
+    [InlineData("- [x](https://example.org)\n  continuation", "x continuation")]
+    [InlineData("- first\n  [x] continuation", "first [x] continuation")]
     public Task TaskListOnlyRecognizesItemPrefix(string markdown, string expected) => HeadlessTests.RunAsync(async _ =>
     {
         var preview = new MarkdownPreview(14);
@@ -77,7 +84,8 @@ public sealed class MarkdownTests
         {
             await preview.ShowAsync(new TextDocument(markdown));
             window.UpdateLayout();
-            var paragraph = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
+            var paragraph = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                text => text.FontSize == 15);
             Assert.Equal(expected, paragraph.Inlines?.Text);
         }
         finally { window.Close(); }
@@ -91,11 +99,11 @@ public sealed class MarkdownTests
         window.Show();
         try
         {
-            await preview.ShowAsync(new TextDocument("- item\n\n  [x] text"));
+            await preview.ShowAsync(new TextDocument("- item\n\n  [x] text\n  continuation"));
             window.UpdateLayout();
             var paragraphs = preview.GetVisualDescendants().OfType<SelectableTextBlock>()
                 .Select(paragraph => paragraph.Inlines?.Text ?? "").ToArray();
-            Assert.Equal(["item", "[x] text"], paragraphs);
+            Assert.Equal(["item", "[x] text continuation"], paragraphs);
         }
         finally { window.Close(); }
     });
@@ -128,18 +136,20 @@ public sealed class MarkdownTests
         finally { window.Close(); }
     });
 
-    [Fact]
-    public Task ClosingFenceRejectsUnicodeLineSeparator() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData('\u00A0', true)]
+    [InlineData('\f', true)]
+    [InlineData('\u2028', false)]
+    [InlineData('\v', false)]
+    [InlineData('\t', true)]
+    [InlineData(' ', true)]
+    public Task ClosingFenceWhitespaceMatchesPreview(char suffix, bool closes) => HeadlessTests.RunAsync(async _ =>
     {
-        const string markdown = "~~~\n~~~\u2028\n# внутри\n~~~\n# снаружи";
+        var markdown = $"~~~\n~~~{suffix}\n# inside\n~~~\n# outside";
         var document = new TextDocument(markdown);
         var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
-        var code = new bool[6];
-        for (var number = 1; number <= 5; number++)
-            code[number] = MarkdownFences.Process(engine, document, document.GetLineByNumber(number), true, default)!
-                .Sections.Any(section => section.Color.Name == "Code");
-        Assert.True(code[3]);
-        Assert.False(code[5]);
+        var code = document.Lines.Select(line => MarkdownFences.Process(engine, document, line, true, default)!
+            .Sections.Any(section => section.Color.Name == "Code")).ToArray();
 
         var preview = new MarkdownPreview(14);
         var window = new Window { Content = preview };
@@ -149,9 +159,11 @@ public sealed class MarkdownTests
             await preview.ShowAsync(document);
             window.UpdateLayout();
             var texts = preview.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
-            Assert.Contains(texts, text => text.FontSize == 14 && text.Text?.Contains("# внутри") == true);
-            Assert.Contains(texts, text => text.FontSize == 28 && text.Inlines?.Text == "снаружи");
-            Assert.DoesNotContain(texts, text => text.FontSize == 28 && text.Inlines?.Text == "внутри");
+            var heading = closes ? "inside" : "outside";
+            var content = closes ? "# outside" : "# inside";
+            Assert.Equal(heading, Assert.Single(texts, text => text.FontSize == 28).Inlines?.Text);
+            Assert.Contains(texts, text => text.FontSize == 14 && text.Text?.Contains(content) == true);
+            Assert.Equal([true, true, !closes, true, closes], code);
         }
         finally { window.Close(); }
     });

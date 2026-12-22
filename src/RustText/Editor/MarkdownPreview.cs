@@ -208,16 +208,17 @@ internal sealed class MarkdownPreview : ScrollViewer
         {
             if (processor.Block is not ParagraphBlock paragraph
                 || paragraph.Parent is not ListItemBlock item || item.Count == 0 || item[0] != paragraph
-                || slice.CurrentChar != '[' || slice.Start != paragraph.Span.Start
-                || slice.Start + 2 > slice.End) return false;
+                || slice.CurrentChar != '[' || slice.Start + 2 > slice.End) return false;
             var text = slice.Text;
             var mark = text[slice.Start + 1];
             if (mark is not (' ' or 'x' or 'X') || text[slice.Start + 2] != ']') return false;
             var after = slice.Start + 3;
             if (after <= slice.End && text[after] is not (' ' or '\t' or '\r' or '\n')) return false;
 
-            var task = new TaskList { Checked = mark is 'x' or 'X' };
             var position = processor.GetSourcePosition(slice.Start, out var line, out var column);
+            if (position != paragraph.Span.Start) return false;
+
+            var task = new TaskList { Checked = mark is 'x' or 'X' };
             task.Span = new SourceSpan(position, position + 2);
             task.Line = line;
             task.Column = column;
