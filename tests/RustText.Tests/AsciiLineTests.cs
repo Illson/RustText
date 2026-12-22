@@ -64,6 +64,29 @@ public sealed class AsciiLineTests
     });
 
     [Fact]
+    public Task SpacesBeforeClosingBracketKeepFormatterBreaks() => HeadlessTests.RunAsync(_ =>
+    {
+        var spaces = new string(' ', 65536);
+        var text = "[[0" + spaces + "], [0," + spaces + "1], [" + spaces + "2]]";
+        using var normal = new Sample(text, true, false);
+        using var fast = new Sample(text, true, true);
+        Compare(normal, fast);
+        Assert.Equal(normal.Line.TextLines.Select(r => r.TrailingWhitespaceLength),
+            fast.Line.TextLines.Select(r => r.TrailingWhitespaceLength));
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        fast.Editor.Text = "[0" + new string(' ', 1024 * 1024) + "]";
+        Assert.True(fast.Virtual);
+        var rows = fast.Line.TextLines;
+        // Rescanning the remaining spaces per row used to stall the UI for about a minute.
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(8), timer.Elapsed.ToString());
+        var columns = rows[0].Length;
+        Assert.All(rows.SkipLast(1), row => Assert.Equal(columns, row.Length));
+        Assert.Equal(fast.Editor.Text.Length + 1, rows.Sum(row => row.Length));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task RebuildingOneMiBDoesNotAllocateGlyphsForTheWholeLine() => HeadlessTests.RunAsync(_ =>
     {
         var text = "{\"profiles\":[" + string.Concat(Enumerable.Repeat(Record, 24966)) + "null]}";

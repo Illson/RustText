@@ -51,6 +51,7 @@ internal sealed class AsciiLine : TextLine
         public readonly double Width = width;
         public readonly int Columns = wrap ? Math.Max(1, (int)(width / cell)) : text.Length;
         public readonly int ContentLength = text.Span.TrimEnd(' ').Length;
+        public int ForcedSpaceEnd;
     }
 
     private readonly Layout _layout;
@@ -63,13 +64,12 @@ internal sealed class AsciiLine : TextLine
         _layout = layout;
         FirstTextSourceIndex = start;
         var remaining = layout.Text.Span[start..];
-        // Avoid rescanning a long suffix of spaces for every row.
-        _count = layout.ContentLength - start <= layout.Columns
+        _count = layout.ContentLength - start <= layout.Columns || layout.ForcedSpaceEnd - start > layout.Columns
             ? Math.Min(layout.Columns, remaining.Length) : WrapLength(remaining, layout.Columns);
         TrailingWhitespaceLength = _count - remaining[.._count].TrimEnd(' ').Length;
     }
 
-    private static int WrapLength(ReadOnlySpan<char> text, int columns)
+    private int WrapLength(ReadOnlySpan<char> text, int columns)
     {
         // Avalonia measures before trailing spaces but wraps after them. Include the
         // next three ASCII characters for the line breaker's numeric lookahead.
@@ -79,7 +79,14 @@ internal sealed class AsciiLine : TextLine
         var last = 0;
         while (breaks.MoveNext(out var point))
         {
-            if (point.PositionMeasure > columns) return last == 0 ? columns : last;
+            if (point.PositionMeasure > columns)
+            {
+                if (last != 0) return last;
+                // Rows are built in order. Only all-space rows share the same break context.
+                if (end > columns && !text[..columns].ContainsAnyExcept(' '))
+                    _layout.ForcedSpaceEnd = FirstTextSourceIndex + end;
+                return columns;
+            }
             last = point.PositionWrap;
         }
         return columns;
