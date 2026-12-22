@@ -22,6 +22,30 @@ public sealed class AsciiLineTests
     private const string Record = """{"name":"sample frame","samples":[1,2,3]},""";
 
     [Theory]
+    [InlineData(true, 12.88, 483)]
+    [InlineData(false, 10.964, 106)]
+    public Task FractionalFontUsesFormatterGeometry(bool wrap, double fontSize, double x) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = new string('x', 65536);
+        using var normal = new Sample(text, wrap, false);
+        using var fast = new Sample(text, wrap, true);
+        normal.Editor.FontFamily = fast.Editor.FontFamily = new FontFamily("Cascadia Mono");
+        normal.Editor.FontSize = fast.Editor.FontSize = fontSize;
+        if (wrap)
+        {
+            normal.Window.UpdateLayout();
+            normal.Window.Width = fast.Window.Width = 483 + normal.Window.Bounds.Width - normal.View.Bounds.Width;
+            Assert.Equal(64, normal.Line.TextLines[0].Length);
+        }
+        else Assert.Equal(17, normal.Line.GetVisualColumn(normal.Line.TextLines[0], x, false));
+        Assert.Equal(normal.Line.TextLines.Select(row => row.Length), fast.Line.TextLines.Select(row => row.Length));
+        Assert.Equal(normal.Line.GetVisualColumn(normal.Line.TextLines[0], x, false),
+            fast.Line.GetVisualColumn(fast.Line.TextLines[0], x, false));
+        Assert.False(fast.Virtual);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData(true, 65535)]
     [InlineData(true, 65536)]
     [InlineData(true, 65537)]

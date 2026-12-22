@@ -20,7 +20,9 @@ internal sealed class AsciiLine : TextLine
     {
         // Fixed pitch alone does not exclude contextual substitutions (e.g. JetBrains Mono).
         var face = style.Typeface.GlyphTypeface;
-        if (face.FamilyName is not ("Cascadia Mono" or "Consolas" or "Lucida Console")
+        // Fractional em sizes accumulate different rounding in Avalonia's formatter.
+        if (style.FontRenderingEmSize != Math.Truncate(style.FontRenderingEmSize)
+            || face.FamilyName is not ("Cascadia Mono" or "Consolas" or "Lucida Console")
             || style.FontFeatures is { Count: > 0 } || style.BackgroundBrush != null
             || style.TextDecorations is { Count: > 0 } || style.BaselineAlignment != BaselineAlignment.Baseline)
             return 0;
