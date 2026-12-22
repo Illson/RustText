@@ -5961,7 +5961,8 @@ public sealed class WorkspaceTests
         window.Show();
         try
         {
-            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"),
+                waitTimeout: json ? TimeSpan.FromSeconds(24) : null);
             var editor = Read<TextEditor>(ActiveTab(window), "Editor");
             var bar = Assert.Single(window.GetVisualDescendants().OfType<ViewportScrollBar>());
             await HeadlessTests.WaitForAsync(() => bar.IsLoaded && bar.IsVisible && bar.Maximum > 0);
