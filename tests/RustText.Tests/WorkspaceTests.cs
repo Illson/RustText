@@ -6010,6 +6010,7 @@ public sealed class WorkspaceTests
             (int Selection, double Width, int Rows, bool Visible) Layout()
             {
                 EditingCommands.SelectToLineEnd.Execute(null, editor.TextArea);
+                view.EnsureVisualLines();
                 var result = (editor.SelectionLength, view.Bounds.Width, view.VisualLines[0].TextLines.Count, bar.IsVisible);
                 editor.Select(0, 0);
                 return result;
