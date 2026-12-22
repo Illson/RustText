@@ -9,6 +9,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Highlighting;
@@ -108,18 +109,18 @@ public sealed class MarkdownTests
         finally { window.Close(); }
     });
 
-    [Fact]
-    public Task IndentedHeadingKeepsParagraphAndFenceInSync() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData("    # literal", false)]
+    [InlineData("=\u00A0", false)]
+    [InlineData("=\f", false)]
+    [InlineData("= ", true)]
+    [InlineData("=\t", true)]
+    public Task HeadingKeepsParagraphAndFenceInSync(string secondLine, bool fenced) => HeadlessTests.RunAsync(async _ =>
     {
-        const string markdown = "intro\n    # literal\n2. ~~~\n   # Title";
-        var document = new TextDocument(markdown);
+        var document = new TextDocument($"intro\n{secondLine}\n2. ~~~\n   # Title");
         var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
-        for (var number = 1; number <= document.LineCount; number++)
-        {
-            var result = MarkdownFences.Process(engine, document, document.GetLineByNumber(number), true, default);
-            if (number >= 3)
-                Assert.DoesNotContain(result!.Sections, section => section.Color.Name == "Code");
-        }
+        var code = document.Lines.Select(line => MarkdownFences.Process(engine, document, line, true, default)!
+            .Sections.Any(section => section.Color.Name == "Code")).ToArray();
 
         var preview = new MarkdownPreview(14);
         var window = new Window { Content = preview };
@@ -129,9 +130,9 @@ public sealed class MarkdownTests
             await preview.ShowAsync(document);
             window.UpdateLayout();
             var texts = preview.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
-            Assert.Contains(texts, text => text.Inlines?.Text == "Title" && text.FontSize == 28);
-            Assert.DoesNotContain(preview.GetVisualDescendants().OfType<Button>(),
-                button => AutomationProperties.GetAutomationId(button) == "MarkdownCopyCode");
+            Assert.Equal(fenced ? "intro" : "Title", Assert.Single(texts, text => text.FontSize == 28).Inlines?.Text);
+            Assert.Equal(fenced, CopyButton(window) is not null);
+            Assert.Equal([false, false, fenced, fenced], code);
         }
         finally { window.Close(); }
     });
@@ -711,6 +712,104 @@ public sealed class MarkdownTests
             window.Close();
         }
     });
+
+    [Fact]
+    public Task SharedPreviewKeepsReadingPositionThroughRapidEdits() => WithSharedPreviewAsync(
+        async (window, other, preview, document) =>
+        {
+            const double readingOffset = 2000;
+            preview.Offset = new Vector(0, readingOffset);
+            Assert.Equal(readingOffset, preview.Offset.Y);
+            other.Activate();
+            var editor = Assert.Single(other.GetVisualDescendants().OfType<DocumentEditor>());
+            Assert.True(editor.TextArea.Focus());
+            var oldCopy = CopyButton(window)!;
+            var clipboard = window.Clipboard!;
+            await clipboard.SetTextAsync("previous");
+
+            document.Insert(document.TextLength, "X");
+            Assert.Null(CopyButton(window));
+            oldCopy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("previous", await clipboard.TryGetTextAsync());
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            document.Insert(document.TextLength, "Y");
+            await HeadlessTests.WaitForAsync(() => Shows(preview, "Paragraph 100XY"));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(readingOffset, preview.Offset.Y);
+            Assert.True(editor.TextArea.IsKeyboardFocusWithin);
+
+            var start = document.Text.IndexOf("Paragraph 051", StringComparison.Ordinal);
+            document.Replace(start, document.TextLength - start, "Shorter");
+            await HeadlessTests.WaitForAsync(() => Shows(preview, "Shorter"));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.InRange(preview.ScrollBarMaximum.Y, 1, readingOffset - 1);
+            Assert.Equal(preview.ScrollBarMaximum.Y, preview.Offset.Y);
+            Assert.True(editor.TextArea.IsKeyboardFocusWithin);
+        });
+
+    [Fact]
+    public Task SharedPreviewKeepsKeyboardScrollingWhenReplacingFocusedText() => WithSharedPreviewAsync(
+        async (window, _, preview, document) =>
+        {
+            window.Activate();
+            var paragraph = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                text => text.Inlines?.Text == "Paragraph 001");
+            Assert.True(paragraph.Focus(NavigationMethod.Pointer));
+            paragraph.SelectAll();
+            Assert.Same(paragraph, window.FocusManager!.GetFocusedElement());
+
+            document.Insert(document.TextLength, "X");
+            Assert.Same(preview, window.FocusManager.GetFocusedElement());
+            await HeadlessTests.WaitForAsync(() => Shows(preview, "Paragraph 100X"));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True(preview.IsKeyboardFocusWithin);
+            var before = preview.Offset.Y;
+            window.KeyPress(Key.PageDown, RawInputModifiers.None, PhysicalKey.PageDown, "");
+            Assert.True(preview.Offset.Y > before);
+
+            document.Insert(document.TextLength, "Y");
+            Assert.True(Mode(window)!.Focus());
+            await HeadlessTests.WaitForAsync(() => Shows(preview, "Paragraph 100XY"));
+            Assert.True(Mode(window)!.IsFocused);
+        });
+
+    private static Task WithSharedPreviewAsync(Func<MainWindow, MainWindow, MarkdownPreview, TextDocument, Task> test) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var workspace = await new WorkspaceCatalogStore(profile).CreateAsync("Second");
+            var path = Path.Combine(profile, "shared.md");
+            await File.WriteAllTextAsync(path, "```\nORIGINAL\n```\n\n" + string.Join("\n\n",
+                Enumerable.Range(1, 100).Select(number => $"Paragraph {number:000}")));
+            var window = new MainWindow([path]) { Width = 800, Height = 500 };
+            MainWindow? other = null;
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
+                var open = typeof(MainWindow).GetMethod("OpenWorkspaceWindowAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await (Task)open.Invoke(window, [workspace.Id])!;
+                other = Assert.IsType<MainWindow>(window.FindOtherWindow());
+                await other.ReceivePathsAsync([path], activate: false);
+                var document = Assert.Single(other.GetVisualDescendants().OfType<DocumentEditor>()).Document;
+                Assert.Same(document, Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()).Document);
+
+                window.Activate();
+                Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+                window.UpdateLayout();
+                var preview = Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>());
+                await test(window, other, preview, document);
+            }
+            finally
+            {
+                other?.Close();
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => other?.IsVisible != true && !window.IsVisible);
+            }
+        });
+
+    private static bool Shows(MarkdownPreview preview, string text) =>
+        preview.GetVisualDescendants().OfType<SelectableTextBlock>().Any(block => block.Inlines?.Text == text);
 
     [Fact]
     public Task LatestPreviewSurvivesTabSwitchAndMoveToWindow() => HeadlessTests.RunAsync(async profile =>

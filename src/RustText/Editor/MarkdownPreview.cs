@@ -55,7 +55,21 @@ internal sealed class MarkdownPreview : ScrollViewer
         try
         {
             var refreshing = _page.Child is not null;
-            if (_page.Child is not TextBlock) _page.Child = Message(Ui.Text("Загрузка…"));
+            if (_page.Child is StackPanel)
+            {
+                // Move focus before detaching its subtree, only while this window owns it.
+                if (_page.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this) is Window { IsActive: true })
+                    Focus();
+                // Keep the scroll range until the new page is laid out, including across rapid edits.
+                var zoom = _page.LayoutTransform!.Value.M22;
+                _page.Child = new Border
+                {
+                    MinHeight = Extent.Height / zoom,
+                    Padding = new Thickness(0, Offset.Y / zoom, 0, 0),
+                    Child = Message(Ui.Text("Загрузка…"))
+                };
+            }
+            else if (!refreshing) _page.Child = Message(Ui.Text("Загрузка…"));
             if (refreshing)
             {
                 // A second view can edit the shared document while this tab is reading it.

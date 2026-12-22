@@ -105,7 +105,7 @@ internal static class MarkdownFences
 
     private static bool IsHeading(ReadOnlySpan<char> text, bool paragraph)
     {
-        if (paragraph && text[0] is '-' or '=' && !text.TrimEnd().ContainsAnyExcept(text[0])) return true;
+        if (paragraph && text[0] is '-' or '=' && !text.TrimEnd(" \t").ContainsAnyExcept(text[0])) return true;
         var hashes = 0;
         while (hashes < text.Length && text[hashes] == '#') hashes++;
         return hashes is >= 1 and <= 6 && (hashes == text.Length || text[hashes] is ' ' or '\t');
