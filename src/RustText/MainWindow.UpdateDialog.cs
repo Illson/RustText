@@ -60,37 +60,28 @@ public partial class MainWindow
         };
         tabs.Children.Add(latestButton);
         tabs.Children.Add(historyButton);
-        var hint = new TextBlock
-        {
-            Text = release is null ? null : Ui.Text("Сессия открытых окон сохранится перед перезапуском."),
-            Foreground = FocusTheme.Muted,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center
-        };
 
-        var footer = new Grid
+        var footer = new WrapPanel
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
-            ColumnSpacing = 8,
+            ItemsAlignment = WrapPanelItemsAlignment.End,
+            ItemSpacing = 16,
+            LineSpacing = 8,
             Margin = new Thickness(18, 9, 18, 15)
         };
-        footer.Children.Add(hint);
-        var laterButton = new Button { Content = release is null ? Ui.Text("Закрыть") : Ui.Text("Позже"), MinWidth = 90 };
-        laterButton.Classes.Add("focus-quiet");
-        laterButton.Click += (_, _) => dialog.Close(false);
-        Grid.SetColumn(laterButton, 1);
-        footer.Children.Add(laterButton);
+        var laterButton = FocusButton(Button(release is null ? Ui.Text("Закрыть") : Ui.Text("Позже"), () => dialog.Close(false)));
+        laterButton.MinWidth = 90;
+        laterButton.HorizontalContentAlignment = HorizontalAlignment.Center;
         if (release is not null)
         {
-            var updateButton = new Button { Content = Ui.Text("Скачать и перезапустить"), MinWidth = 190 };
-            updateButton.Classes.Add("focus-primary");
-            updateButton.Click += (_, _) =>
-            {
-                dialog.Close(true);
-            };
-            Grid.SetColumn(updateButton, 2);
-            footer.Children.Add(updateButton);
+            var hint = MutedText(Ui.Text("Сессия открытых окон сохранится перед перезапуском."));
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            footer.Children.Add(hint);
+            var updateButton = FocusButton(Button(Ui.Text("Скачать и перезапустить"), () => dialog.Close(true)), primary: true);
+            updateButton.MinWidth = 190;
+            updateButton.HorizontalContentAlignment = HorizontalAlignment.Center;
+            footer.Children.Add(Row(laterButton, updateButton));
         }
+        else footer.Children.Add(laterButton);
 
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
         var heading = BuildUpdateHeading(release);

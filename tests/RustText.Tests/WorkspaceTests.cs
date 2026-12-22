@@ -979,7 +979,18 @@ public sealed class WorkspaceTests
                 .Any(block => block.Text?.Contains("Текст из GitHub.", StringComparison.Ordinal) == true ||
                     block.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Any(run =>
                         run.Text?.Contains("Текст из GitHub.", StringComparison.Ordinal) == true) == true));
-            dialog.Close(false);
+            dialog.Width = dialog.MinWidth;
+            await HeadlessTests.WaitForAsync(() => dialog.Bounds.Width == dialog.MinWidth);
+            dialog.UpdateLayout();
+            var hint = dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text == "Сессия открытых окон сохранится перед перезапуском.");
+            var later = DialogButton(dialog, "Позже");
+            var restart = DialogButton(dialog, "Скачать и перезапустить");
+            Assert.Single(hint.TextLayout.TextLines);
+            Assert.True(hint.TranslatePoint(new Point(0, hint.Bounds.Height), later)!.Value.Y <= 0);
+            var middle = later.TranslatePoint(new Point(0, later.Bounds.Height / 2), restart)!.Value;
+            Assert.InRange(middle.Y, 0, restart.Bounds.Height);
+            later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await HeadlessTests.WaitForAsync(() => !banner.IsVisible);
         }
         finally { await CloseAsync(window); }
