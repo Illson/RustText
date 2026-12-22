@@ -7,12 +7,14 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using AvaloniaEdit.Document;
+using System.Collections.Immutable;
 using System.Text;
 using Markdig;
 using Markdig.Helpers;
 using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
+using Markdig.Parsers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -20,9 +22,7 @@ namespace RustText.Demo.Editor;
 
 internal sealed class MarkdownPreview : ScrollViewer
 {
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder { MaximumNestingDepth = 32 }
-        .DisableHtml().UsePipeTables(new PipeTableOptions { UseGfmRules = true })
-        .UseTaskLists().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough).Build();
+    private static readonly MarkdownPipeline Pipeline = CreatePipeline();
     private static readonly SemaphoreSlim ParseGate = new(1, 1);
 
     private readonly LayoutTransformControl _page = new();
@@ -36,7 +36,6 @@ internal sealed class MarkdownPreview : ScrollViewer
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         Focusable = true;
         Content = _page;
-        DetachedFromVisualTree += (_, _) => _pending?.Cancel();
         SetZoom(fontSize);
     }
 
@@ -46,7 +45,7 @@ internal sealed class MarkdownPreview : ScrollViewer
         _page.LayoutTransform = new ScaleTransform(zoom, zoom);
     }
 
-    internal async Task ShowAsync(TextDocument source)
+    internal async Task ShowAsync(TextDocument source, EditorFileFormat? format = null)
     {
         _pending?.Cancel();
         var pending = new CancellationTokenSource();
@@ -54,13 +53,14 @@ internal sealed class MarkdownPreview : ScrollViewer
         var version = source.Version;
         try
         {
-            if (_page.Child is not null)
+            var refreshing = _page.Child is not null;
+            if (_page.Child is not TextBlock) _page.Child = Message(Ui.Text("Загрузка…"));
+            if (refreshing)
             {
                 // A second view can edit the shared document while this tab is reading it.
                 await Task.Delay(200, pending.Token);
                 if (!Current()) return;
             }
-            else _page.Child = Message(Ui.Text("Загрузка…"));
 
             // Bound both parsing and the number of Avalonia elements laid out at once.
             if (source.TextLength <= 1024 * 1024)
@@ -75,13 +75,16 @@ internal sealed class MarkdownPreview : ScrollViewer
                         pending.Token.ThrowIfCancellationRequested();
                         var text = snapshot.Text;
                         if (!SafeToParse(text)) return null;
-                        var parsed = Markdown.Parse(text, Pipeline);
+                        if (format is { Ending: not LineEndingKind.Lf } && text.Contains('\n'))
+                            text = DocumentFiles.RestoreLineEndingMap(text, format.Ending, format.MixedEndings?.ToImmutableArray() ?? []);
+                        var parsed = Markdown.Parse(text, Pipeline, new TableBudget());
                         return parsed.Descendants().Skip(10_000).Any()
                             || parsed.Descendants().OfType<LeafBlock>().Any(block =>
-                                block.Lines.Count > 2048 || block.Lines.ToString().Length > 64 * 1024)
+                                block.Lines.Count > 2048 || block.Span.Length > 64 * 1024)
                             ? null : parsed;
                     }, pending.Token);
                 }
+                catch (TableLimitException) { document = null; }
                 finally { ParseGate.Release(); }
                 if (!Current()) return;
                 if (document is not null)
@@ -111,63 +114,56 @@ internal sealed class MarkdownPreview : ScrollViewer
 
     internal void Cancel() => _pending?.Cancel();
 
-    // shortcut: large blocks and potentially expanded tables use the source view; virtualize preview to lift these limits.
+    private static MarkdownPipeline CreatePipeline()
+    {
+        var builder = new MarkdownPipelineBuilder { MaximumNestingDepth = 32 }.DisableHtml()
+            .UseTaskLists().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough);
+        // GFM expands short rows during block parsing. Charge only rows accepted by Markdig.
+        var parsers = builder.BlockParsers;
+        var original = parsers.ToArray();
+        new PipeTableExtension(new PipeTableOptions { UseGfmRules = true }).Setup(builder);
+        foreach (var parser in parsers.Except(original).ToArray())
+            parsers[parsers.IndexOf(parser)] = new LimitedTableParser(parser);
+        return builder.Build();
+    }
+
+    private sealed class TableBudget : MarkdownParserContext
+    {
+        public int Remaining = 8000;
+        public int Columns;
+    }
+
+    private sealed class TableLimitException : Exception;
+
+    private sealed class LimitedTableParser(BlockParser parser) : BlockParser
+    {
+        public override BlockState TryOpen(BlockProcessor processor)
+        {
+            var header = processor.CurrentBlock is ParagraphBlock;
+            var line = processor.Line;
+            var state = parser.TryOpen(processor);
+            if (state == BlockState.None) return state;
+
+            var budget = (TableBudget)processor.Context!;
+            if (header) budget.Columns = line.AsSpan().Trim().Trim('|').Count('|') + 1;
+            budget.Remaining -= budget.Columns;
+            if (budget.Remaining < 0) throw new TableLimitException();
+            return state;
+        }
+    }
+
+    // shortcut: large blocks use the source view; virtualize preview to lift these limits.
     private static bool SafeToParse(string text)
     {
         var lines = 0;
         var consecutive = 0;
-        var columns = 0;
-        var rows = 0;
-        char fence = '\0';
-        var fenceLength = 0;
-        ReadOnlySpan<char> previous = default;
         foreach (var line in text.AsSpan().EnumerateLines())
         {
             if (++lines > 4096 || line.Length > 16 * 1024) return false;
-            var trimmed = line.Trim();
-            var content = trimmed.TrimStart("> \t".AsSpan());
-            if (trimmed.IsEmpty) consecutive = 0;
+            if (line.Trim().IsEmpty) consecutive = 0;
             else if (++consecutive > 2048) return false;
-            if (fence != '\0')
-            {
-                if (MarkdownFences.IsClosing(content, fence, fenceLength)) fence = '\0';
-                previous = default;
-                columns = rows = 0;
-                continue;
-            }
-            if (MarkdownFences.TryOpen(content, out fence, out fenceLength))
-            {
-                previous = default;
-                columns = rows = 0;
-                continue;
-            }
-            fence = '\0';
-            if (columns > 0)
-            {
-                if (trimmed.IsEmpty) { columns = rows = 0; }
-                else if (++rows * columns > 8000) return false;
-            }
-            else if (content.Contains('-') && content.IndexOfAnyExcept("|:- \t".AsSpan()) < 0
-                && previous.Contains('|') && CountColumns(previous) == CountColumns(content))
-            {
-                columns = CountColumns(previous);
-                rows = 1;
-                if (columns > 8000) return false;
-            }
-            previous = line;
         }
         return true;
-
-        static int CountColumns(ReadOnlySpan<char> line)
-        {
-            var content = line.Trim().TrimStart("> \t".AsSpan()).Trim();
-            var count = 1;
-            for (var i = 0; i < content.Length; i++)
-                if (content[i] == '|' && (i == 0 || content[i - 1] != '\\')) count++;
-            if (content.StartsWith('|')) count--;
-            if (content.EndsWith('|') && (content.Length == 1 || content[^2] != '\\')) count--;
-            return count;
-        }
     }
 
     private static TextBlock Message(string text) => new()
@@ -242,10 +238,14 @@ internal sealed class MarkdownPreview : ScrollViewer
             Width = 28, Height = 28, Padding = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right, Classes = { "focus-icon" }
         };
-        var label = Ui.Text("Копировать код");
-        AutomationProperties.SetName(copy, label);
         AutomationProperties.SetAutomationId(copy, "MarkdownCopyCode");
-        ToolTip.SetTip(copy, label);
+        SetCopyLabel();
+        void SetCopyLabel()
+        {
+            var label = Ui.Text("Копировать код");
+            AutomationProperties.SetName(copy, label);
+            ToolTip.SetTip(copy, label);
+        }
         var icon = new Avalonia.Controls.Shapes.Path
         {
             Width = 16, Height = 16, Data = Geometry.Parse("M 5.5,1.5 H 14 V 11 H 5.5 Z M 3,5 H 2 V 14.5 H 11 V 13"),
@@ -261,16 +261,18 @@ internal sealed class MarkdownPreview : ScrollViewer
             {
                 if (TopLevel.GetTopLevel(copy)?.Clipboard is not { } clipboard) return;
                 var content = new StringBuilder();
-                foreach (var line in code.Lines.Lines)
+                for (var i = 0; i < code.Lines.Count; i++)
+                {
+                    var line = code.Lines.Lines[i];
                     content.Append(line.Slice.ToString()).Append(line.NewLine.AsString());
+                }
                 await clipboard.SetTextAsync(content.ToString());
                 if (current != request || TopLevel.GetTopLevel(copy) is null) return;
-                ToolTip.SetTip(copy, label);
-                AutomationProperties.SetName(copy, label);
+                SetCopyLabel();
                 icon.Data = Geometry.Parse("M 2,8 L 6,12 L 14,3");
                 icon.Stroke = FocusTheme.Success;
                 await Task.Delay(1800);
-                if (current == request && TopLevel.GetTopLevel(copy) is not null)
+                if (current == request)
                 {
                     icon.Data = Geometry.Parse("M 5.5,1.5 H 14 V 11 H 5.5 Z M 3,5 H 2 V 14.5 H 11 V 13");
                     icon.Stroke = FocusTheme.Toolbar;

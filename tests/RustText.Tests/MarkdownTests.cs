@@ -40,35 +40,33 @@ public sealed class MarkdownTests
     public void RecognizesMessageStructure(string text, bool expected) =>
         Assert.Equal(expected, MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
 
+    private static string Table(int columns, int rows, string dash = "---") =>
+        string.Join('|', Enumerable.Repeat("x", columns)) + "\n" + string.Join('|', Enumerable.Repeat(dash, columns))
+        + "\n" + string.Concat(Enumerable.Repeat("x\n", rows));
+
     [Theory]
     [InlineData(128, 100)]
     [InlineData(256, 512)]
-    public Task ExpandedTableIsRejectedBeforeRendering(int columns, int rows) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(256, 512, "> ")]
+    [InlineData(256, 512, "", "-")]
+    [InlineData(256, 512, "> ", "-")]
+    [InlineData(256, 512, "    ~~~\n\n")]
+    [InlineData(256, 512, "> ```\n\n")]
+    [InlineData(256, 512, "- |")]
+    [InlineData(255, 512, "a\\\\|b|", "-")]
+    [InlineData(128, 60, "", "---", 5)]
+    public Task ExpandedTableIsRejectedBeforeRendering(int columns, int rows, string prefix = "",
+        string dash = "---", int copies = 1) => HeadlessTests.RunAsync(async _ =>
     {
-        var source = new TextDocument(string.Join('|', Enumerable.Repeat("x", columns))
-            + "\n" + string.Join('|', Enumerable.Repeat("---", columns))
-            + "\n" + string.Concat(Enumerable.Repeat("x\n", rows)));
-        var preview = new MarkdownPreview(14);
-        var window = new Window { Content = preview };
-        window.Show();
-        try
+        var table = Table(columns, rows, dash);
+        table = prefix switch
         {
-            var before = GC.GetTotalAllocatedBytes(true);
-            await preview.ShowAsync(source);
-            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
-            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Text?.Contains("Слишком большой документ") == true);
-        }
-        finally { window.Close(); }
-    });
-
-    [Fact]
-    public Task QuotedTableCannotExpandPastBudget() => HeadlessTests.RunAsync(async _ =>
-    {
-        var header = string.Join('|', Enumerable.Repeat("x", 256));
-        var separator = string.Join('|', Enumerable.Repeat("---", 256));
-        var source = new TextDocument("> " + header + "\n> " + separator + "\n"
-            + string.Concat(Enumerable.Repeat("> x\n", 512)));
+            "> " => prefix + table.Replace("\n", "\n> "),
+            "- |" => prefix + table.Replace("\n", "\n  |"),
+            "a\\\\|b|" => prefix + table[2..],
+            _ => prefix + table
+        };
+        var source = new TextDocument(string.Concat(Enumerable.Repeat(table + "\n", copies)));
         var preview = new MarkdownPreview(14);
         var window = new Window { Content = preview };
         window.Show();
@@ -84,22 +82,26 @@ public sealed class MarkdownTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task SingleDashTableIsRejectedBeforeParse(bool quote) => HeadlessTests.RunAsync(async _ =>
+    [InlineData("", 65536)]
+    [InlineData("", 65537)]
+    [InlineData("", 262175)]
+    [InlineData("> ", 262175)]
+    public Task MultilineParagraphRespectsBlockLimit(string prefix, int length) => HeadlessTests.RunAsync(async _ =>
     {
-        var prefix = quote ? "> " : "";
-        var source = new TextDocument(prefix + string.Join('|', Enumerable.Repeat("x", 256))
-            + "\n" + prefix + string.Join('|', Enumerable.Repeat("-", 256))
-            + "\n" + string.Concat(Enumerable.Repeat(prefix + "x\n", 512)));
         var preview = new MarkdownPreview(14);
-        var window = new Window { Content = preview };
+        var window = new Window { Content = preview, Width = 700, Height = 500 };
         window.Show();
         try
         {
-            var before = GC.GetTotalAllocatedBytes(true);
-            await preview.ShowAsync(source);
-            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
+            var line = prefix + new string('x', 8192) + "\n";
+            var text = string.Concat(Enumerable.Repeat(line, 32))[..length];
+            await preview.ShowAsync(new TextDocument(text));
+            if (length <= 65536)
+            {
+                Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
+                return;
+            }
+            Assert.Empty(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
             Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.Text?.Contains("Слишком большой документ") == true);
         }
@@ -107,22 +109,20 @@ public sealed class MarkdownTests
     });
 
     [Fact]
-    public Task BackslashesInHeaderCannotBypassTableBudget() => HeadlessTests.RunAsync(async _ =>
+    public Task TableBudgetStopsAtTheNextBlock() => HeadlessTests.RunAsync(async _ =>
     {
-        var header = "a\\\\|b" + string.Concat(Enumerable.Repeat("|x", 254));
-        var source = new TextDocument(header + "\n"
-            + string.Join('|', Enumerable.Repeat("-", 255)) + "\n"
-            + string.Concat(Enumerable.Repeat("x\n", 512)));
         var preview = new MarkdownPreview(14);
         var window = new Window { Content = preview };
         window.Show();
         try
         {
-            var before = GC.GetTotalAllocatedBytes(true);
-            await preview.ShowAsync(source);
-            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
-            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Text?.Contains("Слишком большой документ") == true);
+            await preview.ShowAsync(new TextDocument(Table(100, 2)
+                + string.Concat(Enumerable.Repeat("# Title\n", 80)) + "\n" + Table(2, 1)));
+            window.UpdateLayout();
+            var children = preview.GetVisualDescendants().ToArray();
+            Assert.Equal(80, children.OfType<SelectableTextBlock>().Count(text => text.Inlines?.Text == "Title"));
+            Assert.Contains(children.OfType<Grid>(), grid => grid.Children.Count == 300);
+            Assert.Contains(children.OfType<Grid>(), grid => grid.Children.Count == 4);
         }
         finally { window.Close(); }
     });
@@ -249,6 +249,34 @@ public sealed class MarkdownTests
         });
 
     [Theory]
+    [InlineData("- ", "  ```")]
+    [InlineData("1. ", "   ```")]
+    [InlineData("* ", "")]
+    public Task ListFenceEndsBeforeTheNextHeading(string marker, string close) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "list.md");
+        var indent = new string(' ', marker.Length);
+        await File.WriteAllTextAsync(path, marker + "```cs\n" + indent + "var x = 1;\n"
+            + string.Concat(Enumerable.Repeat(indent + "code\n", 65)) + close + "\n\n# Title");
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            Color ColorAt(int number) => ((ISolidColorBrush)editor.TextArea.TextView
+                .GetOrConstructVisualLine(editor.Document.GetLineByNumber(number))
+                .Elements.First().TextRunProperties.ForegroundBrush!).Color;
+            await HeadlessTests.WaitForAsync(() => ColorAt(2) == FocusTheme.Link.Color
+                && ColorAt(70) == FocusTheme.JsonKey.Color);
+            Assert.Equal(FocusTheme.Link.Color, ColorAt(2));
+            Assert.Equal(FocusTheme.Link.Color, ColorAt(67));
+            Assert.Equal(FocusTheme.JsonKey.Color, ColorAt(70));
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData("```json\n{\"k\": 1}\n```", "{\"k\": 1}\n")]
     [InlineData("```csharp\n\tЖ 😀\n\n  nested\n```", "\tЖ 😀\n\n  nested\n")]
     [InlineData("```\nfirst\n```\n\n```python\nsecond\n```", "first\n")]
@@ -278,8 +306,10 @@ public sealed class MarkdownTests
                 using var output = File.Create(screenshot);
                 bitmap.Save(output, PngBitmapEncoderOptions.Default);
             }
+            await window.Clipboard!.SetTextAsync("previous");
             buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(expected, await window.Clipboard!.TryGetTextAsync() ?? "");
+            Assert.Equal("Копировать код", ToolTip.GetTip(buttons[0]));
             if (buttons.Length > 1)
             {
                 buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -311,9 +341,9 @@ public sealed class MarkdownTests
             Assert.Equal("SELECT 2;\n", await window.Clipboard!.TryGetTextAsync());
             Assert.Equal("Копировать код", AutomationProperties.GetName(copy));
             await HeadlessTests.WaitForAsync(() => ReferenceEquals(icon.Stroke, FocusTheme.Success));
+            window.Content = null;
             await HeadlessTests.WaitForAsync(() => ReferenceEquals(icon.Stroke, FocusTheme.Toolbar));
             preview.Cancel();
-            window.Content = null;
         }
         finally { window.Close(); }
     });
@@ -417,6 +447,162 @@ public sealed class MarkdownTests
             Assert.Equal((2, 5), (editor.SelectionStart, editor.SelectionLength));
             Assert.True(editor.Undo());
             Assert.Equal(original, editor.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData("A\r\n\r\nB\r\n")]
+    [InlineData("A\n\r\nB\r")]
+    public Task CopyUsesFileEndingsAndCurrentLanguage(string content) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "copy.md");
+        var original = "```sql\r\n" + content + "```";
+        await File.WriteAllTextAsync(path, original);
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+            var copy = CopyButton(window)!;
+            typeof(MainWindow).GetMethod("ApplyLanguage", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, ["en"]);
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(content, await window.Clipboard!.TryGetTextAsync());
+            Assert.Equal("Copy code", ToolTip.GetTip(copy));
+            Assert.Equal("Copy code", AutomationProperties.GetName(copy));
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task LatestPreviewSurvivesTabSwitchAndMoveToWindow() => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "plain.txt");
+        var path = Path.Combine(profile, "transfer.md");
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, "```\nORIGINAL\n```");
+        var window = new MainWindow([plain, path]);
+        MainWindow? other = null;
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
+            var tab = Mode(window)!.FindAncestorOfType<TabItem>()!;
+            var neighbor = window.GetVisualDescendants().OfType<TabItem>().Single(t => t != tab);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+            editor.Document.Replace(4, 8, "UPDATED");
+            Assert.Null(CopyButton(window));
+            neighbor.IsSelected = true;
+            window.UpdateLayout();
+            Assert.Null(CopyButton(window));
+            tab.IsSelected = true;
+            await CheckCopy(window);
+            HeadlessTests.TabCommands(tab).Items.OfType<MenuItem>()
+                .Single(menu => Equals(menu.Header, "Переместить в новое окно"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            other = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await CheckCopy(other);
+
+            static async Task CheckCopy(MainWindow owner)
+            {
+                await HeadlessTests.WaitForAsync(() => owner.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Any(text => text.Text == "UPDATED"));
+                await owner.Clipboard!.SetTextAsync("previous");
+                CopyButton(owner)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("UPDATED\n", await owner.Clipboard!.TryGetTextAsync());
+            }
+        }
+        finally
+        {
+            other?.Close();
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => other?.IsVisible != true && !window.IsVisible);
+        }
+    });
+
+    [Fact]
+    public Task SearchUsesVisibleSelectionAndCloseFocusesNeighbor() => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "plain.txt");
+        var path = Path.Combine(profile, "search.md");
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, "HIDDEN\n\n```\nVISIBLE\n```");
+        var window = new MainWindow([plain, path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
+            window.Activate();
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            editor.Select(0, 6);
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+            var code = window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == "VISIBLE");
+            code.Focus();
+            code.SelectAll();
+            window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            Assert.Equal("VISIBLE", Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var status = (TextBlock)typeof(MainWindow).GetField("_searchStatus", flags)!.GetValue(window)!;
+            await HeadlessTests.WaitForAsync(() => status.Text?.Contains('1') == true);
+            var storage = (StorageService)typeof(MainWindow).GetField("_storage", flags)!.GetValue(window)!;
+            Assert.Equal("VISIBLE", Assert.Single(await storage.LoadSearchHistoryAsync(CancellationToken.None)).Pattern);
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>()
+                .Any(p => p.IsKeyboardFocusWithin));
+            window.KeyPress(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>()
+                .Any(e => e.TextArea.IsKeyboardFocusWithin && e.Text == "Plain"));
+            window.KeyTextInput("X");
+            Assert.Equal("XPlain", Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()).Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Fact]
+    public Task UndoableRefreshInPreviewRestoresLocalEditsWithKeyboard() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
+        var path = Path.Combine(profile, "undo.md");
+        await File.WriteAllTextAsync(path, "# Note");
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
+            window.Activate();
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            editor.Document.Insert(6, " LOCAL");
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>()
+                .Any(p => p.IsKeyboardFocusWithin));
+            await File.WriteAllTextAsync(path, "# EXTERNAL");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "# EXTERNAL");
+            Assert.True(editor.IsVisible && !editor.IsReadOnly);
+            Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
+            window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, "z");
+            Assert.Equal("# Note LOCAL", editor.Text);
+            window.KeyPress(Key.Y, RawInputModifiers.Control, PhysicalKey.Y, "y");
+            Assert.Equal("# EXTERNAL", editor.Text);
+            Assert.Equal("# EXTERNAL", await File.ReadAllTextAsync(path));
         }
         finally
         {
@@ -591,4 +777,7 @@ public sealed class MarkdownTests
 
     private static Button? Mode(Window window) => window.GetVisualDescendants().OfType<Button>()
         .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == "MarkdownMode");
+
+    private static Button? CopyButton(Window window) => window.GetVisualDescendants().OfType<Button>()
+        .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == "MarkdownCopyCode");
 }

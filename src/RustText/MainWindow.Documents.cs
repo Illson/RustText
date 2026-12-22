@@ -575,7 +575,7 @@ public partial class MainWindow
             tab.ExternalDraftSource = null;
             tab.LastWorked = DateTimeOffset.Now;
             if (MarkdownFormat.DetectByContent(Path.GetExtension(tab.Path))) SetSyntax(tab);
-            if (tab.MarkdownPreview is { } preview) Run(() => preview.ShowAsync(document));
+            if (tab.MarkdownPreview is { } preview) Run(() => preview.ShowAsync(document, tab.Format));
             UpdateTab(tab);
             ScheduleJsonValidation(tab, updateFolding: true);
             if (PanelHost.IsVisible && (ReferenceEquals(tab, ActiveTab) || _allTabs.IsChecked == true))
@@ -997,6 +997,14 @@ public partial class MainWindow
                 : original;
             var savedViews = refreshViews.Select(view =>
                 (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
+            // The refresh notice promises Ctrl+Z, which requires an editable view.
+            foreach (var (owner, viewTab, _) in savedViews)
+            {
+                if (viewTab.MarkdownPreview is not { } preview) continue;
+                var focused = preview.IsKeyboardFocusWithin;
+                ShowMarkdownSource(viewTab);
+                if (focused && ReferenceEquals(viewTab, owner.ActiveTab)) viewTab.Editor!.TextArea.Focus();
+            }
             var hadFocus = editor.IsKeyboardFocusWithin;
             if (refreshViews.Length != original.Length)
             {
@@ -1404,7 +1412,8 @@ public partial class MainWindow
 
         tab.Closing = true;
         var editor = tab.Editor;
-        var focusNeighbor = editor?.TextArea.IsKeyboardFocusWithin == true && ReferenceEquals(tab, ActiveTab)
+        var focusNeighbor = ReferenceEquals(tab, ActiveTab)
+            && (editor?.TextArea.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true)
             ? CaptureEditorFocusRequest() : null;
         var editorWasEnabled = editor?.IsEnabled == true;
         if (editor is not null) editor.IsEnabled = false;

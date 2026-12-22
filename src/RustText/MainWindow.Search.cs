@@ -214,6 +214,9 @@ public partial class MainWindow
 
     private void OpenSearchPanel(bool replace = false)
     {
+        var preview = ActiveTab?.MarkdownPreview;
+        var selectedText = preview?.IsKeyboardFocusWithin == true && FocusManager?.GetFocusedElement() is SelectableTextBlock block
+            ? block.SelectedText : null;
         if (ActiveTab is { } active) ShowMarkdownSource(active);
         if (ActiveTab?.IsTool == true) return;
         if (!replace && ActiveTab?.Log is { } log)
@@ -225,11 +228,15 @@ public partial class MainWindow
 
         if (ActiveTab?.SearchEditor is { } editor && !_searchInput.IsKeyboardFocusWithin && !_replacement.IsKeyboardFocusWithin)
         {
-            var selection = MultiCaretEditing.Primary(editor.TextArea);
-            if (selection.Length > 0)
+            if (preview is null)
+            {
+                var selection = MultiCaretEditing.Primary(editor.TextArea);
+                if (selection.Length > 0) selectedText = editor.Document.GetText(selection.Start, selection.Length);
+            }
+            if (!string.IsNullOrEmpty(selectedText))
             {
                 _regexOption.IsChecked = false;
-                _searchInput.Text = editor.Document.GetText(selection.Start, selection.Length);
+                _searchInput.Text = selectedText;
             }
         }
 

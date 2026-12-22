@@ -74,7 +74,7 @@ public partial class MainWindow
         editor.IsVisible = tab.MinimapDock!.IsVisible = false;
         tab.MarkdownPreview = preview;
         UpdateMarkdownIcon(tab);
-        Run(() => preview.ShowAsync(editor.Document));
+        Run(() => preview.ShowAsync(editor.Document, tab.Format));
     }
 
     private static void ShowMarkdownSource(WorkTab tab)

@@ -6,45 +6,60 @@ namespace RustText.Demo.Editor;
 internal static class MarkdownFences
 {
     // XSHD cannot use a begin capture as the end pattern of a later line.
-    private sealed class Fence(char marker, int length) : HighlightingSpan
+    private sealed class Fence(char marker, int length, int indent) : HighlightingSpan
     {
-        internal bool Closes(ReadOnlySpan<char> line) => IsClosing(line, marker, length);
+        internal bool Continues(ReadOnlySpan<char> line, out bool closes)
+        {
+            var text = line.TrimStart(' ');
+            var spaces = line.Length - text.Length;
+            var count = 0;
+            while (count < text.Length && text[count] == marker) count++;
+            closes = spaces <= indent + 3 && count >= length && text[count..].Trim().IsEmpty;
+            return spaces >= indent || text.Trim().IsEmpty;
+        }
     }
 
-    internal static bool IsClosing(ReadOnlySpan<char> line, char marker, int length)
+    private static Fence? Open(ReadOnlySpan<char> line)
     {
         var text = line.TrimStart(' ');
-        if (line.Length - text.Length > 3) return false;
-        var count = 0;
-        while (count < text.Length && text[count] == marker) count++;
-        return count >= length && text[count..].Trim().IsEmpty;
-    }
-
-    internal static bool TryOpen(ReadOnlySpan<char> text, out char marker, out int length)
-    {
-        var prefix = text.TrimStart(' ');
-        marker = prefix.IsEmpty ? '\0' : prefix[0];
-        length = 0;
-        if (text.Length - prefix.Length > 3 || marker is not ('`' or '~')) return false;
-        while (length < prefix.Length && prefix[length] == marker) length++;
-        return length >= 3 && (marker != '`' || !prefix[length..].Contains('`'));
+        if (line.Length - text.Length > 3 || text.Length < 3) return null;
+        var indent = 0;
+        if (text[0] is not ('`' or '~'))
+        {
+            var markerLength = 1;
+            if (text[0] is not ('-' or '+' or '*'))
+            {
+                var digits = text[..Math.Min(10, text.Length)].IndexOfAnyExceptInRange('0', '9');
+                if (digits < 1 || text[digits] is not ('.' or ')')) return null;
+                markerLength += digits;
+            }
+            var item = text[markerLength..];
+            text = item.TrimStart(' ');
+            if (item.Length - text.Length is < 1 or > 4 || text.Length < 3 || text[0] is not ('`' or '~')) return null;
+            indent = line.Length - text.Length;
+        }
+        var marker = text[0];
+        var length = 1;
+        while (length < text.Length && text[length] == marker) length++;
+        if (length < 3 || marker == '`' && text[length..].Contains('`')) return null;
+        return new Fence(marker, length, indent);
     }
 
     internal static HighlightedLine? Process(HighlightingEngine engine, TextDocument document,
         DocumentLine line, bool highlight, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var stack = engine.CurrentSpanStack;
         var text = document.GetTextAsMemory(line.Offset, line.Length).Span;
-        if (!stack.IsEmpty && stack.Peek() is Fence open)
+        if (!engine.CurrentSpanStack.IsEmpty && engine.CurrentSpanStack.Peek() is Fence open)
         {
-            if (open.Closes(text)) engine.CurrentSpanStack = stack.Pop();
-            return highlight ? Colored() : null;
+            var continues = open.Continues(text, out var closes);
+            if (closes || !continues) engine.CurrentSpanStack = engine.CurrentSpanStack.Pop();
+            if (continues) return highlight ? Colored() : null;
         }
 
-        if (TryOpen(text, out var marker, out var length))
+        if (Open(text) is { } fence)
         {
-            engine.CurrentSpanStack = stack.Push(new Fence(marker, length));
+            engine.CurrentSpanStack = engine.CurrentSpanStack.Push(fence);
             return highlight ? Colored() : null;
         }
         if (highlight) return engine.HighlightLine(document, line);
