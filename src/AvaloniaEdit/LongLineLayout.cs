@@ -27,12 +27,15 @@ public partial class TextView
         // Ligatures must still take the splitting path, so check the actual shaped glyphs.
         if (PreserveSelectionColorsOnWrap)
         {
+            if (area.SelectionForeground == null) return true;
+            if (Options.ShowEndOfLine) return false;
             foreach (var visual in VisualLines)
             {
-                if (visual.Elements.Count == 0) continue;
-                var separate = visual.RetainSelection || HasSeparateGlyphs(visual);
-                CacheGlyphs(visual, separate);
-                if (!separate) return false;
+                if (visual.RetainSelection || visual.Elements.Count == 0) continue;
+                // A previously recolored line may already have split its ligatures.
+                if (Intersects(old.SurroundingSegment, visual)) return false;
+                if (!Intersects(next.SurroundingSegment, visual)) continue;
+                if (!HasSeparateGlyphs(visual)) return false;
                 visual.RetainSelection = true;
             }
             return true;
@@ -58,14 +61,13 @@ public partial class TextView
     private static bool Inside(ISegment range, DocumentLine line) =>
         range == null || range.Offset >= line.Offset && range.EndOffset <= line.EndOffset;
 
+    private static bool Intersects(ISegment range, VisualLine visual) =>
+        range != null && range.Length > 0 && range.Offset < visual.LastDocumentLine.EndOffset
+        && range.EndOffset > visual.FirstDocumentLine.Offset;
+
     private static bool HasSeparateGlyphs(VisualLine visual)
     {
         // A ligature can span one cluster or replace glyphs in separate cells.
-        var face = visual.Elements[0].TextRunProperties.Typeface.GlyphTypeface;
-        var map = face.CharacterToGlyphMap;
-        Span<ushort> ascii = stackalloc ushort[128];
-        for (var c = 0; c < ascii.Length; c++) ascii[c] = map[c];
-
         foreach (var row in visual.TextLines)
         {
             var runs = row.TextRuns;
@@ -74,60 +76,31 @@ public partial class TextView
                 var run = runs[index];
                 if (run is TextEndOfLine) continue;
                 if (run is not ShapedTextRun shaped) return false;
-                var glyphs = shaped.ShapedBuffer;
-                var text = shaped.Text.Span;
-                if (glyphs.Length != text.Length || glyphs.Length == 0 || glyphs.GlyphTypeface != face)
+                if (!HasSeparateGlyphs(shaped.Text.Span, shaped.ShapedBuffer))
                     return false;
-                var first = glyphs[0].GlyphCluster;
-                for (var i = 0; i < glyphs.Length; i++)
-                {
-                    var glyph = glyphs[i];
-                    if (glyph.GlyphCluster != first + i || text[i] >= ascii.Length || glyph.GlyphIndex != ascii[text[i]])
-                        return false;
-                }
             }
         }
         return true;
     }
 
-    internal bool PreserveSelectionColorsOnWrapFor(VisualLine visual) =>
-        PreserveSelectionColorsOnWrap && IsSingleText(visual) && UnsplitLine(visual);
-
-    private bool _glyphCacheValid;
-    private TextDocument _glyphCacheDocument;
-    private object _glyphCacheVersion;
-    private int _glyphCacheOffset;
-    private int _glyphCacheLength;
-    private Typeface _glyphCacheFace;
-    private double _glyphCacheSize;
-    private bool _glyphCacheResult;
-
-    private bool UnsplitLine(VisualLine visual)
+    internal bool PreserveSelectionColorsOnWrapFor(TextArea area, VisualLine visual)
     {
-        var line = visual.FirstDocumentLine;
-        var style = visual.Elements[0].TextRunProperties;
-        if (_glyphCacheValid && ReferenceEquals(_glyphCacheDocument, visual.Document)
-            && ReferenceEquals(_glyphCacheVersion, visual.Document.Version)
-            && _glyphCacheOffset == line.Offset && _glyphCacheLength == line.Length
-            && _glyphCacheFace == style.Typeface && _glyphCacheSize == style.FontRenderingEmSize)
-            return _glyphCacheResult;
-        var result = HasUnsplitGlyphs(visual.Document.GetTextAsMemory(line.Offset, line.Length), style);
-        CacheGlyphs(visual, result);
-        return result;
-    }
+        if (!PreserveSelectionColorsOnWrap || Options.ShowEndOfLine
+            || area.Selection is not SimpleSelection selection || selection.EnableVirtualSpace
+            || !Intersects(selection.SurroundingSegment, visual)
+            || visual.FirstDocumentLine != visual.LastDocumentLine)
+            return false;
 
-    private void CacheGlyphs(VisualLine visual, bool result)
-    {
         var line = visual.FirstDocumentLine;
-        var style = visual.Elements[0].TextRunProperties;
-        _glyphCacheValid = true;
-        _glyphCacheDocument = visual.Document;
-        _glyphCacheVersion = visual.Document.Version;
-        _glyphCacheOffset = line.Offset;
-        _glyphCacheLength = line.Length;
-        _glyphCacheFace = style.Typeface;
-        _glyphCacheSize = style.FontRenderingEmSize;
-        _glyphCacheResult = result;
+        foreach (var element in visual.Elements)
+        {
+            if (element is not VisualLineText
+                || !HasUnsplitGlyphs(visual.Document.GetTextAsMemory(line.Offset + element.RelativeTextOffset,
+                    element.DocumentLength), element.TextRunProperties))
+                return false;
+        }
+        visual.RetainSelection = true;
+        return true;
     }
 
     internal bool KeepSelectionOnRewrap(TextArea area, VisualLine visual)
@@ -189,12 +162,19 @@ public partial class TextView
     private static bool HasUnsplitGlyphs(ReadOnlyMemory<char> text, TextRunProperties style)
     {
         var face = style.Typeface.GlyphTypeface;
-        var map = face.CharacterToGlyphMap;
         using var glyphs = TextShaper.Current.ShapeText(text,
             new TextShaperOptions(face, style.FontRenderingEmSize, culture: style.CultureInfo));
+        return HasSeparateGlyphs(text.Span, glyphs);
+    }
+
+    private static bool HasSeparateGlyphs(ReadOnlySpan<char> text, ShapedBuffer glyphs)
+    {
+        if (glyphs.Length == 0) return text.IsEmpty;
         if (glyphs.Length != text.Length) return false;
+        var first = glyphs[0].GlyphCluster;
+        var map = glyphs.GlyphTypeface.CharacterToGlyphMap;
         for (var i = 0; i < glyphs.Length; i++)
-            if (glyphs[i].GlyphCluster != i || glyphs[i].GlyphIndex != map[text.Span[i]])
+            if (glyphs[i].GlyphCluster != first + i || glyphs[i].GlyphIndex != map[text[i]])
                 return false;
         return true;
     }

@@ -594,6 +594,7 @@ public sealed class LongLineLayoutTests
             var breaks = view.VisualLines[0].TextLines.Select(row => row.Length).ToArray();
             var face = new Typeface(editor.FontFamily).GlyphTypeface;
             var cell = Width(0, 1);
+            var ligature = Glyph(1);
             editor.Select(1, 1);
             view.EnsureVisualLines();
             Assert.Equal("!", editor.SelectedText);
@@ -612,6 +613,9 @@ public sealed class LongLineLayoutTests
                 Assert.Equal("!", editor.SelectedText);
                 Check(cell, face);
             }
+            editor.TextArea.ClearSelection();
+            view.EnsureVisualLines();
+            Assert.Equal(ligature, Glyph(1));
         }
         finally { window.Close(); }
         return Task.CompletedTask;
@@ -638,6 +642,9 @@ public sealed class LongLineLayoutTests
     {
         var editor = Create(new string('a', 20000) + "\nrest\nlast", true);
         var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
         var window = new Window { Content = editor, Width = 700, Height = 430 };
         window.Show();
         try
@@ -645,6 +652,9 @@ public sealed class LongLineLayoutTests
             view.EnsureVisualLines();
             var first = view.VisualLines[0];
             Assert.NotNull(Runs(view));
+            editor.Select(1, 1);
+            view.EnsureVisualLines();
+            Assert.Same(first, view.VisualLines[0]);
             var text = InsertAndUndo(editor);
             view.EnsureVisualLines();
             Assert.Same(first, view.VisualLines[0]);
@@ -666,6 +676,45 @@ public sealed class LongLineLayoutTests
             return new WeakReference(value);
         }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WrappedJsonWithoutSelectionOnLongLineDoesNotProbeGlyphs(bool selectOtherLine) => HeadlessTests.RunAsync(_ =>
+    {
+        const string record = """{"name":"sample frame","samples":[1,2,3]},""";
+        var longLine = "{\"profiles\":[" + string.Concat(Enumerable.Repeat(record, 24966)) + "null]}";
+        Assert.Equal(1048591, longLine.Length);
+        var editor = Create("[]", true);
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var transformers = view.LineTransformers;
+        var selectionIndex = transformers.IndexOf(transformers.Single(transformer => transformer.GetType().Name == "SelectionColorizer"));
+        long before = 0, allocated = -1;
+        transformers.Insert(selectionIndex, new OnSecondLine(() => before = GC.GetAllocatedBytesForCurrentThread()));
+        transformers.Insert(selectionIndex + 2, new OnSecondLine(() => allocated = GC.GetAllocatedBytesForCurrentThread() - before));
+        var window = new Window { Content = editor, Width = 700, Height = 430 };
+        window.Show();
+        try
+        {
+            editor.Document.Insert(2, "\n" + longLine);
+            if (selectOtherLine) editor.Select(0, 1);
+            view.EnsureVisualLines();
+            Assert.InRange(allocated, 0, 4096);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    private sealed class OnSecondLine(Action action) : IVisualLineTransformer
+    {
+        public void Transform(ITextRunConstructionContext context, IList<VisualLineElement> elements)
+        {
+            if (context.VisualLine.FirstDocumentLine.LineNumber == 2) action();
+        }
+    }
 
     [Fact]
     public Task RewrapReusesOnlyTheUnchangedParagraphAndReleasesOnDetach() => HeadlessTests.RunAsync(_ =>
