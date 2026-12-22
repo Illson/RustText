@@ -773,12 +773,56 @@ public sealed class MarkdownTests
             Assert.True(Mode(window)!.IsFocused);
         });
 
-    private static Task WithSharedPreviewAsync(Func<MainWindow, MainWindow, MarkdownPreview, TextDocument, Task> test) =>
+    [Theory]
+    [InlineData("shared.txt", true)]
+    [InlineData("shared.txt", false)]
+    [InlineData("shared", true)]
+    [InlineData("shared.md", true)]
+    public Task SharedEditHandsOffFocusOnlyWhenTheFocusedPreviewDisappears(string name, bool focusPreview) =>
+        WithSharedPreviewAsync(async (window, other, preview, document) =>
+        {
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            var peer = Assert.Single(other.GetVisualDescendants().OfType<DocumentEditor>());
+            var heading = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                block => block.Inlines?.Text == "Title");
+            var neighbor = window.GetVisualDescendants().OfType<TabItem>().Single();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True((focusPreview ? (Control)heading : neighbor).Focus());
+            Assert.Equal(focusPreview, preview.IsKeyboardFocusWithin);
+            Assert.True(window.IsActive);
+
+            peer.Document.Replace(0, 2, "");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal("Title\n\nOther", document.Text);
+
+            if (name.EndsWith(".md", StringComparison.Ordinal))
+            {
+                await HeadlessTests.WaitForAsync(() => preview.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Any(block => block.Inlines?.Text == "Title" && block.FontSize == 15));
+                Assert.Same(preview, Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>()));
+                Assert.True(preview.IsKeyboardFocusWithin);
+                Assert.False(editor.IsVisible);
+                window.KeyTextInput("X");
+                Assert.Equal("Title\n\nOther", document.Text);
+                return;
+            }
+
+            Assert.Empty(window.GetVisualDescendants().OfType<MarkdownPreview>());
+            Assert.Null(Mode(window));
+            Assert.True(editor.IsVisible && !editor.IsReadOnly);
+            var caret = editor.CaretOffset;
+            window.KeyTextInput("X");
+            Assert.Equal(focusPreview ? "Title\n\nOther".Insert(caret, "X") : "Title\n\nOther", peer.Text);
+            Assert.Same(focusPreview ? (Control)editor.TextArea : neighbor, window.FocusManager!.GetFocusedElement());
+        }, name, "# Title\n\nOther");
+
+    private static Task WithSharedPreviewAsync(Func<MainWindow, MainWindow, MarkdownPreview, TextDocument, Task> test,
+        string name = "shared.md", string? markdown = null) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var workspace = await new WorkspaceCatalogStore(profile).CreateAsync("Second");
-            var path = Path.Combine(profile, "shared.md");
-            await File.WriteAllTextAsync(path, "```\nORIGINAL\n```\n\n" + string.Join("\n\n",
+            var path = Path.Combine(profile, name);
+            await File.WriteAllTextAsync(path, markdown ?? "```\nORIGINAL\n```\n\n" + string.Join("\n\n",
                 Enumerable.Range(1, 100).Select(number => $"Paragraph {number:000}")));
             var window = new MainWindow([path]) { Width = 800, Height = 500 };
             MainWindow? other = null;
@@ -795,7 +839,7 @@ public sealed class MarkdownTests
 
                 window.Activate();
                 Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<SelectableTextBlock>().Any());
                 window.UpdateLayout();
                 var preview = Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>());
                 await test(window, other, preview, document);
@@ -853,6 +897,101 @@ public sealed class MarkdownTests
             other?.Close();
             window.Close();
             await HeadlessTests.WaitForAsync(() => other?.IsVisible != true && !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ReplaceButtonsOpenSourceWhenReturningToMarkdownPreview(bool all) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "plain.txt");
+        var path = Path.Combine(profile, "other.md");
+        await File.WriteAllTextAsync(plain, "plain");
+        await File.WriteAllTextAsync(path, "# abc");
+        var window = new MainWindow([plain, path]) { Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
+            window.Activate();
+            var mode = Mode(window)!;
+            var markdownTab = mode.FindAncestorOfType<TabItem>()!;
+            var plainTab = window.GetVisualDescendants().OfType<TabItem>().Single(tab => tab != markdownTab);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            mode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>()
+                .Any(preview => Shows(preview, "abc")));
+
+            Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, plainTab));
+            Assert.True(plainTab.IsSelected);
+            window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            search.Text = "abc";
+            var replacement = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(),
+                input => input.PlaceholderText == "Заменить на" && input.IsEffectivelyVisible);
+            replacement.Text = "XYZ";
+            Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, markdownTab));
+            Assert.True(markdownTab.IsSelected);
+            Assert.True(editor.IsReadOnly && !editor.IsVisible);
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(status => status.Text == "Найдено 1"));
+            var replace = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, all ? "Заменить все" : "Заменить"));
+            var findAll = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, "Найти все"));
+            Assert.False(findAll.IsEffectivelyEnabled);
+            var sourceVisibleDuringEdit = false;
+            editor.Document.Changing += (_, _) => sourceVisibleDuringEdit = editor.IsEffectivelyVisible && !editor.IsReadOnly;
+            var clicks = 0;
+            replace.Click += (_, _) => clicks++;
+            ClickReplace();
+            Assert.Equal(1, clicks);
+            Assert.True(editor.IsVisible && !editor.IsReadOnly);
+            Assert.Empty(window.GetVisualDescendants().OfType<MarkdownPreview>());
+            Assert.True(findAll.IsEffectivelyEnabled);
+            if (!all)
+            {
+                await HeadlessTests.WaitForAsync(() => editor.SelectedText == "abc");
+                Assert.Equal("# abc", editor.Text);
+                ClickReplace();
+                Assert.Equal(2, clicks);
+            }
+            await HeadlessTests.WaitForAsync(() => editor.Text == "# XYZ");
+            Assert.True(sourceVisibleDuringEdit);
+            Assert.Equal("# abc", await File.ReadAllTextAsync(path));
+
+            Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, plainTab));
+            Assert.Equal("plain", Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()).Text);
+            Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, markdownTab));
+            Assert.Same(editor, Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()));
+            Assert.True(editor.IsVisible && !editor.IsReadOnly);
+            Assert.Equal("# XYZ", editor.Text);
+            Assert.Equal("abc", search.Text);
+            Assert.Equal("XYZ", replacement.Text);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            search.Text = "XYZ";
+            window.KeyPress(Key.F3, RawInputModifiers.None, PhysicalKey.F3, "");
+            await HeadlessTests.WaitForAsync(() => editor.SelectedText == "XYZ");
+
+            void ClickReplace()
+            {
+                window.UpdateLayout();
+                Assert.True(replace.IsEffectivelyEnabled && replace.IsEffectivelyVisible);
+                var point = replace.TranslatePoint(new Point(replace.Bounds.Width / 2, replace.Bounds.Height / 2), window)!.Value;
+                Click(point);
+            }
+
+            void Click(Point point)
+            {
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
         }
     });
 

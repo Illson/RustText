@@ -752,11 +752,16 @@ public partial class MainWindow
 
     private async Task ReplaceAsync(bool all)
     {
-        if (ActiveTab is not { Editor: { } editor } tab || !CanEdit())
+        if (ActiveTab is not { Editor: { } editor } tab || !CanEdit(allowPreview: true))
         {
             return;
         }
 
+        if (tab.MarkdownPreview is not null)
+        {
+            ShowMarkdownSource(tab);
+            _findAll.IsEnabled = true;
+        }
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);
         var replacement = _replacement.Text ?? "";
@@ -820,8 +825,9 @@ public partial class MainWindow
 
         _searchStatus.Text = Ui.Format($"Заменено {result.Count:N0}");
 
-        bool CanEdit() => !_closing && !_closed && !_workspaceSwitchPending && !tab.Closing && !tab.Loading
-            && IsOpenTab(tab) && ReferenceEquals(tab.Editor, editor) && editor.IsEnabled && !editor.IsReadOnly;
+        bool CanEdit(bool allowPreview = false) => !_closing && !_closed && !_workspaceSwitchPending && !tab.Closing && !tab.Loading
+            && IsOpenTab(tab) && ReferenceEquals(tab.Editor, editor) && editor.IsEnabled
+            && (!editor.IsReadOnly || allowPreview && tab.MarkdownPreview is not null);
 
         bool CanApply()
         {

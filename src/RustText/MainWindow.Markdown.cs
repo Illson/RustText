@@ -13,9 +13,11 @@ public partial class MainWindow
         var header = (DockPanel)tab.Item.Header!;
         if (!available)
         {
+            var restoreFocus = ReferenceEquals(tab, ActiveTab) && tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
             ShowMarkdownSource(tab);
             header.Children.Remove(tab.MarkdownButton!);
             tab.MarkdownButton = null;
+            if (restoreFocus) QueueEditorFocus(tab, null);
             return;
         }
 
