@@ -83,6 +83,41 @@ public sealed class AsciiLineTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RowEndHitsAndBoundsMatchTheFormatter(bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = new string('x', 65536);
+        using var normal = new Sample(text, wrap, false);
+        using var fast = new Sample(text, wrap, true);
+        Assert.False(normal.Virtual);
+        Assert.True(fast.Virtual);
+        Assert.Equal(normal.Line.TextLines.Select(r => r.Length), fast.Line.TextLines.Select(r => r.Length));
+        foreach (var (a, b) in normal.Line.TextLines.Zip(fast.Line.TextLines))
+        {
+            var end = a.FirstTextSourceIndex + a.Length;
+            foreach (var hit in new CharacterHit[] { new(end - 2), new(end - 2, 1), new(end - 1), new(end - 1, 1), new(end) })
+            {
+                Assert.Equal(a.GetNextCaretCharacterHit(hit), b.GetNextCaretCharacterHit(hit));
+                Assert.Equal(a.GetPreviousCaretCharacterHit(hit), b.GetPreviousCaretCharacterHit(hit));
+                Assert.Equal(a.GetBackspaceCaretCharacterHit(hit), b.GetBackspaceCaretCharacterHit(hit));
+                Assert.Equal(a.GetDistanceFromCharacterHit(hit), b.GetDistanceFromCharacterHit(hit), 4);
+            }
+            foreach (var (start, length) in new[] { (end - 1, 1), (end - 2, 2), (end, 1) })
+            {
+                var expected = a.GetTextBounds(start, length).Single();
+                var actual = b.GetTextBounds(start, length).Single();
+                Assert.Equal(expected.Rectangle, actual.Rectangle);
+                Assert.Equal(expected.TextRunBounds.Select(Describe), actual.TextRunBounds.Select(Describe));
+            }
+        }
+        return Task.CompletedTask;
+
+        static (int, int, bool, Rect) Describe(TextRunBounds run) =>
+            (run.TextSourceCharacterIndex, run.Length, run.TextRun is TextEndOfParagraph, run.Rectangle);
+    });
+
+    [Theory]
     [InlineData(null)]
     [InlineData("Consolas")]
     [InlineData("Lucida Console")]

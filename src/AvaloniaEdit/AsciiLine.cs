@@ -86,7 +86,7 @@ internal sealed class AsciiLine : TextLine
     }
 
     public override int FirstTextSourceIndex { get; }
-    public override int Length => _count + (IsLast ? 1 : 0);
+    public override int Length => _count + (IsLast ? End.Length : 0);
     public override int TrailingWhitespaceLength { get; }
     public override double Width => (_count - TrailingWhitespaceLength) * _layout.Cell;
     public override double WidthIncludingTrailingWhitespace => _count * _layout.Cell;
@@ -116,6 +116,7 @@ internal sealed class AsciiLine : TextLine
     public override CharacterHit GetNextCaretCharacterHit(CharacterHit hit)
     {
         var index = hit.FirstCharacterIndex + hit.TrailingLength;
+        if (IsLast && index == _layout.Text.Length) return new CharacterHit(index + End.Length);
         if (index >= FirstTextSourceIndex + _count) return hit;
         return hit.TrailingLength > 0 || index == FirstTextSourceIndex + _count - 1
             ? new CharacterHit(index, 1) : new CharacterHit(index + 1);
@@ -132,8 +133,13 @@ internal sealed class AsciiLine : TextLine
         var from = Column(start);
         var to = Column(start + length);
         var rect = new Rect(from * _layout.Cell, 0, (to - from) * _layout.Cell, Height);
-        return [Bounds(rect, FlowDirection.LeftToRight,
-            [RunBounds(rect, FirstTextSourceIndex + from, to - from, new TextCharacters(Text, _layout.Style))])];
+        var runs = new List<TextRunBounds>(1);
+        if (to > from)
+            runs.Add(RunBounds(rect, FirstTextSourceIndex + from, to - from, new TextCharacters(Text, _layout.Style)));
+        var end = _layout.Text.Length;
+        if (IsLast && start <= end && start + length > end)
+            runs.Add(RunBounds(new Rect(WidthIncludingTrailingWhitespace, 0, 0, Height), end, End.Length, End));
+        return [Bounds(rect, FlowDirection.LeftToRight, runs)];
     }
 
     // Avalonia 12.1.6 exposes the bounds types but keeps their constructors internal.
