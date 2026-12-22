@@ -279,13 +279,18 @@ public sealed class MarkdownTests
     [InlineData("\n| a\\|b | c |\n| :- | -: |\nrow | two\n10. item\n\n    ", "    ```", "    ")]
     [InlineData("a | b\n---|---|---\n2. item\n\n   ", "   ```", "")]
     [InlineData("a | b\n---|---\n|\n2. item\n\n   ", "   ```", "")]
+    [InlineData("- a | b\ncontinued\n  ---|---\n  2. item\n\n     ", "     ```", "  ", "  # Title")]
+    [InlineData("- first\na | b\n  ---|---\n  2. item\n\n      ", "       ```", "     ")]
+    [InlineData("- a | b\n---|---\n  2. item\n\n     ", "     ```", "  ")]
+    [InlineData("> a | b\ncontinued\n> ---|---\n> 2. item\n>\n>    ", ">    ```", "> ")]
     [InlineData("\n-\n\n  ", "  ```", "")]
     [InlineData("*\n\n  ", "  ```", "")]
     [InlineData("1.\n\n   ", "   ```", "")]
     [InlineData("1.\n   ", "     ```", "   ")]
     [InlineData("-  \n  ", "    ```", "  ")]
     [InlineData("- item\n\n  -\n\n  ", "    ```", "  ")]
-    public Task ListFenceEndsBeforeTheNextHeading(string marker, string close, string? indent = null) => HeadlessTests.RunAsync(async profile =>
+    public Task ListFenceEndsBeforeTheNextHeading(string marker, string close, string? indent = null,
+        string heading = "# Title") => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "list.md");
         indent ??= new string(' ', marker.Length);
@@ -293,7 +298,7 @@ public sealed class MarkdownTests
         if (marker.Contains('\n')) marker = new string('\n', 62) + marker;
         var first = marker.Count(c => c == '\n') + 2;
         await File.WriteAllTextAsync(path, marker + "```cs\n" + indent + "var x = 1;\n"
-            + string.Concat(Enumerable.Repeat(indent + "code\n", 65)) + close + "\n\n# Title");
+            + string.Concat(Enumerable.Repeat(indent + "code\n", 65)) + close + "\n\n" + heading);
         var window = new MainWindow([path]);
         window.Show();
         try

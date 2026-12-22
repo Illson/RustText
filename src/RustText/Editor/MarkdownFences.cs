@@ -86,13 +86,13 @@ internal static class MarkdownFences
         return columns;
     }
 
-    private static (Block, int) ReadContent(ReadOnlySpan<char> text, Containers? previous, int indent)
+    private static (Block, int) ReadContent(ReadOnlySpan<char> text, Containers? previous, bool canStartTable)
     {
         if (previous?.Content == Block.Paragraph)
         {
             // Markdig attempts a valid delimiter only once per paragraph, even on a width mismatch.
             if (previous.Cells < 0) return (Block.Paragraph, -1);
-            var delimiter = indent <= 3 ? TableColumns(text, delimiter: true) : 0;
+            var delimiter = canStartTable ? TableColumns(text, delimiter: true) : 0;
             if (delimiter > 0) return delimiter == previous.Cells ? (Block.Table, 0) : (Block.Paragraph, -1);
         }
         var cells = TableColumns(text, delimiter: false);
@@ -185,10 +185,15 @@ internal static class MarkdownFences
         if (fence is null && !text.IsEmpty && !IsHeading(text, paragraph)
             && (column - indent <= 3 || paragraph && depth == matched))
         {
-            // A lazy continuation of a paragraph can omit the list indent or quote prefix.
-            if (paragraph && depth == matched && depth < widths.Length) return false;
             var same = depth == matched && matched == widths.Length;
-            (next, cells) = ReadContent(text, same ? previous : null, column - indent);
+            // A lazy continuation can supply the table header, but not its delimiter.
+            var lazy = paragraph && depth == matched && matched < widths.Length;
+            if (lazy)
+            {
+                widths.CopyTo(levels);
+                depth = widths.Length;
+            }
+            (next, cells) = ReadContent(text, same || lazy ? previous : null, same && column - indent <= 3);
         }
         if (!levels[..depth].SequenceEqual(widths) || block != next || (previous?.Cells ?? 0) != cells)
         {
