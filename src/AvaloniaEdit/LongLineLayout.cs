@@ -24,7 +24,18 @@ public partial class TextView
             return false;
 
         // Recoloring syntax runs changes wrap points; the overlay paints their background instead.
-        if (PreserveSelectionColorsOnWrap) return true;
+        // Ligatures must still take the splitting path, so check the actual shaped glyphs.
+        if (PreserveSelectionColorsOnWrap)
+        {
+            foreach (var visual in VisualLines)
+            {
+                var separate = visual.RetainSelection || HasSeparateGlyphs(visual);
+                CacheGlyphs(visual, separate);
+                if (!separate) return false;
+                visual.RetainSelection = true;
+            }
+            return true;
+        }
 
         foreach (var visual in VisualLines)
         {
@@ -76,6 +87,46 @@ public partial class TextView
             }
         }
         return true;
+    }
+
+    internal bool PreserveSelectionColorsOnWrapFor(VisualLine visual) =>
+        PreserveSelectionColorsOnWrap && IsSingleText(visual) && UnsplitLine(visual);
+
+    private bool _glyphCacheValid;
+    private TextDocument _glyphCacheDocument;
+    private object _glyphCacheVersion;
+    private int _glyphCacheOffset;
+    private int _glyphCacheLength;
+    private Typeface _glyphCacheFace;
+    private double _glyphCacheSize;
+    private bool _glyphCacheResult;
+
+    private bool UnsplitLine(VisualLine visual)
+    {
+        var line = visual.FirstDocumentLine;
+        var style = visual.Elements[0].TextRunProperties;
+        if (_glyphCacheValid && ReferenceEquals(_glyphCacheDocument, visual.Document)
+            && ReferenceEquals(_glyphCacheVersion, visual.Document.Version)
+            && _glyphCacheOffset == line.Offset && _glyphCacheLength == line.Length
+            && _glyphCacheFace == style.Typeface && _glyphCacheSize == style.FontRenderingEmSize)
+            return _glyphCacheResult;
+        var result = HasUnsplitGlyphs(visual.Document.GetTextAsMemory(line.Offset, line.Length), style);
+        CacheGlyphs(visual, result);
+        return result;
+    }
+
+    private void CacheGlyphs(VisualLine visual, bool result)
+    {
+        var line = visual.FirstDocumentLine;
+        var style = visual.Elements[0].TextRunProperties;
+        _glyphCacheValid = true;
+        _glyphCacheDocument = visual.Document;
+        _glyphCacheVersion = visual.Document.Version;
+        _glyphCacheOffset = line.Offset;
+        _glyphCacheLength = line.Length;
+        _glyphCacheFace = style.Typeface;
+        _glyphCacheSize = style.FontRenderingEmSize;
+        _glyphCacheResult = result;
     }
 
     internal bool KeepSelectionOnRewrap(TextArea area, VisualLine visual)

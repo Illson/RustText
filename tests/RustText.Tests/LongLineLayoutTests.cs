@@ -571,6 +571,68 @@ public sealed class LongLineLayoutTests
         }
     });
 
+    [Theory]
+    [InlineData("Monocraft", true)]
+    [InlineData("Monocraft", false)]
+    [InlineData("JetBrains Mono", true)]
+    [InlineData("JetBrains Mono", false)]
+    public Task HighlightedSelectionCanSplitAnAsciiLigature(string font, bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("x!=y " + new string('a', 5000), wrap);
+        editor.SyntaxHighlighting = ScriptHighlighting.ForExtension(".ps1");
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#" + font);
+        editor.FontSize = 13;
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var window = new Window { Content = editor, Width = 800, Height = 500 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            var breaks = view.VisualLines[0].TextLines.Select(row => row.Length).ToArray();
+            var face = new Typeface(editor.FontFamily).GlyphTypeface;
+            var cell = Width(0, 1);
+            editor.Select(1, 1);
+            view.EnsureVisualLines();
+            Assert.Equal("!", editor.SelectedText);
+            Assert.Equal(breaks, view.VisualLines[0].TextLines.Select(row => row.Length));
+            Check(cell, face);
+            view.Redraw();
+            view.EnsureVisualLines();
+            Assert.Equal("!", editor.SelectedText);
+            Assert.Equal(breaks, view.VisualLines[0].TextLines.Select(row => row.Length));
+            Check(cell, face);
+            if (wrap)
+            {
+                window.Width = 640;
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                Assert.Equal("!", editor.SelectedText);
+                Check(cell, face);
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+
+        void Check(double cell, GlyphTypeface face)
+        {
+            Assert.Equal(cell, Width(1, 2), 3);
+            Assert.Equal(face.CharacterToGlyphMap['!'], Glyph(1));
+        }
+
+        ushort Glyph(int index) => view.VisualLines[0].TextLines.SelectMany(row => row.TextRuns)
+            .OfType<ShapedTextRun>().SelectMany(run => run.ShapedBuffer).ElementAt(index).GlyphIndex;
+
+        double Width(int start, int end)
+        {
+            view.EnsureVisualLines();
+            return BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, view.VisualLines[0], start, end)
+                .Sum(rect => rect.Width);
+        }
+    });
+
     [Fact]
     public Task EditsBelowCachedLineReleaseUndoneText() => HeadlessTests.RunAsync(_ =>
     {
