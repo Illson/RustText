@@ -29,6 +29,7 @@ public partial class TextView
         {
             foreach (var visual in VisualLines)
             {
+                if (visual.Elements.Count == 0) continue;
                 var separate = visual.RetainSelection || HasSeparateGlyphs(visual);
                 CacheGlyphs(visual, separate);
                 if (!separate) return false;
