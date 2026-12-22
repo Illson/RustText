@@ -275,6 +275,16 @@ public sealed class MarkdownTests
     [InlineData("* * *\n\n  ", "  ```", "")]
     [InlineData("abc\n2. item\n\n   ", "   ```", "")]
     [InlineData("1. item\n2. item\n\n   ", "     ```", "   ")]
+    [InlineData("a | b\n---|---\n2. item\n\n   ", "     ```", "   ")]
+    [InlineData("\n| a\\|b | c |\n| :- | -: |\nrow | two\n10. item\n\n    ", "    ```", "    ")]
+    [InlineData("a | b\n---|---|---\n2. item\n\n   ", "   ```", "")]
+    [InlineData("a | b\n---|---\n|\n2. item\n\n   ", "   ```", "")]
+    [InlineData("\n-\n\n  ", "  ```", "")]
+    [InlineData("*\n\n  ", "  ```", "")]
+    [InlineData("1.\n\n   ", "   ```", "")]
+    [InlineData("1.\n   ", "     ```", "   ")]
+    [InlineData("-  \n  ", "    ```", "  ")]
+    [InlineData("- item\n\n  -\n\n  ", "    ```", "  ")]
     public Task ListFenceEndsBeforeTheNextHeading(string marker, string close, string? indent = null) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "list.md");

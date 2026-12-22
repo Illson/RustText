@@ -16,11 +16,14 @@ internal static class MarkdownFences
         }
     }
 
-    // Pages resume with the enclosing list widths, from outside in. Zero denotes a quote.
-    private sealed class Containers(int[] widths, bool paragraph) : HighlightingSpan
+    private enum Block { None, Paragraph, Table }
+
+    // Outside in: zero denotes a quote, a negative width an item that started empty.
+    private sealed class Containers(int[] widths, Block block, int cells) : HighlightingSpan
     {
         internal readonly int[] Widths = widths;
-        internal readonly bool Paragraph = paragraph;
+        internal readonly Block Content = block;
+        internal readonly int Cells = cells;
     }
 
     private static int SkipIndent(ref ReadOnlySpan<char> text, int column)
@@ -51,6 +54,50 @@ internal static class MarkdownFences
     private static bool IsSeparator(ReadOnlySpan<char> text) =>
         text.Length >= 3 && text[0] is '-' or '_' or '*'
         && !text.ContainsAnyExcept(text[0], ' ', '\t') && text.Count(text[0]) >= 3;
+
+    // GFM splits on unescaped pipes before inline parsing. Keep only the header width across pages.
+    private static int TableColumns(ReadOnlySpan<char> text, bool delimiter)
+    {
+        const string spaces = " \t\v\f";
+        if (delimiter && (text[0] is not ('|' or '-' or ':' or '\v' or '\f') || text.IndexOfAny("|:\v\f") < 0))
+            return 0;
+        if (!delimiter && !text.Contains('|')) return 1;
+        if (text[0] == '|') text = text[1..].TrimStart(spaces);
+        var columns = 0;
+        while (!text.IsEmpty)
+        {
+            var end = 0;
+            while (end < text.Length && text[end] != '|')
+            {
+                if (text[end] == '\\' && end + 1 < text.Length && text[end + 1] == '|') end++;
+                end++;
+            }
+            if (delimiter)
+            {
+                var cell = text[..end].Trim(spaces);
+                if (cell.StartsWith(':')) cell = cell[1..];
+                if (cell.EndsWith(':')) cell = cell[..^1];
+                if (cell.IsEmpty || cell.ContainsAnyExcept('-')) return 0;
+            }
+            columns++;
+            if (end == text.Length) break;
+            text = text[(end + 1)..].TrimStart(spaces);
+        }
+        return columns;
+    }
+
+    private static (Block, int) ReadContent(ReadOnlySpan<char> text, Containers? previous, int indent)
+    {
+        if (previous?.Content == Block.Paragraph)
+        {
+            // Markdig attempts a valid delimiter only once per paragraph, even on a width mismatch.
+            if (previous.Cells < 0) return (Block.Paragraph, -1);
+            var delimiter = indent <= 3 ? TableColumns(text, delimiter: true) : 0;
+            if (delimiter > 0) return delimiter == previous.Cells ? (Block.Table, 0) : (Block.Paragraph, -1);
+        }
+        var cells = TableColumns(text, delimiter: false);
+        return previous?.Content == Block.Table && cells > 0 ? (Block.Table, 0) : (Block.Paragraph, cells);
+    }
 
     private static bool IsHeading(ReadOnlySpan<char> text, bool paragraph)
     {
@@ -89,8 +136,9 @@ internal static class MarkdownFences
             }
             else
             {
-                if (column < indent + width && !text.IsEmpty) break;
-                indent += width;
+                if (text.IsEmpty && width < 0 && open is null) break;
+                if (column < indent + Math.Abs(width) && !text.IsEmpty) break;
+                indent += Math.Abs(width);
             }
             depth++;
         }
@@ -104,7 +152,8 @@ internal static class MarkdownFences
         Span<int> levels = stackalloc int[32];
         widths[..depth].CopyTo(levels);
         var matched = depth;
-        var paragraph = previous?.Paragraph == true;
+        var block = previous?.Content ?? Block.None;
+        var paragraph = block == Block.Paragraph;
         while (depth < levels.Length && column - indent <= 3 && !text.IsEmpty)
         {
             if (text[0] == '>')
@@ -126,19 +175,25 @@ internal static class MarkdownFences
             var start = column + marker;
             text = text[marker..];
             column = SkipIndent(ref text, start);
-            var content = column - start is >= 1 and <= 4 ? column : start + 1;
-            levels[depth++] = content - indent;
+            var content = !text.IsEmpty && column - start is >= 1 and <= 4 ? column : start + 1;
+            levels[depth++] = text.IsEmpty ? indent - content : content - indent;
             indent = content;
         }
         var fence = column - indent <= 3 ? Open(text) : null;
-        var nextParagraph = fence is null && !text.IsEmpty && !IsHeading(text, paragraph)
-            && (column - indent <= 3 || paragraph && depth == matched);
-        // A lazy continuation of a paragraph can omit the list indent or quote prefix.
-        if (nextParagraph && paragraph && depth == matched && depth < widths.Length) return false;
-        if (!levels[..depth].SequenceEqual(widths) || paragraph != nextParagraph)
+        var next = Block.None;
+        var cells = 0;
+        if (fence is null && !text.IsEmpty && !IsHeading(text, paragraph)
+            && (column - indent <= 3 || paragraph && depth == matched))
+        {
+            // A lazy continuation of a paragraph can omit the list indent or quote prefix.
+            if (paragraph && depth == matched && depth < widths.Length) return false;
+            var same = depth == matched && matched == widths.Length;
+            (next, cells) = ReadContent(text, same ? previous : null, column - indent);
+        }
+        if (!levels[..depth].SequenceEqual(widths) || block != next || (previous?.Cells ?? 0) != cells)
         {
             if (previous is not null) stack = stack.Pop();
-            if (depth > 0 || nextParagraph) stack = stack.Push(new Containers(levels[..depth].ToArray(), nextParagraph));
+            if (depth > 0 || next != Block.None) stack = stack.Push(new Containers(levels[..depth].ToArray(), next, cells));
         }
         engine.CurrentSpanStack = fence is null ? stack : stack.Push(fence);
         return fence is not null;
