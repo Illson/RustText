@@ -4,8 +4,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Document;
 using RustText.Demo;
@@ -28,12 +30,221 @@ public sealed class MarkdownTests
     [InlineData("A | B\n--- | ---", true)]
     [InlineData("[Документация](https://example.org)", true)]
     [InlineData("[\"**json**\"]", false)]
+    [InlineData("\uFEFF{\"k\":\"**x**\"}", false)]
+    [InlineData(" \uFEFF [\"**x**\"]", false)]
+    [InlineData("\uFEFF/* comment */\n{\"k\":\"**x**\"}", false)]
     [InlineData("// test\n{\"text\":\"`json`\"}", false)]
     [InlineData("var snake_case_name = 10 * 20;", false)]
     [InlineData("[INFO] #42: `log`", false)]
     [InlineData("обычный текст", false)]
     public void RecognizesMessageStructure(string text, bool expected) =>
         Assert.Equal(expected, MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
+
+    [Theory]
+    [InlineData(128, 100)]
+    [InlineData(256, 512)]
+    public Task ExpandedTableIsRejectedBeforeRendering(int columns, int rows) => HeadlessTests.RunAsync(async _ =>
+    {
+        var source = new TextDocument(string.Join('|', Enumerable.Repeat("x", columns))
+            + "\n" + string.Join('|', Enumerable.Repeat("---", columns))
+            + "\n" + string.Concat(Enumerable.Repeat("x\n", rows)));
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var before = GC.GetTotalAllocatedBytes(true);
+            await preview.ShowAsync(source);
+            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("Слишком большой документ") == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task QuotedTableCannotExpandPastBudget() => HeadlessTests.RunAsync(async _ =>
+    {
+        var header = string.Join('|', Enumerable.Repeat("x", 256));
+        var separator = string.Join('|', Enumerable.Repeat("---", 256));
+        var source = new TextDocument("> " + header + "\n> " + separator + "\n"
+            + string.Concat(Enumerable.Repeat("> x\n", 512)));
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var before = GC.GetTotalAllocatedBytes(true);
+            await preview.ShowAsync(source);
+            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("Слишком большой документ") == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task VeryLongTextBlockKeepsSourceAvailable(bool fenced) => HeadlessTests.RunAsync(async _ =>
+    {
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var content = string.Concat(Enumerable.Repeat("x\n", fenced ? 5000 : 3000));
+            await preview.ShowAsync(new TextDocument(fenced ? "```\n" + content + "```" : content));
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("Слишком большой документ") == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task TableLikeTextInsideCodeDoesNotExhaustTableBudget() => HeadlessTests.RunAsync(async _ =>
+    {
+        var source = new TextDocument("```\n" + new string('|', 100) + "\n---\n"
+            + string.Concat(Enumerable.Repeat("x\n", 80)) + "```");
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(source);
+            Assert.Contains(preview.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                text => text.Text?.Contains(new string('|', 100)) == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(40, 12)]
+    [InlineData(10, 36)]
+    [InlineData(8, 48)]
+    public Task WideTableKeepsReadableColumnsAndScrolls(int columns, double fontSize) => HeadlessTests.RunAsync(async _ =>
+    {
+        var content = string.Join('|', Enumerable.Range(0, columns).Select(i => $"Column{i}"));
+        var preview = new MarkdownPreview(fontSize);
+        var window = new Window { Content = preview, Width = 700, Height = 500 };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(new TextDocument(content + "\n" + string.Join('|', Enumerable.Repeat("---", columns))
+                + "\n" + string.Join('|', Enumerable.Range(0, columns).Select(i => $"Value{i}"))));
+            window.UpdateLayout();
+            var grid = Assert.Single(preview.GetVisualDescendants().OfType<Grid>(),
+                item => item.ColumnDefinitions.Count == columns);
+            Assert.True(grid.ColumnDefinitions.All(column => column.ActualWidth >= 40));
+            var scroll = Assert.Single(preview.GetVisualDescendants().OfType<ScrollViewer>(),
+                item => item != preview && item.HorizontalScrollBarVisibility == Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+            Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+            scroll.Offset = new Vector(scroll.ScrollBarMaximum.X, 0);
+            window.UpdateLayout();
+            Assert.True(scroll.Offset.X > 0);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData('`', 3)]
+    [InlineData('`', 4)]
+    [InlineData('~', 5)]
+    [InlineData('`', 9)]
+    public Task FencesRequireMatchingCharacterAndLengthAcrossPages(char marker, int length) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var fence = new string(marker, length);
+            var shorter = new string(marker, length - 1);
+            var other = new string(marker == '`' ? '~' : '`', length + 1);
+            var path = Path.Combine(profile, "fences.md");
+            await File.WriteAllTextAsync(path, fence + "\n# code\n" + shorter + "\n" + other + "\n"
+                + string.Concat(Enumerable.Repeat("plain\n", 65)) + "# still code\n" + fence
+                + "\n# heading\n" + fence + "\n# unclosed code");
+            var window = new MainWindow([path]);
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any());
+                var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+                var view = editor.TextArea.TextView;
+                await HeadlessTests.WaitForAsync(() => Color(2) == FocusTheme.Link.Color
+                    && Color(72) != FocusTheme.Text.Color);
+                Assert.Equal(FocusTheme.Link.Color, Color(70));
+                Assert.Equal(FocusTheme.JsonKey.Color, Color(72));
+                Assert.Equal(FocusTheme.Link.Color, Color(74));
+
+                Avalonia.Media.Color Color(int number) =>
+                    ((ISolidColorBrush)view.GetOrConstructVisualLine(editor.Document.GetLineByNumber(number))
+                        .Elements.First().TextRunProperties.ForegroundBrush!).Color;
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData("```json\n{\"k\": 1}\n```", "{\"k\": 1}\n")]
+    [InlineData("```csharp\n\tЖ 😀\n\n  nested\n```", "\tЖ 😀\n\n  nested\n")]
+    [InlineData("```\nfirst\n```\n\n```python\nsecond\n```", "first\n")]
+    [InlineData("```\n```", "")]
+    [InlineData("````\n```\n````", "```\n")]
+    [InlineData("    indented\n    code", "indented\ncode")]
+    [InlineData("```sql\r\nSELECT 1;\r\n\r\n```", "SELECT 1;\r\n\r\n")]
+    public Task CodeCopyUsesEachBlocksSource(string markdown, string expected) => HeadlessTests.RunAsync(async _ =>
+    {
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview, Width = 400, Height = 400 };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(new TextDocument(markdown));
+            window.UpdateLayout();
+            var buttons = preview.GetVisualDescendants().OfType<Button>()
+                .Where(button => AutomationProperties.GetAutomationId(button) == "MarkdownCopyCode").ToArray();
+            Assert.NotEmpty(buttons);
+            Assert.Equal("Копировать код", ToolTip.GetTip(buttons[0]));
+            if (markdown.StartsWith("```json") && Environment.GetEnvironmentVariable("RUSTTEXT_MARKDOWN_SCREENSHOT") is { } screenshot)
+            {
+                using var bitmap = new RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
+                bitmap.Render(window);
+                using var output = File.Create(screenshot);
+                bitmap.Save(output, PngBitmapEncoderOptions.Default);
+            }
+            buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(expected, await window.Clipboard!.TryGetTextAsync() ?? "");
+            if (buttons.Length > 1)
+            {
+                buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "second\n");
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task NewPreviewSkipsStaleParseAndRapidCopyKeepsLatestFeedback() => HeadlessTests.RunAsync(async _ =>
+    {
+        var source = new TextDocument("```json\n{\"first\":1}\n```");
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var old = preview.ShowAsync(source);
+            source.Text = "```sql\nSELECT 2;\n```";
+            var current = preview.ShowAsync(source);
+            await Task.WhenAll(old, current);
+            var code = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal("SELECT 2;", code.Text);
+            var copy = Assert.Single(preview.GetVisualDescendants().OfType<Button>());
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("SELECT 2;\n", await window.Clipboard!.TryGetTextAsync());
+            Assert.Equal("Копировать код", AutomationProperties.GetName(copy));
+            preview.Cancel();
+            window.Content = null;
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData("api.MD")]
@@ -109,6 +320,12 @@ public sealed class MarkdownTests
             Assert.Contains(texts, text => text.FontSize == 28 && text.Inlines!.Text!.Contains("Документация"));
             Assert.Contains(texts, text => text.Inlines!.Text == "Новая строка");
             Assert.Contains(texts, text => text.Text == "# не заголовок" && text.FontSize == 14);
+            var copy = Assert.Single(preview.GetVisualDescendants().OfType<Button>(),
+                control => AutomationProperties.GetAutomationId(control) == "MarkdownCopyCode");
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "# не заголовок\n");
+            preview.SetZoom(36);
+            Assert.Equal("# не заголовок\n", await window.Clipboard!.TryGetTextAsync());
             var table = Assert.Single(preview.GetVisualDescendants().OfType<Grid>(), grid => grid.ColumnDefinitions.Count == 3);
             Assert.Equal(9, table.Children.Count);
             Assert.Equal(markdown, await File.ReadAllTextAsync(path));
@@ -190,6 +407,18 @@ public sealed class MarkdownTests
             Assert.True(json.Enabled);
             Assert.Null(editor.SyntaxHighlighting);
             Assert.Null(Mode(window));
+            editor.Text = "\uFEFF{\"k\":\"**x**\"}";
+            Assert.True(json.Enabled);
+            Assert.Null(editor.SyntaxHighlighting);
+            Assert.Null(Mode(window));
+            editor.Text = " \uFEFF[\"**x**\"]";
+            Assert.True(json.Enabled);
+            editor.Text = "\uFEFF{\"k\":}";
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.Text?.Contains("Ошибка JSON") == true && text.IsVisible));
+            editor.Text = "\uFEFF# Markdown";
+            Assert.False(json.Enabled);
+            Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
         }
         finally
         {

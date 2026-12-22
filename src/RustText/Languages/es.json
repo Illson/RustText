@@ -198,6 +198,7 @@
   "Автообновление с диска": "Actualizar automáticamente desde el disco",
   "Режим лога": "Modo de registro",
   "Просмотр Markdown": "Vista previa de Markdown",
+  "Копировать код": "Copiar código",
   "Показать исходный текст Markdown": "Mostrar el código fuente de Markdown",
   "Слишком большой документ для просмотра Markdown. Откройте исходный текст.": "El documento es demasiado grande para la vista previa de Markdown. Abra el código fuente.",
   "Не удалось показать Markdown. Откройте исходный текст.": "No se pudo mostrar la vista previa de Markdown. Abra el código fuente.",

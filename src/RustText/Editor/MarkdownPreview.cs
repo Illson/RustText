@@ -1,11 +1,15 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using AvaloniaEdit.Document;
+using System.Text;
 using Markdig;
+using Markdig.Helpers;
 using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
@@ -19,8 +23,10 @@ internal sealed class MarkdownPreview : ScrollViewer
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder { MaximumNestingDepth = 32 }
         .DisableHtml().UsePipeTables(new PipeTableOptions { UseGfmRules = true })
         .UseTaskLists().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough).Build();
+    private static readonly SemaphoreSlim ParseGate = new(1, 1);
 
     private readonly LayoutTransformControl _page = new();
+    private CancellationTokenSource? _pending;
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
     internal MarkdownPreview(double fontSize)
@@ -30,6 +36,7 @@ internal sealed class MarkdownPreview : ScrollViewer
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         Focusable = true;
         Content = _page;
+        DetachedFromVisualTree += (_, _) => _pending?.Cancel();
         SetZoom(fontSize);
     }
 
@@ -41,26 +48,41 @@ internal sealed class MarkdownPreview : ScrollViewer
 
     internal async Task ShowAsync(TextDocument source)
     {
+        _pending?.Cancel();
+        var pending = new CancellationTokenSource();
+        _pending = pending;
         var version = source.Version;
-        if (_page.Child is not null)
-        {
-            // A second view can edit the shared document while this tab is reading it.
-            await Task.Delay(200);
-            if (!Current()) return;
-        }
-        else _page.Child = Message(Ui.Text("Загрузка…"));
-
         try
         {
+            if (_page.Child is not null)
+            {
+                // A second view can edit the shared document while this tab is reading it.
+                await Task.Delay(200, pending.Token);
+                if (!Current()) return;
+            }
+            else _page.Child = Message(Ui.Text("Загрузка…"));
+
             // Bound both parsing and the number of Avalonia elements laid out at once.
             if (source.TextLength <= 1024 * 1024)
             {
-                var snapshot = source.CreateSnapshot();
-                var document = await Task.Run(() =>
+                await ParseGate.WaitAsync(pending.Token);
+                MarkdownDocument? document;
+                try
                 {
-                    var parsed = Markdown.Parse(snapshot.Text, Pipeline);
-                    return parsed.Descendants().Skip(10_000).Any() ? null : parsed;
-                });
+                    var snapshot = source.CreateSnapshot();
+                    document = await Task.Run(() =>
+                    {
+                        pending.Token.ThrowIfCancellationRequested();
+                        var text = snapshot.Text;
+                        if (!SafeToParse(text)) return null;
+                        var parsed = Markdown.Parse(text, Pipeline);
+                        return parsed.Descendants().Skip(10_000).Any()
+                            || parsed.Descendants().OfType<LeafBlock>().Any(block =>
+                                block.Lines.Count > 2048 || block.Lines.ToString().Length > 64 * 1024)
+                            ? null : parsed;
+                    }, pending.Token);
+                }
+                finally { ParseGate.Release(); }
                 if (!Current()) return;
                 if (document is not null)
                 {
@@ -73,12 +95,66 @@ internal sealed class MarkdownPreview : ScrollViewer
             }
             _page.Child = Message(Ui.Text("Слишком большой документ для просмотра Markdown. Откройте исходный текст."));
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             if (Current()) _page.Child = Message(Ui.Text("Не удалось показать Markdown. Откройте исходный текст."));
         }
+        finally
+        {
+            if (ReferenceEquals(_pending, pending)) _pending = null;
+            pending.Dispose();
+        }
 
-        bool Current() => Parent is not null && ReferenceEquals(version, source.Version);
+        bool Current() => !pending.IsCancellationRequested && Parent is not null && ReferenceEquals(version, source.Version);
+    }
+
+    internal void Cancel() => _pending?.Cancel();
+
+    private static bool SafeToParse(string text)
+    {
+        var lines = 0;
+        var consecutive = 0;
+        var columns = 0;
+        var rows = 0;
+        char fence = '\0';
+        var fenceLength = 0;
+        ReadOnlySpan<char> previous = default;
+        foreach (var line in text.AsSpan().EnumerateLines())
+        {
+            if (++lines > 4096 || line.Length > 16 * 1024) return false;
+            var trimmed = line.Trim();
+            if (trimmed.IsEmpty) consecutive = 0;
+            else if (++consecutive > 2048) return false;
+            if (fence != '\0')
+            {
+                if (MarkdownFences.IsClosing(line, fence, fenceLength)) fence = '\0';
+                previous = default;
+                columns = rows = 0;
+                continue;
+            }
+            if (MarkdownFences.TryOpen(line, out fence, out fenceLength))
+            {
+                previous = default;
+                columns = rows = 0;
+                continue;
+            }
+            fence = '\0';
+            if (columns > 0)
+            {
+                if (trimmed.IsEmpty) { columns = rows = 0; }
+                else if (++rows * columns > 8000) return false;
+            }
+            else if (trimmed.IndexOf("---".AsSpan()) >= 0 && previous.Contains('|'))
+            {
+                columns = 1;
+                foreach (var c in previous) if (c == '|') columns++;
+                rows = 1;
+                if (columns > 8000) return false;
+            }
+            previous = line;
+        }
+        return true;
     }
 
     private static TextBlock Message(string text) => new()
@@ -131,15 +207,7 @@ internal sealed class MarkdownPreview : ScrollViewer
                     panel.Children.Add(RenderTable(table));
                     break;
                 case CodeBlock code:
-                    panel.Children.Add(new Border
-                    {
-                        Background = FocusTheme.Panel, CornerRadius = new CornerRadius(5), Padding = new Thickness(14, 10),
-                        Child = new SelectableTextBlock
-                        {
-                            Text = code.Lines.ToString(), FontFamily = FocusTheme.DefaultEditorFont,
-                            FontSize = 14, Foreground = FocusTheme.Text, TextWrapping = TextWrapping.Wrap
-                        }
-                    });
+                    panel.Children.Add(RenderCode(code));
                     break;
                 case ParagraphBlock paragraph:
                     panel.Children.Add(Paragraph(paragraph));
@@ -147,6 +215,72 @@ internal sealed class MarkdownPreview : ScrollViewer
             }
         }
         return panel;
+    }
+
+    private static Control RenderCode(CodeBlock code)
+    {
+        var text = new SelectableTextBlock
+        {
+            Text = code.Lines.ToString(), FontFamily = FocusTheme.DefaultEditorFont,
+            FontSize = 14, Foreground = FocusTheme.Text, TextWrapping = TextWrapping.Wrap
+        };
+        var copy = new Button
+        {
+            Width = 28, Height = 28, Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right, Classes = { "focus-icon" }
+        };
+        var label = Ui.Text("Копировать код");
+        AutomationProperties.SetName(copy, label);
+        AutomationProperties.SetAutomationId(copy, "MarkdownCopyCode");
+        ToolTip.SetTip(copy, label);
+        var icon = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 16, Height = 16, Data = Geometry.Parse("M 5.5,1.5 H 14 V 11 H 5.5 Z M 3,5 H 2 V 14.5 H 11 V 13"),
+            Stroke = FocusTheme.Toolbar, StrokeThickness = 1.35,
+            StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round
+        };
+        copy.Content = icon;
+        var request = 0;
+        copy.Click += async (_, _) =>
+        {
+            var current = ++request;
+            try
+            {
+                if (TopLevel.GetTopLevel(copy)?.Clipboard is not { } clipboard) return;
+                var content = new StringBuilder();
+                foreach (var line in code.Lines.Lines)
+                    content.Append(line.Slice.ToString()).Append(line.NewLine.AsString());
+                await clipboard.SetTextAsync(content.ToString());
+                if (current != request || TopLevel.GetTopLevel(copy) is null) return;
+                ToolTip.SetTip(copy, label);
+                AutomationProperties.SetName(copy, label);
+                icon.Data = Geometry.Parse("M 2,8 L 6,12 L 14,3");
+                icon.Stroke = FocusTheme.Success;
+                await Task.Delay(1800);
+                if (current == request && TopLevel.GetTopLevel(copy) is not null)
+                {
+                    icon.Data = Geometry.Parse("M 5.5,1.5 H 14 V 11 H 5.5 Z M 3,5 H 2 V 14.5 H 11 V 13");
+                    icon.Stroke = FocusTheme.Toolbar;
+                }
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Debug.WriteLine(error);
+                if (current == request && TopLevel.GetTopLevel(copy) is not null)
+                {
+                    var failure = Ui.Text("Не удалось записать в буфер обмена");
+                    ToolTip.SetTip(copy, failure);
+                    AutomationProperties.SetName(copy, failure);
+                    icon.Stroke = FocusTheme.Warning;
+                }
+            }
+        };
+        var content = new StackPanel { Children = { copy, text } };
+        return new Border
+        {
+            Background = FocusTheme.Panel, CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(14, 10), Child = content
+        };
     }
 
     private static Control RenderTable(Table table)
@@ -183,8 +317,16 @@ internal sealed class MarkdownPreview : ScrollViewer
             }
         }
         foreach (var width in widths)
-            grid.ColumnDefinitions.Add(new ColumnDefinition(Math.Clamp(width, 12, 38), GridUnitType.Star));
-        return new Border { Child = grid, BorderBrush = FocusTheme.Border, BorderThickness = new Thickness(1) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition(Math.Clamp(width, 12, 38), GridUnitType.Star)
+            {
+                MinWidth = 60
+            });
+        return new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = new Border { Child = grid, BorderBrush = FocusTheme.Border, BorderThickness = new Thickness(1) }
+        };
     }
 
     private static SelectableTextBlock Paragraph(LeafBlock block, double size = 15)

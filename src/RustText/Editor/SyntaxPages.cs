@@ -118,6 +118,7 @@ internal sealed class SyntaxPages : IDisposable
         var main = _definition.MainRuleSet;
         var engine = new HighlightingEngine(main) { CurrentSpanStack = stack };
         var bash = _definition.Name == "Bash";
+        var markdown = _definition.Name == "Markdown";
         var starts = new List<SpanStack>();
         var lines = new IList<HighlightedSection>?[PageSize];
         var target = skipPages * PageSize;
@@ -129,6 +130,8 @@ internal sealed class SyntaxPages : IDisposable
             HighlightedLine? result = null;
             if (bash)
                 result = BashHereDocument.Process(engine, document, line, highlight, token);
+            else if (markdown)
+                result = MarkdownFences.Process(engine, document, line, highlight, token);
             else if (highlight)
                 result = engine.HighlightLine(document, line);
             else if (line.Length > MaxLineLength)

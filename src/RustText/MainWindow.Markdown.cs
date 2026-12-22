@@ -80,6 +80,7 @@ public partial class MainWindow
     private static void ShowMarkdownSource(WorkTab tab)
     {
         if (tab.MarkdownPreview is not { } preview) return;
+        preview.Cancel();
         ((Grid)preview.Parent!).Children.Remove(preview);
         tab.MarkdownPreview = null;
         tab.Editor!.IsVisible = tab.MinimapDock!.IsVisible = true;

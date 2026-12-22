@@ -198,6 +198,7 @@
   "Автообновление с диска": "Refresh automatically from disk",
   "Режим лога": "Log mode",
   "Просмотр Markdown": "Markdown preview",
+  "Копировать код": "Copy code",
   "Показать исходный текст Markdown": "Show Markdown source",
   "Слишком большой документ для просмотра Markdown. Откройте исходный текст.": "This document is too large to preview. Switch to Markdown source.",
   "Не удалось показать Markdown. Откройте исходный текст.": "Could not preview Markdown. Switch to source.",

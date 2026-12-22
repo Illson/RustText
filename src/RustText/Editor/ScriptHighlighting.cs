@@ -60,8 +60,6 @@ internal static class ScriptHighlighting
             <Rule color="Operator">\|</Rule>
         </RuleSet>
         <RuleSet>
-            <Span color="Code" begin="^[ ]{0,3}`{3,}" end="^[ ]{0,3}`{3,}\s*$" multiline="true" />
-            <Span color="Code" begin="^[ ]{0,3}~{3,}" end="^[ ]{0,3}~{3,}\s*$" multiline="true" />
             <Span color="Heading" begin="^[ ]{0,3}\#{1,6}(?=\s|$)" end="$" ruleSet="Inline" />
             <Rule color="Heading">^[ ]{0,3}(?:-{3,}|_{3,}|\*{3,}|={3,})\s*$</Rule>
             <Rule color="Operator">^\s*(?:&gt;+|[-+*]|\d+[.)])(?=\s)</Rule>

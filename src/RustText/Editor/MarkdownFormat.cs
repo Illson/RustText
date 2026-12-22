@@ -16,7 +16,9 @@ internal static partial class MarkdownFormat
     // Called while typing. Only inspect the start of a message, never parse the whole buffer here.
     internal static bool LooksLikeMarkdown(TextDocument document)
     {
-        var text = document.GetTextAsMemory(0, Math.Min(document.TextLength, 4096)).Span.TrimStart();
+        var text = document.GetTextAsMemory(0, Math.Min(document.TextLength, 4096)).Span;
+        while (!text.IsEmpty && (text[0] == '\uFEFF' || char.IsWhiteSpace(text[0])))
+            text = text[1..];
         if (text.IsEmpty || text[0] == '{' || text.StartsWith("//") || text.StartsWith("/*")) return false;
         if (text[0] == '[') return Link().IsMatch(text);
         if (text.IndexOfAny("#`*_~[|>+-.)") < 0) return false;
