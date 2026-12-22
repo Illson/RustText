@@ -46,6 +46,27 @@ public sealed class AsciiLineTests
     });
 
     [Theory]
+    [InlineData(112, 524)]
+    [InlineData(112, 525)]
+    [InlineData(112, 526)]
+    [InlineData(224, 524)]
+    [InlineData(224, 525)]
+    [InlineData(224, 526)]
+    public Task WidthBoundaryMatchesTheFormatterAtFractionalDpi(int dpi, int physicalWidth) => HeadlessTests.RunAsync(_ =>
+    {
+        var scale = dpi / 96d;
+        var text = new string('x', 65536);
+        using var normal = new Sample(text, true, false, physicalWidth / scale, scale);
+        using var fast = new Sample(text, true, true, physicalWidth / scale, scale);
+        Assert.True(fast.Virtual);
+        var expected = normal.Line.TextLines;
+        var actual = fast.Line.TextLines;
+        Assert.Equal(expected.Select(row => row.Length), actual.Select(row => row.Length));
+        Assert.Equal(expected[0].HasOverflowed, actual[0].HasOverflowed);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData(true, 65535)]
     [InlineData(true, 65536)]
     [InlineData(true, 65537)]
@@ -300,7 +321,7 @@ public sealed class AsciiLineTests
             return stream.ToArray();
         }
 
-        public Sample(string text, bool wrap, bool fast)
+        public Sample(string text, bool wrap, bool fast, double width = 720, double scale = 1)
         {
             Editor = new TextEditor
             {
@@ -309,7 +330,8 @@ public sealed class AsciiLineTests
             };
             if (fast) EditorSelection.Attach(Editor.TextArea);
             Editor.TextArea.SelectionForeground = Editor.Foreground;
-            Window = new Window { Content = Editor, Width = 720, Height = 410 };
+            Window = new Window { Content = Editor, Width = width, Height = 410 };
+            if (scale != 1) Window.SetRenderScaling(scale);
             Window.Show();
         }
 

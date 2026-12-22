@@ -49,10 +49,27 @@ internal sealed class AsciiLine : TextLine
         public readonly TextMetrics Metrics = new(style.Typeface.GlyphTypeface, style.FontRenderingEmSize);
         public readonly double Cell = cell;
         public readonly double Width = width;
-        public readonly int Columns = wrap ? Math.Max(1, (int)(width / cell)) : text.Length;
+        public readonly int Columns = wrap ? FitColumns(text.Length, width, cell) : text.Length;
         public readonly int ContentLength = text.Span.TrimEnd(' ').Length;
         public int ForcedSpaceEnd;
+
+        private static int FitColumns(int length, double width, double cell)
+        {
+            var columns = Math.Max(1, Math.Min(length, (int)(width / cell)));
+            while (columns > 1 && GreaterThan(columns * cell, width)) columns--;
+            while (columns < length && LessThanOrClose((columns + 1) * cell, width)) columns++;
+            return columns;
+        }
     }
+
+    // Avalonia text formatting compares widths with this tolerance (MathUtilities).
+    private const double DoubleEpsilon = 2.2204460492503131e-16;
+    private static bool LessThanOrClose(double value1, double value2) =>
+        value1 < value2 || AreClose(value1, value2);
+    private static bool GreaterThan(double value1, double value2) =>
+        value1 > value2 && !AreClose(value1, value2);
+    private static bool AreClose(double value1, double value2) =>
+        value1 == value2 || Math.Abs(value1 - value2) < DoubleEpsilon * (Math.Abs(value1) + Math.Abs(value2) + 10);
 
     private readonly Layout _layout;
     private readonly int _count;
@@ -101,7 +118,7 @@ internal sealed class AsciiLine : TextLine
     public override double Baseline => _layout.Metrics.Baseline;
     public override double Start => 0;
     public override int NewLineLength => 0;
-    public override bool HasOverflowed => Width > _layout.Width;
+    public override bool HasOverflowed => GreaterThan(Width, _layout.Width);
     public override TextLineBreak TextLineBreak => IsLast ? Last : Wrap;
     public override IReadOnlyList<TextRun> TextRuns => IsLast
         ? [new TextCharacters(Text, _layout.Style), End] : [new TextCharacters(Text, _layout.Style)];

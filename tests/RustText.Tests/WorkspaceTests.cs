@@ -7461,6 +7461,50 @@ public sealed class WorkspaceTests
         Assert.True(scrollBarOrigin.X + verticalScrollBar.Bounds.Width <= viewportOrigin.X + viewport.Bounds.Width);
     }
 
+    [Fact]
+    public Task LongFirstLineAt112DpiKeepsFullWidthAndSelectionAfterResize() => HeadlessTests.RunAsync(async profile =>
+    {
+        const double scale = 112d / 96;
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12 });
+        var path = Path.Combine(profile, "dpi-boundary.txt");
+        await File.WriteAllTextAsync(path, new string('x', 65536));
+        var window = new MainWindow([path]) { Width = 1190d / scale, Height = 690 };
+        window.SetRenderScaling(scale);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => view.VisualLinesValid && view.VisualLines.Count > 0);
+
+            Check(128, 512);
+            await Resize(1191d / scale);
+            Check(128, 512);
+            await Resize(1190d / scale);
+            Check(128, 512);
+
+            void Check(int selection, int rows)
+            {
+                EditingCommands.SelectToLineEnd.Execute(null, editor.TextArea);
+                view.EnsureVisualLines();
+                Assert.Equal(selection, editor.SelectionLength);
+                Assert.Equal(rows, view.VisualLines[0].TextLines.Count);
+                Assert.Equal(selection, view.VisualLines[0].TextLines[0].Length);
+                Assert.False(view.VisualLines[0].TextLines[0].HasOverflowed);
+                editor.Select(0, 0);
+            }
+
+            async Task Resize(double width)
+            {
+                window.Width = width;
+                await HeadlessTests.WaitForAsync(() => Math.Abs(window.Bounds.Width - width) < 1);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     private static async Task<MainWindow> OpenWorkspaceAsync(params string[] paths)
     {
         var window = new MainWindow(paths);
