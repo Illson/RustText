@@ -174,7 +174,7 @@ internal static class MarkdownFences
             var marker = ListMarker(text);
             if (marker == 0 || marker < text.Length && text[marker] is not (' ' or '\t')) break;
             // Only a nonempty item, numbered 1 if ordered, can interrupt a paragraph.
-            if (paragraph && depth == matched && matched == widths.Length && (text[marker..].TrimStart().IsEmpty
+            if (paragraph && depth == matched && matched == widths.Length && (text[marker..].TrimStart(" \t").IsEmpty
                 || marker > 1 && !text[..(marker - 1)].TrimStart('0').SequenceEqual("1"))) break;
             var start = column + marker;
             text = text[marker..];
@@ -184,12 +184,12 @@ internal static class MarkdownFences
             indent = content;
         }
         var fence = column - indent <= 3 ? Open(text) : null;
+        var same = depth == matched && matched == widths.Length;
         var next = Block.None;
         var cells = 0;
-        if (fence is null && !text.IsEmpty && !(column - indent <= 3 && IsHeading(text, paragraph))
+        if (fence is null && !text.IsEmpty && !(column - indent <= 3 && IsHeading(text, paragraph && same))
             && (column - indent <= 3 || paragraph && depth == matched))
         {
-            var same = depth == matched && matched == widths.Length;
             // A lazy continuation can supply the table header, but not its delimiter.
             var lazy = paragraph && depth == matched && matched < widths.Length;
             if (lazy)

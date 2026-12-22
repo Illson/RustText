@@ -138,6 +138,35 @@ public sealed class MarkdownTests
     });
 
     [Theory]
+    [InlineData("> text\n  ===\n> 2. ~~~\n>    # Title", false)]
+    [InlineData("- text\n===\n    ~~~\n    code\n    ~~~\n\n# Title", true)]
+    [InlineData("intro\n1.  \u00A0\n    ~~~\n    code\n    ~~~\n\n# Title", true)]
+    [InlineData("intro\n1.\n    ~~~\n    code\n    ~~~\n\n# Title", false)]
+    [InlineData("intro\n1.  \n    ~~~\n    code\n    ~~~\n\n# Title", false)]
+    [InlineData("intro\n1.\t\n    ~~~\n    code\n    ~~~\n\n# Title", false)]
+    public Task ContainerFenceMatchesPreview(string markdown, bool fenced) => HeadlessTests.RunAsync(async _ =>
+    {
+        var document = new TextDocument(markdown);
+        var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
+        var codeLines = document.Lines.Where(line => MarkdownFences.Process(engine, document, line, true, default)!
+            .Sections.Any(section => section.Color.Name == "Code")).Select(line => line.LineNumber).ToArray();
+
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(document);
+            window.UpdateLayout();
+            var texts = preview.GetVisualDescendants().OfType<SelectableTextBlock>();
+            Assert.Equal("Title", Assert.Single(texts, text => text.FontSize == 28).Inlines?.Text);
+            Assert.Equal(fenced, CopyButton(window) is not null);
+            Assert.Equal(fenced ? [3, 4, 5] : [], codeLines);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData('\u00A0', true)]
     [InlineData('\f', true)]
     [InlineData('\u2028', false)]
