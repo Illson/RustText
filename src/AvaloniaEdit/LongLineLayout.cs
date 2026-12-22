@@ -43,7 +43,7 @@ public partial class TextView
 
     private static bool HasSeparateGlyphs(VisualLine visual)
     {
-        if (visual.TextLines[0] is AsciiLine) return true;
+        if (visual.TextLines.Count > 0 && visual.TextLines[0] is AsciiLine) return true;
         // A ligature can span one cluster or replace glyphs in separate cells.
         var face = visual.Elements[0].TextRunProperties.Typeface.GlyphTypeface;
         var map = face.CharacterToGlyphMap;
