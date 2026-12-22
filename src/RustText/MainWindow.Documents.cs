@@ -1000,10 +1000,10 @@ public partial class MainWindow
             // The refresh notice promises Ctrl+Z, which requires an editable view.
             foreach (var (owner, viewTab, _) in savedViews)
             {
-                if (viewTab.MarkdownPreview is not { } preview) continue;
-                var focus = preview.IsKeyboardFocusWithin ? owner.CaptureEditorFocusRequest() : null;
+                if (viewTab.MarkdownPreview is null) continue;
                 ShowMarkdownSource(viewTab);
-                focus?.Invoke(viewTab);
+                // Closing the old window can already have cleared focus in the new one.
+                owner.QueueTabFocus(viewTab, null, () => viewTab.Editor?.TextArea);
             }
             var hadFocus = editor.IsKeyboardFocusWithin;
             if (refreshViews.Length != original.Length)

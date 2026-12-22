@@ -604,19 +604,38 @@ public sealed class MarkdownTests
             var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
             editor.Document.Insert(6, " LOCAL");
             Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             if (move)
             {
-                window = MovePreview(original);
-                window.Activate();
-                await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
-                editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
-                var code = window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == "code");
-                code.Focus();
-                code.SelectAll();
+                // Closing the last tab's old window temporarily disables the new editor.
+                var workspace = typeof(MainWindow).GetField("_workspace", flags)!.GetValue(original)!;
+                var gate = (SemaphoreSlim)workspace.GetType().GetProperty("SaveGate")!.GetValue(workspace)!;
+                await gate.WaitAsync();
+                try
+                {
+                    window = MovePreview(original);
+                    window.Activate();
+                    await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+                    editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+                    Assert.False(editor.IsEnabled);
+                    var code = window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == "code");
+                    Assert.True(code.Focus());
+                    code.SelectAll();
+                    await File.WriteAllTextAsync(path, "# EXTERNAL");
+                    var tab = typeof(MainWindow).GetProperty("ActiveTab", flags)!.GetValue(window)!;
+                    var watch = tab.GetType().GetProperty("FileWatch")!.GetValue(tab);
+                    var refresh = typeof(MainWindow).GetMethod("RefreshEditorFileAsync", flags)!;
+                    Assert.True(await (Task<bool>)refresh.Invoke(window, [tab, watch, 0])!);
+                    Assert.True(code.IsFocused);
+                }
+                finally { gate.Release(); }
             }
-            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>()
-                .Any(p => p.IsKeyboardFocusWithin));
-            await File.WriteAllTextAsync(path, "# EXTERNAL");
+            else
+            {
+                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>()
+                    .Any(p => p.IsKeyboardFocusWithin));
+                await File.WriteAllTextAsync(path, "# EXTERNAL");
+            }
             await HeadlessTests.WaitForAsync(() => editor.Text == "# EXTERNAL" && editor.TextArea.IsKeyboardFocusWithin);
             Assert.True(editor.IsVisible && !editor.IsReadOnly);
             Assert.Same(editor.TextArea, window.FocusManager!.GetFocusedElement());
