@@ -1,3 +1,6 @@
+using Avalonia;
+using Avalonia.Layout;
+using Avalonia.Media;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Highlighting;
@@ -10,6 +13,36 @@ internal sealed class DocumentEditor : TextEditor
     protected override Type StyleKeyOverride => typeof(TextEditor);
 
     internal Action<bool>? SlowHighlighting { get; set; }
+
+    internal ViewportScrollBar? InitialScrollBar { private get; set; }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // Match the width Grid will give us when Auto shows the bar, without forcing a wrap that creates overflow.
+        if (InitialScrollBar is { IsVisible: false, Width: > 0 } bar && WordWrap && FirstLineOverflows(availableSize))
+        {
+            var width = bar.UseLayoutRounding
+                ? LayoutHelper.RoundLayoutValueUp(bar.Width, LayoutHelper.GetLayoutScale(bar)) : bar.Width;
+            availableSize = availableSize.WithWidth(Math.Max(0, availableSize.Width - width));
+        }
+        InitialScrollBar = null;
+        return base.MeasureOverride(availableSize);
+    }
+
+    private bool FirstLineOverflows(Size availableSize)
+    {
+        var length = Document.GetLineByNumber(1).Length;
+        if (length < 64 * 1024) return false;
+
+        var view = TextArea.TextView;
+        var cells = Math.Ceiling(availableSize.Width / view.WideSpaceWidth)
+            * Math.Ceiling(availableSize.Height / view.DefaultLineHeight);
+        if (!(cells > 0 && cells < length) || !new Typeface(FontFamily).GlyphTypeface.Metrics.IsFixedPitch) return false;
+
+        // Count only non-space ASCII in up to two screens. A run of spaces can fit at the end of one row.
+        var prefix = Document.GetTextAsMemory(0, (int)Math.Min(length, 2 * cells)).Span;
+        return prefix.IndexOfAnyExceptInRange(' ', '~') < 0 && prefix.Length - prefix.Count(' ') > cells;
+    }
 
     protected override IVisualLineTransformer CreateColorizer(IHighlightingDefinition definition) =>
         new ThemedColorizer(definition, visible => SlowHighlighting?.Invoke(visible));
