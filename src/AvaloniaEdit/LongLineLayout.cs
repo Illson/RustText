@@ -29,12 +29,17 @@ public partial class TextView
         {
             if (area.SelectionForeground == null) return true;
             if (Options.ShowEndOfLine) return false;
+            var oldRange = old.SurroundingSegment;
+            var nextRange = next.SurroundingSegment;
             foreach (var visual in VisualLines)
             {
                 if (visual.RetainSelection || visual.Elements.Count == 0) continue;
                 // A previously recolored line may already have split its ligatures.
-                if (Intersects(old.SurroundingSegment, visual)) return false;
-                if (!Intersects(next.SurroundingSegment, visual)) continue;
+                if (Intersects(oldRange, visual)) return false;
+                if (!Intersects(nextRange, visual)
+                    || visual.FirstDocumentLine == visual.LastDocumentLine
+                    && CoversLine(nextRange, visual.FirstDocumentLine))
+                    continue;
                 if (!HasSeparateGlyphs(visual)) return false;
                 visual.RetainSelection = true;
             }
@@ -60,6 +65,9 @@ public partial class TextView
 
     private static bool Inside(ISegment range, DocumentLine line) =>
         range == null || range.Offset >= line.Offset && range.EndOffset <= line.EndOffset;
+
+    private static bool CoversLine(ISegment range, DocumentLine line) =>
+        range.Offset <= line.Offset && range.EndOffset >= line.EndOffset;
 
     private static bool Intersects(ISegment range, VisualLine visual) =>
         range != null && range.Length > 0 && range.Offset < visual.LastDocumentLine.EndOffset
@@ -87,11 +95,14 @@ public partial class TextView
     {
         if (!PreserveSelectionColorsOnWrap || Options.ShowEndOfLine
             || area.Selection is not SimpleSelection selection || selection.EnableVirtualSpace
-            || !Intersects(selection.SurroundingSegment, visual)
             || visual.FirstDocumentLine != visual.LastDocumentLine)
             return false;
 
         var line = visual.FirstDocumentLine;
+        var range = selection.SurroundingSegment;
+        if (!Intersects(range, visual)) return false;
+        // Full coverage does not split glyphs or prove that partial selections can reuse the layout.
+        if (CoversLine(range, line)) return true;
         foreach (var element in visual.Elements)
         {
             if (element is not VisualLineText
@@ -107,8 +118,10 @@ public partial class TextView
     {
         var line = visual.FirstDocumentLine;
         if (!HasSelectionOverlay || line.Length is <= 4096 or > 2097152 || !IsSingleText(visual)
-            || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace
-            || !Inside(selection.SurroundingSegment, line))
+            || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace)
+            return false;
+        var range = selection.SurroundingSegment;
+        if (!Inside(range, line) || PreserveSelectionColorsOnWrap && CoversLine(range, line))
             return false;
         var style = visual.Elements[0].TextRunProperties;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;

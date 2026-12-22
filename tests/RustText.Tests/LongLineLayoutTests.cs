@@ -595,6 +595,17 @@ public sealed class LongLineLayoutTests
             var face = new Typeface(editor.FontFamily).GlyphTypeface;
             var cell = Width(0, 1);
             var ligature = Glyph(1);
+            if (wrap)
+            {
+                var before = view.VisualLines[0];
+                editor.SelectAll();
+                view.EnsureVisualLines();
+                Assert.Same(before, view.VisualLines[0]);
+                view.Redraw();
+                view.EnsureVisualLines();
+                Assert.Equal(ligature, Glyph(1));
+                Assert.Equal(breaks, view.VisualLines[0].TextLines.Select(row => row.Length));
+            }
             editor.Select(1, 1);
             view.EnsureVisualLines();
             Assert.Equal("!", editor.SelectedText);
@@ -682,37 +693,89 @@ public sealed class LongLineLayoutTests
     [InlineData(true)]
     public Task WrappedJsonWithoutSelectionOnLongLineDoesNotProbeGlyphs(bool selectOtherLine) => HeadlessTests.RunAsync(_ =>
     {
-        const string record = """{"name":"sample frame","samples":[1,2,3]},""";
-        var longLine = "{\"profiles\":[" + string.Concat(Enumerable.Repeat(record, 24966)) + "null]}";
-        Assert.Equal(1048591, longLine.Length);
         var editor = Create("[]", true);
         var view = editor.TextArea.TextView;
         var colorizer = new JsonColorizer();
         view.LineTransformers.Add(colorizer);
         colorizer.SetMode(view, true, false);
-        var transformers = view.LineTransformers;
-        var selectionIndex = transformers.IndexOf(transformers.Single(transformer => transformer.GetType().Name == "SelectionColorizer"));
-        long before = 0, allocated = -1;
-        transformers.Insert(selectionIndex, new OnSecondLine(() => before = GC.GetAllocatedBytesForCurrentThread()));
-        transformers.Insert(selectionIndex + 2, new OnSecondLine(() => allocated = GC.GetAllocatedBytesForCurrentThread() - before));
+        var allocated = TrackSelectionAllocations(view, 2);
         var window = new Window { Content = editor, Width = 700, Height = 430 };
         window.Show();
         try
         {
-            editor.Document.Insert(2, "\n" + longLine);
+            editor.Document.Insert(2, "\n" + SampleFrameJson());
             if (selectOtherLine) editor.Select(0, 1);
             view.EnsureVisualLines();
-            Assert.InRange(allocated, 0, 4096);
+            Assert.InRange(allocated(), 0, 4096);
         }
         finally { window.Close(); }
         return Task.CompletedTask;
     });
 
-    private sealed class OnSecondLine(Action action) : IVisualLineTransformer
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("", "\n")]
+    [InlineData("[\n", "\n]")]
+    public Task WrappedJsonWithFullSelectionDoesNotProbeGlyphs(string prefix, string suffix) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create(prefix + SampleFrameJson() + suffix, true);
+        editor.FontFamily = FocusTheme.DefaultEditorFont;
+        editor.FontSize = 12;
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var lineNumber = prefix.Length == 0 ? 1 : 2;
+        var allocated = TrackSelectionAllocations(view, lineNumber);
+        var window = new Window { Content = editor, Width = 870, Height = 430 };
+        window.Show();
+        try
+        {
+            editor.SelectAll();
+            Assert.Equal(editor.Document.TextLength, editor.SelectionLength);
+            view.Redraw();
+            var allocations = new List<long>();
+            foreach (var width in new[] { 870, 830, 870, 830 })
+            {
+                var previous = view.GetVisualLine(lineNumber);
+                window.Width = width;
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var visual = view.GetVisualLine(lineNumber);
+                Assert.NotNull(visual);
+                Assert.NotSame(previous, visual);
+                allocations.Add(allocated());
+            }
+            _output.WriteLine($"SelectionColorizer allocations: {string.Join(", ", allocations)} bytes");
+            Assert.All(allocations, bytes => Assert.InRange(bytes, 0, 4096));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    private static string SampleFrameJson()
+    {
+        const string record = """{"name":"sample frame","samples":[1,2,3]},""";
+        var longLine = "{\"profiles\":[" + string.Concat(Enumerable.Repeat(record, 24966)) + "null]}";
+        Assert.Equal(1048591, longLine.Length);
+        return longLine;
+    }
+
+    private static Func<long> TrackSelectionAllocations(TextView view, int lineNumber)
+    {
+        var transformers = view.LineTransformers;
+        var index = transformers.IndexOf(transformers.Single(transformer => transformer.GetType().Name == "SelectionColorizer"));
+        long before = 0, allocated = -1;
+        transformers.Insert(index, new OnLine(lineNumber, () => before = GC.GetAllocatedBytesForCurrentThread()));
+        transformers.Insert(index + 2, new OnLine(lineNumber, () => allocated = GC.GetAllocatedBytesForCurrentThread() - before));
+        return () => allocated;
+    }
+
+    private sealed class OnLine(int lineNumber, Action action) : IVisualLineTransformer
     {
         public void Transform(ITextRunConstructionContext context, IList<VisualLineElement> elements)
         {
-            if (context.VisualLine.FirstDocumentLine.LineNumber == 2) action();
+            if (context.VisualLine.FirstDocumentLine.LineNumber == lineNumber) action();
         }
     }
 
