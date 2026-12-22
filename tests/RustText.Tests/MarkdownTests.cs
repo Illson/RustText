@@ -13,6 +13,7 @@ using AvaloniaEdit.Document;
 using AvaloniaEdit.Highlighting;
 using RustText.Demo;
 using RustText.Demo.Editor;
+using RustText.Demo.Logs;
 using Xunit;
 
 namespace RustText.Tests;
@@ -268,6 +269,12 @@ public sealed class MarkdownTests
     [InlineData("> - item\n>\n>   ", ">   ```", ">   ")]
     [InlineData("- item\n\n  > ", "", "  > ")]
     [InlineData("10. item\n\n\t", "\t```", "\t")]
+    [InlineData("- item\ncontinued\n\n  ", "    ```", "  ")]
+    [InlineData("10. item\ncontinued\n\n    ", "    ```", "    ")]
+    [InlineData("- - -\n\n  ", "  ```", "")]
+    [InlineData("* * *\n\n  ", "  ```", "")]
+    [InlineData("abc\n2. item\n\n   ", "   ```", "")]
+    [InlineData("1. item\n2. item\n\n   ", "     ```", "   ")]
     public Task ListFenceEndsBeforeTheNextHeading(string marker, string close, string? indent = null) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "list.md");
@@ -303,9 +310,9 @@ public sealed class MarkdownTests
     {
         var document = new TextDocument(prefix + "\n    plain");
         var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
-        foreach (var line in document.Lines)
+        for (var i = 1; i <= document.LineCount; i++)
         {
-            var result = MarkdownFences.Process(engine, document, line, true, default);
+            var result = MarkdownFences.Process(engine, document, document.GetLineByNumber(i), true, default);
             Assert.DoesNotContain(result!.Sections, section => section.Color.Name == "Code");
         }
     }
@@ -545,7 +552,7 @@ public sealed class MarkdownTests
             Assert.Null(CopyButton(window));
             tab.IsSelected = true;
             await CheckCopy(window);
-            other = MovePreview(window);
+            other = MoveToWindow(window);
             await CheckCopy(other);
 
             static async Task CheckCopy(MainWindow owner)
@@ -640,7 +647,7 @@ public sealed class MarkdownTests
                 await gate.WaitAsync();
                 try
                 {
-                    window = MovePreview(original);
+                    window = MoveToWindow(original);
                     window.Activate();
                     await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
                     editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
@@ -680,28 +687,67 @@ public sealed class MarkdownTests
     });
 
     [Theory]
-    [InlineData("note.md", "# Updated")]
-    [InlineData("note.txt", "Updated")]
-    public Task CleanRefreshRestoresFocusToTheVisibleDocument(string name, string updated) => HeadlessTests.RunAsync(async profile =>
+    [InlineData("note.md", "# Updated", false)]
+    [InlineData("note.txt", "Updated", false)]
+    [InlineData("note.md", "# Updated", true)]
+    [InlineData("note.txt", "Updated", true)]
+    [InlineData("note.md", null, false)]
+    [InlineData("note.md", null, true)]
+    public Task CleanRefreshRestoresFocusToTheVisibleDocument(string name, string? updated, bool inactive) => HeadlessTests.RunAsync(async profile =>
     {
+        var paged = updated is null;
+        updated ??= new string('x', OpenedFileText.MaxEditorLineLength + 1);
         var plain = Path.Combine(profile, "plain.txt");
         var path = Path.Combine(profile, name);
         await File.WriteAllTextAsync(plain, "Plain");
         await File.WriteAllTextAsync(path, "# Note");
         var window = new MainWindow([plain, path]);
+        MainWindow? other = null;
         window.Show();
         try
         {
             await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
             window.Activate();
+            if (inactive)
+            {
+                var note = Mode(window)!.FindAncestorOfType<TabItem>()!;
+                window.KeyPress(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
+                window.UpdateLayout();
+                var extra = window.GetVisualDescendants().OfType<TabItem>().Single(t => t.IsSelected);
+                other = MoveToWindow(window, extra);
+                note.IsSelected = true;
+                window.Activate();
+            }
             Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             bool PreviewFocused() => window.GetVisualDescendants().OfType<MarkdownPreview>().Any(p => p.IsKeyboardFocusWithin);
             await HeadlessTests.WaitForAsync(PreviewFocused);
-            await File.WriteAllTextAsync(path, updated);
-            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == updated));
+            if (other is not null)
+            {
+                other.Activate();
+                await HeadlessTests.WaitForAsync(() => other.GetVisualDescendants().OfType<DocumentEditor>()
+                    .Any(e => e.TextArea.Focus()));
+                Assert.False(PreviewFocused());
+            }
+            await File.WriteAllTextAsync(path + ".tmp", updated);
+            File.Move(path + ".tmp", path, overwrite: true);
+            LogView? Page() => window.GetVisualDescendants().OfType<LogView>().SingleOrDefault();
+            if (paged)
+                await HeadlessTests.WaitForAsync(() => Page()?.InitialPageLoad.IsCompletedSuccessfully == true);
+            else await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == updated));
+            if (other is not null)
+            {
+                Assert.True(other.GetVisualDescendants().OfType<DocumentEditor>().Single().IsKeyboardFocusWithin);
+                if (name == "note.md")
+                {
+                    other.Close();
+                    await HeadlessTests.WaitForAsync(() => !other.IsVisible);
+                }
+                window.Activate();
+            }
             if (name == "note.md")
             {
-                await HeadlessTests.WaitForAsync(PreviewFocused);
+                await HeadlessTests.WaitForAsync(() => paged
+                    ? Page()?.VisiblePageEditor?.TextArea.IsKeyboardFocusWithin == true : PreviewFocused());
                 window.KeyPress(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
             }
             var expected = name == "note.md" ? "Plain" : updated;
@@ -713,8 +759,9 @@ public sealed class MarkdownTests
         }
         finally
         {
+            if (other?.IsVisible == true) other.Close();
             window.Close();
-            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            await HeadlessTests.WaitForAsync(() => other?.IsVisible != true && !window.IsVisible);
         }
     });
 
@@ -882,9 +929,9 @@ public sealed class MarkdownTests
         }
     });
 
-    private static MainWindow MovePreview(MainWindow window)
+    private static MainWindow MoveToWindow(MainWindow window, TabItem? tab = null)
     {
-        var tab = Mode(window)!.FindAncestorOfType<TabItem>()!;
+        tab ??= Mode(window)!.FindAncestorOfType<TabItem>()!;
         HeadlessTests.TabCommands(tab).Items.OfType<MenuItem>()
             .Single(menu => Equals(menu.Header, "Переместить в новое окно"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

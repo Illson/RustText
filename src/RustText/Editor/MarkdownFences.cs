@@ -17,9 +17,10 @@ internal static class MarkdownFences
     }
 
     // Pages resume with the enclosing list widths, from outside in. Zero denotes a quote.
-    private sealed class Containers(int[] widths) : HighlightingSpan
+    private sealed class Containers(int[] widths, bool paragraph) : HighlightingSpan
     {
         internal readonly int[] Widths = widths;
+        internal readonly bool Paragraph = paragraph;
     }
 
     private static int SkipIndent(ref ReadOnlySpan<char> text, int column)
@@ -45,6 +46,18 @@ internal static class MarkdownFences
         if (text[0] is '-' or '+' or '*') return 1;
         var digits = text[..Math.Min(10, text.Length)].IndexOfAnyExceptInRange('0', '9');
         return digits > 0 && text[digits] is '.' or ')' ? digits + 1 : 0;
+    }
+
+    private static bool IsSeparator(ReadOnlySpan<char> text) =>
+        text.Length >= 3 && text[0] is '-' or '_' or '*'
+        && !text.ContainsAnyExcept(text[0], ' ', '\t') && text.Count(text[0]) >= 3;
+
+    private static bool IsHeading(ReadOnlySpan<char> text, bool paragraph)
+    {
+        if (paragraph && text[0] is '-' or '=' && !text.TrimEnd().ContainsAnyExcept(text[0])) return true;
+        var hashes = 0;
+        while (hashes < text.Length && text[hashes] == '#') hashes++;
+        return hashes is >= 1 and <= 6 && (hashes == text.Length || text[hashes] is ' ' or '\t');
     }
 
     private static Fence? Open(ReadOnlySpan<char> text)
@@ -90,6 +103,8 @@ internal static class MarkdownFences
         // Match the preview's nesting limit and never mutate a cached page start.
         Span<int> levels = stackalloc int[32];
         widths[..depth].CopyTo(levels);
+        var matched = depth;
+        var paragraph = previous?.Paragraph == true;
         while (depth < levels.Length && column - indent <= 3 && !text.IsEmpty)
         {
             if (text[0] == '>')
@@ -98,8 +113,16 @@ internal static class MarkdownFences
                 levels[depth++] = 0;
                 continue;
             }
+            if (IsSeparator(text))
+            {
+                text = default;
+                break;
+            }
             var marker = ListMarker(text);
             if (marker == 0 || marker < text.Length && text[marker] is not (' ' or '\t')) break;
+            // Only a nonempty item, numbered 1 if ordered, can interrupt a paragraph.
+            if (paragraph && depth == matched && matched == widths.Length && (text[marker..].TrimStart().IsEmpty
+                || marker > 1 && !text[..(marker - 1)].TrimStart('0').SequenceEqual("1"))) break;
             var start = column + marker;
             text = text[marker..];
             column = SkipIndent(ref text, start);
@@ -107,12 +130,16 @@ internal static class MarkdownFences
             levels[depth++] = content - indent;
             indent = content;
         }
-        if (!levels[..depth].SequenceEqual(widths))
+        var fence = column - indent <= 3 ? Open(text) : null;
+        var nextParagraph = fence is null && !text.IsEmpty && !IsHeading(text, paragraph)
+            && (column - indent <= 3 || paragraph && depth == matched);
+        // A lazy continuation of a paragraph can omit the list indent or quote prefix.
+        if (nextParagraph && paragraph && depth == matched && depth < widths.Length) return false;
+        if (!levels[..depth].SequenceEqual(widths) || paragraph != nextParagraph)
         {
             if (previous is not null) stack = stack.Pop();
-            if (depth > 0) stack = stack.Push(new Containers(levels[..depth].ToArray()));
+            if (depth > 0 || nextParagraph) stack = stack.Push(new Containers(levels[..depth].ToArray(), nextParagraph));
         }
-        var fence = column - indent <= 3 ? Open(text) : null;
         engine.CurrentSpanStack = fence is null ? stack : stack.Push(fence);
         return fence is not null;
     }

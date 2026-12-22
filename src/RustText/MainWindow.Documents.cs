@@ -861,6 +861,7 @@ public partial class MainWindow
             SaveProtectedPage = ConfirmElevatedPageSaveAsync
         };
         var replacedEditor = tab.Editor is not null;
+        var restoreFocus = tab.Editor?.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
         tab.Log?.Close();
         if (preserveEditorChanges)
         {
@@ -911,6 +912,7 @@ public partial class MainWindow
         tab.Item.Content = log;
         UpdateTab(tab);
         if (replacedEditor) RefreshSearchAfterAttach(tab, replacedEditor: true);
+        if (restoreFocus) QueueEditorFocus(tab, null);
     }
 
     private async Task ReloadAsync(WorkTab tab, TextEncodingKind? encoding = null)
@@ -1415,7 +1417,8 @@ public partial class MainWindow
         tab.Closing = true;
         var editor = tab.Editor;
         var focusNeighbor = ReferenceEquals(tab, ActiveTab)
-            && (editor?.TextArea.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true)
+            && (editor?.TextArea.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true
+                || tab.Log?.VisiblePageEditor?.TextArea.IsKeyboardFocusWithin == true)
             ? CaptureEditorFocusRequest() : null;
         var editorWasEnabled = editor?.IsEnabled == true;
         if (editor is not null) editor.IsEnabled = false;
@@ -1522,6 +1525,12 @@ public partial class MainWindow
         if (tab.Editor is { } editor)
             QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Editor, editor)
                 ? (Control?)tab.MarkdownPreview ?? editor.TextArea : null);
+        else if (tab.Log is { EditsPagesByDefault: true } log)
+            Run(async () =>
+            {
+                await log.InitialPageLoad;
+                QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Log, log) ? log.VisiblePageEditor?.TextArea : null);
+            });
     }
 
     private void QueueTabFocus(WorkTab tab, IInputElement? previouslyFocused, Func<Control?> focusTarget)

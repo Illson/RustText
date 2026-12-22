@@ -99,7 +99,10 @@ public partial class MainWindow : Window
         PropertyChanged += GlassTransparencyChanged;
         Activated += (_, _) =>
         {
-            if (_restoreFinished) FocusTheme.Apply(SelectedTheme);
+            if (!_restoreFinished) return;
+            FocusTheme.Apply(SelectedTheme);
+            // A refresh in the background can remove the control Avalonia would refocus.
+            if (!IsKeyboardFocusWithin && ActiveTab is { } tab) QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
         };
         ToolTip.SetTip(CaptionMinimize, Ui.Text("Свернуть"));
         ToolTip.SetTip(CaptionMaximize, Ui.Text("Развернуть"));
