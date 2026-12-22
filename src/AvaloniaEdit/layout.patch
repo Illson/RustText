@@ -1,9 +1,10 @@
 --- a/Editing/SelectionColorizer.cs
 +++ b/Editing/SelectionColorizer.cs
-@@ -35,3 +35,4 @@
+@@ -35,3 +35,5 @@
              // if SelectionForeground is null, keep the existing foreground color
 -            if (_textArea.SelectionForeground == null)
 +            if (_textArea.SelectionForeground == null
++                || context.TextView.PreserveSelectionColorsOnWrap
 +                || context.TextView.KeepSelectionOnRewrap(_textArea, context.VisualLine))
                  return;
 --- a/Editing/TextArea.cs

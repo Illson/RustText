@@ -11,6 +11,8 @@ namespace AvaloniaEdit.Rendering;
 public partial class TextView
 {
     internal bool HasSelectionOverlay { get; set; }
+    internal bool SyntaxColorsOnWrap { get; set; }
+    internal bool PreserveSelectionColorsOnWrap => HasSelectionOverlay && SyntaxColorsOnWrap && !_canHorizontallyScroll;
 
     internal bool KeepSelectionLayout(TextArea area, Selection next)
     {
@@ -20,6 +22,9 @@ public partial class TextView
             || old != area.EmptySelection && old is not SimpleSelection
             || next != area.EmptySelection && next is not SimpleSelection)
             return false;
+
+        // Recoloring syntax runs changes wrap points; the overlay paints their background instead.
+        if (PreserveSelectionColorsOnWrap) return true;
 
         foreach (var visual in VisualLines)
         {

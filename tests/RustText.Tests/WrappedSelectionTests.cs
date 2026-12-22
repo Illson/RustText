@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
+using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
 
@@ -14,6 +15,47 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class WrappedSelectionTests
 {
+    [Fact]
+    public Task JsonWrapDoesNotMoveWhenSelectionChanges() => HeadlessTests.RunAsync(_ =>
+    {
+        const string text = """{"timestamp":"2026-01-02T03:04:05.1234567+03:00","SearchPattern":"https://example.test/channel/clip/LongestExampleClipIdentifier-ABCDEFGHIJKLMN","clipId":"LongestExampleClipIdentifier-ABCDEFGHIJKLMN","exists":false,"commentsCount":null,"settings":null,"error":null}""";
+        const string clip = "LongestExampleClipIdentifier";
+        var editor = new TextEditor { Text = text, WordWrap = true, FontSize = 14, Foreground = FocusTheme.Text };
+        var area = editor.TextArea;
+        var view = area.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        area.SelectionForeground = FocusTheme.Text;
+        EditorSelection.Attach(area);
+        var window = new Window { Content = editor, Width = 760, Height = 400 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            int[] Breaks() => view.VisualLines[0].TextLines.Select(row => row.Length).ToArray();
+            var before = Breaks();
+            var visual = view.VisualLines[0];
+            Assert.True(before.Length > 2);
+            Assert.True(visual.Elements.Count > 1);
+            var start = text.IndexOf(clip, text.IndexOf("\"clipId\"", StringComparison.Ordinal), StringComparison.Ordinal);
+            editor.Select(start, clip.Length);
+            view.EnsureVisualLines();
+            Assert.Same(visual, view.VisualLines[0]);
+            Assert.Equal(before, Breaks());
+            Assert.Equal(clip, editor.SelectedText);
+            Assert.Equal(FocusTheme.JsonString.Color, ((ISolidColorBrush)view.VisualLines[0].Elements.Single(e =>
+                e.RelativeTextOffset <= start && start < e.RelativeTextOffset + e.DocumentLength).TextRunProperties.ForegroundBrush!).Color);
+            editor.Select(start + 5, 12);
+            view.EnsureVisualLines();
+            Assert.Same(visual, view.VisualLines[0]);
+            Assert.Equal(before, Breaks());
+            Assert.Equal(text, editor.Text);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task HighlightLayerChangesDoNotRemeasureWrappedText() => HeadlessTests.RunAsync(_ =>
     {
