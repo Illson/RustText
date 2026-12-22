@@ -10,8 +10,8 @@ internal static class MarkdownFences
     {
         internal bool Continues(ReadOnlySpan<char> line, out bool closes)
         {
-            var text = line.TrimStart(' ');
-            var spaces = line.Length - text.Length;
+            var text = line;
+            var spaces = SkipIndent(ref text, 0);
             var count = 0;
             while (count < text.Length && text[count] == marker) count++;
             closes = spaces <= indent + 3 && count >= length && text[count..].Trim().IsEmpty;
@@ -19,12 +19,22 @@ internal static class MarkdownFences
         }
     }
 
-    private static Fence? Open(ReadOnlySpan<char> line)
+    private static int SkipIndent(ref ReadOnlySpan<char> text, int column)
     {
-        var text = line.TrimStart(' ');
-        if (line.Length - text.Length > 3 || text.Length < 3) return null;
+        while (!text.IsEmpty && text[0] is ' ' or '\t')
+        {
+            column += text[0] == '\t' ? 4 - column % 4 : 1;
+            text = text[1..];
+        }
+        return column;
+    }
+
+    private static Fence? Open(ReadOnlySpan<char> text)
+    {
+        var column = SkipIndent(ref text, 0);
+        if (column > 3 || text.Length < 3) return null;
         var indent = 0;
-        if (text[0] is not ('`' or '~'))
+        while (text[0] is not ('`' or '~'))
         {
             var markerLength = 1;
             if (text[0] is not ('-' or '+' or '*'))
@@ -33,10 +43,11 @@ internal static class MarkdownFences
                 if (digits < 1 || text[digits] is not ('.' or ')')) return null;
                 markerLength += digits;
             }
-            var item = text[markerLength..];
-            text = item.TrimStart(' ');
-            if (item.Length - text.Length is < 1 or > 4 || text.Length < 3 || text[0] is not ('`' or '~')) return null;
-            indent = line.Length - text.Length;
+            text = text[markerLength..];
+            var start = column + markerLength;
+            column = SkipIndent(ref text, start);
+            if (column - start is < 1 or > 4 || text.Length < 3) return null;
+            indent = column;
         }
         var marker = text[0];
         var length = 1;

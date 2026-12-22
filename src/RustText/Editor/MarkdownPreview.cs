@@ -157,8 +157,11 @@ internal sealed class MarkdownPreview : ScrollViewer
     {
         var lines = 0;
         var consecutive = 0;
-        foreach (var line in text.AsSpan().EnumerateLines())
+        // Markdig treats form feeds and Unicode line separators as part of the row.
+        var source = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').AsSpan();
+        foreach (var range in source.Split('\n'))
         {
+            var line = source[range];
             if (++lines > 4096 || line.Length > 16 * 1024) return false;
             if (line.Trim().IsEmpty) consecutive = 0;
             else if (++consecutive > 2048) return false;

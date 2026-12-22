@@ -216,7 +216,7 @@ public partial class MainWindow
     {
         var preview = ActiveTab?.MarkdownPreview;
         var selectedText = preview?.IsKeyboardFocusWithin == true && FocusManager?.GetFocusedElement() is SelectableTextBlock block
-            ? block.SelectedText : null;
+            ? block.SelectedText?.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n') : null;
         if (ActiveTab is { } active) ShowMarkdownSource(active);
         if (ActiveTab?.IsTool == true) return;
         if (!replace && ActiveTab?.Log is { } log)

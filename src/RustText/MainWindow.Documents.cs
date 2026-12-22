@@ -1001,9 +1001,9 @@ public partial class MainWindow
             foreach (var (owner, viewTab, _) in savedViews)
             {
                 if (viewTab.MarkdownPreview is not { } preview) continue;
-                var focused = preview.IsKeyboardFocusWithin;
+                var focus = preview.IsKeyboardFocusWithin ? owner.CaptureEditorFocusRequest() : null;
                 ShowMarkdownSource(viewTab);
-                if (focused && ReferenceEquals(viewTab, owner.ActiveTab)) viewTab.Editor!.TextArea.Focus();
+                focus?.Invoke(viewTab);
             }
             var hadFocus = editor.IsKeyboardFocusWithin;
             if (refreshViews.Length != original.Length)
