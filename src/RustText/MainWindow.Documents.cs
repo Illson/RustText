@@ -1104,12 +1104,14 @@ public partial class MainWindow
     {
         var view = CaptureTab(tab, includeEndings: false);
         var hadFocus = tab.Editor?.IsKeyboardFocusWithin == true;
+        var previewFocused = tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
         tab.Revision++;
         replace();
         if (diskStatus is not null) tab.DiskStatus = diskStatus;
         RestoreEditorView(tab, view);
         if (!ReferenceEquals(tab, ActiveTab)) return;
-        if (hadFocus) tab.Editor?.Focus();
+        if (previewFocused) QueueEditorFocus(tab, null);
+        else if (hadFocus) tab.Editor?.Focus();
         if (tab.DiskStatus is null) SetStatus(Ui.Text("Файл перечитан."));
         else UpdateStatus(tab);
     }

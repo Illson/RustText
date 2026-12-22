@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Highlighting;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
@@ -259,10 +260,21 @@ public sealed class MarkdownTests
     [InlineData("1. ", "\t```", "\t")]
     [InlineData("-\t", "    ```", "    ")]
     [InlineData("- - ", "    ```")]
+    [InlineData("- item\n\n  ", "    ```", "  ")]
+    [InlineData("- item\n\n  ", "", "  ")]
+    [InlineData("10. item\n\n    ", "    ```", "    ")]
+    [InlineData("- - item\n\n    ", "    ```", "    ")]
+    [InlineData("> ", "> ```", "> ")]
+    [InlineData("> - item\n>\n>   ", ">   ```", ">   ")]
+    [InlineData("- item\n\n  > ", "", "  > ")]
+    [InlineData("10. item\n\n\t", "\t```", "\t")]
     public Task ListFenceEndsBeforeTheNextHeading(string marker, string close, string? indent = null) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "list.md");
         indent ??= new string(' ', marker.Length);
+        // Put the continuation on the next page, beyond the list marker.
+        if (marker.Contains('\n')) marker = new string('\n', 62) + marker;
+        var first = marker.Count(c => c == '\n') + 2;
         await File.WriteAllTextAsync(path, marker + "```cs\n" + indent + "var x = 1;\n"
             + string.Concat(Enumerable.Repeat(indent + "code\n", 65)) + close + "\n\n# Title");
         var window = new MainWindow([path]);
@@ -274,14 +286,29 @@ public sealed class MarkdownTests
             Color ColorAt(int number) => ((ISolidColorBrush)editor.TextArea.TextView
                 .GetOrConstructVisualLine(editor.Document.GetLineByNumber(number))
                 .Elements.First().TextRunProperties.ForegroundBrush!).Color;
-            await HeadlessTests.WaitForAsync(() => ColorAt(2) == FocusTheme.Link.Color
-                && ColorAt(70) == FocusTheme.JsonKey.Color);
-            Assert.Equal(FocusTheme.Link.Color, ColorAt(2));
-            Assert.Equal(FocusTheme.Link.Color, ColorAt(67));
-            Assert.Equal(FocusTheme.JsonKey.Color, ColorAt(70));
+            await HeadlessTests.WaitForAsync(() => ColorAt(first) == FocusTheme.Link.Color
+                && ColorAt(first + 68) == FocusTheme.JsonKey.Color);
+            Assert.Equal(FocusTheme.Link.Color, ColorAt(first + 65));
         }
         finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData("    ```cs")]
+    [InlineData("-```cs")]
+    [InlineData("10.```cs")]
+    [InlineData("- item\n\n      ```cs")]
+    [InlineData("10. item\n\n# Outside\n\n    ```cs")]
+    public void IndentedCodeAndInvalidListMarkersDoNotOpenFences(string prefix)
+    {
+        var document = new TextDocument(prefix + "\n    plain");
+        var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
+        foreach (var line in document.Lines)
+        {
+            var result = MarkdownFences.Process(engine, document, line, true, default);
+            Assert.DoesNotContain(result!.Sections, section => section.Color.Name == "Code");
+        }
+    }
 
     [Theory]
     [InlineData("```json\n{\"k\": 1}\n```", "{\"k\": 1}\n")]
@@ -649,6 +676,45 @@ public sealed class MarkdownTests
         {
             window.Close();
             await HeadlessTests.WaitForAsync(() => !window.IsVisible && !original.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData("note.md", "# Updated")]
+    [InlineData("note.txt", "Updated")]
+    public Task CleanRefreshRestoresFocusToTheVisibleDocument(string name, string updated) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "plain.txt");
+        var path = Path.Combine(profile, name);
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, "# Note");
+        var window = new MainWindow([plain, path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
+            window.Activate();
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            bool PreviewFocused() => window.GetVisualDescendants().OfType<MarkdownPreview>().Any(p => p.IsKeyboardFocusWithin);
+            await HeadlessTests.WaitForAsync(PreviewFocused);
+            await File.WriteAllTextAsync(path, updated);
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == updated));
+            if (name == "note.md")
+            {
+                await HeadlessTests.WaitForAsync(PreviewFocused);
+                window.KeyPress(Key.W, RawInputModifiers.Control, PhysicalKey.W, "w");
+            }
+            var expected = name == "note.md" ? "Plain" : updated;
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>()
+                .Any(e => e.Text == expected && e.TextArea.IsKeyboardFocusWithin));
+            window.KeyTextInput("X");
+            Assert.Equal("X" + expected, Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>()).Text);
+            Assert.Equal(updated, await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
         }
     });
 
