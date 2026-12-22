@@ -305,10 +305,13 @@ public sealed class MarkdownTests
             var code = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
             Assert.Equal("SELECT 2;", code.Text);
             var copy = Assert.Single(preview.GetVisualDescendants().OfType<Button>());
+            var icon = Assert.IsType<Avalonia.Controls.Shapes.Path>(copy.Content);
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("SELECT 2;\n", await window.Clipboard!.TryGetTextAsync());
             Assert.Equal("Копировать код", AutomationProperties.GetName(copy));
+            await HeadlessTests.WaitForAsync(() => ReferenceEquals(icon.Stroke, FocusTheme.Success));
+            await HeadlessTests.WaitForAsync(() => ReferenceEquals(icon.Stroke, FocusTheme.Toolbar));
             preview.Cancel();
             window.Content = null;
         }
