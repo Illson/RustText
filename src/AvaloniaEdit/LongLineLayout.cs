@@ -118,11 +118,10 @@ public partial class TextView
     {
         var line = visual.FirstDocumentLine;
         if (!HasSelectionOverlay || line.Length is <= 4096 or > 2097152 || !IsSingleText(visual)
-            || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace)
+            || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace
+            || !Inside(selection.SurroundingSegment, line))
             return false;
-        var range = selection.SurroundingSegment;
-        if (!Inside(range, line) || PreserveSelectionColorsOnWrap && CoversLine(range, line))
-            return false;
+        if (PreserveSelectionColorsOnWrap && selection.Length == line.Length) return true;
         var style = visual.Elements[0].TextRunProperties;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
 
