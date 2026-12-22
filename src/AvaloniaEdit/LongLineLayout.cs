@@ -34,11 +34,13 @@ public partial class TextView
             foreach (var visual in VisualLines)
             {
                 if (visual.RetainSelection || visual.Elements.Count == 0) continue;
-                // A previously recolored line may already have split its ligatures.
-                if (Intersects(oldRange, visual)) return false;
+                var line = visual.FirstDocumentLine;
+                var singleLine = line == visual.LastDocumentLine;
+                // A partial selection may have recolored the line and split its ligatures.
+                if (Intersects(oldRange, visual) && !(singleLine && CoversLine(oldRange, line)))
+                    return false;
                 if (!Intersects(nextRange, visual)
-                    || visual.FirstDocumentLine == visual.LastDocumentLine
-                    && CoversLine(nextRange, visual.FirstDocumentLine))
+                    || singleLine && CoversLine(nextRange, line))
                     continue;
                 if (!HasSeparateGlyphs(visual)) return false;
                 visual.RetainSelection = true;

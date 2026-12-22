@@ -745,6 +745,17 @@ public sealed class LongLineLayoutTests
                 Assert.NotNull(visual);
                 Assert.NotSame(previous, visual);
                 allocations.Add(allocated());
+                if (width == 870)
+                {
+                    editor.TextArea.ClearSelection();
+                    view.EnsureVisualLines();
+                    Assert.Same(visual, view.GetVisualLine(lineNumber));
+                    editor.SelectAll();
+                    editor.Select(prefix.Length + 1, 3);
+                    view.EnsureVisualLines();
+                    Assert.Same(visual, view.GetVisualLine(lineNumber));
+                    editor.SelectAll();
+                }
             }
             _output.WriteLine($"SelectionColorizer allocations: {string.Join(", ", allocations)} bytes");
             Assert.All(allocations, bytes => Assert.InRange(bytes, 0, 4096));
