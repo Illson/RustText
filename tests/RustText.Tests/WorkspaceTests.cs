@@ -6003,6 +6003,7 @@ public sealed class WorkspaceTests
             await HeadlessTests.WaitForAsync(() => bar.IsLoaded && view.VisualLinesValid && view.VisualLines.Count > 0);
             var initial = Layout();
             Assert.True(initial.Selection > 0);
+            Assert.False(initial.Visible);
             await Resize(width + 100);
             await Resize(width);
             Assert.Equal(Layout(), initial);
