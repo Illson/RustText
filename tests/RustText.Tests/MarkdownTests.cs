@@ -839,10 +839,10 @@ public sealed class MarkdownTests
             Assert.Empty(window.GetVisualDescendants().OfType<MarkdownPreview>());
             Assert.Null(Mode(window));
             Assert.True(editor.IsVisible && !editor.IsReadOnly);
+            Assert.Same(focusPreview ? (Control)editor.TextArea : neighbor, window.FocusManager!.GetFocusedElement());
             var caret = editor.CaretOffset;
             window.KeyTextInput("X");
             Assert.Equal(focusPreview ? "Title\n\nOther".Insert(caret, "X") : "Title\n\nOther", peer.Text);
-            Assert.Same(focusPreview ? (Control)editor.TextArea : neighbor, window.FocusManager!.GetFocusedElement());
         }, name, "# Title\n\nOther");
 
     [Fact]
@@ -862,6 +862,7 @@ public sealed class MarkdownTests
             await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
             Assert.Empty(window.GetVisualDescendants().OfType<MarkdownPreview>());
             Assert.Equal("# Title", document.Text);
+            Assert.True(peer.TextArea.IsKeyboardFocusWithin);
             var caret = peer.CaretOffset;
             other.KeyTextInput("X");
             Assert.Equal("# Title".Insert(caret, "X"), document.Text);
