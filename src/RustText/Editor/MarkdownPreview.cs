@@ -111,6 +111,7 @@ internal sealed class MarkdownPreview : ScrollViewer
 
     internal void Cancel() => _pending?.Cancel();
 
+    // shortcut: large blocks and potentially expanded tables use the source view; virtualize preview to lift these limits.
     private static bool SafeToParse(string text)
     {
         var lines = 0;
@@ -124,16 +125,17 @@ internal sealed class MarkdownPreview : ScrollViewer
         {
             if (++lines > 4096 || line.Length > 16 * 1024) return false;
             var trimmed = line.Trim();
+            var content = trimmed.TrimStart("> \t".AsSpan());
             if (trimmed.IsEmpty) consecutive = 0;
             else if (++consecutive > 2048) return false;
             if (fence != '\0')
             {
-                if (MarkdownFences.IsClosing(line, fence, fenceLength)) fence = '\0';
+                if (MarkdownFences.IsClosing(content, fence, fenceLength)) fence = '\0';
                 previous = default;
                 columns = rows = 0;
                 continue;
             }
-            if (MarkdownFences.TryOpen(line, out fence, out fenceLength))
+            if (MarkdownFences.TryOpen(content, out fence, out fenceLength))
             {
                 previous = default;
                 columns = rows = 0;
@@ -145,16 +147,27 @@ internal sealed class MarkdownPreview : ScrollViewer
                 if (trimmed.IsEmpty) { columns = rows = 0; }
                 else if (++rows * columns > 8000) return false;
             }
-            else if (trimmed.IndexOf("---".AsSpan()) >= 0 && previous.Contains('|'))
+            else if (content.Contains('-') && content.IndexOfAnyExcept("|:- \t".AsSpan()) < 0
+                && previous.Contains('|') && CountColumns(previous) == CountColumns(content))
             {
-                columns = 1;
-                foreach (var c in previous) if (c == '|') columns++;
+                columns = CountColumns(previous);
                 rows = 1;
                 if (columns > 8000) return false;
             }
             previous = line;
         }
         return true;
+
+        static int CountColumns(ReadOnlySpan<char> line)
+        {
+            var content = line.Trim().TrimStart("> \t".AsSpan()).Trim();
+            var count = 1;
+            for (var i = 0; i < content.Length; i++)
+                if (content[i] == '|' && (i == 0 || content[i - 1] != '\\')) count++;
+            if (content.StartsWith('|')) count--;
+            if (content.EndsWith('|') && (content.Length == 1 || content[^2] != '\\')) count--;
+            return count;
+        }
     }
 
     private static TextBlock Message(string text) => new()

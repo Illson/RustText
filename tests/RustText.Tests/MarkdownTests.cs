@@ -84,6 +84,50 @@ public sealed class MarkdownTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SingleDashTableIsRejectedBeforeParse(bool quote) => HeadlessTests.RunAsync(async _ =>
+    {
+        var prefix = quote ? "> " : "";
+        var source = new TextDocument(prefix + string.Join('|', Enumerable.Repeat("x", 256))
+            + "\n" + prefix + string.Join('|', Enumerable.Repeat("-", 256))
+            + "\n" + string.Concat(Enumerable.Repeat(prefix + "x\n", 512)));
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var before = GC.GetTotalAllocatedBytes(true);
+            await preview.ShowAsync(source);
+            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("Слишком большой документ") == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task BackslashesInHeaderCannotBypassTableBudget() => HeadlessTests.RunAsync(async _ =>
+    {
+        var header = "a\\\\|b" + string.Concat(Enumerable.Repeat("|x", 254));
+        var source = new TextDocument(header + "\n"
+            + string.Join('|', Enumerable.Repeat("-", 255)) + "\n"
+            + string.Concat(Enumerable.Repeat("x\n", 512)));
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var before = GC.GetTotalAllocatedBytes(true);
+            await preview.ShowAsync(source);
+            Assert.InRange(GC.GetTotalAllocatedBytes(true) - before, 0, 16 * 1024 * 1024);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("Слишком большой документ") == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task VeryLongTextBlockKeepsSourceAvailable(bool fenced) => HeadlessTests.RunAsync(async _ =>
@@ -114,6 +158,29 @@ public sealed class MarkdownTests
             await preview.ShowAsync(source);
             Assert.Contains(preview.GetVisualDescendants().OfType<SelectableTextBlock>(),
                 text => text.Text?.Contains(new string('|', 100)) == true);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NonTableOrQuotedCodeDoesNotTriggerTableBudget(bool quotedCode) => HeadlessTests.RunAsync(async _ =>
+    {
+        var source = quotedCode
+            ? "> ```\n> " + new string('|', 100) + "\n> ---\n"
+                + string.Concat(Enumerable.Repeat("> x\n", 80)) + "> ```"
+            : string.Join('|', Enumerable.Repeat("a", 129)) + "\n-\n"
+                + string.Concat(Enumerable.Repeat("x\n", 63));
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(new TextDocument(source));
+            Assert.DoesNotContain(preview.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("Слишком большой документ") == true);
+            Assert.NotEmpty(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
         }
         finally { window.Close(); }
     });
@@ -187,6 +254,8 @@ public sealed class MarkdownTests
     [InlineData("```\nfirst\n```\n\n```python\nsecond\n```", "first\n")]
     [InlineData("```\n```", "")]
     [InlineData("````\n```\n````", "```\n")]
+    [InlineData("```javascript\nconsole.log('ok');\n```", "console.log('ok');\n")]
+    [InlineData("```bash\nprintf 'hi'", "printf 'hi'")]
     [InlineData("    indented\n    code", "indented\ncode")]
     [InlineData("```sql\r\nSELECT 1;\r\n\r\n```", "SELECT 1;\r\n\r\n")]
     public Task CodeCopyUsesEachBlocksSource(string markdown, string expected) => HeadlessTests.RunAsync(async _ =>
