@@ -52,8 +52,9 @@
                  );
 --- a/Rendering/VisualLine.cs
 +++ b/Rendering/VisualLine.cs
-@@ -55,2 +55,4 @@
+@@ -55,2 +55,5 @@
          internal bool HasInlineObjects;
 +        internal bool PlainAscii;
 +        internal bool RetainSelection;
++        internal bool KeptLongSelectionColors;
          private LifetimePhase _phase;

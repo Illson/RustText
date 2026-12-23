@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using AvaloniaEdit.Folding;
 using AvaloniaEdit.Rendering;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -314,6 +315,124 @@ public sealed class LongLineLayoutTests
         {
             window.Close();
             await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData("", false, "e-")]
+    [InlineData("Ж", false, "e-")]
+    [InlineData("", true, "[\n\"abcde-")]
+    public Task HighlightedLongSelectionKeepsLineEndRegardlessOfZoomOrder(string suffix, bool crossesLine, string expected) => HeadlessTests.RunAsync(async profile =>
+    {
+        var text = (crossesLine ? "[\n\"abcde-" : "[\"abcde-")
+            + new string('a', crossesLine ? 65536 : 5000) + suffix + "\"]\n";
+        var path = Path.Combine(profile, "zoom-selection.json");
+        await File.WriteAllTextAsync(path, text);
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12 });
+        var window = new MainWindow([path]) { Width = 870, Height = 690 };
+        window.Show();
+        window.Activate();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>()
+                .Any(e => e.Text == text && e.TextArea.IsLoaded));
+            var editor = window.GetVisualDescendants().OfType<DocumentEditor>().Single();
+            var area = editor.TextArea;
+            var view = area.TextView;
+            if (crossesLine)
+                await HeadlessTests.WaitForAsync(() => view.GetService(typeof(FoldingManager)) is FoldingManager manager
+                    && manager.AllFoldings.Any());
+            area.Focus();
+            var lineNumber = crossesLine ? 2 : 1;
+            var allocated = TrackSelectionAllocations(view, lineNumber);
+            StartSelection();
+            window.KeyPress(Key.OemPlus, RawInputModifiers.Control, PhysicalKey.Equal, "");
+            window.KeyRelease(Key.OemPlus, RawInputModifiers.Control, PhysicalKey.Equal, "");
+            Assert.Equal(13, editor.FontSize);
+            var duringZoom = FinishSelection();
+            StartSelection();
+            var afterZoom = FinishSelection();
+            Assert.Equal(afterZoom.Selected, duringZoom.Selected);
+            Assert.Equal(expected, duringZoom.Selected);
+            Assert.Equal(afterZoom.Rows, duringZoom.Rows);
+            Assert.Equal(afterZoom.RowType, duringZoom.RowType);
+            Assert.InRange(duringZoom.Allocated, 0, 4096);
+
+            void Layout()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+            }
+
+            void StartSelection()
+            {
+                area.ClearSelection();
+                editor.CaretOffset = crossesLine ? 0 : 6;
+                view.Redraw();
+                Layout();
+                for (var i = 0; i < (crossesLine ? 8 : 1); i++)
+                {
+                    EditingCommands.SelectRightByCharacter.Execute(null, area);
+                    Layout();
+                }
+                Assert.Equal(crossesLine ? "[\n\"abcde" : "e", editor.SelectedText);
+            }
+
+            (int[] Rows, Type RowType, string Selected, long Allocated) FinishSelection()
+            {
+                Layout();
+                var rows = view.GetVisualLine(lineNumber)!.TextLines;
+                var lengths = rows.Select(row => row.Length).ToArray();
+                var rowType = rows[0].GetType();
+                var bytes = allocated();
+                EditingCommands.SelectToLineEnd.Execute(null, area);
+                return (lengths, rowType, editor.SelectedText, bytes);
+            }
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Ж")]
+    public Task HighlightedLongSelectionSplitsLigatureAfterChangingTypeface(string suffix) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("[\"abcd!=" + new string('a', 5000) + suffix + "\"]", true);
+        editor.FontFamily = FocusTheme.DefaultEditorFont;
+        editor.FontSize = 12;
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var allocated = TrackSelectionAllocations(view, 1);
+        var window = new Window { Content = editor, Width = 870, Height = 690 };
+        window.Show();
+        try
+        {
+            var original = Layout();
+            editor.Select(6, 1);
+            Assert.Same(original, Layout());
+            editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
+            var changed = Layout();
+            Assert.Equal("!", editor.SelectedText);
+            var glyphs = changed.TextLines[0].TextRuns.OfType<ShapedTextRun>().SelectMany(run => run.ShapedBuffer);
+            var face = new Typeface(editor.FontFamily).GlyphTypeface;
+            Assert.Equal(face.CharacterToGlyphMap['!'], glyphs.ElementAt(6).GlyphIndex);
+            Assert.Equal(face.CharacterToGlyphMap['='], glyphs.ElementAt(7).GlyphIndex);
+            Assert.InRange(allocated(), 0, 4096);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+
+        VisualLine Layout()
+        {
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            return view.GetVisualLine(1)!;
         }
     });
 

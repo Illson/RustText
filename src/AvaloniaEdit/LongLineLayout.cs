@@ -39,7 +39,8 @@ public partial class TextView
                 var line = visual.FirstDocumentLine;
                 var singleLine = line == visual.LastDocumentLine;
                 // A partial selection may have recolored the line and split its ligatures.
-                if (!visual.RetainSelection && Intersects(oldRange, visual) && !(singleLine && CoversLine(oldRange, line)))
+                if (!visual.RetainSelection && !visual.KeptLongSelectionColors
+                    && Intersects(oldRange, visual) && !(singleLine && CoversLine(oldRange, line)))
                     return false;
                 if (!Intersects(nextRange, visual)
                     || singleLine && CoversLine(nextRange, line))
@@ -125,11 +126,22 @@ public partial class TextView
             return true;
         }
         var reusable = true;
+        var checkedLongBoundary = false;
         foreach (var element in visual.Elements)
         {
-            // Long runs require proof from a finished layout or the uniform-text path.
-            if (element is not VisualLineText || element.DocumentLength > 4096) return false;
+            if (element is not VisualLineText) return false;
             var start = line.Offset + element.RelativeTextOffset;
+            if (element.DocumentLength > 4096)
+            {
+                var kind = element.GetType();
+                if ((kind != typeof(VisualLineText) && kind != typeof(VisualLineLinkText))
+                    || !IsSafeLongBoundary(visual.Document, element, start, range.Offset - start)
+                    || !IsSafeLongBoundary(visual.Document, element, start, range.EndOffset - start))
+                    return false;
+                checkedLongBoundary = true;
+                reusable = false;
+                continue;
+            }
             var text = visual.Document.GetTextAsMemory(start, element.DocumentLength);
             using var glyphs = Shape(text, element.TextRunProperties);
             if (HasSeparateGlyphs(text.Span, glyphs)) continue;
@@ -140,7 +152,26 @@ public partial class TextView
             reusable = false;
         }
         visual.RetainSelection = reusable;
+        visual.KeptLongSelectionColors = checkedLongBoundary;
         return true;
+    }
+
+    private static bool IsSafeLongBoundary(TextDocument document, VisualLineElement element, int start, int offset)
+    {
+        if (offset <= 0 || offset >= element.DocumentLength) return true;
+        var style = element.TextRunProperties;
+        // The default monospace faces have no programming ligatures. A clipped probe
+        // is not sufficient for arbitrary faces or non-ASCII shaping at the cut.
+        if (style.Typeface.GlyphTypeface.FamilyName is not ("Cascadia Mono" or "Consolas" or "Lucida Console")
+            || style.FontFeatures is { Count: > 0 })
+            return false;
+        const int context = 16;
+        var from = Math.Max(0, offset - context);
+        var to = Math.Min(element.DocumentLength, offset + context);
+        var text = document.GetTextAsMemory(start + from, to - from);
+        if (text.Span.IndexOfAnyExceptInRange(' ', '~') >= 0) return false;
+        using var glyphs = Shape(text, style);
+        return IsSafeBoundary(text.Span, glyphs, offset - from);
     }
 
     private readonly record struct SelectionRun(Type Kind, int Length, Typeface Typeface, double FontSize, CultureInfo Culture)
@@ -155,10 +186,13 @@ public partial class TextView
 
     private sealed record LongSelectionProof(WeakReference<ITextSourceVersion> Version, int Offset, SelectionRun[] Runs)
     {
+        public bool IsFor(VisualLine visual) =>
+            Offset == visual.FirstDocumentLine.Offset
+            && Version.TryGetTarget(out var version) && version == visual.Document.Version;
+
         public bool Matches(VisualLine visual)
         {
-            if (Offset != visual.FirstDocumentLine.Offset || Runs.Length != visual.Elements.Count
-                || !Version.TryGetTarget(out var version) || version != visual.Document.Version)
+            if (Runs.Length != visual.Elements.Count || !IsFor(visual))
                 return false;
             for (var i = 0; i < Runs.Length; i++)
             {
@@ -223,6 +257,11 @@ public partial class TextView
             || !Inside(selection.SurroundingSegment, line))
             return false;
         if (PreserveSelectionColorsOnWrap && CoversLine(selection.SurroundingSegment, line)) return true;
+        // The wrapped path already tried the old proof and bounded checks for this line.
+        // If neither applied, leave it to the selection formatter without a full probe.
+        if (PreserveSelectionColorsOnWrap
+            && (_lastSelectionProof?.IsFor(visual) == true || _previousSelectionProof?.IsFor(visual) == true))
+            return false;
         var style = visual.Elements[0].TextRunProperties;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
 
