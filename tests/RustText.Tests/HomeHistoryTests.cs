@@ -365,9 +365,14 @@ public sealed class HomeHistoryTests
             await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(archived));
             Click(FindButton(window, label));
             await HeadlessTests.WaitForAsync(() => Property(window, "ActiveTab") is { } tab && Property(tab, "Editor") is TextEditor { Text: text });
-            menu.IsSubMenuOpen = true;
-            await HeadlessTests.WaitForAsync(() => !menu.Items.OfType<MenuItem>().Any(item => item.Header?.ToString()?.StartsWith(label) == true));
+            // The editor opens before the session is saved and the archive index is updated.
+            var session = Assert.IsType<StorageService>(Property(window, "SessionStorage"));
+            await HeadlessTests.WaitForAsync(() => session.ArchivedHistory.Count == 0);
             Assert.Empty(await storage.DraftArchive.GetEntriesAsync());
+            OpenTopMenu(window, "_Инструменты");
+            await OpenSubmenuAsync(history);
+            await OpenSubmenuAsync(menu);
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => item.Header?.ToString()?.StartsWith(label) == true);
         }
         finally { if (window.IsVisible) await CloseAsync(window); }
     });
