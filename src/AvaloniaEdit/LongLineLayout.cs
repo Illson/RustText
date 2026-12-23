@@ -160,19 +160,25 @@ public partial class TextView
     {
         if (offset <= 0 || offset >= element.DocumentLength) return true;
         var style = element.TextRunProperties;
-        // The default monospace faces have no programming ligatures. A clipped probe
-        // is not sufficient for arbitrary faces or non-ASCII shaping at the cut.
-        if (style.Typeface.GlyphTypeface.FamilyName is not ("Cascadia Mono" or "Consolas" or "Lucida Console")
-            || style.FontFeatures is { Count: > 0 })
-            return false;
-        const int context = 16;
+        var face = style.Typeface.GlyphTypeface;
+        if (!HasBoundedSelectionContext(face) || style.FontFeatures is { Count: > 0 }) return false;
+
+        // A clipped probe is only for these faces and simple LTR text. Monocraft
+        // has ligatures up to 32 characters, even though its cells are fixed-width.
+        var context = face.FamilyName == "Monocraft" ? 32 : 16;
         var from = Math.Max(0, offset - context);
-        var to = Math.Min(element.DocumentLength, offset + context);
-        var text = document.GetTextAsMemory(start + from, to - from);
-        if (text.Span.IndexOfAnyExceptInRange(' ', '~') >= 0) return false;
+        var text = document.GetTextAsMemory(start + from, offset - from + Math.Min(context, element.DocumentLength - offset));
+        var map = face.CharacterToGlyphMap;
+        foreach (var c in text.Span)
+            if (c is not (>= ' ' and <= '~' or >= 'А' and <= 'я' or 'Ё' or 'ё') || map[c] == 0)
+                return false;
+
         using var glyphs = Shape(text, style);
-        return IsSafeBoundary(text.Span, glyphs, offset - from);
+        return IsSafeBoundary(text.Span, glyphs, offset - from, asciiOnly: false);
     }
+
+    private static bool HasBoundedSelectionContext(GlyphTypeface face) =>
+        face.FamilyName is "Cascadia Mono" or "Consolas" or "Lucida Console" or "JetBrains Mono" or "Monocraft";
 
     private readonly record struct SelectionRun(Type Kind, int Length, Typeface Typeface, double FontSize, CultureInfo Culture)
     {
@@ -236,10 +242,11 @@ public partial class TextView
         _lastSelectionProof = proof;
     }
 
-    private static bool IsSafeBoundary(ReadOnlySpan<char> text, ShapedBuffer glyphs, int offset)
+    private static bool IsSafeBoundary(ReadOnlySpan<char> text, ShapedBuffer glyphs, int offset, bool asciiOnly = true)
     {
         if (offset <= 0 || offset >= text.Length) return true;
-        if (glyphs.Length < 2 || !char.IsAscii(text[offset - 1]) || !char.IsAscii(text[offset])) return false;
+        if (glyphs.Length < 2 || asciiOnly && (!char.IsAscii(text[offset - 1]) || !char.IsAscii(text[offset])))
+            return false;
         var cluster = glyphs[0].GlyphCluster + offset;
         var map = glyphs.GlyphTypeface.CharacterToGlyphMap;
         for (var i = 1; i < glyphs.Length; i++)
@@ -257,12 +264,13 @@ public partial class TextView
             || !Inside(selection.SurroundingSegment, line))
             return false;
         if (PreserveSelectionColorsOnWrap && CoversLine(selection.SurroundingSegment, line)) return true;
+        var style = visual.Elements[0].TextRunProperties;
         // The wrapped path already tried the old proof and bounded checks for this line.
         // If neither applied, leave it to the selection formatter without a full probe.
         if (PreserveSelectionColorsOnWrap
-            && (_lastSelectionProof?.IsFor(visual) == true || _previousSelectionProof?.IsFor(visual) == true))
+            && (HasBoundedSelectionContext(style.Typeface.GlyphTypeface)
+                || _lastSelectionProof?.IsFor(visual) == true || _previousSelectionProof?.IsFor(visual) == true))
             return false;
-        var style = visual.Elements[0].TextRunProperties;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
 
         // Splitting identical runs can change wrap points and freeze a copy of the selection brush.

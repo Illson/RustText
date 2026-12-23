@@ -322,13 +322,23 @@ public sealed class LongLineLayoutTests
     [InlineData("", false, "e-")]
     [InlineData("Ж", false, "e-")]
     [InlineData("", true, "[\n\"abcde-")]
-    public Task HighlightedLongSelectionKeepsLineEndRegardlessOfZoomOrder(string suffix, bool crossesLine, string expected) => HeadlessTests.RunAsync(async profile =>
+    [InlineData("", false, "e-", "jetbrains_mono")]
+    [InlineData("Ж", false, "e-", "jetbrains_mono")]
+    [InlineData("", false, "e-", "monocraft")]
+    [InlineData("Ж", false, "e-", "monocraft")]
+    [InlineData("", false, null, "default", "Ж")]
+    [InlineData("", false, null, "jetbrains_mono", "Ж")]
+    [InlineData("", false, null, "monocraft", "Ж")]
+    [InlineData("", false, null, "jetbrains_mono", "", "https://example.com/")]
+    public Task HighlightedLongSelectionKeepsLineEndRegardlessOfZoomOrder(
+        string suffix, bool crossesLine, string? expected, string font = "default", string afterDash = "", string linkPrefix = "") => HeadlessTests.RunAsync(async profile =>
     {
-        var text = (crossesLine ? "[\n\"abcde-" : "[\"abcde-")
-            + new string('a', crossesLine ? 65536 : 5000) + suffix + "\"]\n";
+        var repetitions = crossesLine ? 65536 : linkPrefix.Length == 0 ? 5000 : 128;
+        var content = linkPrefix + "abcde-" + afterDash + new string('a', repetitions) + suffix;
+        var text = (crossesLine ? "[\n\"" : "[\"") + content + "\"]\n";
         var path = Path.Combine(profile, "zoom-selection.json");
         await File.WriteAllTextAsync(path, text);
-        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12 });
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12, EditorFont = font });
         var window = new MainWindow([path]) { Width = 870, Height = 690 };
         window.Show();
         window.Activate();
@@ -339,6 +349,7 @@ public sealed class LongLineLayoutTests
             var editor = window.GetVisualDescendants().OfType<DocumentEditor>().Single();
             var area = editor.TextArea;
             var view = area.TextView;
+            if (linkPrefix.Length != 0) editor.Options.EnableHyperlinks = true;
             if (crossesLine)
                 await HeadlessTests.WaitForAsync(() => view.GetService(typeof(FoldingManager)) is FoldingManager manager
                     && manager.AllFoldings.Any());
@@ -352,11 +363,13 @@ public sealed class LongLineLayoutTests
             var duringZoom = FinishSelection();
             StartSelection();
             var afterZoom = FinishSelection();
+            _output.WriteLine($"First row: {duringZoom.Rows[0]}/{afterZoom.Rows[0]}; selection: "
+                + $"{duringZoom.Selected.Length}/{afterZoom.Selected.Length}; SelectionColorizer: {duringZoom.Allocated} bytes");
             Assert.Equal(afterZoom.Selected, duringZoom.Selected);
-            Assert.Equal(expected, duringZoom.Selected);
+            if (expected is not null) Assert.Equal(expected, duringZoom.Selected);
             Assert.Equal(afterZoom.Rows, duringZoom.Rows);
             Assert.Equal(afterZoom.RowType, duringZoom.RowType);
-            Assert.InRange(duringZoom.Allocated, 0, 4096);
+            if (linkPrefix.Length == 0) Assert.InRange(duringZoom.Allocated, 0, 4096);
 
             void Layout()
             {
@@ -367,7 +380,7 @@ public sealed class LongLineLayoutTests
             void StartSelection()
             {
                 area.ClearSelection();
-                editor.CaretOffset = crossesLine ? 0 : 6;
+                editor.CaretOffset = crossesLine ? 0 : 6 + linkPrefix.Length;
                 view.Redraw();
                 Layout();
                 for (var i = 0; i < (crossesLine ? 8 : 1); i++)
@@ -381,7 +394,15 @@ public sealed class LongLineLayoutTests
             (int[] Rows, Type RowType, string Selected, long Allocated) FinishSelection()
             {
                 Layout();
-                var rows = view.GetVisualLine(lineNumber)!.TextLines;
+                var line = view.GetVisualLine(lineNumber)!;
+                if (linkPrefix.Length != 0)
+                {
+                    var link = Assert.Single(line.Elements.OfType<VisualLineLinkText>());
+                    Assert.Equal(content, link.NavigateUri.OriginalString);
+                    Assert.Equal(((ISolidColorBrush)view.LinkTextForegroundBrush).Color,
+                        Assert.IsAssignableFrom<ISolidColorBrush>(link.TextRunProperties.ForegroundBrush).Color);
+                }
+                var rows = line.TextLines;
                 var lengths = rows.Select(row => row.Length).ToArray();
                 var rowType = rows[0].GetType();
                 var bytes = allocated();
@@ -399,9 +420,10 @@ public sealed class LongLineLayoutTests
     [Theory]
     [InlineData("")]
     [InlineData("Ж")]
-    public Task HighlightedLongSelectionSplitsLigatureAfterChangingTypeface(string suffix) => HeadlessTests.RunAsync(_ =>
+    [InlineData("", "<-------------------------------")]
+    public Task HighlightedLongSelectionSplitsLigatureAfterChangingTypeface(string suffix, string ligature = "!=") => HeadlessTests.RunAsync(_ =>
     {
-        var editor = Create("[\"abcd!=" + new string('a', 5000) + suffix + "\"]", true);
+        var editor = Create("[\"abcd" + ligature + new string('a', 5000) + suffix + "\"]", true);
         editor.FontFamily = FocusTheme.DefaultEditorFont;
         editor.FontSize = 12;
         var view = editor.TextArea.TextView;
@@ -418,15 +440,19 @@ public sealed class LongLineLayoutTests
             Assert.Same(original, Layout());
             editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
             var changed = Layout();
-            Assert.Equal("!", editor.SelectedText);
-            var glyphs = changed.TextLines[0].TextRuns.OfType<ShapedTextRun>().SelectMany(run => run.ShapedBuffer);
+            Assert.Equal(ligature[..1], editor.SelectedText);
             var face = new Typeface(editor.FontFamily).GlyphTypeface;
-            Assert.Equal(face.CharacterToGlyphMap['!'], glyphs.ElementAt(6).GlyphIndex);
-            Assert.Equal(face.CharacterToGlyphMap['='], glyphs.ElementAt(7).GlyphIndex);
+            Assert.Equal(face.CharacterToGlyphMap[ligature[0]], Glyph(changed, 6));
+            if (ligature == "!=") Assert.Equal(face.CharacterToGlyphMap['='], Glyph(changed, 7));
             Assert.InRange(allocated(), 0, 4096);
+            editor.TextArea.ClearSelection();
+            Assert.NotEqual(face.CharacterToGlyphMap[ligature[0]], Glyph(Layout(), 6));
         }
         finally { window.Close(); }
         return Task.CompletedTask;
+
+        static ushort Glyph(VisualLine line, int index) => line.TextLines[0].TextRuns.OfType<ShapedTextRun>()
+            .SelectMany(run => run.ShapedBuffer).ElementAt(index).GlyphIndex;
 
         VisualLine Layout()
         {
@@ -434,6 +460,33 @@ public sealed class LongLineLayoutTests
             view.EnsureVisualLines();
             return view.GetVisualLine(1)!;
         }
+    });
+
+    [Theory]
+    [InlineData("\t")]
+    [InlineData("e\u0301")]
+    [InlineData("\u202E")]
+    public Task HighlightedLongSelectionUsesNormalColoringNearComplexText(string context) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("[\"abcde-" + context + new string('a', 5000) + "\"]", true);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        editor.Select(6, 1);
+        var allocated = TrackSelectionAllocations(view, 1);
+        var window = new Window { Content = editor, Width = 870, Height = 400 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            Assert.Equal("e", editor.SelectedText);
+            Assert.Contains(view.VisualLines[0].Elements, element => element.RelativeTextOffset == 6 && element.DocumentLength == 1);
+            Assert.InRange(allocated(), 0, 4096);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
     });
 
     [Theory]
