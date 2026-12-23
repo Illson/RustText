@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Media.TextFormatting.Unicode;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Utils;
@@ -170,12 +171,16 @@ public partial class TextView
         var text = document.GetTextAsMemory(start + from, offset - from + Math.Min(context, element.DocumentLength - offset));
         var map = face.CharacterToGlyphMap;
         foreach (var c in text.Span)
-            if (c is not (>= ' ' and <= '~' or >= 'А' and <= 'я' or 'Ё' or 'ё') || map[c] == 0)
+            if (!IsSimpleSelectionCharacter(c) || map[c] == 0)
                 return false;
 
         using var glyphs = Shape(text, style, face);
         return IsSafeBoundary(text.Span, glyphs, offset - from, asciiOnly: false);
     }
+
+    private static bool IsSimpleSelectionCharacter(char c) =>
+        c is >= ' ' and <= '~'
+        || char.IsLetter(c) && new Codepoint(c).Script is Script.Latin or Script.Greek or Script.Cyrillic;
 
     private static bool HasBoundedSelectionContext(GlyphTypeface face) =>
         face.FamilyName is "Cascadia Mono" or "Consolas" or "Lucida Console" or "JetBrains Mono" or "Monocraft";

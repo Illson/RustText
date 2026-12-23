@@ -329,6 +329,14 @@ public sealed class LongLineLayoutTests
     [InlineData("", false, null, "default", "Ж")]
     [InlineData("", false, null, "jetbrains_mono", "Ж")]
     [InlineData("", false, null, "monocraft", "Ж")]
+    [InlineData("", false, null, "default", "é")]
+    [InlineData("", false, null, "jetbrains_mono", "é")]
+    [InlineData("", false, null, "monocraft", "é")]
+    [InlineData("", false, null, "default", "aaaaі")]
+    [InlineData("", false, null, "jetbrains_mono", "aaaaі")]
+    [InlineData("", false, null, "monocraft", "aaaaі")]
+    [InlineData("", false, null, "monocraft", "é!=")]
+    [InlineData("", false, null, "monocraft", "e\u0301")]
     [InlineData("", false, null, "jetbrains_mono", "", "https://example.com/")]
     public Task HighlightedLongSelectionKeepsLineEndRegardlessOfZoomOrder(
         string suffix, bool crossesLine, string? expected, string font = "default", string afterDash = "", string linkPrefix = "") => HeadlessTests.RunAsync(async profile =>
