@@ -40,6 +40,8 @@ public sealed class MarkdownTests
     [InlineData("[1, /* ](url) */ 2 3]", false)]
     [InlineData("[1, // ](url)\n2 3]", false)]
     [InlineData("[1, /* ](url) */ 2]", false)]
+    [InlineData("""[1, /* ](url) */ {"a" /* note */: 2}]""", false)]
+    [InlineData("[01 2, /* ](url) */ 3.e+]", false)]
     [InlineData("[false, -1.5e+2,\t/* ](url) */ null]", false)]
     [InlineData("[1 /* ](url) */, 2]", false)]
     [InlineData("[1, /* before */ 2, /* ](url) */ 3]", false)]
@@ -48,10 +50,12 @@ public sealed class MarkdownTests
     [InlineData("[1, /* пример ](url) */ [2], 3]", false)]
     [InlineData("[1, /* ](url) */]", false)]
     [InlineData("[new // docs](https://example.org)\nSee [note]", true)]
+    [InlineData("[new // docs](https://example.org)\n2]", true)]
     [InlineData("[1, // Docs](https://example.org)", true)]
     [InlineData("[1, // Docs](https://example.org)\n[More](https://example.org)", true)]
     [InlineData("[1, // Docs](https://example.org)\nSee [note]", true)]
     [InlineData("[1, // Docs](https://example.org)\n[2]", true)]
+    [InlineData("""[1, /* Docs](url) */ "not the outer ]" /* ] */""", true)]
     [InlineData("[1, /* Docs */](https://example.org)", true)]
     [InlineData("[1, /* literal](https://example.org) */ See [note]", true)]
     [InlineData("[https://example.org](https://example.org)\nSee [note]", true)]
@@ -66,6 +70,13 @@ public sealed class MarkdownTests
     [InlineData("обычный текст", false)]
     public void RecognizesMessageStructure(string text, bool expected) =>
         Assert.Equal(expected, MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
+
+    [Fact]
+    public void RecognizesJsonArrayNestedBeyondDefaultReaderDepth()
+    {
+        var text = "[1, /* ](url) */ " + new string('[', 64) + "0" + new string(']', 65);
+        Assert.False(MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
+    }
 
     [Theory]
     [InlineData("Текст [пример", "Текст [пример")]
@@ -1768,6 +1779,7 @@ public sealed class MarkdownTests
     [InlineData("[1, /* ](url) */ 2 3]")]
     [InlineData("[1, // ](url)\n2 3]")]
     [InlineData("[1, /* before */ 2, /* ](url) */ 3 4]")]
+    [InlineData("[1, /* ](url) */ tru]")]
     public Task DraftLinkTakesPrecedenceOverJsonUntilReplaced(string invalidJson) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "empty.txt");

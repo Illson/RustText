@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using AvaloniaEdit.Document;
 
@@ -37,46 +35,56 @@ internal static partial class MarkdownFormat
     private static bool StartsWithLink(ReadOnlySpan<char> text)
     {
         if (text[1..].TrimStart() is ['/', '/' or '*', ..] || !Link().IsMatch(text)) return false;
-        if (!TextOperations.IsJsonContainerPrefix(text)) return true;
-
-        // Only a comment that crosses the apparent label end can hide it.
-        var labelEnd = text.IndexOf(']');
-        var commentEnd = 1;
-        while (commentEnd < labelEnd
-            && JsonLexing.FindComment(text[commentEnd..labelEnd], default) is var offset && offset >= 0)
-        {
-            var commentStart = commentEnd + offset;
-            commentEnd = commentStart + JsonLexing.CommentLength(text[commentStart..], out _);
-        }
-        if (commentEnd <= labelEnd || !text[commentEnd..].Contains(']')) return true;
-        return !HasJsonContinuation(text, commentEnd);
+        return !HasJsonContinuation(text, text.IndexOf(']'));
     }
 
-    private static bool HasJsonContinuation(ReadOnlySpan<char> text, int commentEnd)
+    private static bool HasJsonContinuation(ReadOnlySpan<char> text, int labelEnd)
     {
-        Span<byte> buffer = stackalloc byte[Encoding.UTF8.GetMaxByteCount(text.Length)];
-        var utf8 = buffer[..Encoding.UTF8.GetBytes(text, buffer)];
-        var commentEndByte = Encoding.UTF8.GetByteCount(text[..commentEnd]);
-        var options = new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-        var reader = new Utf8JsonReader(utf8, isFinalBlock: false, new JsonReaderState(options));
-
-        try
+        // shortcut: require the outer ']' inside the probe; revisit if incomplete arrays need to win over links.
+        var depth = 1;
+        var labelInComment = false;
+        for (var index = 1; index < text.Length && (index < labelEnd || labelInComment);)
         {
-            // Stop after the first complete array item or the array end so later JSON errors still surface.
-            while (reader.Read())
+            var rest = text[index..];
+            switch (rest[0])
             {
-                if (reader.TokenStartIndex < commentEndByte || reader.CurrentDepth > 1
-                    || reader.TokenType is JsonTokenType.StartArray or JsonTokenType.StartObject) continue;
-
-                var rest = utf8[(int)reader.BytesConsumed..];
-                return !rest.StartsWith((byte)'(') && (reader.CurrentDepth == 0 || rest.Contains((byte)']'));
+                case '/' when JsonLexing.CommentLength(rest, out _) is var length && length > 0:
+                    labelInComment |= index < labelEnd && index + length > labelEnd;
+                    index += length;
+                    continue;
+                case '"':
+                    index += JsonLexing.StringLength(rest, out _);
+                    continue;
+                case '[' or '{':
+                    depth++;
+                    break;
+                case '}' when depth > 1:
+                case ']':
+                    if (--depth == 0) return labelInComment && rest[1..] is not ['(', ..];
+                    break;
+                case ',' or ':':
+                case var c when char.IsWhiteSpace(c):
+                    break;
+                // Leave number syntax and incomplete literals to JSON diagnostics.
+                case '-' or '+' or '.' or >= '0' and <= '9':
+                    index++;
+                    while (index < text.Length && text[index] is '-' or '+' or '.' or 'e' or 'E' or >= '0' and <= '9')
+                        index++;
+                    continue;
+                case 't' or 'f' or 'n':
+                    var wordEnd = rest.IndexOfAnyExceptInRange('a', 'z');
+                    var word = wordEnd < 0 ? rest : rest[..wordEnd];
+                    if (!"true".AsSpan().StartsWith(word, StringComparison.Ordinal)
+                        && !"false".AsSpan().StartsWith(word, StringComparison.Ordinal)
+                        && !"null".AsSpan().StartsWith(word, StringComparison.Ordinal)) return false;
+                    index += word.Length;
+                    continue;
+                default:
+                    return false;
             }
-            return false;
+            index++;
         }
-        catch (JsonException)
-        {
-            return false;
-        }
+        return false;
     }
 
     private const string InlineLink = """\[[^\[\]"\r\n]+\]\([^\r\n)]+\)""";
