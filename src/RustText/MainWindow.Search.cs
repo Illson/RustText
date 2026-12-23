@@ -35,6 +35,7 @@ public partial class MainWindow
     private HashSet<long>? _unlistedResultTabs;
     private CancellationTokenSource? _searchCancellation;
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
+    private MarkdownTabSelection? _markdownTabSelection;
     private LogView? _workspaceSearchLog;
     private CancellationTokenSource? _workspaceResultNavigation;
     private CancellationTokenSource? _editorNavigation;
@@ -215,7 +216,9 @@ public partial class MainWindow
     private void OpenSearchPanel(bool replace = false)
     {
         var preview = ActiveTab?.MarkdownPreview;
-        var previewSelection = preview?.IsKeyboardFocusWithin == true && ActiveTab?.Editor is { } source
+        var source = ActiveTab?.Editor;
+        var previewVersion = preview is not null ? source?.Document.Version : null;
+        var previewSelection = preview?.IsKeyboardFocusWithin == true && source is not null
             && FocusManager?.GetFocusedElement() is SelectableTextBlock block
             ? preview.SearchSelection(block, source.Document) : null;
         var selectedText = previewSelection?.Text;
@@ -249,13 +252,22 @@ public partial class MainWindow
         _searchInput.Focus();
         _searchInput.SelectAll();
         ScheduleSearch();
-        if (previewSelection is { SourceOffset: int offset } selected && ActiveTab is { SearchEditor: { } sourceEditor } tab)
+        if (previewSelection is { SourceOffset: int offset } selected && ActiveTab is { SearchEditor: { } sourceEditor } tab
+            && previewVersion is { } version && ReferenceEquals(version, sourceEditor.Document.Version))
         {
             SelectText(tab, offset, selected.Text.Length, focusEditor: false, searchEditor: sourceEditor);
+            if (selected.LeadingSpaces != 0 || selected.TrailingSpaces != 0)
+                _markdownTabSelection = new(tab, version, sourceEditor.TextArea.Selection, CurrentQuery(),
+                    selected.LeadingSpaces, selected.TrailingSpaces);
             _searchFocus = (tab, new SearchHit(offset, selected.Text.Length, 0, ""));
             RefreshSearchHighlights();
         }
     }
+
+    private MarkdownTabSelection? CurrentMarkdownTabSelection() =>
+        _markdownTabSelection is { } selected && ReferenceEquals(selected.Tab, ActiveTab)
+        && selected.Tab.SearchEditor is { } editor && ReferenceEquals(selected.Version, editor.Document.Version)
+        && ReferenceEquals(selected.Selection, editor.TextArea.Selection) && selected.Options == CurrentQuery() ? selected : null;
 
     private void CloseSearchPanel()
     {
@@ -271,6 +283,7 @@ public partial class MainWindow
         ClearSearchResults();
         _highlightPattern = null;
         _searchFocus = null;
+        _markdownTabSelection = null;
         RefreshSearchHighlights();
         if (ActiveTab?.Shell is { } shell) shell.FocusInput();
         else if (ActiveTab?.MarkdownPreview is { } preview) preview.Focus();
@@ -374,7 +387,8 @@ public partial class MainWindow
         if (!ReferenceEquals(_searchTab, ActiveTab)) _searchHistorySeries.Reset();
         _searchTab = ActiveTab;
         _highlightPattern = null;
-        _searchFocus = null;
+        _markdownTabSelection = CurrentMarkdownTabSelection();
+        if (_markdownTabSelection is null) _searchFocus = null;
         ClearSearchResults();
         _searchStatus.Text = "";
         ToolTip.SetTip(_searchStatus, null);
@@ -430,6 +444,7 @@ public partial class MainWindow
     private void RefreshSearchForActiveTab()
     {
         var active = ActiveTab;
+        if (!ReferenceEquals(_markdownTabSelection?.Tab, active)) _markdownTabSelection = null;
         if (!ReferenceEquals(_searchHistoryTab, active))
         {
             _searchHistorySeries.Reset();
@@ -777,6 +792,7 @@ public partial class MainWindow
         var format = tab.Format;
         if (!all)
         {
+            var markdownTab = CurrentMarkdownTabSelection();
             MultiCaretEditing.CollapseToPrimary(editor.TextArea);
             // A rectangular selection is not one contiguous match. Select a match first.
             if (editor.TextArea.Selection is RectangleSelection)
@@ -789,12 +805,15 @@ public partial class MainWindow
             var offset = editor.SelectionStart;
             var length = editor.SelectionLength;
             var token = _lifetime.Token;
+            var insertedText = markdownTab is null ? replacement
+                : new string(' ', markdownTab.LeadingSpaces) + replacement + new string(' ', markdownTab.TrailingSpaces);
             (string? Text, MixedLineEndings? Endings) ReplaceSelection() =>
-                SnapshotReplacement.ReplaceSelection(source, options, query, replacement, offset, length, format.MixedEndings, token);
+                SnapshotReplacement.ReplaceSelection(source, options, query, insertedText, offset, length, format.MixedEndings, token);
             var (inserted, endings) = options.IsRegex || format.MixedEndings is not null
                 ? await Task.Run(ReplaceSelection, token) : ReplaceSelection();
             if (!PanelHost.IsVisible || !ReferenceEquals(ActiveTab, tab) || !CanApply() || !Equals(selection, editor.TextArea.Selection)
-                || offset != editor.SelectionStart || CurrentQuery() != options || (_replacement.Text ?? "") != replacement) return;
+                || offset != editor.SelectionStart || CurrentQuery() != options || (_replacement.Text ?? "") != replacement
+                || markdownTab is not null && !ReferenceEquals(markdownTab, CurrentMarkdownTabSelection())) return;
 
             int? nextOffset = null;
             if (inserted is not null)
@@ -808,7 +827,8 @@ public partial class MainWindow
                 nextOffset = length == 0 ? AfterEmptyMatch(end, editor.Document.TextLength) : end;
             }
 
-            await NavigateSearchFromAsync(false, nextOffset);
+            if (markdownTab is not null) _searchStatus.Text = Ui.Format($"Заменено {(inserted is null ? 0 : 1):N0}");
+            else await NavigateSearchFromAsync(false, nextOffset);
             return;
         }
 
@@ -845,6 +865,9 @@ public partial class MainWindow
             return true;
         }
     }
+
+    private sealed record MarkdownTabSelection(WorkTab Tab, ITextSourceVersion Version, Selection Selection,
+        SearchOptions Options, int LeadingSpaces, int TrailingSpaces);
 
     private void RefreshSearchHighlights(bool deferPattern = false)
     {

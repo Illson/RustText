@@ -45,9 +45,15 @@ public sealed class MarkdownTests
     [InlineData("[1, /* before */ 2, /* ](url) */ 3]", false)]
     [InlineData("[{}, /* ](url) */ 2]", false)]
     [InlineData("[1, /* ](url) */ /* ](url) */ 2]", false)]
+    [InlineData("[1, /* пример ](url) */ [2], 3]", false)]
+    [InlineData("[1, /* ](url) */]", false)]
+    [InlineData("[new // docs](https://example.org)\nSee [note]", true)]
     [InlineData("[1, // Docs](https://example.org)", true)]
     [InlineData("[1, // Docs](https://example.org)\n[More](https://example.org)", true)]
+    [InlineData("[1, // Docs](https://example.org)\nSee [note]", true)]
+    [InlineData("[1, // Docs](https://example.org)\n[2]", true)]
     [InlineData("[1, /* Docs */](https://example.org)", true)]
+    [InlineData("[1, /* literal](https://example.org) */ See [note]", true)]
     [InlineData("[https://example.org](https://example.org)\nSee [note]", true)]
     [InlineData("[Docs /* tip](https://example.org)\nNote */ [note]", true)]
     [InlineData("[Docs, /examples](https://example.org)", true)]
@@ -1387,6 +1393,86 @@ public sealed class MarkdownTests
                 return (block.Inlines?.Text, -block.TranslatePoint(default, presenter)!.Value.Y
                     * FocusTheme.EditorFontSize / editor.FontSize);
             }
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(0, 5, "  X", "Заменить")]
+    [InlineData(1, 0, "  X ABC", "Заменить")]
+    [InlineData(1, 2, "$&ABC", "Заменить все")]
+    [InlineData(5, 0, "\tABC", "изменить запрос")]
+    [InlineData(0, 5, "  X", "перейти из поиска")]
+    [InlineData(0, 5, "X", "сменить вкладку")]
+    public Task ReplacingFromAPreviewSelectionWithAPartialTab(int start, int end, string expected, string action)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "tab-indent.md");
+        const string source = "ABC\r\n\n- ~~~\r\n\tABC\r\n  ~~~\n\n\tABC\r\n";
+        const string normalized = "ABC\n\n- ~~~\n\tABC\n  ~~~\n\n\tABC\n";
+        await File.WriteAllTextAsync(path, source);
+        var switchTab = action == "сменить вкладку";
+        var neighbor = Path.Combine(profile, "plain.txt");
+        if (switchTab) await File.WriteAllTextAsync(neighbor, "Plain");
+        var window = new MainWindow(switchTab ? [neighbor, path] : [path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
+            window.Activate();
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SelectableTextBlock? Code() => window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .SingleOrDefault(t => t.Text == "  ABC");
+            await HeadlessTests.WaitForAsync(() => Code() is not null);
+            var block = Code()!;
+            Assert.True(block.Focus());
+            block.SelectionStart = start;
+            block.SelectionEnd = end;
+            if (action == "перейти из поиска")
+                window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            var query = Math.Max(start, end) > 2 ? "\tABC" : "\t";
+            Assert.Equal(query, search.Text);
+            Assert.Equal((normalized.IndexOf(query, StringComparison.Ordinal), query), (editor.SelectionStart, editor.SelectedText));
+            var changedQuery = action == "изменить запрос";
+            if (changedQuery)
+            {
+                window.KeyTextInput("ABC");
+                Assert.Equal("ABC", search.Text);
+                await HeadlessTests.WaitForAsync(() => editor.SelectionStart == 0 && editor.SelectedText == "ABC");
+            }
+            if (switchTab)
+            {
+                var markdownTab = Mode(window)!.FindAncestorOfType<TabItem>()!;
+                Assert.Single(window.GetVisualDescendants().OfType<TabItem>(), tab => tab != markdownTab).IsSelected = true;
+                window.UpdateLayout();
+                markdownTab.IsSelected = true;
+                window.UpdateLayout();
+                Assert.Equal((normalized.IndexOf(query, StringComparison.Ordinal), query), (editor.SelectionStart, editor.SelectedText));
+            }
+            var replaceAll = action == "Заменить все";
+            Assert.Single(window.GetVisualDescendants().OfType<TextBox>(),
+                t => t.PlaceholderText == "Заменить на" && t.IsEffectivelyVisible).Text = replaceAll ? "$&" : "X";
+            Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                b => Equals(b.Content, replaceAll ? "Заменить все" : "Заменить"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => editor.Text != normalized);
+            Assert.Equal($"{(changedQuery ? "X" : "ABC")}\n\n- ~~~\n{expected}\n  ~~~\n\n{(replaceAll ? "$&" : "\t")}ABC\n", editor.Text);
+
+            editor.Undo();
+            Assert.Equal(normalized, editor.Text);
+            Assert.Equal(source, await File.ReadAllTextAsync(path));
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => Code() is not null);
+            var frame = Code()!.FindAncestorOfType<Border>()!;
+            Assert.Single(frame.GetVisualDescendants().OfType<Button>()).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("  ABC\r\n", await window.Clipboard!.TryGetTextAsync());
         }
         finally
         {

@@ -401,18 +401,20 @@ internal sealed class MarkdownPreview : ScrollViewer
         return panel;
     }
 
-    internal (string Text, int? SourceOffset)? SearchSelection(SelectableTextBlock block, TextDocument source)
+    internal (string Text, int? SourceOffset, int LeadingSpaces, int TrailingSpaces)? SearchSelection(
+        SelectableTextBlock block, TextDocument source)
     {
         if (block.SelectedText is not { Length: > 0 } selected) return null;
-        if (block.Tag is not StringLineGroup lines) return (TextUtilities.NormalizeNewLines(selected, "\n"), null);
+        if (block.Tag is not StringLineGroup lines) return (TextUtilities.NormalizeNewLines(selected, "\n"), null, 0, 0);
         if (!ReferenceEquals(_pageVersion, source.Version)) return null;
 
-        var start = SourceOffset(Math.Min(block.SelectionStart, block.SelectionEnd), end: false);
-        var end = SourceOffset(Math.Max(block.SelectionStart, block.SelectionEnd), end: true);
-        return start >= 0 && end > start ? (source.GetText(start, end - start), start) : null;
+        var start = SourceOffset(Math.Min(block.SelectionStart, block.SelectionEnd), end: false, out var leadingSpaces);
+        var end = SourceOffset(Math.Max(block.SelectionStart, block.SelectionEnd), end: true, out var trailingSpaces);
+        return start >= 0 && end > start ? (source.GetText(start, end - start), start, leadingSpaces, trailingSpaces) : null;
 
-        int SourceOffset(int offset, bool end)
+        int SourceOffset(int offset, bool end, out int padding)
         {
+            padding = 0;
             for (var i = 0; i < lines.Count; i++)
             {
                 ref var line = ref lines.Lines[i];
@@ -443,7 +445,19 @@ internal sealed class MarkdownPreview : ScrollViewer
                     return -1;
                 var tabOffset = original.Offset + column;
                 if (offset >= spaces) return tabOffset + 1 + offset - spaces;
-                return end && offset > 0 ? tabOffset + 1 : tabOffset;
+                if (end)
+                {
+                    if (offset == 0) return tabOffset;
+                    padding = spaces - offset;
+                    return tabOffset + 1;
+                }
+
+                // Preserve both the container columns and the visible spaces before the selection.
+                var tabColumn = 0;
+                foreach (var character in source.GetText(original.Offset, column))
+                    tabColumn = character == '\t' ? CharHelper.AddTab(tabColumn) : tabColumn + 1;
+                padding = line.Column - tabColumn + offset;
+                return padding >= 0 ? tabOffset : -1;
             }
             return -1;
         }

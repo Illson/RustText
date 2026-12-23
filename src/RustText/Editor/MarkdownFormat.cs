@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using AvaloniaEdit.Document;
 
@@ -46,11 +48,35 @@ internal static partial class MarkdownFormat
             var commentStart = commentEnd + offset;
             commentEnd = commentStart + JsonLexing.CommentLength(text[commentStart..], out _);
         }
-        if (commentEnd <= labelEnd) return true;
+        if (commentEnd <= labelEnd || !text[commentEnd..].Contains(']')) return true;
+        return !HasJsonContinuation(text, commentEnd);
+    }
 
-        var rest = JsonLexing.SkipTrivia(text[commentEnd..]);
-        var arrayEnd = rest.IndexOf(']');
-        return arrayEnd < 0 || rest[(arrayEnd + 1)..].StartsWith('(');
+    private static bool HasJsonContinuation(ReadOnlySpan<char> text, int commentEnd)
+    {
+        Span<byte> buffer = stackalloc byte[Encoding.UTF8.GetMaxByteCount(text.Length)];
+        var utf8 = buffer[..Encoding.UTF8.GetBytes(text, buffer)];
+        var commentEndByte = Encoding.UTF8.GetByteCount(text[..commentEnd]);
+        var options = new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+        var reader = new Utf8JsonReader(utf8, isFinalBlock: false, new JsonReaderState(options));
+
+        try
+        {
+            // Stop after the first complete array item or the array end so later JSON errors still surface.
+            while (reader.Read())
+            {
+                if (reader.TokenStartIndex < commentEndByte || reader.CurrentDepth > 1
+                    || reader.TokenType is JsonTokenType.StartArray or JsonTokenType.StartObject) continue;
+
+                var rest = utf8[(int)reader.BytesConsumed..];
+                return !rest.StartsWith((byte)'(') && (reader.CurrentDepth == 0 || rest.Contains((byte)']'));
+            }
+            return false;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private const string InlineLink = """\[[^\[\]"\r\n]+\]\([^\r\n)]+\)""";
