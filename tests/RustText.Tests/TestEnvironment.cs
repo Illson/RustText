@@ -111,7 +111,7 @@ public sealed class TempDirectory : IDisposable
 
     public void Dispose()
     {
-        // A terminated shell can briefly retain its working directory on Windows.
+        // Session writes and terminated shells can briefly retain file handles on Windows.
         const int sharingViolation = unchecked((int)0x80070020);
         for (var attempt = 0; ; attempt++)
         {
@@ -120,10 +120,35 @@ public sealed class TempDirectory : IDisposable
                 Directory.Delete(Path, recursive: true);
                 return;
             }
-            catch (IOException error) when (error.HResult == sharingViolation && attempt < 10)
+            catch (IOException error) when (error.HResult == sharingViolation && attempt < 100)
             {
                 Thread.Sleep(50);
             }
+        }
+    }
+}
+
+public sealed class TempDirectoryTests
+{
+    [Fact]
+    public async Task DisposeWaitsForTransientLockedFiles()
+    {
+        var directory = new TempDirectory();
+        var file = File.Create(System.IO.Path.Combine(directory.Path, "pending"));
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(750);
+            file.Dispose();
+        });
+        try
+        {
+            directory.Dispose();
+            Assert.False(Directory.Exists(directory.Path));
+        }
+        finally
+        {
+            await release;
+            if (Directory.Exists(directory.Path)) directory.Dispose();
         }
     }
 }
