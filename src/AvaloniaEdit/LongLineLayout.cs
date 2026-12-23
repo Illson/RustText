@@ -173,7 +173,7 @@ public partial class TextView
             if (c is not (>= ' ' and <= '~' or >= 'А' and <= 'я' or 'Ё' or 'ё') || map[c] == 0)
                 return false;
 
-        using var glyphs = Shape(text, style);
+        using var glyphs = Shape(text, style, face);
         return IsSafeBoundary(text.Span, glyphs, offset - from, asciiOnly: false);
     }
 
@@ -268,8 +268,8 @@ public partial class TextView
         // The wrapped path already tried the old proof and bounded checks for this line.
         // If neither applied, leave it to the selection formatter without a full probe.
         if (PreserveSelectionColorsOnWrap
-            && (HasBoundedSelectionContext(style.Typeface.GlyphTypeface)
-                || _lastSelectionProof?.IsFor(visual) == true || _previousSelectionProof?.IsFor(visual) == true))
+            && (_lastSelectionProof?.IsFor(visual) == true || _previousSelectionProof?.IsFor(visual) == true
+                || HasBoundedSelectionContext(style.Typeface.GlyphTypeface)))
             return false;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
 
@@ -325,9 +325,9 @@ public partial class TextView
         return HasSeparateGlyphs(text.Span, glyphs);
     }
 
-    private static ShapedBuffer Shape(ReadOnlyMemory<char> text, TextRunProperties style) =>
+    private static ShapedBuffer Shape(ReadOnlyMemory<char> text, TextRunProperties style, GlyphTypeface face = null) =>
         TextShaper.Current.ShapeText(text,
-            new TextShaperOptions(style.Typeface.GlyphTypeface, style.FontRenderingEmSize, culture: style.CultureInfo));
+            new TextShaperOptions(face ?? style.Typeface.GlyphTypeface, style.FontRenderingEmSize, culture: style.CultureInfo));
 
     private static bool HasSeparateGlyphs(ReadOnlySpan<char> text, ShapedBuffer glyphs, ReadOnlySpan<ushort> ascii = default)
     {
