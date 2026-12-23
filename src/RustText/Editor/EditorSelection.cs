@@ -35,7 +35,7 @@ internal sealed class EditorSelection : Control
     private void SelectWordRight(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Right || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)
-            || _area.Selection is RectangleSelection || MultiCaretEditing.Count(_area) > 1
+            || !_area.IsFocused || _area.Selection is RectangleSelection || MultiCaretEditing.Count(_area) > 1
             || _area.Document is null) return;
 
         var caret = _area.Caret;
