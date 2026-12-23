@@ -19,10 +19,14 @@ public sealed class WrappedSelectionTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public Task JsonWrapDoesNotMoveWhenSelectionChanges(bool array, bool cyrillicValue) => HeadlessTests.RunAsync(_ =>
+    [InlineData(false, false, "\"😀\"")]
+    [InlineData(false, false, "\"e\u0301\"")]
+    [InlineData(false, false, "null\t")]
+    public Task JsonWrapDoesNotMoveWhenSelectionChanges(bool array, bool cyrillicValue, string error = "null") => HeadlessTests.RunAsync(_ =>
     {
         const string json = """{"timestamp":"2026-01-02T03:04:05.1234567+03:00","SearchPattern":"https://example.test/channel/clip/LongestExampleClipIdentifier-ABCDEFGHIJKLMN","clipId":"LongestExampleClipIdentifier-ABCDEFGHIJKLMN","exists":false,"commentsCount":null,"settings":null,"error":null}""";
         var text = cyrillicValue ? json.Replace("null,\"error\"", "\"Журнал\",\"error\"") : json;
+        text = text.Replace("\"error\":null", "\"error\":" + error);
         if (array) text = "[\n\"Ж\",\n" + text + "\n]";
         const string clip = "LongestExampleClipIdentifier";
         var editor = new TextEditor { Text = text, WordWrap = true, FontSize = 14, Foreground = FocusTheme.Text };
@@ -48,8 +52,8 @@ public sealed class WrappedSelectionTests
             var start = text.IndexOf(clip, text.IndexOf("\"clipId\"", StringComparison.Ordinal), StringComparison.Ordinal);
             editor.Select(start, clip.Length);
             view.EnsureVisualLines();
-            Assert.Same(visual, Layout());
             Assert.Equal(before, Breaks());
+            if (error == "null") Assert.Same(visual, Layout());
             view.Redraw();
             view.EnsureVisualLines();
             Assert.Equal(before, Breaks());
@@ -61,8 +65,8 @@ public sealed class WrappedSelectionTests
                 e.RelativeTextOffset <= relativeStart && relativeStart < e.RelativeTextOffset + e.DocumentLength).TextRunProperties.ForegroundBrush!).Color);
             editor.Select(start + 5, 12);
             view.EnsureVisualLines();
-            Assert.Same(visual, Layout());
             Assert.Equal(before, Breaks());
+            if (error == "null") Assert.Same(visual, Layout());
             if (array)
             {
                 var otherStart = text.IndexOf('Ж');

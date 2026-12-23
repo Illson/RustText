@@ -106,15 +106,36 @@ public partial class TextView
         if (!Intersects(range, visual)) return false;
         // Full coverage does not split glyphs or prove that partial selections can reuse the layout.
         if (CoversLine(range, line)) return true;
+        var reusable = true;
         foreach (var element in visual.Elements)
         {
-            if (element is not VisualLineText
-                || !HasUnsplitGlyphs(visual.Document.GetTextAsMemory(line.Offset + element.RelativeTextOffset,
-                    element.DocumentLength), element.TextRunProperties))
+            // KeepSelectionOnRewrap already handles long uniform text. Never shape it a second time.
+            if (element is not VisualLineText || element.DocumentLength > 4096) return false;
+            var start = line.Offset + element.RelativeTextOffset;
+            var text = visual.Document.GetTextAsMemory(start, element.DocumentLength);
+            using var glyphs = Shape(text, element.TextRunProperties);
+            if (HasSeparateGlyphs(text.Span, glyphs)) continue;
+            if (!IsSafeBoundary(text.Span, glyphs, range.Offset - start)
+                || !IsSafeBoundary(text.Span, glyphs, range.EndOffset - start))
                 return false;
+            // This range leaves the element intact; a later selection might split a ligature in it.
+            reusable = false;
         }
-        visual.RetainSelection = true;
+        visual.RetainSelection = reusable;
         return true;
+    }
+
+    private static bool IsSafeBoundary(ReadOnlySpan<char> text, ShapedBuffer glyphs, int offset)
+    {
+        if (offset <= 0 || offset >= text.Length) return true;
+        if (glyphs.Length < 2 || !char.IsAscii(text[offset - 1]) || !char.IsAscii(text[offset])) return false;
+        var cluster = glyphs[0].GlyphCluster + offset;
+        var map = glyphs.GlyphTypeface.CharacterToGlyphMap;
+        for (var i = 1; i < glyphs.Length; i++)
+            if (glyphs[i].GlyphCluster == cluster)
+                return glyphs[i - 1].GlyphCluster == cluster - 1
+                    && glyphs[i - 1].GlyphIndex == map[text[offset - 1]] && glyphs[i].GlyphIndex == map[text[offset]];
+        return false;
     }
 
     internal bool KeepSelectionOnRewrap(TextArea area, VisualLine visual)
@@ -122,9 +143,14 @@ public partial class TextView
         var line = visual.FirstDocumentLine;
         if (!HasSelectionOverlay || line.Length is <= 4096 or > 2097152 || !IsSingleText(visual)
             || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace
-            || !Inside(selection.SurroundingSegment, line))
+            || !PreserveSelectionColorsOnWrap && !Inside(selection.SurroundingSegment, line))
             return false;
-        if (PreserveSelectionColorsOnWrap && selection.Length == line.Length) return true;
+        if (PreserveSelectionColorsOnWrap)
+        {
+            var range = selection.SurroundingSegment;
+            if (!Intersects(range, visual)) return false;
+            if (CoversLine(range, line)) return true;
+        }
         var style = visual.Elements[0].TextRunProperties;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
 
@@ -176,11 +202,13 @@ public partial class TextView
 
     private static bool HasUnsplitGlyphs(ReadOnlyMemory<char> text, TextRunProperties style)
     {
-        var face = style.Typeface.GlyphTypeface;
-        using var glyphs = TextShaper.Current.ShapeText(text,
-            new TextShaperOptions(face, style.FontRenderingEmSize, culture: style.CultureInfo));
+        using var glyphs = Shape(text, style);
         return HasSeparateGlyphs(text.Span, glyphs);
     }
+
+    private static ShapedBuffer Shape(ReadOnlyMemory<char> text, TextRunProperties style) =>
+        TextShaper.Current.ShapeText(text,
+            new TextShaperOptions(style.Typeface.GlyphTypeface, style.FontRenderingEmSize, culture: style.CultureInfo));
 
     private static bool HasSeparateGlyphs(ReadOnlySpan<char> text, ShapedBuffer glyphs)
     {

@@ -649,6 +649,42 @@ public sealed class LongLineLayoutTests
     });
 
     [Theory]
+    [InlineData("Monocraft", 4095)]
+    [InlineData("Monocraft", 4096)]
+    [InlineData("JetBrains Mono", 4097)]
+    public Task HighlightedSelectionThroughNewlineStillSplitsLigature(string font, int length) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("!= " + new string('a', length - 3) + "\n", true);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#" + font);
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var window = new Window { Content = editor, Width = 800, Height = 430 };
+        window.Show();
+        try
+        {
+            var face = new Typeface(editor.FontFamily).GlyphTypeface;
+            editor.Select(4, 3);
+            view.Redraw();
+            view.EnsureVisualLines();
+            Assert.NotEqual(face.CharacterToGlyphMap['!'], FirstGlyph());
+            // Same length as the line, but the first character is outside the selection.
+            editor.Select(1, length);
+            view.EnsureVisualLines();
+            Assert.Equal(face.CharacterToGlyphMap['!'], FirstGlyph());
+            view.Redraw();
+            view.EnsureVisualLines();
+            Assert.Equal(face.CharacterToGlyphMap['!'], FirstGlyph());
+            Assert.Equal(editor.Text[1..], editor.SelectedText);
+
+            ushort FirstGlyph() => view.VisualLines[0].TextLines[0].TextRuns.OfType<ShapedTextRun>().First().ShapedBuffer[0].GlyphIndex;
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData("Monocraft", true)]
     [InlineData("Monocraft", false)]
     [InlineData("JetBrains Mono", true)]
@@ -822,6 +858,37 @@ public sealed class LongLineLayoutTests
             }
             _output.WriteLine($"SelectionColorizer allocations: {string.Join(", ", allocations)} bytes");
             Assert.All(allocations, bytes => Assert.InRange(bytes, 0, 4096));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task WrappedUnicodeSelectionDoesNotShapeTheWholeLineAgain() => HeadlessTests.RunAsync(_ =>
+    {
+        var text = SampleFrameJson().Replace("null", "\"😀\"") + "\n";
+        var editor = Create(text, true);
+        editor.FontFamily = FocusTheme.DefaultEditorFont;
+        editor.FontSize = 12;
+        var view = editor.TextArea.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        var allocated = TrackSelectionAllocations(view, 1);
+        var window = new Window { Content = editor, Width = 870, Height = 690 };
+        window.Show();
+        try
+        {
+            editor.CaretOffset = text.IndexOf("sample frame", StringComparison.Ordinal);
+            for (var i = 1; i <= 4; i++)
+            {
+                EditingCommands.SelectRightByCharacter.Execute(null, editor.TextArea);
+                view.EnsureVisualLines();
+                Assert.Equal("samp"[..i], editor.SelectedText);
+                // The normal formatter can read the entire string once to check for ASCII.
+                Assert.InRange(allocated(), 0, text.Length * sizeof(char) + 4096);
+            }
+            Assert.Equal(text, editor.Text);
         }
         finally { window.Close(); }
         return Task.CompletedTask;
