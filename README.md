@@ -34,7 +34,7 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 
 ## What you can do
 
-- **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
+- **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files. Press `Ctrl+Shift+→` to select to the end of a word without trailing spaces or tabs.
 - **Search terminal output.** In CMD or PowerShell, press `Ctrl+F` to find text and `F3` or `Shift+F3` to move between matches.
 - **Find files and reuse searches.** The home page searches recent and closed files by extension and text content. The editor and log viewer keep search history, including typed and pasted queries. Filter it by the current file or untitled tab.
 - **Keep workspaces and unsaved tabs.** Restore layout and drafts, reopen closed notes, and compare or restore local file versions. Right-click a file's editor tab and choose **File versions…** to see its local snapshots. Each row shows the lines added or removed since the preceding snapshot.

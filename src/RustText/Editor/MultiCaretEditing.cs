@@ -444,6 +444,8 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             {
                 Key.Left when !shift && !control && range.Length > 0 => range.Start,
                 Key.Right when !shift && !control && range.Length > 0 => range.End,
+                Key.Right when control && shift && range.Caret < line.EndOffset =>
+                    EditorSelection.NextWordEnd(_area, range.Caret, line.EndOffset),
                 Key.Left or Key.Right => Step(range.Caret, key == Key.Right,
                     control ? CaretPositioningMode.WordStart : CaretPositioningMode.Normal),
                 Key.Home => control ? 0 : line.Offset,

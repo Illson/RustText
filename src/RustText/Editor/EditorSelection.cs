@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using AvaloniaEdit.Folding;
 using AvaloniaEdit.Rendering;
 using AvaloniaEdit.Utils;
 
@@ -22,9 +26,41 @@ internal sealed class EditorSelection : Control
         // AvaloniaEdit appends replaced layer visuals; the selection must stay behind the text.
         ZIndex = -1;
         _view.HasSelectionOverlay = true;
+        area.AddHandler(KeyDownEvent, SelectWordRight, RoutingStrategies.Tunnel);
         _area.SelectionChanged += (_, _) => InvalidateVisual();
         _view.VisualLinesChanged += (_, _) => InvalidateVisual();
         _view.ScrollOffsetChanged += (_, _) => InvalidateVisual();
+    }
+
+    private void SelectWordRight(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Right || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)
+            || _area.Selection is RectangleSelection || MultiCaretEditing.Count(_area) > 1
+            || _area.Document is null) return;
+
+        var caret = _area.Caret;
+        var offset = caret.Offset;
+        var lineEnd = _area.Document.GetLineByOffset(offset).EndOffset;
+        if (offset == lineEnd) return;
+        var start = caret.Position;
+        caret.Offset = NextWordEnd(_area, offset, lineEnd);
+        _area.Selection = _area.Selection.StartSelectionOrSetEndpoint(start, caret.Position);
+        caret.BringCaretToView();
+        e.Handled = true;
+    }
+
+    internal static int NextWordEnd(TextArea area, int offset, int lineEnd)
+    {
+        var document = area.Document;
+        while (offset < lineEnd && char.IsWhiteSpace(document.GetCharAt(offset))) offset++;
+        if (offset == lineEnd) return offset;
+        var end = TextUtilities.GetNextCaretPosition(document, offset, LogicalDirection.Forward, CaretPositioningMode.WordBorder);
+        if (end < 0) return lineEnd;
+        // A punctuation run can reach inside a folded JSON block, e.g. ":[…]".
+        if (area.TextView.GetService(typeof(FoldingManager)) is FoldingManager manager
+            && JsonFolding.FindCollapsed(manager, end) is { } folded)
+            return offset < folded.StartOffset ? folded.StartOffset : folded.EndOffset;
+        return end;
     }
 
     public static void Attach(TextArea area)

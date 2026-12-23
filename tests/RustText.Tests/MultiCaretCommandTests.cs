@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using AvaloniaEdit;
+using AvaloniaEdit.Folding;
 using RustText.Demo.Editor;
 using Xunit;
 
@@ -11,6 +12,69 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class MultiCaretCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CtrlShiftRightStopsAtEachWordEnd(bool multiple) => HeadlessTests.RunAsync(_ =>
+    {
+        const string first = "1234\t234234";
+        const string second = "слово   два";
+        var editor = new TextEditor { Text = first + "  tail\n" + second };
+        var area = editor.TextArea;
+        using var editing = new MultiCaretEditing(area, _ => true, _ => { });
+        var window = new Window { Content = editor };
+        window.Show();
+        try
+        {
+            area.Focus();
+            editor.CaretOffset = 0;
+            if (multiple)
+            {
+                var start = editor.Document.GetLineByNumber(2).Offset;
+                editing.SelectMatches([new(0, 0), new(start, start)]);
+                Right(window, RawInputModifiers.Control);
+                Assert.Equal(new[] { 5, start + 8 }, area.Selection.Segments.Select(s => s.StartOffset));
+                editing.SelectMatches([new(0, 0), new(start, start)]);
+            }
+            Right(window);
+            Assert.Equal(multiple ? "1234\nслово" : "1234", area.Selection.GetText());
+            Right(window);
+            Assert.Equal(multiple ? first + "\n" + second : first, area.Selection.GetText());
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task CtrlShiftRightKeepsFoldedJsonIntact() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor { Text = "{\"key\":[\n  1\n]}" };
+        var area = editor.TextArea;
+        var folding = FoldingManager.Install(area);
+        var window = new Window { Content = editor };
+        window.Show();
+        try
+        {
+            area.Focus();
+            var array = folding.CreateFolding(editor.Text.IndexOf('['), editor.Text.IndexOf(']') + 1);
+            array.IsFolded = true;
+            editor.CaretOffset = editor.Text.IndexOf(':');
+            Right(window);
+            Assert.Equal(":", editor.SelectedText);
+            Right(window);
+            Assert.Equal(":[\n  1\n]", editor.SelectedText);
+            Assert.True(array.IsFolded);
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+    });
+
+    private static void Right(Window window, RawInputModifiers modifiers = RawInputModifiers.Control | RawInputModifiers.Shift)
+    {
+        window.KeyPress(Key.Right, modifiers, PhysicalKey.ArrowRight, null);
+        window.KeyRelease(Key.Right, modifiers, PhysicalKey.ArrowRight, null);
+    }
+
     [Fact]
     public Task VisibleSelectionsIncludeRangesCrossingTheViewportEdges() => HeadlessTests.RunAsync(_ =>
     {
