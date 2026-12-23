@@ -2,7 +2,9 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
@@ -477,6 +479,55 @@ public sealed class EncryptedTabDialogTests
         }
         foreach (var path in Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories))
             Assert.DoesNotContain(secret, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path)), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public Task CtrlShiftRightFollowsFocusInDecryptedTextDialog() => HeadlessTests.RunAsync(async _ =>
+    {
+        var owner = new Window();
+        owner.Show();
+        var pending = MainWindow.ShowDecryptedTextAsync(owner, "red blue");
+        try
+        {
+            var dialog = Assert.Single(owner.OwnedWindows);
+            dialog.UpdateLayout();
+            var viewer = Assert.Single(dialog.GetVisualDescendants().OfType<TextEditor>());
+            Assert.True(viewer.TextArea.Focus());
+            viewer.CaretOffset = 0;
+
+            // AvaloniaEdit shares its KeyBinding instances across headless UI threads.
+            ApplicationCommands.Find.Execute(null, viewer.TextArea);
+            await HeadlessTests.WaitForAsync(() => dialog.FocusManager?.GetFocusedElement() is TextBox);
+            var query = Assert.IsType<TextBox>(dialog.FocusManager?.GetFocusedElement());
+            Assert.True(viewer.TextArea.IsVisualAncestorOf(query));
+            dialog.KeyTextInput("one two");
+            Press(Key.Home, PhysicalKey.Home);
+            Assert.Equal("one two", query.Text);
+            Assert.Equal(0, query.CaretIndex);
+
+            const RawInputModifiers selectWord = RawInputModifiers.Control | RawInputModifiers.Shift;
+            Press(Key.Right, PhysicalKey.ArrowRight, selectWord);
+            Assert.Same(query, dialog.FocusManager?.GetFocusedElement());
+            Assert.Empty(viewer.SelectedText);
+            Assert.Equal(0, viewer.CaretOffset);
+            Assert.Equal("one", query.SelectedText);
+
+            Assert.True(viewer.TextArea.Focus());
+            Press(Key.Right, PhysicalKey.ArrowRight, selectWord);
+            Assert.Equal("red", viewer.SelectedText);
+
+            void Press(Key key, PhysicalKey physicalKey, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                dialog.KeyPress(key, modifiers, physicalKey, null);
+                dialog.KeyRelease(key, modifiers, physicalKey, null);
+            }
+        }
+        finally
+        {
+            foreach (var dialog in owner.OwnedWindows.ToArray()) dialog.Close();
+            owner.Close();
+            await pending;
+        }
     });
 
     [Fact]

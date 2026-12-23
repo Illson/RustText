@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using AvaloniaEdit.Folding;
 using AvaloniaEdit.Rendering;
 using AvaloniaEdit.Utils;
 
@@ -22,9 +26,55 @@ internal sealed class EditorSelection : Control
         // AvaloniaEdit appends replaced layer visuals; the selection must stay behind the text.
         ZIndex = -1;
         _view.HasSelectionOverlay = true;
+        area.AddHandler(KeyDownEvent, SelectWordRight, RoutingStrategies.Tunnel);
         _area.SelectionChanged += (_, _) => InvalidateVisual();
         _view.VisualLinesChanged += (_, _) => InvalidateVisual();
         _view.ScrollOffsetChanged += (_, _) => InvalidateVisual();
+    }
+
+    private void SelectWordRight(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Right || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)
+            || !_area.IsFocused || _area.Selection is RectangleSelection || MultiCaretEditing.Count(_area) > 1
+            || _area.Document is null) return;
+
+        var caret = _area.Caret;
+        var offset = caret.Offset;
+        var lineEnd = _area.Document.GetLineByOffset(offset).EndOffset;
+        if (offset == lineEnd) return;
+        var start = caret.Position;
+        var scan = new WordEndScan(_area.Document, _view.GetService(typeof(FoldingManager)) as FoldingManager);
+        caret.Offset = scan.Next(offset, lineEnd);
+        _area.Selection = _area.Selection.StartSelectionOrSetEndpoint(start, caret.Position);
+        caret.BringCaretToView();
+        e.Handled = true;
+    }
+
+    internal struct WordEndScan(ITextSource document, FoldingManager? folding)
+    {
+        private int _lineEnd = -1;
+        private int _wordStart;
+        private int _wordEnd;
+
+        // Caret offsets arrive in document order, so the skipped whitespace is already known.
+        public int Next(int offset, int lineEnd)
+        {
+            if (lineEnd == _lineEnd && offset <= _wordStart)
+                offset = _wordStart;
+            else
+                while (offset < lineEnd && char.IsWhiteSpace(document.GetCharAt(offset))) offset++;
+
+            var end = -1;
+            if (offset < lineEnd)
+                end = lineEnd == _lineEnd && (_wordEnd < 0 || offset < _wordEnd) ? _wordEnd
+                    : TextUtilities.GetNextCaretPosition(document, offset, LogicalDirection.Forward, CaretPositioningMode.WordBorder);
+            (_lineEnd, _wordStart, _wordEnd) = (lineEnd, offset, end);
+            if (end < 0) return lineEnd;
+            // The same punctuation boundary can land on either side of a fold depending on the caret.
+            if (JsonFolding.FindCollapsed(folding, end) is { } folded)
+                return offset < folded.StartOffset ? folded.StartOffset : folded.EndOffset;
+            return end;
+        }
     }
 
     public static void Attach(TextArea area)
