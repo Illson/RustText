@@ -1231,8 +1231,9 @@ public sealed class MarkdownTests
     [InlineData("- ~~~\n  A\n  B\n  ~~~", "A\n  B", "A\nB\n", true)]
     [InlineData("    A\n    B\n", "A\n    B", "A\nB\n", true)]
     [InlineData("~~~\nA\nB\n~~~", "A\nB", "A\nB\n", true)]
+    [InlineData("~~~\nA\nB\n~~~", "A\nB", "A\nB\n", true, true)]
     [InlineData("> ~~~\n> A\n> B\n> ~~~", "A\n> B", "A\nB\n", false)]
-    public Task CodeSelectionOpensTheSameSourceRange(string code, string query, string clipboard, bool replace)
+    public Task CodeSelectionOpensTheSameSourceRange(string code, string query, string clipboard, bool replace, bool openFindFirst = false)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "range.md");
@@ -1256,15 +1257,22 @@ public sealed class MarkdownTests
             Assert.True(block.Focus());
             block.SelectionStart = block.Text!.Length;
             block.SelectionEnd = 0;
-            window.KeyPress(replace ? Key.H : Key.F, RawInputModifiers.Control, replace ? PhysicalKey.H : PhysicalKey.F,
-                replace ? "h" : "f");
+            if (replace && !openFindFirst) window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            else window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
             Assert.Equal(query, Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text);
-            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
-                .Any(status => status.Text == (query == "A\nB" ? "Найдено 2" : "Найдено 1")));
+            bool Found() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(status => status.Text == (query == "A\nB" ? "Найдено 2" : "Найдено 1"));
+            await HeadlessTests.WaitForAsync(Found);
             var offset = normalized.IndexOf(query, duplicate.Length, StringComparison.Ordinal);
             Assert.Equal((offset, query), (editor.SelectionStart, editor.SelectedText));
             if (replace)
             {
+                if (openFindFirst)
+                {
+                    window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+                    Assert.False(Found());
+                    await HeadlessTests.WaitForAsync(Found);
+                }
                 var replacement = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(),
                     input => input.PlaceholderText == "Заменить на" && input.IsEffectivelyVisible);
                 replacement.Text = "X";
@@ -1272,6 +1280,8 @@ public sealed class MarkdownTests
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await HeadlessTests.WaitForAsync(() => editor.Text != normalized);
                 Assert.Equal(normalized.Remove(offset, query.Length).Insert(offset, "X"), editor.Text);
+                if (openFindFirst)
+                    await HeadlessTests.WaitForAsync(() => editor.SelectionStart == 0 && editor.SelectedText == query);
                 editor.Undo();
                 Assert.Equal(normalized, editor.Text);
                 if (code.Contains('\r'))
