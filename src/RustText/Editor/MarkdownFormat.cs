@@ -20,7 +20,7 @@ internal static partial class MarkdownFormat
         while (!text.IsEmpty && (text[0] == '\uFEFF' || char.IsWhiteSpace(text[0])))
             text = text[1..];
         if (text.IsEmpty || text[0] == '{' || text.StartsWith("//") || text.StartsWith("/*")) return false;
-        if (text[0] == '[') return Link().IsMatch(text);
+        if (text[0] == '[') return !text[1..].TrimStart().StartsWith("/*") && Link().IsMatch(text);
         if (text.IndexOfAny("#`*_~[|>+-.)") < 0) return false;
 
         var items = 0;

@@ -79,7 +79,7 @@ public partial class MainWindow
         Run(() => preview.ShowAsync(editor.Document, tab.Format));
     }
 
-    private static void ShowMarkdownSource(WorkTab tab)
+    private void ShowMarkdownSource(WorkTab tab)
     {
         if (tab.MarkdownPreview is not { } preview) return;
         preview.Cancel();
@@ -87,6 +87,7 @@ public partial class MainWindow
         tab.MarkdownPreview = null;
         tab.Editor!.IsVisible = tab.MinimapDock!.IsVisible = true;
         tab.Editor.IsReadOnly = false;
+        if (ReferenceEquals(tab, ActiveTab) && PanelHost.IsVisible) _findAll.IsEnabled = true;
         UpdateMarkdownIcon(tab);
     }
 }

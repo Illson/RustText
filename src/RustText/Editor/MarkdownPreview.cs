@@ -61,7 +61,7 @@ internal sealed class MarkdownPreview : ScrollViewer
                 if (_page.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this) is Window { IsActive: true })
                     Focus();
                 // Keep the scroll range until the new page is laid out, including across rapid edits.
-                var zoom = _page.LayoutTransform!.Value.M22;
+                var zoom = _page.LayoutTransform?.Value.M22 ?? 1;
                 _page.Child = new Border
                 {
                     MinHeight = Extent.Height / zoom,
@@ -89,9 +89,11 @@ internal sealed class MarkdownPreview : ScrollViewer
                     {
                         pending.Token.ThrowIfCancellationRequested();
                         var text = snapshot.Text;
-                        if (!SafeToParse(text, pending.Token)) return null;
-                        if (format is { Ending: not LineEndingKind.Lf } && text.Contains('\n'))
-                            text = DocumentFiles.RestoreLineEndingMap(text, format.Ending, format.MixedEndings?.ToImmutableArray() ?? []);
+                        // Enter can insert CRLF in an empty document; files are loaded with LF.
+                        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+                        if (!SafeToParse(normalized, pending.Token)) return null;
+                        if (format is { Ending: not LineEndingKind.Lf } && normalized.Contains('\n'))
+                            text = DocumentFiles.RestoreLineEndingMap(normalized, format.Ending, format.MixedEndings?.ToImmutableArray() ?? []);
                         var parsed = Markdown.Parse(text, Pipeline, new TableBudget(pending.Token));
                         pending.Token.ThrowIfCancellationRequested();
                         return parsed.Descendants().Skip(10_000).Any()
@@ -141,6 +143,7 @@ internal sealed class MarkdownPreview : ScrollViewer
         builder.InlineParsers.InsertBefore<LinkInlineParser>(new ParseGuardParser());
         // GFM expands short rows during block parsing. Charge only rows accepted by Markdig.
         var parsers = builder.BlockParsers;
+        parsers.Replace<QuoteBlockParser>(new LimitedQuoteParser());
         var original = parsers.ToArray();
         new PipeTableExtension(new PipeTableOptions { UseGfmRules = true }).Setup(builder);
         foreach (var parser in parsers.Except(original).ToArray())
@@ -160,6 +163,19 @@ internal sealed class MarkdownPreview : ScrollViewer
     private class ParseLimitException : Exception;
     private sealed class TableLimitException : ParseLimitException;
     private sealed class InlineLimitException : ParseLimitException;
+
+    private sealed class LimitedQuoteParser : QuoteBlockParser
+    {
+        public override BlockState TryOpen(BlockProcessor processor)
+        {
+            ((TableBudget)processor.Context!).Token.ThrowIfCancellationRequested();
+            // Markdig checks nesting after block parsing, when walking ancestors is already expensive.
+            var depth = 0;
+            for (var block = processor.CurrentContainer; block?.Parent is not null; block = block.Parent)
+                if (++depth >= Pipeline.MaximumNestingDepth) throw new ParseLimitException();
+            return base.TryOpen(processor);
+        }
+    }
 
     private sealed class LimitedTableParser(BlockParser parser) : BlockParser
     {
@@ -245,12 +261,11 @@ internal sealed class MarkdownPreview : ScrollViewer
     }
 
     // shortcut: large blocks use the source view; virtualize preview to lift these limits.
-    private static bool SafeToParse(string text, CancellationToken token)
+    private static bool SafeToParse(ReadOnlySpan<char> source, CancellationToken token)
     {
         var lines = 0;
         var consecutive = 0;
         // Markdig treats form feeds and Unicode line separators as part of the row.
-        var source = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').AsSpan();
         foreach (var range in source.Split('\n'))
         {
             token.ThrowIfCancellationRequested();

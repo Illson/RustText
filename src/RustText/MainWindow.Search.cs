@@ -216,7 +216,7 @@ public partial class MainWindow
     {
         var preview = ActiveTab?.MarkdownPreview;
         var selectedText = preview?.IsKeyboardFocusWithin == true && FocusManager?.GetFocusedElement() is SelectableTextBlock block
-            ? block.SelectedText?.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n') : null;
+            ? block.SelectedText : null;
         if (ActiveTab is { } active) ShowMarkdownSource(active);
         if (ActiveTab?.IsTool == true) return;
         if (!replace && ActiveTab?.Log is { } log)
@@ -233,6 +233,8 @@ public partial class MainWindow
                 var selection = MultiCaretEditing.Primary(editor.TextArea);
                 if (selection.Length > 0) selectedText = editor.Document.GetText(selection.Start, selection.Length);
             }
+            else if (!string.IsNullOrEmpty(selectedText))
+                selectedText = TextUtilities.NormalizeNewLines(selectedText, TextUtilities.GetNewLineFromDocument(editor.Document, 1));
             if (!string.IsNullOrEmpty(selectedText))
             {
                 _regexOption.IsChecked = false;
@@ -264,6 +266,7 @@ public partial class MainWindow
         _searchFocus = null;
         RefreshSearchHighlights();
         if (ActiveTab?.Shell is { } shell) shell.FocusInput();
+        else if (ActiveTab?.MarkdownPreview is { } preview) preview.Focus();
         else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
     }
 
@@ -757,11 +760,7 @@ public partial class MainWindow
             return;
         }
 
-        if (tab.MarkdownPreview is not null)
-        {
-            ShowMarkdownSource(tab);
-            _findAll.IsEnabled = true;
-        }
+        ShowMarkdownSource(tab);
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);
         var replacement = _replacement.Text ?? "";

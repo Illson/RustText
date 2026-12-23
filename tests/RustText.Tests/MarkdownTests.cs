@@ -34,6 +34,8 @@ public sealed class MarkdownTests
     [InlineData("A | B\n--- | ---", true)]
     [InlineData("[Документация](https://example.org)", true)]
     [InlineData("[\"**json**\"]", false)]
+    [InlineData("[/* ](url) */ 1]", false)]
+    [InlineData("[ \t/* ](url) */ 1]", false)]
     [InlineData("\uFEFF{\"k\":\"**x**\"}", false)]
     [InlineData(" \uFEFF [\"**x**\"]", false)]
     [InlineData("\uFEFF/* comment */\n{\"k\":\"**x**\"}", false)]
@@ -216,11 +218,14 @@ public sealed class MarkdownTests
         finally { window.Close(); }
     });
 
-    [Fact]
-    public Task CancelingLargePreviewReleasesQueueAndKeepsSource() => HeadlessTests.RunAsync(async _ =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CancelingLargePreviewReleasesQueueAndKeepsSource(bool quotes) => HeadlessTests.RunAsync(async _ =>
     {
-        var source = new TextDocument(string.Join("\n\n",
-            Enumerable.Repeat(new string('[', 64) + new string('a', 16_000), 60)));
+        var text = quotes ? string.Join("\n", Enumerable.Repeat(new string('>', 10000), 100))
+            : string.Join("\n\n", Enumerable.Repeat(new string('[', 64) + new string('a', 16_000), 60));
+        var source = new TextDocument(text);
         var first = new MarkdownPreview(14);
         var second = new MarkdownPreview(14);
         var window = new Window { Content = new StackPanel { Children = { first, second } } };
@@ -236,8 +241,26 @@ public sealed class MarkdownTests
             var shortText = Assert.Single(second.GetVisualDescendants().OfType<SelectableTextBlock>());
             Assert.Equal("Short", shortText.Inlines?.Text);
             await firstTask.WaitAsync(TimeSpan.FromSeconds(2));
-            Assert.StartsWith("[[[", source.Text);
-            Assert.Equal(60 * 16_064 + 59 * 2, source.TextLength);
+            Assert.Equal(text, source.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task QuoteLimitAppliesToBlocksOnly() => HeadlessTests.RunAsync(async _ =>
+    {
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            var code = new string('>', 10000);
+            await preview.ShowAsync(new TextDocument($"> quote\n\n~~~\n{code}\n~~~"));
+            Assert.True(Shows(preview, "quote"));
+            Assert.Contains(preview.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text == code);
+            window.UpdateLayout();
+            await preview.ShowAsync(new TextDocument(new string('>', 33) + " deep"));
+            Assert.Contains("Слишком большой документ", Assert.Single(preview.GetVisualDescendants().OfType<TextBlock>()).Text);
         }
         finally { window.Close(); }
     });
@@ -1051,6 +1074,122 @@ public sealed class MarkdownTests
     });
 
     [Theory]
+    [InlineData("eye")]
+    [InlineData("search")]
+    [InlineData("escape")]
+    public Task SearchPanelFollowsVisibleMarkdownMode(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "plain.txt");
+        var path = Path.Combine(profile, "other.md");
+        await File.WriteAllTextAsync(plain, "abc");
+        await File.WriteAllTextAsync(path, "# Title\n\nabc and abc\n\n" + string.Concat(Enumerable.Repeat("paragraph\n\n", 80)));
+        var window = new MainWindow([plain, path]) { Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window)?.FindAncestorOfType<TabItem>()?.IsSelected == true);
+            window.Activate();
+            var mode = Mode(window)!;
+            var tab = mode.FindAncestorOfType<TabItem>()!;
+            var other = window.GetVisualDescendants().OfType<TabItem>().Single(t => t != tab);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            mode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>()
+                .Any(p => Shows(p, "Title")));
+            Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, other));
+            window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            search.Text = "abc";
+            Click(await HeadlessTests.VisibleTabHeaderPointAsync(window, tab));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t => t.Text == "Найдено 2"));
+            var findAll = Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Найти все"));
+            Assert.False(findAll.IsEffectivelyEnabled);
+            Assert.True(search.Focus());
+            if (action == "escape")
+            {
+                var preview = Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>());
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+                Assert.False(search.IsEffectivelyVisible);
+                Assert.True(preview.IsKeyboardFocusWithin);
+                window.KeyPress(Key.PageDown, RawInputModifiers.None, PhysicalKey.PageDown, "");
+                await HeadlessTests.WaitForAsync(() => preview.Offset.Y > 0);
+                return;
+            }
+            if (action == "eye") mode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else
+            {
+                search.SelectAll();
+                window.KeyTextInput("Title");
+                await HeadlessTests.WaitForAsync(() => editor.SelectedText == "Title");
+            }
+            Assert.True(editor.IsEffectivelyVisible && !editor.IsReadOnly);
+            Assert.True(findAll.IsEffectivelyEnabled);
+            Assert.Equal(action == "eye" ? "abc" : "Title", search.Text);
+
+            void Click(Point point)
+            {
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TypedCodeKeepsLineEndingsForCopyAndSearch(bool draft) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, draft ? "empty.txt" : "empty.md");
+        await File.WriteAllTextAsync(path, "");
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>()
+                .Any(e => e.TextArea.IsLoaded));
+            window.Activate();
+            if (draft)
+            {
+                window.KeyPress(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
+                window.UpdateLayout();
+            }
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            editor.TextArea.Focus();
+            foreach (var line in new[] { "~~~", "A", "B" })
+            {
+                window.KeyTextInput(line);
+                editor.TextArea.PerformTextInput("\n");
+            }
+            window.KeyTextInput("~~~");
+            var source = editor.Text;
+            Assert.Equal("~~~\r\nA\r\nB\r\n~~~", source);
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
+            var block = Assert.Single(window.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal("A\r\nB", block.Text);
+            CopyButton(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("A\r\nB\r\n", await window.Clipboard!.TryGetTextAsync());
+            block.Focus();
+            block.SelectAll();
+            window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            Assert.Equal("A\r\nB", Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text);
+            await HeadlessTests.WaitForAsync(() => editor.SelectedText == "A\r\nB");
+            Assert.Equal(source, editor.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
     [InlineData("VISIBLE")]
     [InlineData("ABC\r\nDEF")]
     [InlineData("ABC\rDEF")]
@@ -1303,6 +1442,11 @@ public sealed class MarkdownTests
             Assert.Null(Mode(window));
             editor.Text = " \uFEFF[\"**x**\"]";
             Assert.True(json.Enabled);
+            editor.Text = "[/* ](url) */ 1 2]";
+            Assert.True(json.Enabled);
+            Assert.Null(Mode(window));
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.Text?.Contains("Ошибка JSON") == true && text.IsVisible));
             editor.Text = "\uFEFF{\"k\":}";
             await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text?.Contains("Ошибка JSON") == true && text.IsVisible));

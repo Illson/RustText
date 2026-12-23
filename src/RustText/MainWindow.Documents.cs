@@ -1003,7 +1003,7 @@ public partial class MainWindow
             foreach (var (owner, viewTab, _) in savedViews)
             {
                 if (viewTab.MarkdownPreview is null) continue;
-                ShowMarkdownSource(viewTab);
+                owner.ShowMarkdownSource(viewTab);
                 // Closing the old window can already have cleared focus in the new one.
                 owner.QueueTabFocus(viewTab, null, () => viewTab.Editor?.TextArea);
             }
