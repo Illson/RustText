@@ -19,6 +19,7 @@ namespace RustText.Demo;
 
 internal sealed class ProxyCheckerView : UserControl, IDisposable
 {
+    private const double ResultRowMinHeight = 27;
     private static readonly FontFamily AddressFont = new("Cascadia Mono, Consolas, monospace");
     private static readonly ProxyProtocol[] Protocols = [ProxyProtocol.Http, ProxyProtocol.Https, ProxyProtocol.Socks5];
     private static readonly TimeSpan ResultBatchBudget = TimeSpan.FromMilliseconds(6);
@@ -50,11 +51,15 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     private readonly CheckBox _lookupRegion = new() { Name = "ProxyCheckerLookupRegion", Content = Ui.Text("Проверять регион") };
     private readonly Button _start = new() { Content = Ui.Text("Проверить"), Classes = { "focus-primary" } };
     private readonly Button _stop = new() { Content = Ui.Text("Остановить") };
+    private readonly ComboBox _copyFilter = new() { Name = "ProxyCheckerCopyFilter", Width = 180 };
+    private readonly CheckBox _includeRegion = new() { Name = "ProxyCheckerIncludeRegion", Content = Ui.Text("С регионом") };
+    private readonly List<string> _regions = [];
     private readonly Button _copy = new() { Content = Ui.Text("Копировать рабочие") };
     private readonly Button _delay = new() { Content = Ui.Text("Задержка ↕"), Classes = { "focus-quiet" } };
     private readonly Button[] _filters = [new(), new(), new()];
     private readonly TextBlock _progress = Label("");
     private readonly TextBlock _empty = Label("");
+    private readonly ScrollViewer _footerScroll;
     private readonly List<ProxyCheckResult> _results = [];
     private readonly ObservableCollection<ProxyCheckResult> _visibleResults = [];
     private readonly ConcurrentQueue<ProxyCheckResult> _pending = new();
@@ -73,6 +78,10 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _input.Options.EnableEmailHyperlinks = false;
         AutomationProperties.SetName(_input, Ui.Text("Список прокси"));
         ToolTip.SetTip(_protocol, Ui.Text("Протокол для строк без http://, https:// или socks5://"));
+        AutomationProperties.SetName(_copyFilter, Ui.Text("Регион для копирования"));
+        ToolTip.SetTip(_copyFilter, Ui.Text("Регион для копирования"));
+        ToolTip.SetTip(_includeRegion, Ui.Text("Добавляет регион после адреса через табуляцию. Сначала включите проверку региона."));
+        ResetCopyFilter();
         ToolTip.SetTip(_copy, Ui.Text("Копирует адреса со схемой и введёнными данными авторизации"));
         _parallelism.Name = "ProxyCheckerParallelism";
         ToolTip.SetTip(_parallelism, Ui.Text("Не больше числа адресов. Высокая параллельность увеличивает нагрузку на сеть."));
@@ -90,7 +99,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         };
         var toolbar = new Border
         {
-            Child = commands,
+            Child = ScrollPanel(commands),
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
@@ -140,7 +149,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             {
                 new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
                 new Setter(PaddingProperty, new Thickness(0)),
-                new Setter(MinHeightProperty, 27d)
+                new Setter(MinHeightProperty, ResultRowMinHeight)
             }
         });
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
@@ -165,24 +174,34 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(right, 2);
 
-        var footer = new DockPanel
+        var copyOptions = new WrapPanel
+        {
+            ItemSpacing = 8, LineSpacing = 4,
+            Children = { _copyFilter, _includeRegion, _copy }
+        };
+        var footer = new WrapPanel
         {
             Margin = new Thickness(10, 6),
-            Children = { _copy, _progress }
+            ItemSpacing = 8, LineSpacing = 4,
+            Children = { _progress, copyOptions }
         };
-        DockPanel.SetDock(_copy, Dock.Right);
-        _progress.Margin = new Thickness(0, 0, 8, 0);
-        _progress.TextTrimming = TextTrimming.CharacterEllipsis;
+        _progress.TextWrapping = TextWrapping.Wrap;
         ToolTip.SetTip(_progress, Ui.Format($"Адрес проверки: {ProxyChecker.ProbeUrl}"));
+        _footerScroll = ScrollPanel(footer);
         var status = new Border
         {
-            Child = footer,
+            Child = _footerScroll,
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 0)
         };
 
-        Content = new DockPanel
+        Content = new CheckerLayout(toolbar, status, body, () =>
+        {
+            var inputHeight = inputHeader.DesiredSize.Height + _input.TextArea.TextView.DefaultLineHeight;
+            var resultsHeight = filters.DesiredSize.Height + tableHeader.DesiredSize.Height + ResultRowMinHeight;
+            return Math.Ceiling(Math.Max(inputHeight, resultsHeight));
+        })
         {
             Background = FocusTheme.Editor,
             Children = { toolbar, status, body }
@@ -197,7 +216,11 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             _stop.IsEnabled = false;
             _run?.Cancel();
         };
-        _copy.Click += async (_, _) => await CopyWorkingAsync();
+        _copy.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+                await CopyWorkingAsync(clipboard.SetTextAsync);
+        };
         _delay.Click += (_, _) =>
         {
             _ascending = _ascending is null ? true : !_ascending.Value;
@@ -211,6 +234,34 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _progress.Text = Ui.Text("Проверка через connectivitycheck.gstatic.com");
     }
 
+    private sealed class CheckerLayout(Control toolbar, Control status, Control body, Func<double> minimumBodyHeight) : DockPanel
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            // Reserve a full line below the wrapping headers before measuring both command areas.
+            body.Measure(availableSize);
+            var chromeHeight = Math.Max(0, availableSize.Height - minimumBodyHeight());
+            status.Measure(availableSize.WithHeight(chromeHeight));
+            // Leave room for a two-line status or a full control when both bars need to scroll.
+            const double compactFooterHeight = 56;
+            var reservedFooter = Math.Min(status.DesiredSize.Height, compactFooterHeight);
+            toolbar.Measure(availableSize.WithHeight(chromeHeight - reservedFooter));
+            status.Measure(availableSize.WithHeight(chromeHeight - toolbar.DesiredSize.Height));
+            var dockedHeight = toolbar.DesiredSize.Height + status.DesiredSize.Height;
+            body.Measure(availableSize.WithHeight(availableSize.Height - dockedHeight));
+            return new Size(Math.Max(body.DesiredSize.Width, Math.Max(toolbar.DesiredSize.Width, status.DesiredSize.Width)),
+                dockedHeight + body.DesiredSize.Height);
+        }
+    }
+
+    private static ScrollViewer ScrollPanel(Control content) => new()
+    {
+        Content = content,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        AllowAutoHide = false
+    };
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -222,6 +273,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     private async Task CheckAsync()
     {
         if (_disposed || _run is not null) return;
+        _footerScroll.ScrollToHome();
         var input = _input.Text;
         using var reader = new StringReader(input);
         var count = 0;
@@ -245,6 +297,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _working = 0;
         _results.Clear();
         _visibleResults.Clear();
+        ResetCopyFilter();
+        if (!lookupRegion) _includeRegion.IsChecked = false;
         UpdateControls();
         UpdateResults();
         _refresh.Start();
@@ -278,21 +332,54 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
                 else if (interrupted)
                     _progress.Text = Ui.Format($"Проверка прервана · {_results.Count} из {_total}");
                 UpdateControls();
+                // Leave the scroll position alone while batches arrive; reveal the final status once.
+                _footerScroll.ScrollToHome();
             }
         }
     }
 
-    private async Task CopyWorkingAsync()
+    private void ResetCopyFilter()
     {
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-        var working = _results.Where(result => result.CopyValue is not null).OrderBy(result => result.LineNumber);
+        _regions.Clear();
+        _copyFilter.Items.Clear();
+        _copyFilter.Items.Add(new ComboBoxItem { Content = Ui.Text("Все регионы") });
+        _copyFilter.SelectedIndex = 0;
+    }
+
+    // Keep the unknown region in one group even if the UI language changes mid-check.
+    private static string RegionKey(string region) => Ui.IsLabel(region) ? "" : region;
+
+    private void AddCopyRegion(string region)
+    {
+        var key = RegionKey(region);
+        var index = _regions.BinarySearch(key, StringComparer.Ordinal);
+        if (index >= 0) return;
+        var insertion = ~index;
+        _regions.Insert(insertion, key);
+        _copyFilter.Items.Insert(insertion + 1, new ComboBoxItem { Content = Ui.TranslateLabel(region) });
+    }
+
+    private async Task CopyWorkingAsync(Func<string, Task> setClipboardText)
+    {
         try
         {
-            await clipboard.SetTextAsync(string.Join(Environment.NewLine, working.Select(result => result.CopyValue)));
+            var working = _results.Where(result => result.CopyValue is not null);
+            if (_copyFilter.SelectedIndex > 0)
+            {
+                var filter = _regions[_copyFilter.SelectedIndex - 1];
+                working = working.Where(result => result.Region is { } region && RegionKey(region) == filter);
+            }
+            var includeRegion = _includeRegion.IsChecked == true;
+            var lines = working.OrderBy(result => result.LineNumber).Select(result => includeRegion && result.Region is { } region
+                ? $"{result.CopyValue}\t{Ui.TranslateLabel(region)}"
+                : result.CopyValue);
+            await setClipboardText(string.Join(Environment.NewLine, lines));
         }
         catch (Exception)
         {
-            if (!_disposed) _progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+            if (_disposed) return;
+            _progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+            _footerScroll.ScrollToHome();
         }
     }
 
@@ -304,7 +391,11 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         {
             received++;
             _results.Add(result);
-            if (result.Status == ProxyCheckStatus.Working) _working++;
+            if (result.Status == ProxyCheckStatus.Working)
+            {
+                _working++;
+                if (result.Region is { } region) AddCopyRegion(region);
+            }
             if (MatchesFilter(result)) AddVisible(result);
             if (Stopwatch.GetElapsedTime(started) >= ResultBatchBudget) break;
         }
@@ -357,6 +448,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     {
         UpdateFiltersAndEmptyState();
         _copy.IsEnabled = _working > 0;
+        _copyFilter.IsEnabled = _includeRegion.IsEnabled = _regions.Count > 0;
         _progress.Text = Ui.Format($"Проверено {_results.Count} из {_total}");
     }
 

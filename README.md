@@ -53,7 +53,7 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 
 - [A Sublime Text or Notepad++ alternative for Windows](https://illson.github.io/RustText/sublime-text-alternative-windows/)
 - [Open and filter 10–20 GB log files on Windows](https://illson.github.io/RustText/open-large-log-files-windows/)
-- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/)
+- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/). Enable **Check region** before testing proxies. You can then copy working proxies from a single region and select **Include region** to add it as a second column.
 - [User guide (Russian)](docs/user-guide.md) · [Report an issue](https://github.com/Illson/RustText/issues)
 
 ## Build from source
