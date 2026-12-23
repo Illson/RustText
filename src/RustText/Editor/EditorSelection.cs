@@ -43,24 +43,38 @@ internal sealed class EditorSelection : Control
         var lineEnd = _area.Document.GetLineByOffset(offset).EndOffset;
         if (offset == lineEnd) return;
         var start = caret.Position;
-        caret.Offset = NextWordEnd(_area, offset, lineEnd);
+        var scan = new WordEndScan(_area.Document, _view.GetService(typeof(FoldingManager)) as FoldingManager);
+        caret.Offset = scan.Next(offset, lineEnd);
         _area.Selection = _area.Selection.StartSelectionOrSetEndpoint(start, caret.Position);
         caret.BringCaretToView();
         e.Handled = true;
     }
 
-    internal static int NextWordEnd(TextArea area, int offset, int lineEnd)
+    internal struct WordEndScan(ITextSource document, FoldingManager? folding)
     {
-        var document = area.Document;
-        while (offset < lineEnd && char.IsWhiteSpace(document.GetCharAt(offset))) offset++;
-        if (offset == lineEnd) return offset;
-        var end = TextUtilities.GetNextCaretPosition(document, offset, LogicalDirection.Forward, CaretPositioningMode.WordBorder);
-        if (end < 0) return lineEnd;
-        // A punctuation run can reach inside a folded JSON block, e.g. ":[…]".
-        if (area.TextView.GetService(typeof(FoldingManager)) is FoldingManager manager
-            && JsonFolding.FindCollapsed(manager, end) is { } folded)
-            return offset < folded.StartOffset ? folded.StartOffset : folded.EndOffset;
-        return end;
+        private int _lineEnd = -1;
+        private int _wordStart;
+        private int _wordEnd;
+
+        // Caret offsets arrive in document order, so the skipped whitespace is already known.
+        public int Next(int offset, int lineEnd)
+        {
+            if (lineEnd == _lineEnd && offset <= _wordStart)
+                offset = _wordStart;
+            else
+                while (offset < lineEnd && char.IsWhiteSpace(document.GetCharAt(offset))) offset++;
+
+            var end = -1;
+            if (offset < lineEnd)
+                end = lineEnd == _lineEnd && (_wordEnd < 0 || offset < _wordEnd) ? _wordEnd
+                    : TextUtilities.GetNextCaretPosition(document, offset, LogicalDirection.Forward, CaretPositioningMode.WordBorder);
+            (_lineEnd, _wordStart, _wordEnd) = (lineEnd, offset, end);
+            if (end < 0) return lineEnd;
+            // The same punctuation boundary can land on either side of a fold depending on the caret.
+            if (JsonFolding.FindCollapsed(folding, end) is { } folded)
+                return offset < folded.StartOffset ? folded.StartOffset : folded.EndOffset;
+            return end;
+        }
     }
 
     public static void Attach(TextArea area)
