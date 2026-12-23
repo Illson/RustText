@@ -337,11 +337,30 @@ internal sealed class MarkdownPreview : ScrollViewer
         return panel;
     }
 
+    internal static string? SearchSelection(SelectableTextBlock block, TextDocument source)
+    {
+        if (block.SelectedText is not { Length: > 0 } selected) return null;
+        var text = TextUtilities.NormalizeNewLines(selected, "\n");
+        if (block.Tag is not int line || !text.Contains('\n')) return text;
+
+        // Enter and paste can use different delimiters even within one code block.
+        var start = Math.Min(block.SelectionStart, block.SelectionEnd);
+        line += TextUtilities.NormalizeNewLines(block.Text![..start], "\n").AsSpan().Count('\n');
+        var query = new StringBuilder(text.Length);
+        foreach (var part in text.AsSpan().Split('\n'))
+        {
+            if (part.Start.Value > 0) query.Append(TextUtilities.GetNewLineFromDocument(source, line++));
+            query.Append(text.AsSpan(part));
+        }
+        return query.ToString();
+    }
+
     private static Control RenderCode(CodeBlock code)
     {
         var text = new SelectableTextBlock
         {
             Text = code.Lines.ToString(), FontFamily = FocusTheme.DefaultEditorFont,
+            Tag = code.Lines.Count > 0 ? code.Lines.Lines[0].Line + 1 : null,
             FontSize = 14, Foreground = FocusTheme.Text, TextWrapping = TextWrapping.Wrap
         };
         var copy = new Button

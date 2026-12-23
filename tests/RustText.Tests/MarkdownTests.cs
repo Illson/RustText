@@ -36,6 +36,7 @@ public sealed class MarkdownTests
     [InlineData("[\"**json**\"]", false)]
     [InlineData("[/* ](url) */ 1]", false)]
     [InlineData("[ \t/* ](url) */ 1]", false)]
+    [InlineData("[ // ](url)\n1]", false)]
     [InlineData("\uFEFF{\"k\":\"**x**\"}", false)]
     [InlineData(" \uFEFF [\"**x**\"]", false)]
     [InlineData("\uFEFF/* comment */\n{\"k\":\"**x**\"}", false)]
@@ -1141,9 +1142,10 @@ public sealed class MarkdownTests
     });
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task TypedCodeKeepsLineEndingsForCopyAndSearch(bool draft) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public Task TypedCodeKeepsLineEndingsForCopyAndSearch(bool draft, bool paste) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, draft ? "empty.txt" : "empty.md");
         await File.WriteAllTextAsync(path, "");
@@ -1161,25 +1163,37 @@ public sealed class MarkdownTests
             }
             var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
             editor.TextArea.Focus();
-            foreach (var line in new[] { "~~~", "A", "B" })
+            if (paste)
             {
-                window.KeyTextInput(line);
+                window.KeyTextInput("# Title");
                 editor.TextArea.PerformTextInput("\n");
+                await window.Clipboard!.SetTextAsync("~~~\r\nA\r\nB\r\n~~~");
+                window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+                window.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+                await HeadlessTests.WaitForAsync(() => editor.Text.EndsWith("~~~", StringComparison.Ordinal));
             }
-            window.KeyTextInput("~~~");
+            else
+            {
+                foreach (var line in new[] { "~~~", "A", "B" })
+                {
+                    window.KeyTextInput(line);
+                    editor.TextArea.PerformTextInput("\n");
+                }
+                window.KeyTextInput("~~~");
+            }
             var source = editor.Text;
-            Assert.Equal("~~~\r\nA\r\nB\r\n~~~", source);
+            Assert.Equal(paste ? "# Title\r\n~~~\nA\nB\n~~~" : "~~~\r\nA\r\nB\r\n~~~", source);
             Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await HeadlessTests.WaitForAsync(() => CopyButton(window) is not null);
-            var block = Assert.Single(window.GetVisualDescendants().OfType<SelectableTextBlock>());
-            Assert.Equal("A\r\nB", block.Text);
+            var block = Assert.Single(window.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text == "A\r\nB");
             CopyButton(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("A\r\nB\r\n", await window.Clipboard!.TryGetTextAsync());
             block.Focus();
             block.SelectAll();
             window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
-            Assert.Equal("A\r\nB", Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text);
-            await HeadlessTests.WaitForAsync(() => editor.SelectedText == "A\r\nB");
+            var expected = paste ? "A\nB" : "A\r\nB";
+            Assert.Equal(expected, Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text);
+            await HeadlessTests.WaitForAsync(() => editor.SelectedText == expected);
             Assert.Equal(source, editor.Text);
         }
         finally
@@ -1187,6 +1201,27 @@ public sealed class MarkdownTests
             window.Close();
             await HeadlessTests.WaitForAsync(() => !window.IsVisible);
         }
+    });
+
+    [Theory]
+    [InlineData(0, 10, "A\r\nB\nC\r\nD")]
+    [InlineData(10, 3, "B\nC\r\nD")]
+    public Task CodeSearchUsesEachSelectedSourceDelimiter(int start, int end, string expected) => HeadlessTests.RunAsync(async _ =>
+    {
+        var source = new TextDocument("~~~\nA\r\nB\nC\r\nD\n~~~");
+        var preview = new MarkdownPreview(14);
+        var window = new Window { Content = preview };
+        window.Show();
+        try
+        {
+            await preview.ShowAsync(source, new EditorFileFormat(TextEncodingKind.Utf8, LineEndingKind.CrLf));
+            var block = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal("A\r\nB\r\nC\r\nD", block.Text);
+            block.SelectionStart = start;
+            block.SelectionEnd = end;
+            Assert.Equal(expected, MarkdownPreview.SearchSelection(block, source));
+        }
+        finally { window.Close(); }
     });
 
     [Theory]

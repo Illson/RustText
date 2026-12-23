@@ -215,8 +215,9 @@ public partial class MainWindow
     private void OpenSearchPanel(bool replace = false)
     {
         var preview = ActiveTab?.MarkdownPreview;
-        var selectedText = preview?.IsKeyboardFocusWithin == true && FocusManager?.GetFocusedElement() is SelectableTextBlock block
-            ? block.SelectedText : null;
+        var selectedText = preview?.IsKeyboardFocusWithin == true && ActiveTab?.Editor is { } source
+            && FocusManager?.GetFocusedElement() is SelectableTextBlock block
+            ? MarkdownPreview.SearchSelection(block, source.Document) : null;
         if (ActiveTab is { } active) ShowMarkdownSource(active);
         if (ActiveTab?.IsTool == true) return;
         if (!replace && ActiveTab?.Log is { } log)
@@ -233,8 +234,6 @@ public partial class MainWindow
                 var selection = MultiCaretEditing.Primary(editor.TextArea);
                 if (selection.Length > 0) selectedText = editor.Document.GetText(selection.Start, selection.Length);
             }
-            else if (!string.IsNullOrEmpty(selectedText))
-                selectedText = TextUtilities.NormalizeNewLines(selectedText, TextUtilities.GetNewLineFromDocument(editor.Document, 1));
             if (!string.IsNullOrEmpty(selectedText))
             {
                 _regexOption.IsChecked = false;
