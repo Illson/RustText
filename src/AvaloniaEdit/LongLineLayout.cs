@@ -108,6 +108,8 @@ public partial class TextView
                     return false;
             }
         }
+        // shortcut: mixed-direction runs use normal relayout; prove safe reuse across font changes first.
+        if (!leftToRight) return false;
         if (remember) RememberLongSelectionProof(visual, leftToRight);
         return true;
     }

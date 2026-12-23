@@ -345,6 +345,9 @@ public sealed class LongLineLayoutTests
     [InlineData("", false, null, "default", "aaaa中")]
     [InlineData("", false, null, "default", "aaaa🙂")]
     [InlineData("", false, null, "default", "aaaa\u00A0")]
+    [InlineData("", false, null, "default", "aaaa\u05D0")]
+    [InlineData("", false, null, "default", "aaaa\u0633")]
+    [InlineData("\u05D0", false, null, "default", "aaaa€")]
     [InlineData("", false, null, "default", "€")]
     [InlineData("", false, null, "default", "中")]
     [InlineData("", false, null, "jetbrains_mono", "aaaa→")]
@@ -390,6 +393,12 @@ public sealed class LongLineLayoutTests
             Assert.Equal(afterZoom.Rows, duringZoom.Rows);
             Assert.Equal(afterZoom.RowType, duringZoom.RowType);
             if (linkPrefix.Length == 0) Assert.InRange(duringZoom.Allocated, 0, 4096);
+            var selection = area.Selection.SurroundingSegment;
+            Assert.Equal(text.Substring(selection.Offset, selection.Length), editor.SelectedText);
+            editor.SelectedText = "X";
+            Assert.Equal(text[..selection.Offset] + "X" + text[selection.EndOffset..], editor.Text);
+            editor.Undo();
+            Assert.Equal(text, editor.Text);
 
             void Layout()
             {
