@@ -53,6 +53,9 @@ public static class HeadlessTests
         {
             await session.Dispatch(async () =>
             {
+                // Avalonia caches these decorations globally, but each headless session owns a new UI thread.
+                TextDecorations.Underline[0] = new TextDecoration { Location = TextDecorationLocation.Underline };
+                TextDecorations.Strikethrough[0] = new TextDecoration { Location = TextDecorationLocation.Strikethrough };
                 const string variable = "RUSTTEXT_PROFILE_DIR";
                 var previous = Environment.GetEnvironmentVariable(variable);
                 Environment.SetEnvironmentVariable(variable, folder.Path);

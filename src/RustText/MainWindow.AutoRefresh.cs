@@ -44,7 +44,7 @@ public partial class MainWindow
     {
         if (tab.Editor is not { } editor || tab.Stamp is not { } stamp || !IsCurrent()) return false;
         var views = DocumentViews(tab);
-        if (tab.Loading || views.Any(view => view.Tab.Saving)) return true;
+        if (tab.Loading || views.Any(Busy)) return true;
         try
         {
             var file = new FileInfo(watch.Path);
@@ -69,7 +69,7 @@ public partial class MainWindow
                 if (loaded.Document is not null && tab.Dirty && IsCurrent())
                     draftPreserved = await HasPreservedDraftAsync(tab, editor.Document, watch.Token);
                 if (!IsCurrent()) return false;
-                if (tab.Loading || tab.ReadEncoding != readEncoding || DocumentViews(tab).Any(view => view.Tab.Saving)) return true;
+                if (tab.Loading || tab.ReadEncoding != readEncoding || DocumentViews(tab).Any(Busy)) return true;
                 if (loaded.Stamp.Sha256 == stamp.Sha256)
                 {
                     tab.Stamp = loaded.Stamp;
@@ -117,6 +117,10 @@ public partial class MainWindow
 
         bool IsCurrent() => !_closing && !tab.Closing && tab.AutoRefresh && ReferenceEquals(tab.FileWatch, watch)
             && ReferenceEquals(tab.Editor, editor) && tab.Stamp == stamp;
+
+        // Closing the previous window disables the moved editor until the session is saved.
+        static bool Busy((MainWindow Owner, WorkTab Tab) view) =>
+            view.Tab.Saving || view.Tab is { MarkdownPreview: not null, Editor.IsEnabled: false };
 
         void ReportDiskState(string? message)
         {

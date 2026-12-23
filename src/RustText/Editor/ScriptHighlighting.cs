@@ -12,13 +12,14 @@ internal static class ScriptHighlighting
         ".ps1" or ".psm1" or ".psd1" => PowerShell.Value,
         ".sh" or ".bash" or ".zsh" => Bash.Value,
         ".bat" or ".cmd" => Batch.Value,
+        var ext when MarkdownFormat.IsExtension(ext) => Markdown.Value,
         ".mjs" or ".cjs" => HighlightingManager.Instance.GetDefinitionByExtension(".js"),
         _ => HighlightingManager.Instance.GetDefinitionByExtension(extension) is { } definition && HasTheme(definition.Name)
             ? definition : null
     };
 
     internal static bool HasTheme(string name) => name is "HTML" or "XML" or "Python" or "JavaScript" or "TSQL"
-        or "C#" or "C++" or "Java" or "PHP" or "VB";
+        or "C#" or "C++" or "Java" or "PHP" or "VB" or "Markdown";
 
     private static IHighlightingDefinition Load(string name, string rules)
     {
@@ -38,9 +39,33 @@ internal static class ScriptHighlighting
             """));
         var definition = HighlightingLoader.Load(reader, null);
         // AvaloniaEdit skips empty styles before ThemedColorizer can assign the current foreground.
-        foreach (var color in definition.NamedHighlightingColors) color.FontWeight = FontWeight.Normal;
+        foreach (var color in definition.NamedHighlightingColors) color.FontWeight ??= FontWeight.Normal;
         return definition;
     }
+
+    private static readonly Lazy<IHighlightingDefinition> Markdown = new(() => Load("Markdown", """
+        <Color name="Heading" fontWeight="bold" />
+        <Color name="Strong" fontWeight="bold" />
+        <Color name="Emphasis" fontStyle="italic" />
+        <Color name="Strike" strikethrough="true" />
+        <Color name="Code" />
+        <Color name="Link" underline="true" />
+        <RuleSet name="Inline">
+            <Rule>\\.</Rule>
+            <Rule color="Code">(?&lt;ticks>`+)[^`]+\k&lt;ticks></Rule>
+            <Rule color="Link">!?\[[^\]]*\]\([^)]+\)</Rule>
+            <Rule color="Strong">\*\*(?!\s).+?(?&lt;!\s)\*\*|(?&lt;!\w)__(?!\s).+?(?&lt;!\s)__(?!\w)</Rule>
+            <Rule color="Emphasis">\*(?![\s*])[^*]+?(?&lt;!\s)\*|(?&lt;!\w)_(?![\s_])[^_]+?(?&lt;!\s)_(?!\w)</Rule>
+            <Rule color="Strike">~~[^~]+~~</Rule>
+            <Rule color="Operator">\|</Rule>
+        </RuleSet>
+        <RuleSet>
+            <Span color="Heading" begin="^[ ]{0,3}\#{1,6}(?=\s|$)" end="$" ruleSet="Inline" />
+            <Rule color="Heading">^[ ]{0,3}(?:-{3,}|_{3,}|\*{3,}|={3,})\s*$</Rule>
+            <Rule color="Operator">^\s*(?:&gt;+|[-+*]|\d+[.)])(?=\s)</Rule>
+            <Import ruleSet="Inline" />
+        </RuleSet>
+        """));
 
     private static readonly Lazy<IHighlightingDefinition> PowerShell = new(() => Load("PowerShell", """
         <RuleSet name="Expansions" ignoreCase="true">

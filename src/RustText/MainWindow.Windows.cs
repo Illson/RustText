@@ -264,6 +264,7 @@ public partial class MainWindow
                 copy.DiskStatus = tab.DiskStatus;
                 copy.LastWorked = tab.LastWorked;
                 RestoreEditorView(copy, saved);
+                if (tab.MarkdownPreview is not null) destination.ShowMarkdownPreview(copy);
                 destination.UpdateTab(copy);
             }
             destination.MoveTab(copy, group, before);

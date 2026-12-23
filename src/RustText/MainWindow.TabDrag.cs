@@ -19,11 +19,14 @@ public partial class MainWindow
         && !tab.IsTransient
         && !tab.Closing && !tab.Saving && tab.Log?.HasPendingEdit != true && _tabs.ContainsKey(tab.Id);
 
-    private void RegisterTabDrag(WorkTab tab, Button close)
+    private static bool IsTabButton(object? source) =>
+        (source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is not null;
+
+    private void RegisterTabDrag(WorkTab tab)
     {
         tab.Item.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && !IsWithin(e.Source as Visual, close)
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && !IsTabButton(e.Source)
                 && new Rect(tab.Item.Bounds.Size).Contains(e.GetPosition(tab.Item))
                 && CanDragTab(tab) && _workspace.Drag is null)
             {
