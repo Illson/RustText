@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -12,13 +13,178 @@ using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Platform;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace RustText.Tests;
 
 [Collection(HeadlessCollection.Name)]
-public sealed class ProxyCheckerTabTests
+public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public Task SplitWindowKeepsInputResultsStatusAndCopyControlsReachable() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            Ui.Initialize("ru");
+            var path = Path.Combine(profile, "sample.txt");
+            await File.WriteAllTextAsync(path, "sample");
+            var window = new MainWindow([path]) { Width = 650, Height = 390 };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_restoreFinished"));
+                var tools = FindMenuItem(window.FindControl<Menu>("TopMenu")!, "_Инструменты");
+                Click(FindMenuItem(tools, "Прокси-чекер…"));
+                window.UpdateLayout();
+                var split = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                    b => Equals(ToolTip.GetTip(b), "Разделить слева и справа"));
+                split.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                Assert.Equal(2, window.GetVisualDescendants().OfType<WorkspaceTabs>().Count());
+                var view = Assert.Single(window.GetVisualDescendants().OfType<ProxyCheckerView>());
+
+                var visuals = view.GetVisualDescendants().ToArray();
+                var input = Assert.Single(visuals.OfType<TextEditor>());
+                var textView = input.TextArea.TextView;
+                var start = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Проверить"));
+                var toolbar = Assert.IsType<ScrollViewer>(start.FindAncestorOfType<ScrollViewer>());
+                var commands = visuals.OfType<Control>()
+                    .Where(c => toolbar.IsVisualAncestorOf(c) && (c == start
+                        || c is CheckBox or ComboBox or NumericUpDown or Button { Content: "Остановить" }))
+                    .ToArray();
+                var list = Assert.Single(visuals.OfType<ListBox>());
+                var listScroll = Assert.Single(list.GetVisualDescendants().OfType<ScrollViewer>());
+                var progress = Assert.Single(visuals.OfType<TextBlock>(),
+                    label => label.Text == "Проверка через connectivitycheck.gstatic.com");
+                var footer = Assert.IsType<ScrollViewer>(progress.FindAncestorOfType<ScrollViewer>());
+                var filter = Assert.Single(visuals.OfType<ComboBox>(), c => c.Name == "ProxyCheckerCopyFilter");
+                var include = Assert.Single(visuals.OfType<CheckBox>(), c => c.Name == "ProxyCheckerIncludeRegion");
+                var copy = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Копировать рабочие"));
+
+                foreach (var width in new[] { 926, 960 })
+                {
+                    await ResizeAsync(width, 700);
+                    input.Text = "  ";
+                    start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("Добавьте хотя бы один адрес", progress.Text);
+                    AssertStatus();
+                    var hintSize = progress.Bounds.Size;
+                    input.Text = "invalid";
+                    start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+                    Assert.Equal("Проверено 1 из 1", progress.Text);
+                    AssertStatus();
+                    Assert.Equal(0, footer.ScrollBarMaximum.Y);
+                    Assert.Equal(0, toolbar.ScrollBarMaximum.Y);
+                    output.WriteLine($"ru {width}×700: hint {hintSize}, count {progress.Bounds.Size} DIP");
+                }
+
+                await ResizeAsync(650, 390);
+                input.Text = "invalid";
+                start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+                Assert.Single(list.Items);
+                window.UpdateLayout();
+                AssertStatus();
+
+                var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+                const string synthetic = "http://192.0.2.1:80";
+                pending.Enqueue(new(2, "192.0.2.1:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 5, "", synthetic, "DE"));
+                typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!.Invoke(view, null);
+                progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+
+                foreach (var (width, height) in new[] { (650, 390), (650, 400), (660, 380), (650, 410), (650, 390) })
+                {
+                    await ResizeAsync(width, height);
+                    foreach (var language in Ui.Languages)
+                    {
+                        typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, [language.Code]);
+                        footer.Offset = default;
+                        toolbar.Offset = default;
+                        window.UpdateLayout();
+                        var row = list.ContainerFromIndex(0);
+                        var measurement = $"{language.Code} {width}×{height}: input {textView.Bounds.Height}, "
+                            + $"results {listScroll.Viewport.Height}, footer {footer.Viewport.Height}/{footer.Extent.Height} DIP";
+                        output.WriteLine(measurement);
+                        Assert.True(textView.Bounds.Height >= textView.DefaultLineHeight, measurement);
+                        Assert.True(row is { Bounds.Height: > 0 } && listScroll.Viewport.Height >= row.Bounds.Height, measurement);
+                        await HitPointAsync(textView);
+                        AssertStatus();
+                        await CheckCommandsAsync(toolbar, commands);
+                        await CheckCommandsAsync(footer, [filter, include, copy]);
+                    }
+                }
+
+                var copyPoint = await HitPointAsync(copy);
+                window.MouseDown(copyPoint, MouseButton.Left);
+                window.MouseUp(copyPoint, MouseButton.Left);
+                Assert.Equal(synthetic, await window.Clipboard!.TryGetTextAsync());
+
+                await ResizeAsync(960, 700);
+                typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, ["ru"]);
+                AssertStatus();
+                Assert.Equal(default, footer.Offset);
+                Assert.Equal(0, footer.ScrollBarMaximum.Y);
+
+                async Task ResizeAsync(int width, int height)
+                {
+                    window.Width = width;
+                    window.Height = height;
+                    await HeadlessTests.WaitForAsync(() => window.Bounds.Size == new Size(width, height));
+                    window.UpdateLayout();
+                }
+
+                void AssertStatus()
+                {
+                    window.UpdateLayout();
+                    AssertInViewport(progress, footer);
+                    Assert.True(progress.TextLayout.Width <= progress.Bounds.Width + 1);
+                    Assert.True(progress.TextLayout.Height <= progress.Bounds.Height + 1);
+                    Assert.DoesNotContain(progress.TextLayout.TextLines, line => line.HasCollapsed);
+                }
+
+                async Task CheckCommandsAsync(ScrollViewer scroll, Control[] controls)
+                {
+                    if (scroll.ScrollBarMaximum.Y > 0)
+                    {
+                        var point = scroll.TranslatePoint(new Point(scroll.Viewport.Width / 2, scroll.Viewport.Height / 2), window)!.Value;
+                        window.MouseWheel(point, new Vector(0, -1));
+                        await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > 0);
+                    }
+                    foreach (var control in controls)
+                    {
+                        control.BringIntoView();
+                        window.UpdateLayout();
+                        AssertInViewport(control, scroll);
+                        if (control.IsEffectivelyEnabled) await HitPointAsync(control);
+                    }
+                }
+
+                static void AssertInViewport(Control control, ScrollViewer scroll)
+                {
+                    var origin = control.TranslatePoint(default, scroll)!.Value;
+                    var size = control.Bounds.Size;
+                    Assert.True(size.Width > 0 && size.Height > 0 && origin.X >= -1 && origin.Y >= -1
+                        && origin.X + size.Width <= scroll.Viewport.Width + 1 && origin.Y + size.Height <= scroll.Viewport.Height + 1,
+                        $"{control}: {origin}, {size} in viewport {scroll.Viewport} (offset {scroll.Offset})");
+                }
+
+                async Task<Point> HitPointAsync(Control control)
+                {
+                    Point Center() => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit
+                        && (hit == control || control.IsVisualAncestorOf(hit)));
+                    return Center();
+                }
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
+                Ui.Initialize("ru");
+            }
+        });
 
     [Theory]
     [InlineData("ru")]

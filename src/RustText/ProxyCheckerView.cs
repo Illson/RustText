@@ -19,6 +19,7 @@ namespace RustText.Demo;
 
 internal sealed class ProxyCheckerView : UserControl, IDisposable
 {
+    private const double ResultRowMinHeight = 27;
     private static readonly FontFamily AddressFont = new("Cascadia Mono, Consolas, monospace");
     private static readonly ProxyProtocol[] Protocols = [ProxyProtocol.Http, ProxyProtocol.Https, ProxyProtocol.Socks5];
     private static readonly TimeSpan ResultBatchBudget = TimeSpan.FromMilliseconds(6);
@@ -97,7 +98,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         };
         var toolbar = new Border
         {
-            Child = commands,
+            Child = ScrollPanel(commands),
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
@@ -147,7 +148,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             {
                 new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
                 new Setter(PaddingProperty, new Thickness(0)),
-                new Setter(MinHeightProperty, 27d)
+                new Setter(MinHeightProperty, ResultRowMinHeight)
             }
         });
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
@@ -187,13 +188,18 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         ToolTip.SetTip(_progress, Ui.Format($"Адрес проверки: {ProxyChecker.ProbeUrl}"));
         var status = new Border
         {
-            Child = footer,
+            Child = ScrollPanel(footer),
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 0)
         };
 
-        Content = new DockPanel
+        Content = new CheckerLayout(toolbar, status, body, () =>
+        {
+            var inputHeight = inputHeader.DesiredSize.Height + _input.TextArea.TextView.DefaultLineHeight;
+            var resultsHeight = filters.DesiredSize.Height + tableHeader.DesiredSize.Height + ResultRowMinHeight;
+            return Math.Ceiling(Math.Max(inputHeight, resultsHeight));
+        })
         {
             Background = FocusTheme.Editor,
             Children = { toolbar, status, body }
@@ -221,6 +227,34 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         UpdateResults();
         _progress.Text = Ui.Text("Проверка через connectivitycheck.gstatic.com");
     }
+
+    private sealed class CheckerLayout(Control toolbar, Control status, Control body, Func<double> minimumBodyHeight) : DockPanel
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            // Reserve a full line below the wrapping headers before measuring both command areas.
+            body.Measure(availableSize);
+            var chromeHeight = Math.Max(0, availableSize.Height - minimumBodyHeight());
+            status.Measure(availableSize.WithHeight(chromeHeight));
+            // Leave room for a two-line status or a full control when both bars need to scroll.
+            const double compactFooterHeight = 56;
+            var reservedFooter = Math.Min(status.DesiredSize.Height, compactFooterHeight);
+            toolbar.Measure(availableSize.WithHeight(chromeHeight - reservedFooter));
+            status.Measure(availableSize.WithHeight(chromeHeight - toolbar.DesiredSize.Height));
+            var dockedHeight = toolbar.DesiredSize.Height + status.DesiredSize.Height;
+            body.Measure(availableSize.WithHeight(availableSize.Height - dockedHeight));
+            return new Size(Math.Max(body.DesiredSize.Width, Math.Max(toolbar.DesiredSize.Width, status.DesiredSize.Width)),
+                dockedHeight + body.DesiredSize.Height);
+        }
+    }
+
+    private static ScrollViewer ScrollPanel(Control content) => new()
+    {
+        Content = content,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        AllowAutoHide = false
+    };
 
     public void Dispose()
     {
