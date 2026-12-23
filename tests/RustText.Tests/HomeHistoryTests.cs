@@ -363,11 +363,33 @@ public sealed class HomeHistoryTests
             await HoverPreviewAsync(archived, text);
             tools.IsSubMenuOpen = false;
             await HeadlessTests.WaitForAsync(() => !ToolTip.GetIsOpen(archived));
-            Click(FindButton(window, label));
-            await HeadlessTests.WaitForAsync(() => Property(window, "ActiveTab") is { } tab && Property(tab, "Editor") is TextEditor { Text: text });
-            menu.IsSubMenuOpen = true;
-            await HeadlessTests.WaitForAsync(() => !menu.Items.OfType<MenuItem>().Any(item => item.Header?.ToString()?.StartsWith(label) == true));
+            var session = Assert.IsType<StorageService>(Property(window, "SessionStorage"));
+            // Keep the entry visible until the submenu is open, even on a fast disk.
+            var gate = (SemaphoreSlim)Property(Field(window, "_workspace")!, "SaveGate")!;
+            await gate.WaitAsync();
+            try
+            {
+                Click(FindButton(window, label));
+                await HeadlessTests.WaitForAsync(() => Property(window, "ActiveTab") is { } tab
+                    && Property(tab, "Editor") is TextEditor { Text: text });
+                OpenTopMenu(window, "_Инструменты");
+                await OpenSubmenuAsync(history);
+                await OpenSubmenuAsync(menu);
+                Assert.True(HasEntry());
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(() => session.ArchivedHistory.Count == 0);
             Assert.Empty(await storage.DraftArchive.GetEntriesAsync());
+            await HeadlessTests.WaitForAsync(() => !HasEntry());
+            Assert.True(menu.IsSubMenuOpen);
+            tools.IsSubMenuOpen = false;
+            OpenTopMenu(window, "_Инструменты");
+            await OpenSubmenuAsync(history);
+            await OpenSubmenuAsync(menu);
+            Assert.False(HasEntry());
+
+            bool HasEntry() => menu.Items.OfType<MenuItem>().Any(item =>
+                item.Header is string title && title.StartsWith(label, StringComparison.Ordinal));
         }
         finally { if (window.IsVisible) await CloseAsync(window); }
     });

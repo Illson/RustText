@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using RustText.Demo;
@@ -270,8 +271,12 @@ public sealed class WorkspaceTabsScrollTests
             Vector? capturedOffset = null;
             thumb.DragStarted += (_, _) => capturedOffset = viewport.Offset;
 
-            window.MouseWheel(point, new Vector(0, -0.5));
+            // Headless can render the whole animation between MouseWheel and MouseDown.
+            var wheel = new PointerWheelEventArgs(thumb, new Pointer(0, PointerType.Mouse, true), window, point, 0,
+                PointerPointProperties.None, KeyModifiers.None, new Vector(0, -0.5));
+            thumb.AddHandler(InputElement.PointerPressedEvent, (_, _) => thumb.RaiseEvent(wheel), RoutingStrategies.Tunnel);
             window.MouseDown(point, MouseButton.Left);
+            Assert.True(wheel.Handled);
             Assert.NotNull(capturedOffset);
             var horizontal = maxRows == 1;
             var offsetAtCapture = capturedOffset.Value;

@@ -16,9 +16,10 @@ public sealed class HyperlinkStyleTests
     {
         var window = new MainWindow([]) { Width = 1000, Height = 720 };
         window.Show();
-        await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
         try
         {
+            // First activation reapplies the saved theme, even if restoration has already finished.
+            await HeadlessTests.WaitForAsync(() => window.IsActive && Field<bool>(window, "_restoreFinished"));
             typeof(MainWindow).GetMethod("NewTab", Private)!.Invoke(window,
                 ["https://example.com\ncontact@example.com"]);
             var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
