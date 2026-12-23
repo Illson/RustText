@@ -75,9 +75,9 @@ public static class HeadlessTests
         }
     }
 
-    public static async Task WaitForAsync(Func<bool> condition)
+    public static async Task WaitForAsync(Func<bool> condition, TimeSpan? waitTimeout = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var timeout = new CancellationTokenSource(waitTimeout ?? TimeSpan.FromSeconds(8));
         while (!condition())
         {
             await Task.Delay(15, timeout.Token);

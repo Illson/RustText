@@ -534,6 +534,7 @@ public partial class MainWindow
         var minimapDock = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         minimapDock.Children.Add(minimap);
         var verticalScrollBar = new ViewportScrollBar();
+        editor.InitialScrollBar = verticalScrollBar;
         Grid.SetColumn(verticalScrollBar, 1);
         minimapDock.Children.Add(verticalScrollBar);
         void AttachViewportScrollBar()
