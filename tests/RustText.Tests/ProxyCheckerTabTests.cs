@@ -1,11 +1,14 @@
+using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -14,6 +17,78 @@ namespace RustText.Tests;
 public sealed class ProxyCheckerTabTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public Task CopiesWorkingProxiesInInputOrderWithOptionalRegionAndCopyFilter() => HeadlessTests.RunAsync(async _ =>
+    {
+        using var view = new ProxyCheckerView();
+        var window = new Window { Content = view, Width = 650, Height = 400 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var filter = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "ProxyCheckerCopyFilter");
+            var include = Assert.Single(view.GetVisualDescendants().OfType<CheckBox>(), c => c.Name == "ProxyCheckerIncludeRegion");
+            var copy = Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Копировать рабочие"));
+            Assert.False(filter.IsEnabled);
+            Assert.False(include.IsChecked);
+            Assert.False(copy.IsEnabled);
+
+            var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+            var receive = typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!;
+            const string first = "socks5://user:p%40ss@192.0.2.1:1080";
+            const string second = "http://192.0.2.2:80";
+            const string third = "https://192.0.2.3:443";
+            pending.Enqueue(new(4, "192.0.2.3:443", ProxyProtocol.Https, ProxyCheckStatus.Working, 5, "", third, "DE · Berlin"));
+            pending.Enqueue(new(2, "192.0.2.2:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 20, "", second, ProxyChecker.RegionUnavailable));
+            pending.Enqueue(new(3, "invalid", null, ProxyCheckStatus.Invalid, null, "", null));
+            pending.Enqueue(new(1, "192.0.2.1:1080", ProxyProtocol.Socks5, ProxyCheckStatus.Working, 30, "", first, "DE · Berlin"));
+            while (!pending.IsEmpty) receive.Invoke(view, null);
+
+            Assert.True(filter.IsEnabled);
+            Assert.True(include.IsEnabled);
+            Assert.Equal(3, filter.Items.Count);
+            var nl = Environment.NewLine;
+            Assert.Equal($"{first}{nl}{second}{nl}{third}", await CopyAsync());
+
+            include.IsChecked = true;
+            Assert.Equal($"{first}\tDE · Berlin{nl}{second}\tРегион не определён{nl}{third}\tDE · Berlin", await CopyAsync());
+            filter.SelectedItem = Assert.Single(filter.Items.OfType<ComboBoxItem>(), i => Equals(i.Content, "DE · Berlin"));
+            Assert.Equal($"{first}\tDE · Berlin{nl}{third}\tDE · Berlin", await CopyAsync());
+            Assert.Equal(4, Assert.Single(view.GetVisualDescendants().OfType<ListBox>()).Items.Count);
+
+            pending.Enqueue(new(5, "192.0.2.4:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 10, "", "http://192.0.2.4:80", "AT"));
+            receive.Invoke(view, null);
+            include.IsChecked = false;
+            Assert.Equal($"{first}{nl}{third}", await CopyAsync());
+
+            filter.SelectedItem = Assert.Single(filter.Items.OfType<ComboBoxItem>(), i => Equals(i.Content, ProxyChecker.RegionUnavailable));
+            include.IsChecked = true;
+            Ui.Initialize("en");
+            ((App)Avalonia.Application.Current!).RefreshLabels();
+            Assert.Equal($"{second}\tUnknown region", await CopyAsync());
+            Assert.Single(view.GetVisualDescendants().OfType<TextEditor>()).Text = "invalid";
+            var start = Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Check"));
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+            Assert.Single(filter.Items);
+            Assert.Equal(0, filter.SelectedIndex);
+            Assert.False(include.IsEnabled);
+            Assert.False(include.IsChecked);
+            Assert.False(copy.IsEnabled);
+
+            Task<string?> CopyAsync()
+            {
+                copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return window.Clipboard!.TryGetTextAsync();
+            }
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            window.Close();
+        }
+    });
 
     [Fact]
     public Task LargeResultBacklogYieldsToInputBeforeEnablingAnotherRun() => HeadlessTests.RunAsync(async _ =>
@@ -83,7 +158,7 @@ public sealed class ProxyCheckerTabTests
             Assert.Equal(2, tabs.Items.Count);
             await HeadlessTests.WaitForAsync(() => view.GetVisualDescendants().OfType<TextEditor>().Any());
             var input = Assert.Single(view.GetVisualDescendants().OfType<TextEditor>());
-            var protocol = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>());
+            var protocol = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "ProxyCheckerDefaultProtocol");
             var region = Assert.Single(view.GetVisualDescendants().OfType<CheckBox>(), c => c.Name == "ProxyCheckerLookupRegion");
             var parallelism = Assert.Single(view.GetVisualDescendants().OfType<NumericUpDown>(), c => c.Name == "ProxyCheckerParallelism");
             Assert.Equal((decimal?)8, parallelism.Value);

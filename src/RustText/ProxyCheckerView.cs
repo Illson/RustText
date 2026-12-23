@@ -50,6 +50,9 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     private readonly CheckBox _lookupRegion = new() { Name = "ProxyCheckerLookupRegion", Content = Ui.Text("Проверять регион") };
     private readonly Button _start = new() { Content = Ui.Text("Проверить"), Classes = { "focus-primary" } };
     private readonly Button _stop = new() { Content = Ui.Text("Остановить") };
+    private readonly ComboBox _copyFilter = new() { Name = "ProxyCheckerCopyFilter", Width = 180 };
+    private readonly CheckBox _includeRegion = new() { Name = "ProxyCheckerIncludeRegion", Content = Ui.Text("С регионом") };
+    private readonly List<string> _regions = [];
     private readonly Button _copy = new() { Content = Ui.Text("Копировать рабочие") };
     private readonly Button _delay = new() { Content = Ui.Text("Задержка ↕"), Classes = { "focus-quiet" } };
     private readonly Button[] _filters = [new(), new(), new()];
@@ -73,6 +76,10 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _input.Options.EnableEmailHyperlinks = false;
         AutomationProperties.SetName(_input, Ui.Text("Список прокси"));
         ToolTip.SetTip(_protocol, Ui.Text("Протокол для строк без http://, https:// или socks5://"));
+        AutomationProperties.SetName(_copyFilter, Ui.Text("Регион для копирования"));
+        ToolTip.SetTip(_copyFilter, Ui.Text("Регион для копирования"));
+        ToolTip.SetTip(_includeRegion, Ui.Text("Добавляет регион после адреса через табуляцию. Сначала включите проверку региона."));
+        ResetCopyFilter();
         ToolTip.SetTip(_copy, Ui.Text("Копирует адреса со схемой и введёнными данными авторизации"));
         _parallelism.Name = "ProxyCheckerParallelism";
         ToolTip.SetTip(_parallelism, Ui.Text("Не больше числа адресов. Высокая параллельность увеличивает нагрузку на сеть."));
@@ -165,12 +172,17 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(right, 2);
 
+        var copyOptions = new WrapPanel
+        {
+            ItemSpacing = 8, LineSpacing = 4,
+            Children = { _copyFilter, _includeRegion, _copy }
+        };
         var footer = new DockPanel
         {
             Margin = new Thickness(10, 6),
-            Children = { _copy, _progress }
+            Children = { copyOptions, _progress }
         };
-        DockPanel.SetDock(_copy, Dock.Right);
+        DockPanel.SetDock(copyOptions, Dock.Right);
         _progress.Margin = new Thickness(0, 0, 8, 0);
         _progress.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(_progress, Ui.Format($"Адрес проверки: {ProxyChecker.ProbeUrl}"));
@@ -245,6 +257,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _working = 0;
         _results.Clear();
         _visibleResults.Clear();
+        ResetCopyFilter();
+        if (!lookupRegion) _includeRegion.IsChecked = false;
         UpdateControls();
         UpdateResults();
         _refresh.Start();
@@ -282,13 +296,43 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         }
     }
 
+    private void ResetCopyFilter()
+    {
+        _regions.Clear();
+        _copyFilter.Items.Clear();
+        _copyFilter.Items.Add(new ComboBoxItem { Content = Ui.Text("Все регионы") });
+        _copyFilter.SelectedIndex = 0;
+    }
+
+    // Keep the unknown region in one group even if the UI language changes mid-check.
+    private static string RegionKey(string region) => Ui.IsLabel(region) ? "" : region;
+
+    private void AddCopyRegion(string region)
+    {
+        var key = RegionKey(region);
+        var index = _regions.BinarySearch(key, StringComparer.Ordinal);
+        if (index >= 0) return;
+        var insertion = ~index;
+        _regions.Insert(insertion, key);
+        _copyFilter.Items.Insert(insertion + 1, new ComboBoxItem { Content = Ui.TranslateLabel(region) });
+    }
+
     private async Task CopyWorkingAsync()
     {
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-        var working = _results.Where(result => result.CopyValue is not null).OrderBy(result => result.LineNumber);
         try
         {
-            await clipboard.SetTextAsync(string.Join(Environment.NewLine, working.Select(result => result.CopyValue)));
+            var working = _results.Where(result => result.CopyValue is not null);
+            if (_copyFilter.SelectedIndex > 0)
+            {
+                var filter = _regions[_copyFilter.SelectedIndex - 1];
+                working = working.Where(result => result.Region is { } region && RegionKey(region) == filter);
+            }
+            var includeRegion = _includeRegion.IsChecked == true;
+            var lines = working.OrderBy(result => result.LineNumber).Select(result => includeRegion && result.Region is { } region
+                ? $"{result.CopyValue}\t{Ui.TranslateLabel(region)}"
+                : result.CopyValue);
+            await clipboard.SetTextAsync(string.Join(Environment.NewLine, lines));
         }
         catch (Exception)
         {
@@ -304,7 +348,11 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         {
             received++;
             _results.Add(result);
-            if (result.Status == ProxyCheckStatus.Working) _working++;
+            if (result.Status == ProxyCheckStatus.Working)
+            {
+                _working++;
+                if (result.Region is { } region) AddCopyRegion(region);
+            }
             if (MatchesFilter(result)) AddVisible(result);
             if (Stopwatch.GetElapsedTime(started) >= ResultBatchBudget) break;
         }
@@ -357,6 +405,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     {
         UpdateFiltersAndEmptyState();
         _copy.IsEnabled = _working > 0;
+        _copyFilter.IsEnabled = _includeRegion.IsEnabled = _regions.Count > 0;
         _progress.Text = Ui.Format($"Проверено {_results.Count} из {_total}");
     }
 
