@@ -47,6 +47,7 @@ internal sealed class JsonColorizer : HighlightingColorizer
 
     internal bool SetMode(TextView view, bool enabled, bool allowComments)
     {
+        view.SyntaxColorsOnWrap = enabled;
         if (Enabled == enabled && _allowComments == allowComments) return false;
         if (_allowComments != allowComments)
         {

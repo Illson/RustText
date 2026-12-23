@@ -1718,6 +1718,7 @@ public partial class MainWindow
         var changed = colorizer.SetMode(view, enabled, enabled && !TextOperations.IsJsonLinesPath(path));
         var levels = view.LineTransformers.OfType<LogLevelColorizer>().Single();
         var logFile = LogLevels.IsLogPath(path);
+        view.SyntaxColorsOnWrap |= editor.SyntaxHighlighting is not null || logFile;
         if (changed || levels.Enabled != logFile)
         {
             levels.Enabled = logFile;

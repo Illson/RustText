@@ -1,9 +1,10 @@
 --- a/Editing/SelectionColorizer.cs
 +++ b/Editing/SelectionColorizer.cs
-@@ -35,3 +35,4 @@
+@@ -35,3 +35,5 @@
              // if SelectionForeground is null, keep the existing foreground color
 -            if (_textArea.SelectionForeground == null)
 +            if (_textArea.SelectionForeground == null
++                || context.TextView.PreserveSelectionColorsOnWrapFor(_textArea, context.VisualLine)
 +                || context.TextView.KeepSelectionOnRewrap(_textArea, context.VisualLine))
                  return;
 --- a/Editing/TextArea.cs
@@ -70,10 +71,11 @@
                  if (t == null || t.X != pos.X || t.Y != pos.Y)
 --- a/Rendering/VisualLine.cs
 +++ b/Rendering/VisualLine.cs
-@@ -55,2 +55,4 @@
+@@ -55,2 +55,5 @@
          internal bool HasInlineObjects;
 +        internal bool PlainAscii;
 +        internal bool RetainSelection;
++        internal bool KeptLongSelectionColors;
          private LifetimePhase _phase;
 @@ -828,3 +830,8 @@
              var textLines = VisualLine.TextLines;

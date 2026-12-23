@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
+using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
 
@@ -14,6 +15,75 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class WrappedSelectionTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false, "\"😀\"")]
+    [InlineData(false, false, "\"e\u0301\"")]
+    [InlineData(false, false, "null\t")]
+    public Task JsonWrapDoesNotMoveWhenSelectionChanges(bool array, bool cyrillicValue, string error = "null") => HeadlessTests.RunAsync(_ =>
+    {
+        const string json = """{"timestamp":"2026-01-02T03:04:05.1234567+03:00","SearchPattern":"https://example.test/channel/clip/LongestExampleClipIdentifier-ABCDEFGHIJKLMN","clipId":"LongestExampleClipIdentifier-ABCDEFGHIJKLMN","exists":false,"commentsCount":null,"settings":null,"error":null}""";
+        var text = cyrillicValue ? json.Replace("null,\"error\"", "\"Журнал\",\"error\"") : json;
+        text = text.Replace("\"error\":null", "\"error\":" + error);
+        if (array) text = "[\n\"Ж\",\n" + text + "\n]";
+        const string clip = "LongestExampleClipIdentifier";
+        var editor = new TextEditor { Text = text, WordWrap = true, FontSize = 14, Foreground = FocusTheme.Text };
+        var area = editor.TextArea;
+        var view = area.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        area.SelectionForeground = FocusTheme.Text;
+        EditorSelection.Attach(area);
+        var window = new Window { Content = editor, Width = 760, Height = 400 };
+        window.Show();
+        try
+        {
+            view.EnsureVisualLines();
+            var lineNumber = array ? 3 : 1;
+            VisualLine Layout() => view.VisualLines.Single(line => line.FirstDocumentLine.LineNumber == lineNumber);
+            int[] Breaks() => Layout().TextLines.Select(row => row.Length).ToArray();
+            var before = Breaks();
+            var visual = Layout();
+            Assert.True(before.Length > 2);
+            Assert.Contains(visual.Elements, e => e is VisualLineLinkText);
+            var start = text.IndexOf(clip, text.IndexOf("\"clipId\"", StringComparison.Ordinal), StringComparison.Ordinal);
+            editor.Select(start, clip.Length);
+            view.EnsureVisualLines();
+            Assert.Equal(before, Breaks());
+            if (error == "null") Assert.Same(visual, Layout());
+            view.Redraw();
+            view.EnsureVisualLines();
+            Assert.Equal(before, Breaks());
+            window.UpdateLayout();
+            visual = Layout();
+            Assert.Equal(clip, editor.SelectedText);
+            var relativeStart = start - visual.FirstDocumentLine.Offset;
+            Assert.Equal(FocusTheme.JsonString.Color, ((ISolidColorBrush)visual.Elements.Single(e =>
+                e.RelativeTextOffset <= relativeStart && relativeStart < e.RelativeTextOffset + e.DocumentLength).TextRunProperties.ForegroundBrush!).Color);
+            editor.Select(start + 5, 12);
+            view.EnsureVisualLines();
+            Assert.Equal(before, Breaks());
+            if (error == "null") Assert.Same(visual, Layout());
+            if (array)
+            {
+                var otherStart = text.IndexOf('Ж');
+                area.Selection = Selection.Create(area, otherStart, otherStart + 1);
+                view.EnsureVisualLines();
+                Assert.Same(visual, Layout());
+                Assert.Equal("Ж", editor.SelectedText);
+                area.Selection = Selection.Create(area, start, start + clip.Length);
+                view.EnsureVisualLines();
+                Assert.Same(visual, Layout());
+            }
+            Assert.Equal(text, editor.Text);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task HighlightLayerChangesDoNotRemeasureWrappedText() => HeadlessTests.RunAsync(_ =>
     {

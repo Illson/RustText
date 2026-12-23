@@ -144,6 +144,92 @@ public sealed class ViceCityThemeTests
             }
         });
 
+    [Fact]
+    public Task SelectionAndCurrentMatchKeepSyntaxContrastInEveryTheme() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12 });
+        var path = Path.Combine(profile, "probe.ps1");
+        await File.WriteAllTextAsync(path, "# needle\nWrite-Output needle");
+        var window = new MainWindow([path]) { Width = 900, Height = 500 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+            var editor = (TextEditor)tab.GetType().GetProperty("Editor")!.GetValue(tab)!;
+            var area = editor.TextArea;
+            var view = area.TextView;
+            window.Activate();
+            area.Focus();
+            await HeadlessTests.WaitForAsync(() => view.VisualLinesValid && view.VisualLines.Count > 0);
+            var searchInput = (TextBox)typeof(MainWindow).GetField("_searchInput", Private)!.GetValue(window)!;
+            Color ColorAt(int offset)
+            {
+                var element = view.VisualLines[0].Elements.Single(e => e.RelativeTextOffset <= offset
+                    && offset < e.RelativeTextOffset + e.DocumentLength);
+                return BrushColor(element.TextRunProperties.ForegroundBrush);
+            }
+            foreach (var theme in Enum.GetValues<AppTheme>())
+            {
+                FocusTheme.Apply(theme);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                await HeadlessTests.WaitForAsync(() => ColorAt(2) == FocusTheme.Muted.Color);
+
+                editor.Select(2, 6);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                Assert.Equal("needle", editor.SelectedText);
+                var selected = ColorAt(2);
+                Assert.Equal(FocusTheme.Muted.Color, selected);
+                Assert.True(Contrast(selected, BrushColor(area.SelectionBrush)) >= 4.5,
+                    $"Selected syntax must stay readable in {theme}.");
+
+                area.Focus();
+                window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+                searchInput.Text = "needle";
+                await HeadlessTests.WaitForAsync(() => editor.SelectedText == "needle" && area.Classes.Contains("search-current"));
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var current = ColorAt(2);
+                Assert.Equal(FocusTheme.Muted.Color, current);
+                Assert.True(Contrast(current, BrushColor(area.SelectionBrush)) >= 4.5,
+                    $"Current search match must stay readable in {theme}.");
+                typeof(MainWindow).GetMethod("CloseSearchPanel", Private)!.Invoke(window, null);
+            }
+        }
+        finally
+        {
+            FocusTheme.Apply(AppTheme.Focus);
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_closed"));
+        }
+
+        static Color BrushColor(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+    });
+
+    [Fact]
+    public Task ThemeSyntaxColorsKeepContrastOnSelectionAndCurrentMatch() => HeadlessTests.RunAsync(_ =>
+    {
+        foreach (var theme in Enum.GetValues<AppTheme>())
+        {
+            FocusTheme.Apply(theme);
+            var foregrounds = new[]
+            {
+                FocusTheme.Text, FocusTheme.Muted, FocusTheme.JsonKey, FocusTheme.JsonString,
+                FocusTheme.JsonNumber, FocusTheme.JsonLiteral, FocusTheme.Link, FocusTheme.Success,
+                FocusTheme.Warning, FocusTheme.Danger, FocusTheme.Accent
+            };
+            var backgrounds = new[] { FocusTheme.EditorSelection, FocusTheme.InactiveEditorSelection, FocusTheme.CurrentMatch };
+            foreach (var foreground in foregrounds)
+                foreach (var background in backgrounds)
+                    Assert.True(Contrast(foreground.Color, background.Color) >= 4.5,
+                        $"{theme}: {foreground.Color} on {background.Color}");
+        }
+        FocusTheme.Apply(AppTheme.Focus);
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(true, 1, false)]
     [InlineData(true, 1.25, false)]
