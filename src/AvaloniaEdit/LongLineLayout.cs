@@ -46,10 +46,9 @@ public partial class TextView
                 if (!Intersects(nextRange, visual)
                     || singleLine && CoversLine(nextRange, line))
                     continue;
-                if (!visual.RetainSelection && !HasSeparateGlyphs(visual)) return false;
+                if (!visual.RetainSelection && !HasSeparateGlyphs(visual, remember: singleLine && line.Length > 4096))
+                    return false;
                 visual.RetainSelection = true;
-                if (singleLine && line.Length > 4096)
-                    RememberLongSelectionProof(visual);
             }
             return true;
         }
@@ -81,9 +80,10 @@ public partial class TextView
         range != null && range.Length > 0 && range.Offset < visual.LastDocumentLine.EndOffset
         && range.EndOffset > visual.FirstDocumentLine.Offset;
 
-    private static bool HasSeparateGlyphs(VisualLine visual)
+    private bool HasSeparateGlyphs(VisualLine visual, bool remember = false)
     {
         // A ligature can span one cluster or replace glyphs in separate cells.
+        var leftToRight = true;
         Span<ushort> ascii = stackalloc ushort[visual.VisualLength >= 128 ? 128 : 0];
         GlyphTypeface asciiFace = null;
         foreach (var row in visual.TextLines)
@@ -95,6 +95,7 @@ public partial class TextView
                 if (run is TextEndOfLine) continue;
                 if (run is not ShapedTextRun shaped) return false;
                 var glyphs = shaped.ShapedBuffer;
+                leftToRight &= glyphs.BidiLevel == 0;
                 var face = glyphs.GlyphTypeface;
                 if (!ascii.IsEmpty && face != asciiFace)
                 {
@@ -106,6 +107,7 @@ public partial class TextView
                     return false;
             }
         }
+        if (remember) RememberLongSelectionProof(visual, leftToRight);
         return true;
     }
 
@@ -126,6 +128,9 @@ public partial class TextView
             visual.RetainSelection = true;
             return true;
         }
+        var resizing = line.Length > 4096
+            && (_lastSelectionProof?.Matches(visual, resizing: true) == true
+                || _previousSelectionProof?.Matches(visual, resizing: true) == true);
         var reusable = true;
         var checkedLongBoundary = false;
         foreach (var element in visual.Elements)
@@ -136,8 +141,8 @@ public partial class TextView
             {
                 var kind = element.GetType();
                 if ((kind != typeof(VisualLineText) && kind != typeof(VisualLineLinkText))
-                    || !IsSafeLongBoundary(visual.Document, element, start, range.Offset - start)
-                    || !IsSafeLongBoundary(visual.Document, element, start, range.EndOffset - start))
+                    || !IsSafeLongBoundary(visual.Document, element, start, range.Offset - start, resizing)
+                    || !IsSafeLongBoundary(visual.Document, element, start, range.EndOffset - start, resizing))
                     return false;
                 checkedLongBoundary = true;
                 reusable = false;
@@ -157,7 +162,7 @@ public partial class TextView
         return true;
     }
 
-    private static bool IsSafeLongBoundary(TextDocument document, VisualLineElement element, int start, int offset)
+    private static bool IsSafeLongBoundary(TextDocument document, VisualLineElement element, int start, int offset, bool resizing)
     {
         if (offset <= 0 || offset >= element.DocumentLength) return true;
         var style = element.TextRunProperties;
@@ -170,13 +175,23 @@ public partial class TextView
         var from = Math.Max(0, offset - context);
         var text = document.GetTextAsMemory(start + from, offset - from + Math.Min(context, element.DocumentLength - offset));
         var map = face.CharacterToGlyphMap;
+        var boundary = offset - from;
+        // The old layout proved separate LTR glyphs, including fallback runs.
+        // Recheck the two boundary glyphs in the base face at the new size.
+        if (resizing && (map[text.Span[boundary - 1]] == 0 || map[text.Span[boundary]] == 0)) return false;
         foreach (var c in text.Span)
-            if (!IsSimpleSelectionCharacter(c) || map[c] == 0)
+            if (resizing ? !IsResizeProbeCharacter(c) : !IsSimpleSelectionCharacter(c) || map[c] == 0)
                 return false;
 
         using var glyphs = Shape(text, style, face);
-        return IsSafeBoundary(text.Span, glyphs, offset - from, asciiOnly: false);
+        return IsSafeBoundary(text.Span, glyphs, boundary, asciiOnly: false);
     }
+
+    private static bool IsResizeProbeCharacter(char c) =>
+        c is >= ' ' and <= '~' || char.GetUnicodeCategory(c) is not
+            (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark
+            or UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     private static bool IsSimpleSelectionCharacter(char c) =>
         c is >= ' ' and <= '~'
@@ -195,20 +210,23 @@ public partial class TextView
         }
     }
 
-    private sealed record LongSelectionProof(WeakReference<ITextSourceVersion> Version, int Offset, SelectionRun[] Runs)
+    private sealed record LongSelectionProof(WeakReference<ITextSourceVersion> Version, int Offset, SelectionRun[] Runs, bool LeftToRight)
     {
         public bool IsFor(VisualLine visual) =>
             Offset == visual.FirstDocumentLine.Offset
             && Version.TryGetTarget(out var version) && version == visual.Document.Version;
 
-        public bool Matches(VisualLine visual)
+        public bool Matches(VisualLine visual, bool resizing = false)
         {
-            if (Runs.Length != visual.Elements.Count || !IsFor(visual))
+            if (resizing && !LeftToRight || Runs.Length != visual.Elements.Count || !IsFor(visual))
                 return false;
             for (var i = 0; i < Runs.Length; i++)
             {
                 var element = visual.Elements[i];
-                if (element.TextRunProperties.FontFeatures is { Count: > 0 } || Runs[i] != SelectionRun.From(element))
+                var previous = Runs[i];
+                var current = SelectionRun.From(element);
+                if (resizing) previous = previous with { FontSize = current.FontSize };
+                if (element.TextRunProperties.FontFeatures is { Count: > 0 } || previous != current)
                     return false;
             }
             return true;
@@ -222,7 +240,7 @@ public partial class TextView
     private bool HasLongSelectionProof(VisualLine visual) =>
         _lastSelectionProof?.Matches(visual) == true || _previousSelectionProof?.Matches(visual) == true;
 
-    private void RememberLongSelectionProof(VisualLine visual)
+    private void RememberLongSelectionProof(VisualLine visual, bool leftToRight)
     {
         if (_lastSelectionProof?.Matches(visual) == true) return;
         var proof = _previousSelectionProof;
@@ -241,7 +259,7 @@ public partial class TextView
             var runs = new SelectionRun[visual.Elements.Count];
             for (var i = 0; i < runs.Length; i++) runs[i] = SelectionRun.From(visual.Elements[i]);
             proof = new LongSelectionProof(new WeakReference<ITextSourceVersion>(visual.Document.Version),
-                visual.FirstDocumentLine.Offset, runs);
+                visual.FirstDocumentLine.Offset, runs, leftToRight);
         }
         _previousSelectionProof = _lastSelectionProof;
         _lastSelectionProof = proof;
