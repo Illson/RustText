@@ -4,8 +4,8 @@
              // if SelectionForeground is null, keep the existing foreground color
 -            if (_textArea.SelectionForeground == null)
 +            if (_textArea.SelectionForeground == null
-+                || context.TextView.KeepSelectionOnRewrap(_textArea, context.VisualLine)
-+                || context.TextView.PreserveSelectionColorsOnWrapFor(_textArea, context.VisualLine))
++                || context.TextView.PreserveSelectionColorsOnWrapFor(_textArea, context.VisualLine)
++                || context.TextView.KeepSelectionOnRewrap(_textArea, context.VisualLine))
                  return;
 --- a/Editing/TextArea.cs
 +++ b/Editing/TextArea.cs

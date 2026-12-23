@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
@@ -34,17 +35,19 @@ public partial class TextView
             // Caret navigation can build a line before scrolling it into view.
             foreach (var visual in _allVisualLines)
             {
-                if (visual.RetainSelection || visual.Elements.Count == 0) continue;
+                if (visual.Elements.Count == 0) continue;
                 var line = visual.FirstDocumentLine;
                 var singleLine = line == visual.LastDocumentLine;
                 // A partial selection may have recolored the line and split its ligatures.
-                if (Intersects(oldRange, visual) && !(singleLine && CoversLine(oldRange, line)))
+                if (!visual.RetainSelection && Intersects(oldRange, visual) && !(singleLine && CoversLine(oldRange, line)))
                     return false;
                 if (!Intersects(nextRange, visual)
                     || singleLine && CoversLine(nextRange, line))
                     continue;
-                if (!HasSeparateGlyphs(visual)) return false;
+                if (!visual.RetainSelection && !HasSeparateGlyphs(visual)) return false;
                 visual.RetainSelection = true;
+                if (singleLine && line.Length > 4096)
+                    RememberLongSelectionProof(visual);
             }
             return true;
         }
@@ -79,6 +82,8 @@ public partial class TextView
     private static bool HasSeparateGlyphs(VisualLine visual)
     {
         // A ligature can span one cluster or replace glyphs in separate cells.
+        Span<ushort> ascii = stackalloc ushort[visual.VisualLength >= 128 ? 128 : 0];
+        GlyphTypeface asciiFace = null;
         foreach (var row in visual.TextLines)
         {
             var runs = row.TextRuns;
@@ -87,7 +92,15 @@ public partial class TextView
                 var run = runs[index];
                 if (run is TextEndOfLine) continue;
                 if (run is not ShapedTextRun shaped) return false;
-                if (!HasSeparateGlyphs(shaped.Text.Span, shaped.ShapedBuffer))
+                var glyphs = shaped.ShapedBuffer;
+                var face = glyphs.GlyphTypeface;
+                if (!ascii.IsEmpty && face != asciiFace)
+                {
+                    var map = face.CharacterToGlyphMap;
+                    for (var c = 0; c < ascii.Length; c++) ascii[c] = map[c];
+                    asciiFace = face;
+                }
+                if (!HasSeparateGlyphs(shaped.Text.Span, glyphs, ascii))
                     return false;
             }
         }
@@ -106,10 +119,15 @@ public partial class TextView
         if (!Intersects(range, visual)) return false;
         // Full coverage does not split glyphs or prove that partial selections can reuse the layout.
         if (CoversLine(range, line)) return true;
+        if (line.Length > 4096 && HasLongSelectionProof(visual))
+        {
+            visual.RetainSelection = true;
+            return true;
+        }
         var reusable = true;
         foreach (var element in visual.Elements)
         {
-            // KeepSelectionOnRewrap already handles long uniform text. Never shape it a second time.
+            // Long runs require proof from a finished layout or the uniform-text path.
             if (element is not VisualLineText || element.DocumentLength > 4096) return false;
             var start = line.Offset + element.RelativeTextOffset;
             var text = visual.Document.GetTextAsMemory(start, element.DocumentLength);
@@ -123,6 +141,65 @@ public partial class TextView
         }
         visual.RetainSelection = reusable;
         return true;
+    }
+
+    private readonly record struct SelectionRun(Type Kind, int Length, Typeface Typeface, double FontSize, CultureInfo Culture)
+    {
+        public static SelectionRun From(VisualLineElement element)
+        {
+            var style = element.TextRunProperties;
+            return new SelectionRun(element.GetType(), element.DocumentLength, style.Typeface,
+                style.FontRenderingEmSize, style.CultureInfo);
+        }
+    }
+
+    private sealed record LongSelectionProof(WeakReference<ITextSourceVersion> Version, int Offset, SelectionRun[] Runs)
+    {
+        public bool Matches(VisualLine visual)
+        {
+            if (Offset != visual.FirstDocumentLine.Offset || Runs.Length != visual.Elements.Count
+                || !Version.TryGetTarget(out var version) || version != visual.Document.Version)
+                return false;
+            for (var i = 0; i < Runs.Length; i++)
+            {
+                var element = visual.Elements[i];
+                if (element.TextRunProperties.FontFeatures is { Count: > 0 } || Runs[i] != SelectionRun.From(element))
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    // At most two document lines can be partially selected. A redraw can change
+    // brushes without changing their glyphs; don't hold onto text or edit history.
+    private LongSelectionProof _lastSelectionProof, _previousSelectionProof;
+
+    private bool HasLongSelectionProof(VisualLine visual) =>
+        _lastSelectionProof?.Matches(visual) == true || _previousSelectionProof?.Matches(visual) == true;
+
+    private void RememberLongSelectionProof(VisualLine visual)
+    {
+        if (_lastSelectionProof?.Matches(visual) == true) return;
+        var proof = _previousSelectionProof;
+        if (proof?.Matches(visual) != true)
+        {
+            var hasLongRun = false;
+            foreach (var element in visual.Elements)
+            {
+                var kind = element.GetType();
+                if ((kind != typeof(VisualLineText) && kind != typeof(VisualLineLinkText))
+                    || element.TextRunProperties.FontFeatures is { Count: > 0 })
+                    return;
+                hasLongRun |= element.DocumentLength > 4096;
+            }
+            if (!hasLongRun) return;
+            var runs = new SelectionRun[visual.Elements.Count];
+            for (var i = 0; i < runs.Length; i++) runs[i] = SelectionRun.From(visual.Elements[i]);
+            proof = new LongSelectionProof(new WeakReference<ITextSourceVersion>(visual.Document.Version),
+                visual.FirstDocumentLine.Offset, runs);
+        }
+        _previousSelectionProof = _lastSelectionProof;
+        _lastSelectionProof = proof;
     }
 
     private static bool IsSafeBoundary(ReadOnlySpan<char> text, ShapedBuffer glyphs, int offset)
@@ -205,15 +282,19 @@ public partial class TextView
         TextShaper.Current.ShapeText(text,
             new TextShaperOptions(style.Typeface.GlyphTypeface, style.FontRenderingEmSize, culture: style.CultureInfo));
 
-    private static bool HasSeparateGlyphs(ReadOnlySpan<char> text, ShapedBuffer glyphs)
+    private static bool HasSeparateGlyphs(ReadOnlySpan<char> text, ShapedBuffer glyphs, ReadOnlySpan<ushort> ascii = default)
     {
         if (glyphs.Length == 0) return text.IsEmpty;
         if (glyphs.Length != text.Length) return false;
         var first = glyphs[0].GlyphCluster;
         var map = glyphs.GlyphTypeface.CharacterToGlyphMap;
         for (var i = 0; i < glyphs.Length; i++)
-            if (glyphs[i].GlyphCluster != first + i || glyphs[i].GlyphIndex != map[text[i]])
+        {
+            var glyph = glyphs[i];
+            var c = text[i];
+            if (glyph.GlyphCluster != first + i || glyph.GlyphIndex != (c < ascii.Length ? ascii[c] : map[c]))
                 return false;
+        }
         return true;
     }
 

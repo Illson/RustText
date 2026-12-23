@@ -317,6 +317,152 @@ public sealed class LongLineLayoutTests
         }
     });
 
+    [Theory]
+    [InlineData(false, 1, 6, 1, "e-")]
+    [InlineData(true, 2, 0, 8, "[\n\"abcde-")]
+    public Task HighlightedLongSelectionKeepsWrapAndLineEndOnRebuild(bool ascii, int lineNumber, int start, int steps, string expected) => HeadlessTests.RunAsync(async profile =>
+    {
+        var text = ascii ? "[\n\"abcde-" + new string('a', 65536) + "\"]\n" : "[\"abcde-" + new string('a', 5000) + "Ж\"]\n";
+        var path = Path.Combine(profile, "wrap.json");
+        await File.WriteAllTextAsync(path, text);
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12 });
+        var window = new MainWindow([path]) { Width = 870, Height = 690 };
+        window.Show();
+        window.Activate();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>()
+                .Any(e => e.Text == text && e.TextArea.IsLoaded));
+            var editor = window.GetVisualDescendants().OfType<DocumentEditor>().Single();
+            var area = editor.TextArea;
+            var view = area.TextView;
+            area.Focus();
+            var allocated = TrackSelectionAllocations(view, lineNumber);
+            var before = Breaks();
+            foreach (var rebuild in new[] { "none", "redraw", "theme" })
+            {
+                area.ClearSelection();
+                editor.CaretOffset = start;
+                Breaks();
+                for (var i = 0; i < steps; i++)
+                {
+                    EditingCommands.SelectRightByCharacter.Execute(null, area);
+                    Breaks();
+                }
+                var previous = view.GetVisualLine(lineNumber);
+                switch (rebuild)
+                {
+                    case "redraw": view.Redraw(); break;
+                    case "theme": FocusTheme.Apply(AppTheme.Neon); break;
+                }
+                Assert.Equal(before, Breaks());
+                if (rebuild != "none")
+                {
+                    Assert.NotSame(previous, view.GetVisualLine(lineNumber));
+                    Assert.InRange(allocated(), 0, 4096);
+                }
+                EditingCommands.SelectToLineEnd.Execute(null, area);
+                Assert.Equal(expected, editor.SelectedText);
+            }
+
+            int[] Breaks()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                return view.GetVisualLine(lineNumber)!.TextLines.Select(row => row.Length).ToArray();
+            }
+        }
+        finally
+        {
+            FocusTheme.Apply(AppTheme.Focus);
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FirstJetBrainsMonoSelectionReusesLongJsonLayout(bool wrap) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create(SampleFrameJson(), wrap);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#JetBrains Mono");
+        editor.FontSize = 12;
+        var area = editor.TextArea;
+        var view = area.TextView;
+        if (wrap)
+        {
+            var colorizer = new JsonColorizer();
+            view.LineTransformers.Add(colorizer);
+            colorizer.SetMode(view, true, false);
+        }
+        var window = new Window { Content = editor, Width = 722, Height = 245 };
+        window.Show();
+        try
+        {
+            editor.CaretOffset = 25;
+            view.Redraw();
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            var visual = view.GetVisualLine(1);
+            for (var i = 1; i <= 2; i++)
+            {
+                EditingCommands.SelectRightByCharacter.Execute(null, area);
+                view.EnsureVisualLines();
+                Assert.Equal(editor.Text.Substring(25, i), editor.SelectedText);
+                Assert.Same(visual, view.GetVisualLine(1));
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task HighlightedLongSelectionReusesGlyphProofOnlyForUnchangedRuns() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = Create("[\"abcde-" + new string('a', 5000) + "Ж\"]", true);
+        editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#JetBrains Mono");
+        var area = editor.TextArea;
+        var view = area.TextView;
+        var colorizer = new JsonColorizer();
+        view.LineTransformers.Add(colorizer);
+        colorizer.SetMode(view, true, false);
+        view.LineTransformers.Insert(0, new FirstCharacterFont());
+        var window = new Window { Content = editor, Width = 750, Height = 400 };
+        window.Show();
+        try
+        {
+            var before = Layout();
+            var breaks = before.TextLines.Select(row => row.Length).ToArray();
+            editor.Select(6, 1);
+            Assert.Same(before, Layout());
+            view.Redraw();
+            Assert.Equal(breaks, Layout().TextLines.Select(row => row.Length));
+
+            editor.Document.Replace(6, 2, "!=");
+            editor.Select(6, 1);
+            var exclamation = new Typeface(editor.FontFamily).GlyphTypeface.CharacterToGlyphMap['!'];
+            Assert.Equal(exclamation, Layout().TextLines[0].TextRuns.OfType<ShapedTextRun>()
+                .SelectMany(run => run.ShapedBuffer).ElementAt(6).GlyphIndex);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+
+        VisualLine Layout()
+        {
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            return view.GetVisualLine(1)!;
+        }
+    });
+
+    private sealed class FirstCharacterFont : DocumentColorizingTransformer
+    {
+        protected override void ColorizeLine(AvaloniaEdit.Document.DocumentLine line) =>
+            ChangeLinePart(line.Offset, line.Offset + 1, element => element.TextRunProperties.SetTypeface(
+                new Typeface(new FontFamily("avares://rusttext/Assets/Fonts#Monocraft"))));
+    }
+
     [Fact]
     public Task ClearingSelectionRestoresWrapAndLineEnd() => HeadlessTests.RunAsync(async profile =>
     {
