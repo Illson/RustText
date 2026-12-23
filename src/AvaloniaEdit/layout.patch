@@ -84,3 +84,11 @@
 +            }
              for (var i = 0; i < textLines.Count; i++)
              {
+--- a/Document/TextDocument.cs
++++ b/Document/TextDocument.cs
+@@ -39,4 +39,4 @@
+     /// </remarks>
+-    public sealed class TextDocument : IDocument, INotifyPropertyChanged
++    public sealed partial class TextDocument : IDocument, INotifyPropertyChanged
+     {
+         #region Thread ownership

@@ -274,6 +274,33 @@ public sealed class AsciiLineTests
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ShortUnicodeSelectionDoesNotCopyTextInColorizer(bool includeDelimiter) => HeadlessTests.RunAsync(_ =>
+    {
+        const int length = 65536;
+        var text = "[\"" + new string('x', length - 6) + "😀\"]\n";
+        using var sample = new Sample(text, true, true, 870);
+        var transformers = sample.View.LineTransformers;
+        var colorizer = transformers.Single(t => t.GetType().Name == "SelectionColorizer");
+        var probe = new SelectionAllocationProbe(colorizer);
+        transformers[transformers.IndexOf(colorizer)] = probe;
+        Assert.False(sample.Virtual);
+
+        foreach (var count in new[] { 8, 9, 10 })
+        {
+            var start = includeDelimiter ? text.Length - count : 25;
+            probe.Allocated = -1;
+            sample.Editor.Select(start, count);
+            Assert.False(sample.Virtual);
+            Assert.Equal(text.Substring(start, count), sample.Editor.SelectedText);
+            // Testing for ASCII should not allocate a 128 KiB copy of the line.
+            Assert.InRange(probe.Allocated, 0, 64 * 1024);
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task LigaturesAndMixedStylesStayWithTheFormatter() => HeadlessTests.RunAsync(_ =>
     {
@@ -317,6 +344,25 @@ public sealed class AsciiLineTests
             var rect = b.GetTextBounds(b.FirstTextSourceIndex, 3).Single().Rectangle;
             Assert.Equal(bounds.Left, rect.Left, 5);
             Assert.Equal(bounds.Right, rect.Right, 5);
+        }
+    }
+
+    private sealed class SelectionAllocationProbe(IVisualLineTransformer colorizer) : IVisualLineTransformer
+    {
+        public long Allocated { get; set; }
+
+        public void Transform(ITextRunConstructionContext context, IList<VisualLineElement> elements)
+        {
+            var line = context.VisualLine.FirstDocumentLine;
+            if (line.LineNumber != 1)
+            {
+                colorizer.Transform(context, elements);
+                return;
+            }
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            colorizer.Transform(context, elements);
+            Allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 

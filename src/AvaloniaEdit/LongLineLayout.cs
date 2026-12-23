@@ -95,12 +95,15 @@ public partial class TextView
     {
         var line = visual.FirstDocumentLine;
         var style = visual.Elements[0].TextRunProperties;
-        var fixedCells = line.Length >= AsciiLine.MinimumLength && AsciiLine.CellWidth(style) > 0;
+        // Check eligibility without changing which text slices the formatter will shape.
+        if (line.Length >= AsciiLine.MinimumLength && AsciiLine.CellWidth(style) > 0)
+            return visual.Document.IsPrintableAscii(line.Offset, line.Length);
+
         // Including a delimiter must not trigger a new full-line shaping pass for other fonts.
-        if (!fixedCells && (line.Length > 2097152 || range.EndOffset > line.EndOffset)) return false;
+        if (line.Length > 2097152 || range.EndOffset > line.EndOffset) return false;
         var text = visual.Document.GetText(line.Offset, line.Length);
         return text.AsSpan().IndexOfAnyExceptInRange(' ', '~') < 0
-            && (fixedCells || HasUnsplitGlyphs(text.AsMemory(), style));
+            && HasUnsplitGlyphs(text.AsMemory(), style);
     }
 
     private bool IsSingleText(VisualLine visual) =>
