@@ -248,6 +248,7 @@ public sealed class AsciiLineTests
     [InlineData(true, "\n")]
     [InlineData(false, "\n")]
     [InlineData(true, "\r\n")]
+    [InlineData(false, "\r\n")]
     public Task SelectionThroughDelimiterKeepsVirtualLine(bool wrap, string delimiter) => HeadlessTests.RunAsync(_ =>
     {
         var text = new string('x', 65536) + delimiter + "next";
@@ -266,6 +267,10 @@ public sealed class AsciiLineTests
         Assert.False(sample.Virtual);
         Assert.Equal("xxxxxxx" + delimiter + "n", sample.Editor.SelectedText);
         Assert.Equal(text, sample.Editor.Text);
+        sample.Editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
+        sample.Editor.Select(65536 - 7, 7 + delimiter.Length);
+        sample.View.Redraw();
+        Assert.Contains(sample.Line.Elements, e => e.DocumentLength == 7);
         return Task.CompletedTask;
     });
 
