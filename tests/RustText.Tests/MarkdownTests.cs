@@ -37,6 +37,20 @@ public sealed class MarkdownTests
     [InlineData("[/* ](url) */ 1]", false)]
     [InlineData("[ \t/* ](url) */ 1]", false)]
     [InlineData("[ // ](url)\n1]", false)]
+    [InlineData("[1, /* ](url) */ 2 3]", false)]
+    [InlineData("[1, // ](url)\n2 3]", false)]
+    [InlineData("[1, /* ](url) */ 2]", false)]
+    [InlineData("[false, -1.5e+2,\t/* ](url) */ null]", false)]
+    [InlineData("[1 /* ](url) */, 2]", false)]
+    [InlineData("[1, /* before */ 2, /* ](url) */ 3]", false)]
+    [InlineData("[{}, /* ](url) */ 2]", false)]
+    [InlineData("[1, /* ](url) */ /* ](url) */ 2]", false)]
+    [InlineData("[1, // Docs](https://example.org)", true)]
+    [InlineData("[1, // Docs](https://example.org)\n[More](https://example.org)", true)]
+    [InlineData("[1, /* Docs */](https://example.org)", true)]
+    [InlineData("[https://example.org](https://example.org)\nSee [note]", true)]
+    [InlineData("[Docs /* tip](https://example.org)\nNote */ [note]", true)]
+    [InlineData("[Docs, /examples](https://example.org)", true)]
     [InlineData("\uFEFF{\"k\":\"**x**\"}", false)]
     [InlineData(" \uFEFF [\"**x**\"]", false)]
     [InlineData("\uFEFF/* comment */\n{\"k\":\"**x**\"}", false)]
@@ -141,13 +155,16 @@ public sealed class MarkdownTests
     });
 
     [Theory]
-    [InlineData("> text\n  ===\n> 2. ~~~\n>    # Title", false)]
-    [InlineData("- text\n===\n    ~~~\n    code\n    ~~~\n\n# Title", true)]
-    [InlineData("intro\n1.  \u00A0\n    ~~~\n    code\n    ~~~\n\n# Title", true)]
-    [InlineData("intro\n1.\n    ~~~\n    code\n    ~~~\n\n# Title", false)]
-    [InlineData("intro\n1.  \n    ~~~\n    code\n    ~~~\n\n# Title", false)]
-    [InlineData("intro\n1.\t\n    ~~~\n    code\n    ~~~\n\n# Title", false)]
-    public Task ContainerFenceMatchesPreview(string markdown, bool fenced) => HeadlessTests.RunAsync(async _ =>
+    [InlineData("> text\n  ===\n> 2. ~~~\n>    # Title", "Title", false)]
+    [InlineData("- text\n===\n    ~~~\n    code\n    ~~~\n\n# Title", "Title", true)]
+    [InlineData("intro\n1.  \u00A0\n    ~~~\n    code\n    ~~~\n\n# Title", "Title", true)]
+    [InlineData("intro\n1.\n    ~~~\n    code\n    ~~~\n\n# Title", "Title", false)]
+    [InlineData("intro\n1.  \n    ~~~\n    code\n    ~~~\n\n# Title", "Title", false)]
+    [InlineData("intro\n1.\t\n    ~~~\n    code\n    ~~~\n\n# Title", "Title", false)]
+    [InlineData("[a]: example\n-\n2. ~~~\n   # inside", "inside", false)]
+    [InlineData("[a]: example\n=\n2. ~~~\n   # inside", "inside", false)]
+    [InlineData("[a]: example\n2. ~~~\n   # inside", "inside", false)]
+    public Task ContainerFenceMatchesPreview(string markdown, string heading, bool fenced) => HeadlessTests.RunAsync(async _ =>
     {
         var document = new TextDocument(markdown);
         var engine = new HighlightingEngine(ScriptHighlighting.ForExtension(".md")!.MainRuleSet);
@@ -162,7 +179,7 @@ public sealed class MarkdownTests
             await preview.ShowAsync(document);
             window.UpdateLayout();
             var texts = preview.GetVisualDescendants().OfType<SelectableTextBlock>();
-            Assert.Equal("Title", Assert.Single(texts, text => text.FontSize == 28).Inlines?.Text);
+            Assert.Equal(heading, Assert.Single(texts, text => text.FontSize == 28).Inlines?.Text);
             Assert.Equal(fenced, CopyButton(window) is not null);
             Assert.Equal(fenced ? [3, 4, 5] : [], codeLines);
         }
@@ -1650,8 +1667,12 @@ public sealed class MarkdownTests
         }
     });
 
-    [Fact]
-    public Task DraftLinkTakesPrecedenceOverJsonUntilReplaced() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData("[/* ](url) */ 1 2]")]
+    [InlineData("[1, /* ](url) */ 2 3]")]
+    [InlineData("[1, // ](url)\n2 3]")]
+    [InlineData("[1, /* before */ 2, /* ](url) */ 3 4]")]
+    public Task DraftLinkTakesPrecedenceOverJsonUntilReplaced(string invalidJson) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "empty.txt");
         await File.WriteAllTextAsync(path, "");
@@ -1677,7 +1698,7 @@ public sealed class MarkdownTests
             Assert.Null(Mode(window));
             editor.Text = " \uFEFF[\"**x**\"]";
             Assert.True(json.Enabled);
-            editor.Text = "[/* ](url) */ 1 2]";
+            editor.Text = invalidJson;
             Assert.True(json.Enabled);
             Assert.Null(Mode(window));
             await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()

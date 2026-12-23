@@ -20,7 +20,7 @@ internal static class MarkdownFences
         }
     }
 
-    private enum Block { None, Paragraph, Table }
+    private enum Block { None, Paragraph, Definitions, Table }
 
     // Outside in: zero denotes a quote, a negative width an item that started empty.
     private sealed class Containers(int[] widths, Block block, int cells) : HighlightingSpan
@@ -92,7 +92,7 @@ internal static class MarkdownFences
 
     private static (Block, int) ReadContent(ReadOnlySpan<char> text, Containers? previous, bool canStartTable)
     {
-        if (previous?.Content == Block.Paragraph)
+        if (previous?.Content is Block.Paragraph or Block.Definitions)
         {
             // Markdig attempts a valid delimiter only once per paragraph, even on a width mismatch.
             if (previous.Cells < 0) return (Block.Paragraph, -1);
@@ -100,7 +100,18 @@ internal static class MarkdownFences
             if (delimiter > 0) return delimiter == previous.Cells ? (Block.Table, 0) : (Block.Paragraph, -1);
         }
         var cells = TableColumns(text, delimiter: false);
-        return previous?.Content == Block.Table && cells > 0 ? (Block.Table, 0) : (Block.Paragraph, cells);
+        if (previous?.Content == Block.Table && cells > 0) return (Block.Table, 0);
+        if (previous?.Content is not (Block.Paragraph or Block.Table) && IsLinkDefinition(text))
+            return (Block.Definitions, cells);
+        return (Block.Paragraph, cells);
+    }
+
+    private static bool IsLinkDefinition(ReadOnlySpan<char> text)
+    {
+        // shortcut: check single-line definitions up to 4096 characters, extend if fence tracking needs multiline definitions.
+        if (text[0] != '[' || text.Length > 4096 || !text.Contains("]:", StringComparison.Ordinal)) return false;
+        var slice = new StringSlice(text.ToString());
+        return LinkHelper.TryParseLinkReferenceDefinition(ref slice, out _, out _, out _, out _, out _, out _);
     }
 
     private static bool IsHeading(ReadOnlySpan<char> text, bool paragraph)
@@ -157,7 +168,7 @@ internal static class MarkdownFences
         widths[..depth].CopyTo(levels);
         var matched = depth;
         var block = previous?.Content ?? Block.None;
-        var paragraph = block == Block.Paragraph;
+        var paragraph = block is Block.Paragraph or Block.Definitions;
         while (depth < levels.Length && column - indent <= 3 && !text.IsEmpty)
         {
             if (text[0] == '>')
@@ -187,7 +198,8 @@ internal static class MarkdownFences
         var same = depth == matched && matched == widths.Length;
         var next = Block.None;
         var cells = 0;
-        if (fence is null && !text.IsEmpty && !(column - indent <= 3 && IsHeading(text, paragraph && same))
+        // Definitions keep the paragraph open for list interruption but supply no text for a Setext heading.
+        if (fence is null && !text.IsEmpty && !(column - indent <= 3 && IsHeading(text, block == Block.Paragraph && same))
             && (column - indent <= 3 || paragraph && depth == matched))
         {
             // A lazy continuation can supply the table header, but not its delimiter.

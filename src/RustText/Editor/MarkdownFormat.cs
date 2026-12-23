@@ -20,7 +20,7 @@ internal static partial class MarkdownFormat
         while (!text.IsEmpty && (text[0] == '\uFEFF' || char.IsWhiteSpace(text[0])))
             text = text[1..];
         if (text.IsEmpty || text[0] == '{' || text.StartsWith("//") || text.StartsWith("/*")) return false;
-        if (text[0] == '[') return text[1..].TrimStart() is not ['/', '/' or '*', ..] && Link().IsMatch(text);
+        if (text[0] == '[') return StartsWithLink(text);
         if (text.IndexOfAny("#`*_~[|>+-.)") < 0) return false;
 
         var items = 0;
@@ -30,6 +30,27 @@ internal static partial class MarkdownFormat
             if (ListItem().IsMatch(line) && ++items == 2) return true;
         }
         return false;
+    }
+
+    private static bool StartsWithLink(ReadOnlySpan<char> text)
+    {
+        if (text[1..].TrimStart() is ['/', '/' or '*', ..] || !Link().IsMatch(text)) return false;
+        if (!TextOperations.IsJsonContainerPrefix(text)) return true;
+
+        // Only a comment that crosses the apparent label end can hide it.
+        var labelEnd = text.IndexOf(']');
+        var commentEnd = 1;
+        while (commentEnd < labelEnd
+            && JsonLexing.FindComment(text[commentEnd..labelEnd], default) is var offset && offset >= 0)
+        {
+            var commentStart = commentEnd + offset;
+            commentEnd = commentStart + JsonLexing.CommentLength(text[commentStart..], out _);
+        }
+        if (commentEnd <= labelEnd) return true;
+
+        var rest = JsonLexing.SkipTrivia(text[commentEnd..]);
+        var arrayEnd = rest.IndexOf(']');
+        return arrayEnd < 0 || rest[(arrayEnd + 1)..].StartsWith('(');
     }
 
     private const string InlineLink = """\[[^\[\]"\r\n]+\]\([^\r\n)]+\)""";
