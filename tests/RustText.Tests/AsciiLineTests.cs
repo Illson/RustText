@@ -244,6 +244,31 @@ public sealed class AsciiLineTests
         Assert.Equal(text.Substring(editor.SelectionStart, editor.SelectionLength), editor.SelectedText);
     });
 
+    [Theory]
+    [InlineData(true, "\n")]
+    [InlineData(false, "\n")]
+    [InlineData(true, "\r\n")]
+    public Task SelectionThroughDelimiterKeepsVirtualLine(bool wrap, string delimiter) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = new string('x', 65536) + delimiter + "next";
+        using var sample = new Sample(text, wrap, true);
+        var first = sample.Line;
+        sample.Editor.Select(65536 - 7, 7 + delimiter.Length);
+        Assert.Equal("xxxxxxx" + delimiter, sample.Editor.SelectedText);
+        Assert.Same(first, sample.Line);
+        sample.Window.Width -= 40;
+        sample.View.Redraw();
+        Assert.True(sample.Virtual);
+        Assert.Equal("xxxxxxx" + delimiter, sample.Editor.SelectedText);
+        sample.Editor.TextArea.ClearSelection();
+        Assert.True(sample.Virtual);
+        sample.Editor.Select(65536 - 7, 8 + delimiter.Length);
+        Assert.False(sample.Virtual);
+        Assert.Equal("xxxxxxx" + delimiter + "n", sample.Editor.SelectedText);
+        Assert.Equal(text, sample.Editor.Text);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task LigaturesAndMixedStylesStayWithTheFormatter() => HeadlessTests.RunAsync(_ =>
     {

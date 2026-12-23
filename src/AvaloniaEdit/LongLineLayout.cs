@@ -39,7 +39,7 @@ public partial class TextView
     }
 
     private static bool Inside(ISegment range, DocumentLine line) =>
-        range == null || range.Offset >= line.Offset && range.EndOffset <= line.EndOffset;
+        range == null || range.Offset >= line.Offset && range.EndOffset <= line.Offset + line.TotalLength;
 
     private static bool HasSeparateGlyphs(VisualLine visual)
     {
