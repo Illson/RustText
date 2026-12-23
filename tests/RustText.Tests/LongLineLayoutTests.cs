@@ -788,11 +788,13 @@ public sealed class LongLineLayoutTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task WrappedJsonWithoutSelectionOnLongLineDoesNotProbeGlyphs(bool selectOtherLine) => HeadlessTests.RunAsync(_ =>
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(500_000)]
+    public Task WrappedJsonWithoutSelectionStartingOnLongLineDoesNotProbeGlyphs(int length) => HeadlessTests.RunAsync(_ =>
     {
         var editor = Create("[]", true);
+        if (length > 1) editor.FontFamily = new FontFamily("avares://rusttext/Assets/Fonts#Monocraft");
         var view = editor.TextArea.TextView;
         var colorizer = new JsonColorizer();
         view.LineTransformers.Add(colorizer);
@@ -802,8 +804,8 @@ public sealed class LongLineLayoutTests
         window.Show();
         try
         {
-            editor.Document.Insert(2, "\n" + SampleFrameJson());
-            if (selectOtherLine) editor.Select(0, 1);
+            editor.Document.Insert(2, "\n" + (length > 1 ? "x!=y " + new string('a', 1_048_576) : SampleFrameJson()));
+            if (length > 0) editor.Select(0, length);
             view.EnsureVisualLines();
             Assert.InRange(allocated(), 0, 4096);
         }

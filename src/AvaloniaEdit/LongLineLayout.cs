@@ -143,14 +143,9 @@ public partial class TextView
         var line = visual.FirstDocumentLine;
         if (!HasSelectionOverlay || line.Length is <= 4096 or > 2097152 || !IsSingleText(visual)
             || area.Selection is not SimpleSelection selection || selection.IsEmpty || selection.EnableVirtualSpace
-            || !PreserveSelectionColorsOnWrap && !Inside(selection.SurroundingSegment, line))
+            || !Inside(selection.SurroundingSegment, line))
             return false;
-        if (PreserveSelectionColorsOnWrap)
-        {
-            var range = selection.SurroundingSegment;
-            if (!Intersects(range, visual)) return false;
-            if (CoversLine(range, line)) return true;
-        }
+        if (PreserveSelectionColorsOnWrap && CoversLine(selection.SurroundingSegment, line)) return true;
         var style = visual.Elements[0].TextRunProperties;
         if (!ReferenceEquals(style.ForegroundBrush, area.SelectionForeground)) return false;
 
