@@ -21,6 +21,7 @@
         <local:MenuBrush x:Key="MenuFlyoutSubItemChevronPointerOver" Brush="{x:Static local:FocusTheme.Text}" />
         <local:MenuBrush x:Key="MenuFlyoutSubItemChevronSubMenuOpened" Brush="{x:Static local:FocusTheme.Link}" />
         <Thickness x:Key="MenuFlyoutPresenterThemePadding">5</Thickness>
+        <Thickness x:Key="MenuFlyoutScrollerMargin">0</Thickness>
         <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
 
         <ControlTheme x:Key="FocusDocumentTab" TargetType="TabItem">
