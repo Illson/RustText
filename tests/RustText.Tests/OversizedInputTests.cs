@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Collections.Specialized;
+using Avalonia;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -60,6 +61,53 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             restored.SelectAll();
             restored.TextArea.PerformTextInput("снова");
             Assert.Equal("снова", restored.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task GeneratorWrapsLongTemplatesAndInsertsExamplesAtTheSelection() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "ShowGenerator");
+            var dialog = Assert.Single(window.OwnedWindows);
+            await HeadlessTests.WaitForAsync(() => dialog.IsActive);
+            dialog.UpdateLayout();
+            var template = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.AcceptsReturn);
+            Assert.True(string.IsNullOrEmpty(template.Text));
+            Assert.True(template.IsFocused);
+
+            var initial = template.Bounds;
+            dialog.Width = dialog.MinWidth;
+            dialog.Height = dialog.MinHeight;
+            await HeadlessTests.WaitForAsync(() => dialog.ClientSize == new Size(dialog.MinWidth, dialog.MinHeight));
+            var prefix = new string('x', 4096);
+            template.Text = prefix + "old!";
+            template.SelectionStart = prefix.Length;
+            template.SelectionEnd = prefix.Length + 3;
+            dialog.UpdateLayout();
+            Assert.True(template.Bounds.Height < initial.Height && template.Bounds.Width < initial.Width);
+            var scroll = Assert.Single(template.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            Assert.True(scroll.Extent.Width <= scroll.Viewport.Width);
+
+            Insert("{int_from_1}");
+            Insert("{guid}");
+            Insert("{rand_string_8}");
+            Assert.True(template.IsFocused);
+            Assert.Equal(prefix + "{int_from_1}{guid}{rand_string_8}!", template.Text);
+            template.Undo();
+            Assert.Equal(prefix + "{int_from_1}{guid}!", template.Text);
+
+            void Insert(string token)
+            {
+                var label = dialog.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == token);
+                var point = label.TranslatePoint(new Point(label.Bounds.Width / 2, label.Bounds.Height / 2), dialog)!.Value;
+                dialog.MouseDown(point, MouseButton.Left);
+                dialog.MouseUp(point, MouseButton.Left);
+            }
         }
         finally { await CloseAsync(window); }
     });
@@ -139,9 +187,12 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
                 controls.OfType<Button>().Single(button => Equals(button.Content, "В новую вкладку"))
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var status = controls.OfType<TextBlock>().Single(box => box.Text?.StartsWith("Укажите количество строк") == true);
+                var hints = controls.OfType<TextBlock>().Single(box => box.Text == "Вставить в шаблон");
                 Invoke(window, "ApplyLanguage", "en");
+                Assert.Equal("Insert into template", hints.Text);
                 Assert.Equal("Enter a positive line count.", status.Text);
                 Invoke(window, "ApplyLanguage", "ru");
+                Assert.Equal("Вставить в шаблон", hints.Text);
                 Assert.Equal("Укажите количество строк больше нуля.", status.Text);
             }
             finally { dialog.Close(); }
@@ -162,10 +213,14 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             Invoke(window, "ShowGenerator");
             var tool = Assert.Single(window.OwnedWindows);
             tool.UpdateLayout();
+            tool.GetVisualDescendants().OfType<TextBox>().Single(box => box.AcceptsReturn).Text = "{guid}";
             tool.GetVisualDescendants().OfType<TextBox>().Single(box => Equals(box.PlaceholderText, "Количество строк")).Text = "500000";
             var generate = tool.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "В новую вкладку"));
+            var cancel = tool.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Отменить"));
+            Assert.False(cancel.IsEffectivelyVisible);
             generate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(generate.IsEnabled);
+            Assert.True(cancel.IsEffectivelyVisible);
 
             await CloseAsync(window);
             Assert.False(tool.IsVisible);

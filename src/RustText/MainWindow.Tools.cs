@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -457,19 +458,103 @@ public partial class MainWindow
         var title = Ui.Text("Генератор строк");
         if (_closing || ActivateOpenTool(title)) return;
 
-        var template = new TextBox { Text = "{int_from_1} {guid} {rand_string_8}", AcceptsReturn = true, MinHeight = 90 };
-        var count = new TextBox { Text = "1000", PlaceholderText = Ui.Text("Количество строк") };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var progress = new ProgressBar { Minimum = 0, Maximum = 1, IsVisible = false };
-        var body = DialogPanel(new TextBlock { Text = Ui.Text("Шаблон") }, template, new TextBlock { Text = Ui.Text("Количество строк") }, count, progress, status);
-        var dialog = Dialog(title, body, 560);
+        var heading = new TextBlock
+        {
+            Text = Ui.Text("Шаблон"), FontWeight = FontWeight.SemiBold, Margin = new Thickness(16, 14, 16, 8)
+        };
+        var template = new TextBox
+        {
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            ClearSelectionOnLostFocus = false, IsInactiveSelectionHighlightEnabled = true,
+            FontFamily = SelectedFont ?? FocusTheme.DefaultEditorFont, FontSize = 14,
+            Padding = new Thickness(10), Margin = new Thickness(16, 0),
+            [ScrollViewer.HorizontalScrollBarVisibilityProperty] = ScrollBarVisibility.Disabled,
+            [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto
+        };
+        AutomationProperties.SetName(template, heading.Text);
+
+        StackPanel Example(string token, string description)
+        {
+            var insert = new Button
+            {
+                Classes = { "focus-outline" },
+                // A plain button caption would interpret the first underscore as an access key.
+                Content = new TextBlock { Text = token, FontFamily = FocusTheme.DefaultEditorFont }
+            };
+            AutomationProperties.SetName(insert, token);
+            AutomationProperties.SetHelpText(insert, description);
+            insert.Click += (_, _) =>
+            {
+                template.Focus();
+                template.SelectedText = token;
+            };
+            return Row(insert, new TextBlock
+            {
+                Text = description, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        var examples = new WrapPanel
+        {
+            ItemSpacing = 24, LineSpacing = 6,
+            Children =
+            {
+                Example("{int_from_1}", Ui.Text("Счётчик от 1")),
+                Example("{guid}", Ui.Text("Новый GUID")),
+                Example("{rand_string_8}", Ui.Text("8 случайных символов"))
+            }
+        };
+
         CancellationTokenSource? source = null;
         var closeOwnerWhenIdle = false;
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        status.Bind(IsVisibleProperty, status.GetObservable(TextBlock.TextProperty, text => !string.IsNullOrEmpty(text)));
+        var progress = new ProgressBar { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center };
+        var cancel = FocusButton(Button(Ui.Text("Отменить"), () => source?.Cancel()));
+        DockPanel.SetDock(cancel, Dock.Right);
+        var busy = new DockPanel { IsVisible = false, Children = { cancel, progress } };
+        var hints = new StackPanel
+        {
+            Margin = new Thickness(16, 12, 16, 8), Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = Ui.Text("Вставить в шаблон"), FontWeight = FontWeight.SemiBold },
+                examples, busy, new ScrollViewer { Content = status, MaxHeight = 52 }
+            }
+        };
+
+        var countLabel = new TextBlock { Text = Ui.Text("Количество строк"), VerticalAlignment = VerticalAlignment.Center };
+        var count = new TextBox { Text = "1000", PlaceholderText = countLabel.Text, Width = 144 };
+        AutomationProperties.SetName(count, countLabel.Text);
         var generate = FocusButton(new Button { Content = Ui.Text("В новую вкладку") }, primary: true);
         var file = FocusButton(new Button { Content = Ui.Text("В файл…") });
+        var actions = Row(file, generate);
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        var footer = new Border
+        {
+            Background = FocusTheme.Chrome, BorderBrush = FocusTheme.Border,
+            BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 12),
+            Child = new DockPanel { Children = { Row(countLabel, count), actions } }
+        };
+
+        var body = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"),
+            Children = { heading, template, hints, footer }
+        };
+        Grid.SetRow(template, 1);
+        Grid.SetRow(hints, 2);
+        Grid.SetRow(footer, 3);
+        var dialog = Dialog(title, body, scrollContent: false);
+        dialog.SizeToContent = SizeToContent.Manual;
+        dialog.MaxWidth = dialog.MaxHeight = double.PositiveInfinity;
+        dialog.MinWidth = 620;
+        dialog.MinHeight = 360;
+        dialog.Width = 880;
+        dialog.Height = 500;
+        dialog.Opened += (_, _) => template.Focus();
         generate.Click += (_, _) => Generate(false);
         file.Click += (_, _) => Generate(true);
-        body.Children.Add(Row(generate, file, FocusButton(Button(Ui.Text("Отменить"), () => source?.Cancel()))));
         dialog.Closing += (_, e) =>
         {
             if (source is not null)
@@ -498,7 +583,8 @@ public partial class MainWindow
 
                 var generator = new LineGenerator(template.Text ?? "", rows);
                 generate.IsEnabled = file.IsEnabled = false;
-                progress.IsVisible = true;
+                status.Text = null;
+                busy.IsVisible = true;
                 progress.Value = 0;
                 var reporter = new Progress<double>(value => progress.Value = value);
                 if (export)
@@ -541,6 +627,7 @@ public partial class MainWindow
             {
                 source.Dispose();
                 source = null;
+                busy.IsVisible = false;
                 generate.IsEnabled = file.IsEnabled = true;
                 if (closeOwnerWhenIdle)
                 {
