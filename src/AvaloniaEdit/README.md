@@ -9,6 +9,8 @@ enables the selection shortcut, when it installs its own selection layer.
 lines of at least 65,536 characters in Cascadia Mono, Consolas or Lucida Console.
 It checks the font's glyphs and advances, then draws only the visible rows and
 columns. Other fonts, mixed styles, tabs and Unicode use the normal formatter.
+[TextDocument.Ascii.cs](TextDocument.Ascii.cs) checks the selected line's range
+in the document's rope buffers without copying it or priming the formatter's text cache.
 
 The [MIT-licensed](LICENSE) source archive contains the 240 `.cs`, `.xaml`,
 `.resx` and `.xshd` files under
