@@ -89,9 +89,11 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 AssertStatus();
 
                 var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+                var receiveResults = typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!;
                 const string synthetic = "http://192.0.2.1:80";
-                pending.Enqueue(new(2, "192.0.2.1:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 5, "", synthetic, "DE"));
-                typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!.Invoke(view, null);
+                var working = new ProxyCheckResult(2, "192.0.2.1:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 5, "", synthetic, "DE");
+                pending.Enqueue(working);
+                receiveResults.Invoke(view, null);
                 progress.Text = Ui.Text("Не удалось записать в буфер обмена");
 
                 foreach (var (width, height) in new[] { (650, 390), (650, 400), (660, 380), (650, 410), (650, 390) })
@@ -121,6 +123,62 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 window.MouseUp(copyPoint, MouseButton.Left);
                 Assert.Equal(synthetic, await window.Clipboard!.TryGetTextAsync());
 
+                await ResizeAsync(650, 360);
+                typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, ["de"]);
+                toolbar.Offset = default;
+                footer.Offset = default;
+                window.UpdateLayout();
+                await ScrollDownAsync(footer);
+                input.Text = "invalid\nanother-invalid";
+                var resultChanges = (INotifyCollectionChanged)list.ItemsSource!;
+                var offsetAtFirstResult = -1d;
+                var offsetDuringRun = 0d;
+                resultChanges.CollectionChanged += ScrollAfterFirstResult;
+                var startPoint = await HitPointAsync(start);
+                window.MouseDown(startPoint, MouseButton.Left);
+                window.MouseUp(startPoint, MouseButton.Left);
+                await HeadlessTests.WaitForAsync(() => start.IsEnabled && progress.Text == "Geprüft 2 / 2");
+                Assert.Equal(0, offsetAtFirstResult);
+                Assert.True(offsetDuringRun > 0);
+                AssertStatus();
+                output.WriteLine($"de 650×360: {progress.Text}, returned from {offsetDuringRun} to {footer.Offset.Y} DIP");
+
+                void ScrollAfterFirstResult(object? sender, NotifyCollectionChangedEventArgs args)
+                {
+                    if (args.Action != NotifyCollectionChangedAction.Add) return;
+                    resultChanges.CollectionChanged -= ScrollAfterFirstResult;
+                    offsetAtFirstResult = footer.Offset.Y;
+                    footer.ScrollToEnd();
+                    offsetDuringRun = footer.Offset.Y;
+                }
+
+                window.SetRenderScaling(1.5);
+                pending.Enqueue(working with { LineNumber = 3 });
+                receiveResults.Invoke(view, null);
+                window.UpdateLayout();
+                await ScrollDownAsync(footer);
+                var userOffset = footer.Offset;
+                pending.Enqueue(working with { LineNumber = 4 });
+                receiveResults.Invoke(view, null);
+                window.UpdateLayout();
+                Assert.Equal(userOffset, footer.Offset);
+
+                copy.BringIntoView();
+                window.UpdateLayout();
+                await HitPointAsync(copy);
+                Assert.True(copy.Focus());
+                Assert.True(footer.Offset.Y > 0);
+                Func<string, Task> failClipboardWrite = _ => Task.FromException(new IOException("Clipboard unavailable"));
+                await (Task)typeof(ProxyCheckerView).GetMethod("CopyWorkingAsync", Private)!
+                    .Invoke(view, [failClipboardWrite])!;
+                Assert.Equal(Ui.Text("Не удалось записать в буфер обмена"), progress.Text);
+                AssertStatus();
+                Assert.True(progress.TextLayout.TextLines.Count > 1);
+                Assert.True(copy.IsFocused);
+                output.WriteLine($"de 650×360 at {window.RenderScaling:P0}: copy error {progress.Bounds.Height} DIP in {footer.Viewport.Height} DIP");
+                await CheckCommandsAsync(toolbar, commands);
+                await CheckCommandsAsync(footer, [filter, include, copy]);
+
                 await ResizeAsync(960, 700);
                 typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, ["ru"]);
                 AssertStatus();
@@ -146,12 +204,7 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
 
                 async Task CheckCommandsAsync(ScrollViewer scroll, Control[] controls)
                 {
-                    if (scroll.ScrollBarMaximum.Y > 0)
-                    {
-                        var point = scroll.TranslatePoint(new Point(scroll.Viewport.Width / 2, scroll.Viewport.Height / 2), window)!.Value;
-                        window.MouseWheel(point, new Vector(0, -1));
-                        await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > 0);
-                    }
+                    if (scroll.ScrollBarMaximum.Y > 0) await ScrollDownAsync(scroll);
                     foreach (var control in controls)
                     {
                         control.BringIntoView();
@@ -159,6 +212,13 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                         AssertInViewport(control, scroll);
                         if (control.IsEffectivelyEnabled) await HitPointAsync(control);
                     }
+                }
+
+                async Task ScrollDownAsync(ScrollViewer scroll)
+                {
+                    var point = scroll.TranslatePoint(new Point(scroll.Viewport.Width / 2, scroll.Viewport.Height / 2), window)!.Value;
+                    window.MouseWheel(point, new Vector(0, -1));
+                    await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > 0);
                 }
 
                 static void AssertInViewport(Control control, ScrollViewer scroll)

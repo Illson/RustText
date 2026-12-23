@@ -59,6 +59,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     private readonly Button[] _filters = [new(), new(), new()];
     private readonly TextBlock _progress = Label("");
     private readonly TextBlock _empty = Label("");
+    private readonly ScrollViewer _footerScroll;
     private readonly List<ProxyCheckResult> _results = [];
     private readonly ObservableCollection<ProxyCheckResult> _visibleResults = [];
     private readonly ConcurrentQueue<ProxyCheckResult> _pending = new();
@@ -186,9 +187,10 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         };
         _progress.TextWrapping = TextWrapping.Wrap;
         ToolTip.SetTip(_progress, Ui.Format($"Адрес проверки: {ProxyChecker.ProbeUrl}"));
+        _footerScroll = ScrollPanel(footer);
         var status = new Border
         {
-            Child = ScrollPanel(footer),
+            Child = _footerScroll,
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 0)
@@ -214,7 +216,11 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             _stop.IsEnabled = false;
             _run?.Cancel();
         };
-        _copy.Click += async (_, _) => await CopyWorkingAsync();
+        _copy.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+                await CopyWorkingAsync(clipboard.SetTextAsync);
+        };
         _delay.Click += (_, _) =>
         {
             _ascending = _ascending is null ? true : !_ascending.Value;
@@ -267,6 +273,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     private async Task CheckAsync()
     {
         if (_disposed || _run is not null) return;
+        _footerScroll.ScrollToHome();
         var input = _input.Text;
         using var reader = new StringReader(input);
         var count = 0;
@@ -325,6 +332,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
                 else if (interrupted)
                     _progress.Text = Ui.Format($"Проверка прервана · {_results.Count} из {_total}");
                 UpdateControls();
+                // Leave the scroll position alone while batches arrive; reveal the final status once.
+                _footerScroll.ScrollToHome();
             }
         }
     }
@@ -350,9 +359,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _copyFilter.Items.Insert(insertion + 1, new ComboBoxItem { Content = Ui.TranslateLabel(region) });
     }
 
-    private async Task CopyWorkingAsync()
+    private async Task CopyWorkingAsync(Func<string, Task> setClipboardText)
     {
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
         try
         {
             var working = _results.Where(result => result.CopyValue is not null);
@@ -365,11 +373,13 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             var lines = working.OrderBy(result => result.LineNumber).Select(result => includeRegion && result.Region is { } region
                 ? $"{result.CopyValue}\t{Ui.TranslateLabel(region)}"
                 : result.CopyValue);
-            await clipboard.SetTextAsync(string.Join(Environment.NewLine, lines));
+            await setClipboardText(string.Join(Environment.NewLine, lines));
         }
         catch (Exception)
         {
-            if (!_disposed) _progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+            if (_disposed) return;
+            _progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+            _footerScroll.ScrollToHome();
         }
     }
 
