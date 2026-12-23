@@ -177,14 +177,13 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             ItemSpacing = 8, LineSpacing = 4,
             Children = { _copyFilter, _includeRegion, _copy }
         };
-        var footer = new DockPanel
+        var footer = new WrapPanel
         {
             Margin = new Thickness(10, 6),
-            Children = { copyOptions, _progress }
+            ItemSpacing = 8, LineSpacing = 4,
+            Children = { _progress, copyOptions }
         };
-        DockPanel.SetDock(copyOptions, Dock.Right);
-        _progress.Margin = new Thickness(0, 0, 8, 0);
-        _progress.TextTrimming = TextTrimming.CharacterEllipsis;
+        _progress.TextWrapping = TextWrapping.Wrap;
         ToolTip.SetTip(_progress, Ui.Format($"Адрес проверки: {ProxyChecker.ProbeUrl}"));
         var status = new Border
         {

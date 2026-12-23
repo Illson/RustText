@@ -43,13 +43,13 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 - **Run terminal commands.** Paste a multiline PowerShell script and press `Enter` to run it as a single block. Commands are highlighted above their output. Use `↑` and `↓` to recall commands or open **Command history** below the input to search, preview, copy, insert or rerun a saved command. Tabs running the same shell in one window share new history entries. Rerunning keeps your draft. After CMD starts an external process, direct reruns are disabled for the rest of that session. If CMD or PowerShell cannot confirm that it is ready, use **Insert** and check the prompt before pressing `Enter`. Press `Ctrl+Enter` to skip history. **Run as administrator** accepts multiline PowerShell and CMD input. Long PowerShell and elevated commands show an activity bar and elapsed time. Scroll up to pause automatic scrolling or select **End** to follow new output.
 - **Edit scripts.** PowerShell, Bash, CMD, Python, JavaScript, and HTML syntax colors follow the active theme. Files without a RustText syntax palette open as plain text. If highlighting takes more than three seconds, choose **Wait** or **Open without highlighting**. You can keep editing either way.
 - **Work with JSON and JSON Lines:** highlighting, folding, validation, and formatting for JSON, JSONC, and JSONL/NDJSON.
-- **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies. Filter working proxies by region when copying and optionally include the region in a second column. Find the process that owns a TCP or UDP port, compare lists, deduplicate lines, or generate text.
+- **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists, deduplicate lines, or generate text in the same app.
 
 ## Guides
 
 - [A Sublime Text or Notepad++ alternative for Windows](https://illson.github.io/RustText/sublime-text-alternative-windows/)
 - [Open and filter 10–20 GB log files on Windows](https://illson.github.io/RustText/open-large-log-files-windows/)
-- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/)
+- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/). Enable **Check region** before testing proxies. You can then copy working proxies from a single region and select **Include region** to add it as a second column.
 - [User guide (Russian)](docs/user-guide.md) · [Report an issue](https://github.com/Illson/RustText/issues)
 
 ## Build from source
