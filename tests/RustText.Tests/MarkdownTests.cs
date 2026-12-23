@@ -1425,11 +1425,13 @@ public sealed class MarkdownTests
     [Theory]
     [InlineData(0, 5, "  X", "Заменить")]
     [InlineData(1, 0, "  X ABC", "Заменить")]
+    [InlineData(0, 5, "  X", "Заменить", 1)]
+    [InlineData(1, 0, "  X ABC", "Заменить", 2)]
     [InlineData(1, 2, "$&ABC", "Заменить все")]
     [InlineData(5, 0, "\tABC", "изменить запрос")]
     [InlineData(0, 5, "  X", "перейти из поиска")]
     [InlineData(0, 5, "X", "сменить вкладку")]
-    public Task ReplacingFromAPreviewSelectionWithAPartialTab(int start, int end, string expected, string action)
+    public Task ReplacingFromAPreviewSelectionWithAPartialTab(int start, int end, string expected, string action, int caseToggles = 0)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "tab-indent.md");
@@ -1461,6 +1463,21 @@ public sealed class MarkdownTests
             var query = Math.Max(start, end) > 2 ? "\tABC" : "\t";
             Assert.Equal(query, search.Text);
             Assert.Equal((normalized.IndexOf(query, StringComparison.Ordinal), query), (editor.SelectionStart, editor.SelectedText));
+            if (caseToggles > 0)
+            {
+                var matchCase = Assert.Single(window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>(),
+                    button => Equals(button.Content, "Aa"));
+                Task WaitForMatchesAsync() => HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(status => status.Text == "Найдено 2"));
+                await WaitForMatchesAsync();
+                for (var toggle = 0; toggle < caseToggles; toggle++)
+                {
+                    matchCase.IsChecked = matchCase.IsChecked != true;
+                    await WaitForMatchesAsync();
+                    Assert.Equal(query, search.Text);
+                    Assert.Equal((normalized.IndexOf(query, StringComparison.Ordinal), query), (editor.SelectionStart, editor.SelectedText));
+                }
+            }
             var changedQuery = action == "изменить запрос";
             if (changedQuery)
             {

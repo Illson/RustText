@@ -138,7 +138,7 @@ public partial class MainWindow
             if (e.Property == TextBox.TextProperty) ScheduleSearch();
         };
         _regexOption.IsCheckedChanged += (_, _) => ScheduleSearch();
-        _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch();
+        _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch(caseChanged: true);
         _wordOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _allTabs.IsCheckedChanged += (_, _) => { _searchHistorySeries.Reset(); ScheduleSearch(); };
         _onlyCurrent.IsCheckedChanged += (_, _) => RefreshSearchHighlights();
@@ -263,10 +263,18 @@ public partial class MainWindow
         }
     }
 
-    private MarkdownCodeSelection? CurrentMarkdownCodeSelection() =>
-        _markdownCodeSelection is { } selected && ReferenceEquals(selected.Tab, ActiveTab)
-        && selected.Tab.SearchEditor is { } editor && ReferenceEquals(selected.Version, editor.Document.Version)
-        && ReferenceEquals(selected.Selection, editor.TextArea.Selection) && selected.Options == CurrentQuery() ? selected : null;
+    private MarkdownCodeSelection? CurrentMarkdownCodeSelection(bool caseChanged = false)
+    {
+        if (_markdownCodeSelection is not { } selected || !ReferenceEquals(selected.Tab, ActiveTab)
+            || selected.Tab.SearchEditor is not { } editor || !ReferenceEquals(selected.Version, editor.Document.Version)
+            || !ReferenceEquals(selected.Selection, editor.TextArea.Selection)) return null;
+
+        var options = CurrentQuery();
+        if (selected.Options == options) return selected;
+        // A new mapping instance invalidates any replacement already in flight.
+        return caseChanged && !options.IsRegex && (selected.Options with { MatchCase = options.MatchCase }) == options
+            ? selected with { Options = options } : null;
+    }
 
     private void CloseSearchPanel()
     {
@@ -377,7 +385,7 @@ public partial class MainWindow
         if (search is not null && PanelHost.IsVisible) _searchStatus.Text = Ui.Text("Поиск остановлен");
     }
 
-    private void ScheduleSearch()
+    private void ScheduleSearch(bool caseChanged = false)
     {
         _editorNavigation?.Cancel();
         if (string.IsNullOrEmpty(_searchInput.Text) || !ReferenceEquals(_searchSnapshot?.Version, ActiveTab?.SearchEditor?.Document.Version))
@@ -386,7 +394,7 @@ public partial class MainWindow
         if (!ReferenceEquals(_searchTab, ActiveTab)) _searchHistorySeries.Reset();
         _searchTab = ActiveTab;
         _highlightPattern = null;
-        _markdownCodeSelection = CurrentMarkdownCodeSelection();
+        _markdownCodeSelection = CurrentMarkdownCodeSelection(caseChanged);
         if (_markdownCodeSelection is null) _searchFocus = null;
         ClearSearchResults();
         _searchStatus.Text = "";
