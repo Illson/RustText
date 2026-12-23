@@ -720,6 +720,8 @@ public partial class MainWindow
         tab.LastWorked = saved.LastWorkedMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : DateTimeOffset.Now;
         tab.Deferred = saved;
         tab.Item.Content = DeferredContent(tab);
+        SetMarkdownAvailable(tab, !tab.IsLog && saved.DraftOffset is null && saved.DraftLogMode != true
+            && MarkdownFormat.IsExtension(Path.GetExtension(saved.Path)));
         UpdateTab(tab);
     }
 

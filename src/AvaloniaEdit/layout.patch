@@ -1,9 +1,10 @@
 --- a/Editing/SelectionColorizer.cs
 +++ b/Editing/SelectionColorizer.cs
-@@ -35,3 +35,4 @@
+@@ -35,3 +35,5 @@
              // if SelectionForeground is null, keep the existing foreground color
 -            if (_textArea.SelectionForeground == null)
 +            if (_textArea.SelectionForeground == null
++                || context.TextView.PreserveSelectionColorsOnWrapFor(_textArea, context.VisualLine)
 +                || context.TextView.KeepSelectionOnRewrap(_textArea, context.VisualLine))
                  return;
 --- a/Editing/TextArea.cs
@@ -41,18 +42,55 @@
                  }
 @@ -1082,3 +1085,4 @@
              visualLine.RunTransformers(textSource, lineTransformersArray);
-+            var runs = PrepareParagraph(textSource);
++            var runs = PrepareParagraph(textSource, availableSize.Width, out var cells);
 
              // now construct textLines:
+@@ -1090,3 +1094,3 @@
+             {
+-                var textLine = _formatter.FormatLine(
++                var textLine = cells != null ? new AsciiLine(cells, textOffset) : _formatter.FormatLine(
+                     textSource,
 @@ -1095,3 +1099,3 @@
                      paragraphProperties,
 -                    lastLineBreak
 +                    lastLineBreak, runs
                  );
+@@ -1193,3 +1197,8 @@
+                 {
++                    if (visualLine.TextLines[0] is AsciiLine)
++                    {
++                        pos = new Point(pos.X, pos.Y + visualLine.Height);
++                        continue;
++                    }
+                     var offset = 0;
+                     foreach (var textLine in visualLine.TextLines)
+@@ -1327,3 +1336,4 @@
+             {
++                if (visual.VisualLine.TextLines[0] is AsciiLine) visual.InvalidateVisual();
+                 var t = visual.RenderTransform as TranslateTransform;
+                 if (t == null || t.X != pos.X || t.Y != pos.Y)
 --- a/Rendering/VisualLine.cs
 +++ b/Rendering/VisualLine.cs
-@@ -55,2 +55,4 @@
+@@ -55,2 +55,5 @@
          internal bool HasInlineObjects;
 +        internal bool PlainAscii;
 +        internal bool RetainSelection;
++        internal bool KeptLongSelectionColors;
          private LifetimePhase _phase;
+@@ -828,3 +830,8 @@
+             var textLines = VisualLine.TextLines;
++            if (textLines[0] is AsciiLine)
++            {
++                AsciiLine.DrawViewport(VisualLine, context);
++                return;
++            }
+             for (var i = 0; i < textLines.Count; i++)
+             {
+--- a/Document/TextDocument.cs
++++ b/Document/TextDocument.cs
+@@ -39,4 +39,4 @@
+     /// </remarks>
+-    public sealed class TextDocument : IDocument, INotifyPropertyChanged
++    public sealed partial class TextDocument : IDocument, INotifyPropertyChanged
+     {
+         #region Thread ownership

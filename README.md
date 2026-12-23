@@ -15,6 +15,8 @@ Run the EXE directly, or extract it from the ZIP first. No installer or separate
 
 Open **Tools → Settings… → Updates** to compare your installed version with the latest stable Windows release, check again, or read the release history. The installed version is also listed under **Tools → Updates**.
 
+In the update dialog, choose **Later** or **Download and restart**. In narrow windows, the session reminder appears above both buttons.
+
 RustText tries the Keep2Space mirror when GitHub is unavailable. You can turn it off in **Tools → Settings… → Updates**. The updater verifies the mirror's signed release metadata or uses the known GitHub release digest. For a manual download, choose **Tools → Updates → Download manually from GitHub**. On the [latest release page](https://github.com/Illson/RustText/releases/latest), download `RustText.NET-win-x64.zip` under **Assets**. Save your work and close RustText before replacing `rusttext.exe`.
 
 RustText follows the Windows display language and falls back to English. Choose **Tools → Settings… → Editor → Interface language** to switch immediately in all windows. **Save** keeps the choice and **Cancel** restores the previous language. All 8 language options are built into the EXE.
@@ -35,7 +37,9 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 ## What you can do
 
 - **Edit text:** multiple cursors, column selection, split views, a minimap, regex find and replace, and paged editing for large text files.
+- **Read and edit Markdown.** Click `</>` on the tab to preview the current text, including unsaved edits. Each code block has a Copy button in its upper-right corner. Click the eye to return to the source, or right-click the tab and toggle **Markdown preview**. RustText also recognizes Markdown in pasted notes and `.txt` files. Oversized previews show a message and leave the source available.
 - **Search terminal output.** In CMD or PowerShell, press `Ctrl+F` to find text and `F3` or `Shift+F3` to move between matches.
+- **Select words.** In the editor, press `Ctrl+Shift+→` to select to the end of a word without trailing spaces or tabs.
 - **Find files and reuse searches.** The home page searches recent and closed files by extension and text content. The editor and log viewer keep search history, including typed and pasted queries. Filter it by the current file or untitled tab.
 - **Keep workspaces and unsaved tabs.** Restore layout and drafts, reopen closed notes, and compare or restore local file versions. Right-click a file's editor tab and choose **File versions…** to see its local snapshots. Each row shows the lines added or removed since the preceding snapshot.
 - **Save protected Windows files.** If Windows denies a save, approve UAC to save the document or log page while keeping the other tabs open. Configure file associations in **Tools → Settings… → Files and versions**.
@@ -43,13 +47,14 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 - **Run terminal commands.** Paste a multiline PowerShell script and press `Enter` to run it as a single block. Commands are highlighted above their output. Use `↑` and `↓` to recall commands or open **Command history** below the input to search, preview, copy, insert or rerun a saved command. Tabs running the same shell in one window share new history entries. Rerunning keeps your draft. After CMD starts an external process, direct reruns are disabled for the rest of that session. If CMD or PowerShell cannot confirm that it is ready, use **Insert** and check the prompt before pressing `Enter`. Press `Ctrl+Enter` to skip history. **Run as administrator** accepts multiline PowerShell and CMD input. Long PowerShell and elevated commands show an activity bar and elapsed time. Scroll up to pause automatic scrolling or select **End** to follow new output.
 - **Edit scripts.** PowerShell, Bash, CMD, Python, JavaScript, and HTML syntax colors follow the active theme. Files without a RustText syntax palette open as plain text. If highlighting takes more than three seconds, choose **Wait** or **Open without highlighting**. You can keep editing either way.
 - **Work with JSON and JSON Lines:** highlighting, folding, validation, and formatting for JSON, JSONC, and JSONL/NDJSON.
-- **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists, deduplicate lines, or generate text in the same app.
+- **Generate lines.** Resize the template editor to see more text. Long lines wrap on screen without adding line breaks to the output. Use the buttons below the template to insert a counter, GUID, or random string at the cursor or replace a selection.
+- **Check proxies and find local port owners:** test HTTP, HTTPS, and SOCKS5 proxies; find the process that owns a TCP or UDP port. Compare lists or deduplicate lines in the same app.
 
 ## Guides
 
 - [A Sublime Text or Notepad++ alternative for Windows](https://illson.github.io/RustText/sublime-text-alternative-windows/)
 - [Open and filter 10–20 GB log files on Windows](https://illson.github.io/RustText/open-large-log-files-windows/)
-- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/)
+- [Built-in proxy checker and local port finder](https://illson.github.io/RustText/built-in-proxy-checker-port-finder/). Enable **Check region** before testing proxies. You can then copy working proxies from a single region and select **Include region** to add it as a second column.
 - [User guide (Russian)](docs/user-guide.md) · [Report an issue](https://github.com/Illson/RustText/issues)
 
 ## Build from source

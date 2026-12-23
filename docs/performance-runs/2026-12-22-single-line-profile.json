@@ -1,0 +1,81 @@
+{
+  "revision": "9fc918f8a0d2d44ad9c4c15976f056c09ecdece4",
+  "fixtureSha256": "3e8c5a56c137e81833ce33b3adbdfb06968273b17794b56f8b6f47118dfff06f",
+  "sampleSeconds": 4,
+  "publishedExe": [
+    {"file": "single.json", "workingSetBytes": 279822336, "largestPrivateRegionsBytes": [127598592, 21037056, 20987904, 13062144, 8069120]},
+    {"file": "empty", "workingSetBytes": 101425152, "largestPrivateRegionsBytes": [8822784, 7442432, 3973120, 3018752, 1826816]}
+  ],
+  "aotBufferPages": [
+    {
+      "glyphBytes": 67108864,
+      "glyphResident": 33562624,
+      "prefixBytes": 16777216,
+      "prefixResident": 8392704
+    },
+    {
+      "glyphBytes": 67108864,
+      "glyphResident": 33562624,
+      "prefixBytes": 16777216,
+      "prefixResident": 8392704
+    },
+    {
+      "glyphBytes": 67108864,
+      "glyphResident": 33562624,
+      "prefixBytes": 16777216,
+      "prefixResident": 8392704
+    }
+  ],
+  "aotHarfBuzz": [
+    {"file": "single.json", "length": 1048591, "hbInfoBlock": 21004288, "hbPositionBlock": 21037056, "distinctBlocks": true},
+    {"file": "half.json", "length": 524305, "hbInfoBlock": 10489856, "hbPositionBlock": 10530816, "distinctBlocks": true},
+    {"file": "split.json", "length": 1049839, "hbInfoBlock": 8249344, "hbPositionBlock": 8249344, "distinctBlocks": false},
+    {"file": "split.json", "length": 1049839, "hbInfoBlock": 8101888, "hbPositionBlock": 8101888, "distinctBlocks": false},
+    {"file": "half.json", "length": 524305, "hbInfoBlock": 10498048, "hbPositionBlock": 10534912, "distinctBlocks": true},
+    {"file": "single.json", "length": 1048591, "hbInfoBlock": 21004288, "hbPositionBlock": 20983808, "distinctBlocks": true}
+  ],
+  "aotTiming": [
+    {"file": "single.json", "buildMs": 806.337, "formatMs": 740.824, "drawMs": 6.242, "passes": 2.0, "fragments": 16644.0},
+    {"file": "single.txt", "buildMs": 875.686, "formatMs": 872.83, "drawMs": 7.115, "passes": 2.0, "fragments": 16644.0},
+    {"file": "split.json", "buildMs": 73.329, "formatMs": 51.328, "drawMs": 1.038, "passes": 12.0, "fragments": 84.0},
+    {"file": "split.json", "buildMs": 85.41, "formatMs": 58.516, "drawMs": 3.368, "passes": 12.0, "fragments": 84.0},
+    {"file": "single.txt", "buildMs": 668.741, "formatMs": 666.566, "drawMs": 5.828, "passes": 2.0, "fragments": 16644.0},
+    {"file": "single.json", "buildMs": 747.924, "formatMs": 696.997, "drawMs": 4.916, "passes": 2.0, "fragments": 16644.0},
+    {"file": "single.json", "buildMs": 722.748, "formatMs": 668.263, "drawMs": 7.495, "passes": 2.0, "fragments": 16644.0},
+    {"file": "single.txt", "buildMs": 681.355, "formatMs": 679.469, "drawMs": 4.208, "passes": 2.0, "fragments": 16644.0},
+    {"file": "split.json", "buildMs": 73.088, "formatMs": 51.038, "drawMs": 2.478, "passes": 12.0, "fragments": 84.0}
+  ],
+  "aotScrollbar": [
+    {"pair": 1, "reserved": false, "widths": [973.0, 960.0], "fragments": [8322.0, 8322.0], "buildMs": 1016.33, "allocatedBytes": 264303008, "liveBytes": 126254800},
+    {"pair": 1, "reserved": true, "widths": [960.0], "fragments": [8322.0], "buildMs": 1117.013, "allocatedBytes": 239267008, "liveBytes": 126252448},
+    {"pair": 2, "reserved": true, "widths": [960.0], "fragments": [8322.0], "buildMs": 737.778, "allocatedBytes": 240527880, "liveBytes": 126175472},
+    {"pair": 2, "reserved": false, "widths": [973.0, 960.0], "fragments": [8322.0, 8322.0], "buildMs": 1108.324, "allocatedBytes": 264975624, "liveBytes": 126243072},
+    {"pair": 3, "reserved": false, "widths": [973.0, 960.0], "fragments": [8322.0, 8322.0], "buildMs": 1125.326, "allocatedBytes": 264902048, "liveBytes": 126169560},
+    {"pair": 3, "reserved": true, "widths": [960.0], "fragments": [8322.0], "buildMs": 928.247, "allocatedBytes": 239279632, "liveBytes": 126257376},
+    {"pair": 4, "reserved": true, "widths": [960.0], "fragments": [8322.0], "buildMs": 846.351, "allocatedBytes": 239182080, "liveBytes": 126184256},
+    {"pair": 4, "reserved": false, "widths": [973.0, 960.0], "fragments": [8322.0, 8322.0], "buildMs": 1214.114, "allocatedBytes": 264210216, "liveBytes": 126168872},
+    {"pair": 5, "reserved": false, "widths": [973.0, 960.0], "fragments": [8322.0, 8322.0], "buildMs": 1114.188, "allocatedBytes": 264304376, "liveBytes": 126254664},
+    {"pair": 5, "reserved": true, "widths": [960.0], "fragments": [8322.0], "buildMs": 784.571, "allocatedBytes": 240544128, "liveBytes": 126187728},
+    {"pair": 6, "reserved": true, "widths": [960.0], "fragments": [8322.0], "buildMs": 832.134, "allocatedBytes": 239213248, "liveBytes": 126186832},
+    {"pair": 6, "reserved": false, "widths": [973.0, 960.0], "fragments": [8322.0, 8322.0], "buildMs": 1310.61, "allocatedBytes": 263591488, "liveBytes": 126241856}
+  ],
+  "boundary": [
+    {"file": "exact.json", "publishedWorkingSetBytes": 294510592},
+    {"file": "plus.json", "publishedWorkingSetBytes": 299126784},
+    {"file": "plus.json", "publishedWorkingSetBytes": 280072192},
+    {"file": "exact.json", "publishedWorkingSetBytes": 275591168},
+    {"file": "exact.json", "publishedWorkingSetBytes": 275972096},
+    {"file": "plus.json", "publishedWorkingSetBytes": 280326144},
+    {"file": "exact.json", "aotLiveBytes": 89676952, "length": 1048576, "glyphStrideBytes": 32},
+    {"file": "plus.json", "aotLiveBytes": 126379080, "length": 1048577, "glyphStrideBytes": 32},
+    {"file": "plus.json", "aotLiveBytes": 126311104, "length": 1048577, "glyphStrideBytes": 32},
+    {"file": "exact.json", "aotLiveBytes": 89681368, "length": 1048576, "glyphStrideBytes": 32},
+    {"file": "exact.json", "aotLiveBytes": 89677784, "length": 1048576, "glyphStrideBytes": 32},
+    {"file": "plus.json", "aotLiveBytes": 126361976, "length": 1048577, "glyphStrideBytes": 32}
+  ],
+  "jitHeapBytes": {
+    "single.json": {"SkiaSharp.SKPoint[]": 8590768, "System.Double[]": 16783584, "Avalonia.Media.TextFormatting.GlyphInfo[]": 67125120},
+    "exact.json": {"SkiaSharp.SKPoint[]": 8590640, "System.Double[]": 16783752, "Avalonia.Media.TextFormatting.GlyphInfo[]": 33570688},
+    "plus.json": {"SkiaSharp.SKPoint[]": 8590624, "System.Double[]": 16783640, "Avalonia.Media.TextFormatting.GlyphInfo[]": 67125120}
+  }
+}

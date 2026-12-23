@@ -71,7 +71,6 @@ public sealed class HtmlHighlightingTests
 
     [Theory]
     [InlineData(".css")]
-    [InlineData(".md")]
     public Task BuiltInWithoutThemeOpensAsPlainText(string extension) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "sample" + extension);

@@ -979,7 +979,18 @@ public sealed class WorkspaceTests
                 .Any(block => block.Text?.Contains("Текст из GitHub.", StringComparison.Ordinal) == true ||
                     block.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Any(run =>
                         run.Text?.Contains("Текст из GitHub.", StringComparison.Ordinal) == true) == true));
-            dialog.Close(false);
+            dialog.Width = dialog.MinWidth;
+            await HeadlessTests.WaitForAsync(() => dialog.Bounds.Width == dialog.MinWidth);
+            dialog.UpdateLayout();
+            var hint = dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text == "Сессия открытых окон сохранится перед перезапуском.");
+            var later = DialogButton(dialog, "Позже");
+            var restart = DialogButton(dialog, "Скачать и перезапустить");
+            Assert.Single(hint.TextLayout.TextLines);
+            Assert.True(hint.TranslatePoint(new Point(0, hint.Bounds.Height), later)!.Value.Y <= 0);
+            var middle = later.TranslatePoint(new Point(0, later.Bounds.Height / 2), restart)!.Value;
+            Assert.InRange(middle.Y, 0, restart.Bounds.Height);
+            later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await HeadlessTests.WaitForAsync(() => !banner.IsVisible);
         }
         finally { await CloseAsync(window); }
@@ -5931,6 +5942,103 @@ public sealed class WorkspaceTests
         }
     });
 
+    [Theory]
+    [InlineData(65535)]
+    [InlineData(65536)]
+    [InlineData(65537)]
+    [InlineData(65536, 1.25)]
+    [InlineData(65536, 1.5)]
+    [InlineData(1_048_591, 1, true)]
+    public Task LongFirstLineUsesFinalWidthAndScrollbarReturnsToAuto(int length, double scale = 1, bool json = false) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, json ? "single.json" : "first.txt");
+        const string frame = """{"name":"sample frame","samples":[1,2,3]},""";
+        var text = json
+            ? "{\"profiles\":[" + string.Concat(Enumerable.Repeat(frame, 24_966)) + "null]}"
+            : new string('a', length);
+        await File.WriteAllTextAsync(path, text);
+        var layouts = new HashSet<VisualLine>();
+        using var watch = TextView.DocumentProperty.Changed.AddClassHandler<TextView>((view, _) =>
+        {
+            if (view.Document?.TextLength != length) return;
+            view.VisualLinesChanged += (_, _) =>
+            {
+                if (view.VisualLinesValid && view.VisualLines.Count > 0) layouts.Add(view.VisualLines[0]);
+            };
+        });
+        var window = new MainWindow([path]);
+        window.SetRenderScaling(scale);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"),
+                waitTimeout: json ? TimeSpan.FromSeconds(24) : null);
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var bar = Assert.Single(window.GetVisualDescendants().OfType<ViewportScrollBar>());
+            await HeadlessTests.WaitForAsync(() => bar.IsLoaded && bar.IsVisible && bar.Maximum > 0);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.NotEmpty(layouts);
+            if (length >= 65536) Assert.Single(layouts);
+            Assert.Equal(ScrollBarVisibility.Auto, bar.Visibility);
+            if (json) return;
+            Invoke(window, "ToggleWrap");
+            await HeadlessTests.WaitForAsync(() => !bar.IsVisible);
+            Invoke(window, "ToggleWrap");
+            await HeadlessTests.WaitForAsync(() => bar.IsVisible);
+            editor.Document.Remove(1, length - 1);
+            await HeadlessTests.WaitForAsync(() => !bar.IsVisible);
+            editor.Undo();
+            await HeadlessTests.WaitForAsync(() => bar.IsVisible);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(3806, 1880, 8, 65536, false)]
+    [InlineData(3840, 2160, 8, 76320, false)]
+    [InlineData(1100, 690, 12, 2380, true)]
+    public Task LongFirstLineWrapIsStableAfterResize(int width, int height, int fontSize, int length, bool spaces) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = fontSize });
+        var path = Path.Combine(profile, "wrap.txt");
+        await File.WriteAllTextAsync(path, (spaces ? "A" + new string(' ', 65536) : "") + new string('x', length));
+        var window = new MainWindow([path]) { Width = width, Height = height };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var bar = Assert.Single(window.GetVisualDescendants().OfType<ViewportScrollBar>());
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => bar.IsLoaded && view.VisualLinesValid && view.VisualLines.Count > 0);
+            var initial = Layout();
+            Assert.True(initial.Selection > 0);
+            Assert.False(initial.Visible);
+            await Resize(width + 100);
+            await Resize(width);
+            Assert.Equal(Layout(), initial);
+
+            (int Selection, double Width, int Rows, bool Visible) Layout()
+            {
+                EditingCommands.SelectToLineEnd.Execute(null, editor.TextArea);
+                view.EnsureVisualLines();
+                var result = (editor.SelectionLength, view.Bounds.Width, view.VisualLines[0].TextLines.Count, bar.IsVisible);
+                editor.Select(0, 0);
+                return result;
+            }
+
+            async Task Resize(int target)
+            {
+                window.Width = target;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Width == target);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task EditorWrapKeepsLongRowsInTheViewportBesideMinimap() => HeadlessTests.RunAsync(async profile =>
     {
@@ -6143,11 +6251,13 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task TextMinimapReusesWrappedSearchRowsUntilTheWindowReflows() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(560)]
+    [InlineData(7000)]
+    public Task TextMinimapReusesWrappedSearchRowsUntilTheWindowReflows(int repeats) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "search-reflow.txt");
-        var text = "needle " + string.Concat(Enumerable.Repeat("wrap word ", 560)) + "needle " + new string('x', 1800);
+        var text = "needle " + string.Concat(Enumerable.Repeat("wrap word ", repeats)) + "needle " + new string('x', 1800);
         await File.WriteAllTextAsync(path, text);
         var window = await OpenWorkspaceAsync(path);
         try
@@ -7458,6 +7568,50 @@ public sealed class WorkspaceTests
         Assert.True(minimapOrigin.X + minimap.Bounds.Width <= scrollBarOrigin.X);
         Assert.True(scrollBarOrigin.X + verticalScrollBar.Bounds.Width <= viewportOrigin.X + viewport.Bounds.Width);
     }
+
+    [Fact]
+    public Task LongFirstLineAt112DpiKeepsFullWidthAndSelectionAfterResize() => HeadlessTests.RunAsync(async profile =>
+    {
+        const double scale = 112d / 96;
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = 12 });
+        var path = Path.Combine(profile, "dpi-boundary.txt");
+        await File.WriteAllTextAsync(path, new string('x', 65536));
+        var window = new MainWindow([path]) { Width = 1190d / scale, Height = 690 };
+        window.SetRenderScaling(scale);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => view.VisualLinesValid && view.VisualLines.Count > 0);
+
+            Check(128, 512);
+            await Resize(1191d / scale);
+            Check(128, 512);
+            await Resize(1190d / scale);
+            Check(128, 512);
+
+            void Check(int selection, int rows)
+            {
+                EditingCommands.SelectToLineEnd.Execute(null, editor.TextArea);
+                view.EnsureVisualLines();
+                Assert.Equal(selection, editor.SelectionLength);
+                Assert.Equal(rows, view.VisualLines[0].TextLines.Count);
+                Assert.Equal(selection, view.VisualLines[0].TextLines[0].Length);
+                Assert.False(view.VisualLines[0].TextLines[0].HasOverflowed);
+                editor.Select(0, 0);
+            }
+
+            async Task Resize(double width)
+            {
+                window.Width = width;
+                await HeadlessTests.WaitForAsync(() => Math.Abs(window.Bounds.Width - width) < 1);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
 
     private static async Task<MainWindow> OpenWorkspaceAsync(params string[] paths)
     {

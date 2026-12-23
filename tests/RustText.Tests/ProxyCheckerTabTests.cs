@@ -1,19 +1,403 @@
+using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Platform;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace RustText.Tests;
 
 [Collection(HeadlessCollection.Name)]
-public sealed class ProxyCheckerTabTests
+public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public Task SplitWindowKeepsInputResultsStatusAndCopyControlsReachable() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            Ui.Initialize("ru");
+            var path = Path.Combine(profile, "sample.txt");
+            await File.WriteAllTextAsync(path, "sample");
+            var window = new MainWindow([path]) { Width = 650, Height = 390 };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_restoreFinished"));
+                var tools = FindMenuItem(window.FindControl<Menu>("TopMenu")!, "_Инструменты");
+                Click(FindMenuItem(tools, "Прокси-чекер…"));
+                window.UpdateLayout();
+                var split = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                    b => Equals(ToolTip.GetTip(b), "Разделить слева и справа"));
+                split.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                Assert.Equal(2, window.GetVisualDescendants().OfType<WorkspaceTabs>().Count());
+                var view = Assert.Single(window.GetVisualDescendants().OfType<ProxyCheckerView>());
+
+                var visuals = view.GetVisualDescendants().ToArray();
+                var input = Assert.Single(visuals.OfType<TextEditor>());
+                var textView = input.TextArea.TextView;
+                var start = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Проверить"));
+                var toolbar = Assert.IsType<ScrollViewer>(start.FindAncestorOfType<ScrollViewer>());
+                var commands = visuals.OfType<Control>()
+                    .Where(c => toolbar.IsVisualAncestorOf(c) && (c == start
+                        || c is CheckBox or ComboBox or NumericUpDown or Button { Content: "Остановить" }))
+                    .ToArray();
+                var list = Assert.Single(visuals.OfType<ListBox>());
+                var listScroll = Assert.Single(list.GetVisualDescendants().OfType<ScrollViewer>());
+                var progress = Assert.Single(visuals.OfType<TextBlock>(),
+                    label => label.Text == "Проверка через connectivitycheck.gstatic.com");
+                var footer = Assert.IsType<ScrollViewer>(progress.FindAncestorOfType<ScrollViewer>());
+                var filter = Assert.Single(visuals.OfType<ComboBox>(), c => c.Name == "ProxyCheckerCopyFilter");
+                var include = Assert.Single(visuals.OfType<CheckBox>(), c => c.Name == "ProxyCheckerIncludeRegion");
+                var copy = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Копировать рабочие"));
+
+                foreach (var width in new[] { 926, 960 })
+                {
+                    await ResizeAsync(width, 700);
+                    input.Text = "  ";
+                    start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("Добавьте хотя бы один адрес", progress.Text);
+                    AssertStatus();
+                    var hintSize = progress.Bounds.Size;
+                    input.Text = "invalid";
+                    start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+                    Assert.Equal("Проверено 1 из 1", progress.Text);
+                    AssertStatus();
+                    Assert.Equal(0, footer.ScrollBarMaximum.Y);
+                    Assert.Equal(0, toolbar.ScrollBarMaximum.Y);
+                    output.WriteLine($"ru {width}×700: hint {hintSize}, count {progress.Bounds.Size} DIP");
+                }
+
+                await ResizeAsync(650, 390);
+                input.Text = "invalid";
+                start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+                Assert.Single(list.Items);
+                window.UpdateLayout();
+                AssertStatus();
+
+                var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+                var receiveResults = typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!;
+                const string synthetic = "http://192.0.2.1:80";
+                var working = new ProxyCheckResult(2, "192.0.2.1:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 5, "", synthetic, "DE");
+                pending.Enqueue(working);
+                receiveResults.Invoke(view, null);
+                progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+
+                foreach (var (width, height) in new[] { (650, 390), (650, 400), (660, 380), (650, 410), (650, 390) })
+                {
+                    await ResizeAsync(width, height);
+                    foreach (var language in Ui.Languages)
+                    {
+                        typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, [language.Code]);
+                        footer.Offset = default;
+                        toolbar.Offset = default;
+                        window.UpdateLayout();
+                        var row = list.ContainerFromIndex(0);
+                        var measurement = $"{language.Code} {width}×{height}: input {textView.Bounds.Height}, "
+                            + $"results {listScroll.Viewport.Height}, footer {footer.Viewport.Height}/{footer.Extent.Height} DIP";
+                        output.WriteLine(measurement);
+                        Assert.True(textView.Bounds.Height >= textView.DefaultLineHeight, measurement);
+                        Assert.True(row is { Bounds.Height: > 0 } && listScroll.Viewport.Height >= row.Bounds.Height, measurement);
+                        await HitPointAsync(textView);
+                        AssertStatus();
+                        await CheckCommandsAsync(toolbar, commands);
+                        await CheckCommandsAsync(footer, [filter, include, copy]);
+                    }
+                }
+
+                var copyPoint = await HitPointAsync(copy);
+                window.MouseDown(copyPoint, MouseButton.Left);
+                window.MouseUp(copyPoint, MouseButton.Left);
+                Assert.Equal(synthetic, await window.Clipboard!.TryGetTextAsync());
+
+                await ResizeAsync(650, 360);
+                typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, ["de"]);
+                toolbar.Offset = default;
+                footer.Offset = default;
+                window.UpdateLayout();
+                await ScrollDownAsync(footer);
+                input.Text = "invalid\nanother-invalid";
+                var resultChanges = (INotifyCollectionChanged)list.ItemsSource!;
+                var offsetAtFirstResult = -1d;
+                var offsetDuringRun = 0d;
+                resultChanges.CollectionChanged += ScrollAfterFirstResult;
+                var startPoint = await HitPointAsync(start);
+                window.MouseDown(startPoint, MouseButton.Left);
+                window.MouseUp(startPoint, MouseButton.Left);
+                await HeadlessTests.WaitForAsync(() => start.IsEnabled && progress.Text == "Geprüft 2 / 2");
+                Assert.Equal(0, offsetAtFirstResult);
+                Assert.True(offsetDuringRun > 0);
+                AssertStatus();
+                output.WriteLine($"de 650×360: {progress.Text}, returned from {offsetDuringRun} to {footer.Offset.Y} DIP");
+
+                void ScrollAfterFirstResult(object? sender, NotifyCollectionChangedEventArgs args)
+                {
+                    if (args.Action != NotifyCollectionChangedAction.Add) return;
+                    resultChanges.CollectionChanged -= ScrollAfterFirstResult;
+                    offsetAtFirstResult = footer.Offset.Y;
+                    footer.ScrollToEnd();
+                    offsetDuringRun = footer.Offset.Y;
+                }
+
+                window.SetRenderScaling(1.5);
+                pending.Enqueue(working with { LineNumber = 3 });
+                receiveResults.Invoke(view, null);
+                window.UpdateLayout();
+                await ScrollDownAsync(footer);
+                var userOffset = footer.Offset;
+                pending.Enqueue(working with { LineNumber = 4 });
+                receiveResults.Invoke(view, null);
+                window.UpdateLayout();
+                Assert.Equal(userOffset, footer.Offset);
+
+                copy.BringIntoView();
+                window.UpdateLayout();
+                await HitPointAsync(copy);
+                Assert.True(copy.Focus());
+                Assert.True(footer.Offset.Y > 0);
+                Func<string, Task> failClipboardWrite = _ => Task.FromException(new IOException("Clipboard unavailable"));
+                await (Task)typeof(ProxyCheckerView).GetMethod("CopyWorkingAsync", Private)!
+                    .Invoke(view, [failClipboardWrite])!;
+                Assert.Equal(Ui.Text("Не удалось записать в буфер обмена"), progress.Text);
+                AssertStatus();
+                Assert.True(progress.TextLayout.TextLines.Count > 1);
+                Assert.True(copy.IsFocused);
+                output.WriteLine($"de 650×360 at {window.RenderScaling:P0}: copy error {progress.Bounds.Height} DIP in {footer.Viewport.Height} DIP");
+                await CheckCommandsAsync(toolbar, commands);
+                await CheckCommandsAsync(footer, [filter, include, copy]);
+
+                await ResizeAsync(960, 700);
+                typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, ["ru"]);
+                AssertStatus();
+                Assert.Equal(default, footer.Offset);
+                Assert.Equal(0, footer.ScrollBarMaximum.Y);
+
+                async Task ResizeAsync(int width, int height)
+                {
+                    window.Width = width;
+                    window.Height = height;
+                    await HeadlessTests.WaitForAsync(() => window.Bounds.Size == new Size(width, height));
+                    window.UpdateLayout();
+                }
+
+                void AssertStatus()
+                {
+                    window.UpdateLayout();
+                    AssertInViewport(progress, footer);
+                    Assert.True(progress.TextLayout.Width <= progress.Bounds.Width + 1);
+                    Assert.True(progress.TextLayout.Height <= progress.Bounds.Height + 1);
+                    Assert.DoesNotContain(progress.TextLayout.TextLines, line => line.HasCollapsed);
+                }
+
+                async Task CheckCommandsAsync(ScrollViewer scroll, Control[] controls)
+                {
+                    if (scroll.ScrollBarMaximum.Y > 0) await ScrollDownAsync(scroll);
+                    foreach (var control in controls)
+                    {
+                        control.BringIntoView();
+                        window.UpdateLayout();
+                        AssertInViewport(control, scroll);
+                        if (control.IsEffectivelyEnabled) await HitPointAsync(control);
+                    }
+                }
+
+                async Task ScrollDownAsync(ScrollViewer scroll)
+                {
+                    var point = scroll.TranslatePoint(new Point(scroll.Viewport.Width / 2, scroll.Viewport.Height / 2), window)!.Value;
+                    window.MouseWheel(point, new Vector(0, -1));
+                    await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > 0);
+                }
+
+                static void AssertInViewport(Control control, ScrollViewer scroll)
+                {
+                    var origin = control.TranslatePoint(default, scroll)!.Value;
+                    var size = control.Bounds.Size;
+                    Assert.True(size.Width > 0 && size.Height > 0 && origin.X >= -1 && origin.Y >= -1
+                        && origin.X + size.Width <= scroll.Viewport.Width + 1 && origin.Y + size.Height <= scroll.Viewport.Height + 1,
+                        $"{control}: {origin}, {size} in viewport {scroll.Viewport} (offset {scroll.Offset})");
+                }
+
+                async Task<Point> HitPointAsync(Control control)
+                {
+                    Point Center() => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit
+                        && (hit == control || control.IsVisualAncestorOf(hit)));
+                    return Center();
+                }
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
+                Ui.Initialize("ru");
+            }
+        });
+
+    [Theory]
+    [InlineData("ru")]
+    [InlineData("de")]
+    [InlineData("es")]
+    public Task FooterKeepsStatusReadableAndCopyControlsReachable(string language) => HeadlessTests.RunAsync(async _ =>
+    {
+        Ui.Initialize(language);
+        using var view = new ProxyCheckerView();
+        var host = new Grid { ColumnDefinitions = new ColumnDefinitions("461,*"), Children = { view } };
+        var window = new Window { Content = host, Width = 1080, Height = 700 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var visuals = view.GetVisualDescendants().ToArray();
+            var progress = Assert.Single(visuals.OfType<TextBlock>(),
+                label => label.Text == Ui.Text("Проверка через connectivitycheck.gstatic.com"));
+            var input = Assert.Single(visuals.OfType<TextEditor>());
+            var start = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, Ui.Text("Проверить")));
+            var filter = Assert.Single(visuals.OfType<ComboBox>(), c => c.Name == "ProxyCheckerCopyFilter");
+            var include = Assert.Single(visuals.OfType<CheckBox>(), c => c.Name == "ProxyCheckerIncludeRegion");
+            var copy = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, Ui.Text("Копировать рабочие")));
+
+            input.Text = "  ";
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Ui.Text("Добавьте хотя бы один адрес"), progress.Text);
+            AssertReadableStatus();
+
+            input.Text = "invalid";
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+            Assert.Equal(Ui.Format($"Проверено {1} из {1}"), progress.Text);
+            AssertReadableStatus();
+
+            var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+            pending.Enqueue(new(1, "192.0.2.1:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 5, "", "http://192.0.2.1:80", "DE"));
+            typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!.Invoke(view, null);
+            // Exercise the error text's layout without replacing the headless clipboard.
+            progress.Text = Ui.Text("Не удалось записать в буфер обмена");
+
+            foreach (var width in new[] { 461, 478, 650, 1080, 461 })
+            {
+                host.ColumnDefinitions[0].Width = new GridLength(width);
+                AssertReadableStatus();
+                Assert.Equal(width, view.Bounds.Width);
+
+                var statusY = progress.TranslatePoint(default, view)!.Value.Y;
+                foreach (var control in new Control[] { filter, include, copy })
+                {
+                    Assert.True(control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
+                    var bounds = control.Bounds;
+                    var origin = control.TranslatePoint(default, view)!.Value;
+                    Assert.True(bounds.Width > 0 && bounds.Height > 0);
+                    Assert.True(origin.X >= 0 && origin.X + bounds.Width <= width
+                        && origin.Y >= 0 && origin.Y + bounds.Height <= view.Bounds.Height);
+                    var center = control.TranslatePoint(new Point(bounds.Width / 2, bounds.Height / 2), window)!.Value;
+                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(center) is Visual hit
+                        && (hit == control || control.IsVisualAncestorOf(hit)));
+                    if (width == 1080)
+                        Assert.True(origin.Y < statusY + progress.Bounds.Height && statusY < origin.Y + bounds.Height);
+                }
+            }
+
+            void AssertReadableStatus()
+            {
+                window.UpdateLayout();
+                Assert.True(progress.IsEffectivelyVisible && progress.Bounds.Width > 0,
+                    $"Status has bounds {progress.Bounds} at width {view.Bounds.Width}: {progress.Text}");
+                Assert.True(progress.TextLayout.Width > 0 && progress.TextLayout.Width <= progress.Bounds.Width + 1);
+                Assert.True(progress.TextLayout.Height <= progress.Bounds.Height + 1);
+                Assert.False(progress.TextLayout.TextLines.Any(line => line.HasCollapsed),
+                    $"Status is truncated in {progress.Bounds.Width} DIPs at width {view.Bounds.Width}: {progress.Text}");
+            }
+        }
+        finally
+        {
+            window.Close();
+            Ui.Initialize("ru");
+        }
+    });
+
+    [Fact]
+    public Task CopiesWorkingProxiesInInputOrderWithOptionalRegionAndCopyFilter() => HeadlessTests.RunAsync(async _ =>
+    {
+        using var view = new ProxyCheckerView();
+        var window = new Window { Content = view, Width = 650, Height = 400 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var filter = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "ProxyCheckerCopyFilter");
+            var include = Assert.Single(view.GetVisualDescendants().OfType<CheckBox>(), c => c.Name == "ProxyCheckerIncludeRegion");
+            var copy = Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Копировать рабочие"));
+            Assert.False(filter.IsEnabled);
+            Assert.False(include.IsChecked);
+            Assert.False(copy.IsEnabled);
+
+            var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+            var receive = typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!;
+            const string first = "socks5://user:p%40ss@192.0.2.1:1080";
+            const string second = "http://192.0.2.2:80";
+            const string third = "https://192.0.2.3:443";
+            pending.Enqueue(new(4, "192.0.2.3:443", ProxyProtocol.Https, ProxyCheckStatus.Working, 5, "", third, "DE · Berlin"));
+            pending.Enqueue(new(2, "192.0.2.2:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 20, "", second, ProxyChecker.RegionUnavailable));
+            pending.Enqueue(new(3, "invalid", null, ProxyCheckStatus.Invalid, null, "", null));
+            pending.Enqueue(new(1, "192.0.2.1:1080", ProxyProtocol.Socks5, ProxyCheckStatus.Working, 30, "", first, "DE · Berlin"));
+            while (!pending.IsEmpty) receive.Invoke(view, null);
+
+            Assert.True(filter.IsEnabled);
+            Assert.True(include.IsEnabled);
+            Assert.Equal(3, filter.Items.Count);
+            var nl = Environment.NewLine;
+            Assert.Equal($"{first}{nl}{second}{nl}{third}", await CopyAsync());
+
+            include.IsChecked = true;
+            Assert.Equal($"{first}\tDE · Berlin{nl}{second}\tРегион не определён{nl}{third}\tDE · Berlin", await CopyAsync());
+            filter.SelectedItem = Assert.Single(filter.Items.OfType<ComboBoxItem>(), i => Equals(i.Content, "DE · Berlin"));
+            Assert.Equal($"{first}\tDE · Berlin{nl}{third}\tDE · Berlin", await CopyAsync());
+            Assert.Equal(4, Assert.Single(view.GetVisualDescendants().OfType<ListBox>()).Items.Count);
+
+            pending.Enqueue(new(5, "192.0.2.4:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 10, "", "http://192.0.2.4:80", "AT"));
+            receive.Invoke(view, null);
+            include.IsChecked = false;
+            Assert.Equal($"{first}{nl}{third}", await CopyAsync());
+
+            filter.SelectedItem = Assert.Single(filter.Items.OfType<ComboBoxItem>(), i => Equals(i.Content, ProxyChecker.RegionUnavailable));
+            include.IsChecked = true;
+            Ui.Initialize("en");
+            ((App)Avalonia.Application.Current!).RefreshLabels();
+            Assert.Equal($"{second}\tUnknown region", await CopyAsync());
+            Assert.Single(view.GetVisualDescendants().OfType<TextEditor>()).Text = "invalid";
+            var start = Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Check"));
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => start.IsEnabled);
+            Assert.Single(filter.Items);
+            Assert.Equal(0, filter.SelectedIndex);
+            Assert.False(include.IsEnabled);
+            Assert.False(include.IsChecked);
+            Assert.False(copy.IsEnabled);
+
+            Task<string?> CopyAsync()
+            {
+                copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return window.Clipboard!.TryGetTextAsync();
+            }
+        }
+        finally
+        {
+            Ui.Initialize("ru");
+            window.Close();
+        }
+    });
 
     [Fact]
     public Task LargeResultBacklogYieldsToInputBeforeEnablingAnotherRun() => HeadlessTests.RunAsync(async _ =>
@@ -83,7 +467,7 @@ public sealed class ProxyCheckerTabTests
             Assert.Equal(2, tabs.Items.Count);
             await HeadlessTests.WaitForAsync(() => view.GetVisualDescendants().OfType<TextEditor>().Any());
             var input = Assert.Single(view.GetVisualDescendants().OfType<TextEditor>());
-            var protocol = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>());
+            var protocol = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "ProxyCheckerDefaultProtocol");
             var region = Assert.Single(view.GetVisualDescendants().OfType<CheckBox>(), c => c.Name == "ProxyCheckerLookupRegion");
             var parallelism = Assert.Single(view.GetVisualDescendants().OfType<NumericUpDown>(), c => c.Name == "ProxyCheckerParallelism");
             Assert.Equal((decimal?)8, parallelism.Value);

@@ -250,14 +250,14 @@ internal static class FocusTheme
         [AppTheme.Focus] = new(
             "#1D2227", "#181C21", "#303841", "#252C33", "#20262C", "#414B54",
             "#D8DEE9", "#A6B0BC", "#96A1AE", "#CCC6C6", "#DBD6D6", "#2C343C",
-            "#444D58", "#66502A", "#785A29", "#E5BD85", "#F0A09D", "#4A3033",
+            "#444D58", "#66502A", "#533E1C", "#E5BD85", "#F0A09D", "#4A3033",
             "#B3CEB4", "#72C7E6", "#342E28", "#6B5742", "#47392C", "#F3E4D2",
             "#AEC9E1", "#BDD3AA", "#E5BD85", "#CDB9E1")
         {
             MatchMarker = "#DDA841",
             CurrentMatchMarker = "#FFD160",
             EditorCaret = "#F2F7FF",
-            EditorSelection = "#384857",
+            EditorSelection = "#344352",
             EditorSelectionOutline = "#93BFE0",
             InactiveEditorSelection = "#35404B",
             InactiveEditorSelectionOutline = "#758B9F"
@@ -265,7 +265,7 @@ internal static class FocusTheme
         [AppTheme.Neon] = new(
             "#090B15", "#070912", "#101426", "#171B2D", "#0D1120", "#33405D",
             "#E9F6FF", "#A4B4D0", "#7888AA", "#22E6FF", "#75F2FF", "#202D49",
-            "#284468", "#1D4055", "#4C5B24", "#FFD166", "#FF5C91", "#48233D",
+            "#284468", "#1D4055", "#293214", "#FFD166", "#FF5C91", "#48233D",
             "#66F5C8", "#76CFFF", "#262047", "#5E4F91", "#37275D", "#F0E9FF",
             "#8CDFFF", "#82F2D2", "#FFD166", "#FF7DB8")
         {
@@ -280,7 +280,7 @@ internal static class FocusTheme
         [AppTheme.ViceCity] = new(
             "#15121E", "#120F1A", "#191524", "#221B30", "#201A2D", "#4A3659",
             "#E8DEF3", "#B9AACA", "#9886AE", "#FF62AD", "#FF91C5", "#2D233D",
-            "#493052", "#264A45", "#315B53", "#FFD08F", "#FF829C", "#3B1E32",
+            "#493052", "#264A45", "#1E3733", "#FFD08F", "#FF829C", "#3B1E32",
             "#89E0CD", "#69E0D6", "#2F213C", "#825478", "#382541", "#F5DFEC",
             "#FF83BC", "#89E0CD", "#FFD08F", "#B6A4F4")
         {
@@ -307,7 +307,7 @@ internal static class FocusTheme
         [AppTheme.Astra] = new(
             "#050E1C", "#050D18", "#071321", "#122439", "#0A1B2F", "#2B4560",
             "#E7F2FF", "#B9D1E6", "#879FB9", "#65DBFF", "#9EEDFF", "#193247",
-            "#16425A", "#25495C", "#584628", "#FFD293", "#FF958D", "#442734",
+            "#16425A", "#25495C", "#524125", "#FFD293", "#FF958D", "#442734",
             "#86EBCA", "#74DEFF", "#122439", "#376883", "#102F42", "#E7F2FF",
             "#87CBFF", "#86EBCA", "#FFD293", "#FFA18A")
         {
@@ -327,7 +327,7 @@ internal static class FocusTheme
         [AppTheme.Saturn] = new(
             "#071113", "#061013", "#0A171A", "#17272A", "#0F1E22", "#34484B",
             "#EDEFE8", "#C2D0CB", "#90A6A4", "#F6C77C", "#FFE5A7", "#223337",
-            "#453E2D", "#224640", "#584529", "#F4C980", "#FF968B", "#462B2D",
+            "#453E2D", "#224640", "#544127", "#F4C980", "#FF968B", "#462B2D",
             "#8CDACB", "#84DAD4", "#332D22", "#786443", "#30291E", "#FFF0D5",
             "#F4C980", "#8CDACB", "#F5A98C", "#D4B8FF")
         {

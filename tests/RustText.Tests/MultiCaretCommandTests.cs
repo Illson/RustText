@@ -3,6 +3,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using AvaloniaEdit;
+using AvaloniaEdit.Document;
+using AvaloniaEdit.Folding;
 using RustText.Demo.Editor;
 using Xunit;
 
@@ -11,6 +13,134 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class MultiCaretCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CtrlShiftRightStopsAtEachWordEnd(bool multiple) => HeadlessTests.RunAsync(_ =>
+    {
+        const string first = "1234\t234234";
+        const string second = "слово   два";
+        var editor = new TextEditor { Text = first + "  tail\n" + second };
+        var area = editor.TextArea;
+        using var editing = new MultiCaretEditing(area, _ => true, _ => { });
+        var window = new Window { Content = editor };
+        window.Show();
+        try
+        {
+            area.Focus();
+            editor.CaretOffset = 0;
+            if (multiple)
+            {
+                var start = editor.Document.GetLineByNumber(2).Offset;
+                editing.SelectMatches([new(0, 0), new(start, start)]);
+                Right(window, RawInputModifiers.Control);
+                Assert.Equal(new[] { 5, start + 8 }, area.Selection.Segments.Select(s => s.StartOffset));
+                editing.SelectMatches([new(0, 0), new(start, start)]);
+            }
+            Right(window);
+            Assert.Equal(multiple ? "1234\nслово" : "1234", area.Selection.GetText());
+            Right(window);
+            Assert.Equal(multiple ? first + "\n" + second : first, area.Selection.GetText());
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(' ')]
+    [InlineData('\t')]
+    public void WordEndScanReadsSharedWordOnce(char indent)
+    {
+        const int carets = 1024;
+        const int wordEnd = carets + 60_000;
+        var source = new CountingTextSource(new string(indent, carets) + new string('x', 60_000) + "\0  tail");
+        var scan = new EditorSelection.WordEndScan(source, folding: null);
+        Assert.Equal(wordEnd, scan.Next(1, source.TextLength));
+        var firstScan = source.Reads;
+        for (var offset = 2; offset < 2 * carets; offset++)
+            Assert.Equal(wordEnd, scan.Next(offset, source.TextLength));
+        Assert.InRange(source.Reads - firstScan, 0, carets);
+        // WordBorder groups NUL with the spaces, but starting on a space must reach "tail".
+        Assert.Equal(wordEnd + 3, scan.Next(wordEnd, source.TextLength));
+        Assert.Equal(source.TextLength, scan.Next(wordEnd + 1, source.TextLength));
+    }
+
+    [Fact]
+    public Task CtrlShiftRightKeepsDistinctEndsAndBackwardAnchors() => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor { Text = "    first  second   \r\n last" };
+        var area = editor.TextArea;
+        using var editing = new MultiCaretEditing(area, _ => true, _ => { });
+        var window = new Window { Content = editor };
+        window.Show();
+        try
+        {
+            editor.CaretOffset = 10;
+            editing.SelectMatches([new(2, 1), new(3, 3), new(18, 9), new(19, 19), new(20, 20), new(25, 23)]);
+            Right(window);
+            Assert.Equal(new[] { (2, 9), (17, 18), (19, 20), (20, 23), (25, 27) },
+                area.Selection.Segments.Select(segment => (segment.StartOffset, segment.EndOffset)));
+            Assert.Equal(new CaretRange(18, 17), MultiCaretEditing.Primary(area));
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CtrlShiftRightKeepsFoldedJsonIntact(bool multiple) => HeadlessTests.RunAsync(_ =>
+    {
+        var editor = new TextEditor { Text = "{\"key\":[\n  1\n]}" };
+        var area = editor.TextArea;
+        var folding = FoldingManager.Install(area);
+        using var editing = new MultiCaretEditing(area, _ => true, _ => { });
+        var window = new Window { Content = editor };
+        window.Show();
+        try
+        {
+            area.Focus();
+            var array = folding.CreateFolding(editor.Text.IndexOf('['), editor.Text.IndexOf(']') + 1);
+            array.IsFolded = true;
+            var colon = editor.Text.IndexOf(':');
+            editor.CaretOffset = colon;
+            if (multiple)
+            {
+                editing.SelectMatches([new(colon, colon), new(array.StartOffset, array.StartOffset)]);
+                Right(window);
+                Assert.Equal(new[] { (colon, array.StartOffset), (array.StartOffset, array.EndOffset) },
+                    area.Selection.Segments.Select(segment => (segment.StartOffset, segment.EndOffset)));
+            }
+            else
+            {
+                Right(window);
+                Assert.Equal(":", editor.SelectedText);
+                Right(window);
+                Assert.Equal(":[\n  1\n]", editor.SelectedText);
+            }
+            Assert.True(array.IsFolded);
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
+    });
+
+    private sealed class CountingTextSource(string text) : StringTextSource(text), ITextSource
+    {
+        public int Reads { get; private set; }
+
+        char ITextSource.GetCharAt(int offset)
+        {
+            Reads++;
+            return GetCharAt(offset);
+        }
+    }
+
+    private static void Right(Window window, RawInputModifiers modifiers = RawInputModifiers.Control | RawInputModifiers.Shift)
+    {
+        window.KeyPress(Key.Right, modifiers, PhysicalKey.ArrowRight, null);
+        window.KeyRelease(Key.Right, modifiers, PhysicalKey.ArrowRight, null);
+    }
+
     [Fact]
     public Task VisibleSelectionsIncludeRangesCrossingTheViewportEdges() => HeadlessTests.RunAsync(_ =>
     {

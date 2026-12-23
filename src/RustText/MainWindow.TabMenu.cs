@@ -100,7 +100,7 @@ public partial class MainWindow
     private bool TabCloseEnabled(WorkTab tab) =>
         CanStartTabBatch() && IsOpenTab(tab) && !tab.Closing && !tab.CheckingSession;
 
-    private static Control TabMenuIcon(string data) => new Avalonia.Controls.Shapes.Path
+    private static Avalonia.Controls.Shapes.Path TabMenuIcon(string data) => new()
     {
         Width = 16, Height = 16, Data = Geometry.Parse(data),
         StrokeThickness = 1.35,
@@ -157,11 +157,13 @@ public partial class MainWindow
         var saveCopy = Command(Ui.Text("Сохранить копию…"), () => Run(() => SaveCurrentDraftCopyAsync(tab)));
         var logMode = Command(Ui.Text("Режим лога"), () => Run(() => ToggleLogModeAsync(tab)));
         logMode.ToggleType = MenuItemToggleType.CheckBox;
+        var preview = Command(Ui.Text("Просмотр Markdown"), () => Run(() => ToggleMarkdownAsync(tab)));
+        preview.ToggleType = MenuItemToggleType.CheckBox;
         var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
         var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
         context.Items.Add(new Separator());
-        foreach (var command in new[] { copyPath, versions, filter, saveCopy, logMode, moveWindow })
+        foreach (var command in new[] { copyPath, versions, filter, saveCopy, preview, logMode, moveWindow })
             context.Items.Add(command);
         void Refresh()
         {
@@ -172,6 +174,9 @@ public partial class MainWindow
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
             filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
+            preview.IsVisible = tab.MarkdownButton is not null;
+            preview.IsChecked = tab.MarkdownPreview is not null;
+            preview.IsEnabled = logMode.IsEnabled;
             filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
                 || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved
                     && (saved.Log?.EditPages != true || LogLevels.IsLogPath(saved.Path));

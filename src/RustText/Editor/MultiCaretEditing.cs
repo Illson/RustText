@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using AvaloniaEdit.Folding;
 using AvaloniaEdit.Rendering;
 
 namespace RustText.Demo.Editor;
@@ -416,7 +417,10 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         if (key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
         {
             if (control && key is Key.Up or Key.Down) return false;
-            SetCarets(selection.Ranges.Select(Move).ToArray(), selection.PrimaryIndex);
+            var ranges = key == Key.Right && control && shift
+                ? SelectToWordEnds(selection.Ranges)
+                : selection.Ranges.Select(Move).ToArray();
+            SetCarets(ranges, selection.PrimaryIndex);
             return true;
         }
         if (key is Key.Back or Key.Delete && (key == Key.Back || !shift))
@@ -463,6 +467,21 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
                 control ? CaretPositioningMode.WordStart : CaretPositioningMode.Normal);
             return new(new(range.Caret, target), "");
         }
+    }
+
+    private CaretRange[] SelectToWordEnds(CaretRange[] ranges)
+    {
+        var document = Document;
+        var scan = new EditorSelection.WordEndScan(document, _area.TextView.GetService(typeof(FoldingManager)) as FoldingManager);
+        var result = new CaretRange[ranges.Length];
+        for (var index = 0; index < ranges.Length; index++)
+        {
+            var (anchor, caret) = ranges[index];
+            var lineEnd = document.GetLineByOffset(caret).EndOffset;
+            var target = caret < lineEnd ? scan.Next(caret, lineEnd) : Step(caret, true, CaretPositioningMode.WordStart);
+            result[index] = new(anchor, target);
+        }
+        return result;
     }
 
     private int Step(int offset, bool forward, CaretPositioningMode mode)
