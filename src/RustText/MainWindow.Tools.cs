@@ -264,16 +264,21 @@ public partial class MainWindow
     private void ApplyTextAppearance(bool applyWrap = true, bool preserveScroll = false)
     {
         Action? restore = null;
-        if (preserveScroll && IsVisible && !_home)
+        if (IsVisible && !_home)
         {
             foreach (var tab in Groups().Select(SelectedIn).OfType<WorkTab>())
             {
+                if (tab.MarkdownPreview is { } preview)
+                {
+                    restore += preview.CaptureZoomAnchor(_fontSize);
+                    continue;
+                }
+                if (!preserveScroll) continue;
                 if (tab.Shell is { IsFollowingOutput: true } shell)
                 {
                     restore += shell.Output.ScrollToEnd;
                     continue;
                 }
-                if (tab.MarkdownPreview is not null) continue;
                 var editor = tab.EditorLogFilter?.VisibleEditor ?? tab.Editor ?? tab.ConsoleText?.Editor
                     ?? tab.Shell?.Output ?? tab.Log?.VisiblePageEditor;
                 restore += editor is not null ? CaptureEditorZoomAnchor(editor) : tab.Log?.CaptureZoomAnchor();

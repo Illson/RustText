@@ -18,6 +18,7 @@ using Markdig.Parsers;
 using Markdig.Parsers.Inlines;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using MarkdownInline = Markdig.Syntax.Inlines.Inline;
 
 namespace RustText.Demo.Editor;
 
@@ -28,6 +29,7 @@ internal sealed class MarkdownPreview : ScrollViewer
 
     private readonly LayoutTransformControl _page = new();
     private CancellationTokenSource? _pending;
+    private ITextSourceVersion? _pageVersion;
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
     internal MarkdownPreview(double fontSize)
@@ -43,7 +45,45 @@ internal sealed class MarkdownPreview : ScrollViewer
     internal void SetZoom(double fontSize)
     {
         var zoom = fontSize / FocusTheme.EditorFontSize;
-        _page.LayoutTransform = new ScaleTransform(zoom, zoom);
+        if (zoom != PageZoom) _page.LayoutTransform = new ScaleTransform(zoom, zoom);
+    }
+
+    private double PageZoom => _page.LayoutTransform?.Value.M22 ?? 1;
+
+    internal Action? CaptureZoomAnchor(double fontSize)
+    {
+        var zoom = PageZoom;
+        var y = Offset.Y;
+        if (y <= 0 || fontSize / FocusTheme.EditorFontSize == zoom) return null;
+
+        if (_page.Child is not StackPanel page || FindAnchor(page) is not { } anchor)
+            return () => SetCurrentValue(OffsetProperty, new Vector(Offset.X, y / zoom * PageZoom));
+
+        var (block, clipped) = anchor;
+        return () =>
+        {
+            if (block.TranslatePoint(default, _page) is not { } newTop) return;
+            var withinBlock = Math.Min(clipped, Math.Max(0, block.Bounds.Height - 1));
+            SetCurrentValue(OffsetProperty, new Vector(Offset.X, newTop.Y + withinBlock * PageZoom));
+        };
+
+        (Control Block, double Clipped)? FindAnchor(Panel panel)
+        {
+            foreach (var child in panel.Children)
+            {
+                if (child.TranslatePoint(default, _page) is not { } top || top.Y + child.Bounds.Height * zoom <= y)
+                    continue;
+                var nested = child switch
+                {
+                    Border { Child: StackPanel content } => content,
+                    StackPanel list => list,
+                    DockPanel item => item.Children.OfType<StackPanel>().FirstOrDefault(),
+                    _ => null
+                };
+                return (nested is null ? null : FindAnchor(nested)) ?? (child, (y - top.Y) / zoom);
+            }
+            return null;
+        }
     }
 
     internal async Task ShowAsync(TextDocument source, EditorFileFormat? format = null)
@@ -51,6 +91,7 @@ internal sealed class MarkdownPreview : ScrollViewer
         _pending?.Cancel();
         var pending = new CancellationTokenSource();
         _pending = pending;
+        _pageVersion = null;
         var version = source.Version;
         try
         {
@@ -61,7 +102,7 @@ internal sealed class MarkdownPreview : ScrollViewer
                 if (_page.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this) is Window { IsActive: true })
                     Focus();
                 // Keep the scroll range until the new page is laid out, including across rapid edits.
-                var zoom = _page.LayoutTransform?.Value.M22 ?? 1;
+                var zoom = PageZoom;
                 _page.Child = new Border
                 {
                     MinHeight = Extent.Height / zoom,
@@ -96,13 +137,7 @@ internal sealed class MarkdownPreview : ScrollViewer
                             text = DocumentFiles.RestoreLineEndingMap(normalized, format.Ending, format.MixedEndings?.ToImmutableArray() ?? []);
                         var parsed = Markdown.Parse(text, Pipeline, new TableBudget(pending.Token));
                         pending.Token.ThrowIfCancellationRequested();
-                        return parsed.Descendants().Skip(10_000).Any()
-                            || parsed.Descendants().OfType<LeafBlock>().Any(block =>
-                            {
-                                pending.Token.ThrowIfCancellationRequested();
-                                return block.Lines.Count > 2048 || block.Span.Length > 64 * 1024;
-                            })
-                            ? null : parsed;
+                        return FitsPreview(parsed, pending.Token) ? parsed : null;
                     }, pending.Token);
                 }
                 catch (ParseLimitException) { document = null; }
@@ -113,6 +148,7 @@ internal sealed class MarkdownPreview : ScrollViewer
                     var page = Blocks(document, 14);
                     page.MaxWidth = 800;
                     page.Margin = new Thickness(24, 20, 24, 48);
+                    _pageVersion = version;
                     _page.Child = page;
                     return;
                 }
@@ -277,6 +313,34 @@ internal sealed class MarkdownPreview : ScrollViewer
         return true;
     }
 
+    private static bool FitsPreview(MarkdownDocument document, CancellationToken token)
+    {
+        var nodes = 0;
+        var remainingText = 64 * 1024;
+        foreach (var node in document.Descendants())
+        {
+            token.ThrowIfCancellationRequested();
+            if (++nodes > 10_000 || node is LeafBlock { Lines.Count: > 2048 } or LeafBlock { Span.Length: > 64 * 1024 })
+                return false;
+            switch (node)
+            {
+                case CodeBlock code:
+                    for (var i = 0; i < code.Lines.Count; i++)
+                    {
+                        ref var line = ref code.Lines.Lines[i];
+                        remainingText -= line.Slice.Length;
+                        if (i < code.Lines.Count - 1) remainingText -= line.NewLine.Length();
+                    }
+                    break;
+                case LiteralInline literal: remainingText -= literal.Content.Length; break;
+                case HtmlEntityInline entity: remainingText -= entity.Transcoded.Length; break;
+                case MarkdownInline inline: remainingText -= InlineText(inline)?.Length ?? 0; break;
+            }
+            if (remainingText < 0) return false;
+        }
+        return true;
+    }
+
     private static TextBlock Message(string text) => new()
     {
         Text = text, Foreground = FocusTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24)
@@ -337,22 +401,52 @@ internal sealed class MarkdownPreview : ScrollViewer
         return panel;
     }
 
-    internal static string? SearchSelection(SelectableTextBlock block, TextDocument source)
+    internal (string Text, int? SourceOffset)? SearchSelection(SelectableTextBlock block, TextDocument source)
     {
         if (block.SelectedText is not { Length: > 0 } selected) return null;
-        var text = TextUtilities.NormalizeNewLines(selected, "\n");
-        if (block.Tag is not int line || !text.Contains('\n')) return text;
+        if (block.Tag is not StringLineGroup lines) return (TextUtilities.NormalizeNewLines(selected, "\n"), null);
+        if (!ReferenceEquals(_pageVersion, source.Version)) return null;
 
-        // Enter and paste can use different delimiters even within one code block.
-        var start = Math.Min(block.SelectionStart, block.SelectionEnd);
-        line += TextUtilities.NormalizeNewLines(block.Text![..start], "\n").AsSpan().Count('\n');
-        var query = new StringBuilder(text.Length);
-        foreach (var part in text.AsSpan().Split('\n'))
+        var start = SourceOffset(Math.Min(block.SelectionStart, block.SelectionEnd), end: false);
+        var end = SourceOffset(Math.Max(block.SelectionStart, block.SelectionEnd), end: true);
+        return start >= 0 && end > start ? (source.GetText(start, end - start), start) : null;
+
+        int SourceOffset(int offset, bool end)
         {
-            if (part.Start.Value > 0) query.Append(TextUtilities.GetNewLineFromDocument(source, line++));
-            query.Append(text.AsSpan(part));
+            for (var i = 0; i < lines.Count; i++)
+            {
+                ref var line = ref lines.Lines[i];
+                var length = line.Slice.Length;
+                var displayDelimiter = line.NewLine.Length();
+                if (offset >= length + displayDelimiter && i < lines.Count - 1)
+                {
+                    offset -= length + displayDelimiter;
+                    continue;
+                }
+
+                var original = source.GetLineByNumber(line.Line + 1);
+                // A selection ending at the next line's start has not selected its container prefix.
+                if (end && offset == 0 && i > 0) return original.Offset;
+                if (offset > length) return original.EndOffset + Math.Min(offset - length, original.DelimiterLength);
+
+                // Markdig's code slices run to the end of each line, after the container prefix.
+                var column = original.Length - length;
+                if (column >= 0 && source.GetText(original.Offset + column, length).AsSpan().SequenceEqual(line.Slice.AsSpan()))
+                    return original.Offset + column + offset;
+
+                // A partially consumed indentation tab is rendered as spaces by Markdig.
+                var spaces = CharHelper.AddTab(line.Column) - line.Column;
+                column += spaces - 1;
+                if (column < 0 || column >= original.Length || spaces > length
+                    || source.GetCharAt(original.Offset + column) != '\t'
+                    || !source.GetText(original.Offset + column + 1, length - spaces).AsSpan().SequenceEqual(line.Slice.AsSpan()[spaces..]))
+                    return -1;
+                var tabOffset = original.Offset + column;
+                if (offset >= spaces) return tabOffset + 1 + offset - spaces;
+                return end && offset > 0 ? tabOffset + 1 : tabOffset;
+            }
+            return -1;
         }
-        return query.ToString();
     }
 
     private static Control RenderCode(CodeBlock code)
@@ -360,7 +454,7 @@ internal sealed class MarkdownPreview : ScrollViewer
         var text = new SelectableTextBlock
         {
             Text = code.Lines.ToString(), FontFamily = FocusTheme.DefaultEditorFont,
-            Tag = code.Lines.Count > 0 ? code.Lines.Lines[0].Line + 1 : null,
+            Tag = code.Lines,
             FontSize = 14, Foreground = FocusTheme.Text, TextWrapping = TextWrapping.Wrap
         };
         var copy = new Button
@@ -505,19 +599,30 @@ internal sealed class MarkdownPreview : ScrollViewer
                 target.Add(span);
                 continue;
             }
-            target.Add(inline switch
+            var run = new Run(InlineText(inline));
+            switch (inline)
             {
-                CodeInline code => new Run(code.Content)
-                {
-                    FontFamily = FocusTheme.DefaultEditorFont, FontWeight = FontWeight.Normal,
-                    Background = FocusTheme.Panel, Foreground = FocusTheme.Text
-                },
-                LineBreakInline br => new Run(br.IsHard ? "\n" : " "),
-                TaskList task => new Run(task.Checked ? "☑" : "☐"),
-                HtmlEntityInline entity => new Run(entity.Transcoded.ToString()),
-                AutolinkInline link => new Run(link.Url) { Foreground = FocusTheme.Link },
-                _ => new Run(inline.ToString())
-            });
+                case CodeInline:
+                    run.FontFamily = FocusTheme.DefaultEditorFont;
+                    run.FontWeight = FontWeight.Normal;
+                    run.Background = FocusTheme.Panel;
+                    run.Foreground = FocusTheme.Text;
+                    break;
+                case AutolinkInline: run.Foreground = FocusTheme.Link; break;
+            }
+            target.Add(run);
         }
     }
+
+    private static string? InlineText(MarkdownInline inline) => inline switch
+    {
+        DelimiterInline delimiter => delimiter.ToLiteral(),
+        ContainerInline => null,
+        CodeInline code => code.Content,
+        LineBreakInline br => br.IsHard ? "\n" : " ",
+        TaskList task => task.Checked ? "☑" : "☐",
+        HtmlEntityInline entity => entity.Transcoded.ToString(),
+        AutolinkInline link => link.Url,
+        _ => inline.ToString()
+    };
 }

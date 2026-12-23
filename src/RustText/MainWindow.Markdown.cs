@@ -68,6 +68,18 @@ public partial class MainWindow
     private void ShowMarkdownPreview(WorkTab tab)
     {
         var editor = tab.Editor!;
+        var revision = tab.Revision;
+        // The text view is no longer laid out while the preview owns this tab.
+        var restoreSource = CaptureEditorZoomAnchor(editor);
+        if (restoreSource is not null)
+        {
+            tab.RestoreMarkdownSourceScroll = () =>
+            {
+                if (!editor.IsEffectivelyVisible || tab.Revision != revision) return;
+                UpdateLayout();
+                restoreSource();
+            };
+        }
         var preview = new MarkdownPreview(_fontSize);
         Grid.SetRow(preview, Grid.GetRow(editor));
         Grid.SetColumnSpan(preview, 2);
@@ -87,6 +99,9 @@ public partial class MainWindow
         tab.MarkdownPreview = null;
         tab.Editor!.IsVisible = tab.MinimapDock!.IsVisible = true;
         tab.Editor.IsReadOnly = false;
+        var restoreSource = tab.RestoreMarkdownSourceScroll;
+        tab.RestoreMarkdownSourceScroll = null;
+        restoreSource?.Invoke();
         if (ReferenceEquals(tab, ActiveTab) && PanelHost.IsVisible) _findAll.IsEnabled = true;
         UpdateMarkdownIcon(tab);
     }

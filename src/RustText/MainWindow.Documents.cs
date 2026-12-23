@@ -1891,6 +1891,7 @@ public partial class MainWindow
         public TextEditor? Editor { get; set; }
         public Button? MarkdownButton { get; set; }
         public MarkdownPreview? MarkdownPreview { get; set; }
+        public Action? RestoreMarkdownSourceScroll { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter
             ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;
         public SearchHighlights? SearchHighlights => EditorLogFilter?.Highlights ?? Highlights ?? ConsoleText?.Highlights ?? Shell?.Highlights;

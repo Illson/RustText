@@ -215,9 +215,10 @@ public partial class MainWindow
     private void OpenSearchPanel(bool replace = false)
     {
         var preview = ActiveTab?.MarkdownPreview;
-        var selectedText = preview?.IsKeyboardFocusWithin == true && ActiveTab?.Editor is { } source
+        var previewSelection = preview?.IsKeyboardFocusWithin == true && ActiveTab?.Editor is { } source
             && FocusManager?.GetFocusedElement() is SelectableTextBlock block
-            ? MarkdownPreview.SearchSelection(block, source.Document) : null;
+            ? preview.SearchSelection(block, source.Document) : null;
+        var selectedText = previewSelection?.Text;
         if (ActiveTab is { } active) ShowMarkdownSource(active);
         if (ActiveTab?.IsTool == true) return;
         if (!replace && ActiveTab?.Log is { } log)
@@ -237,6 +238,7 @@ public partial class MainWindow
             if (!string.IsNullOrEmpty(selectedText))
             {
                 _regexOption.IsChecked = false;
+                if (previewSelection?.SourceOffset is not null) _wordOption.IsChecked = false;
                 _searchInput.Text = selectedText;
             }
         }
@@ -247,6 +249,12 @@ public partial class MainWindow
         _searchInput.Focus();
         _searchInput.SelectAll();
         ScheduleSearch();
+        if (previewSelection is { SourceOffset: int offset } selected && ActiveTab is { SearchEditor: { } sourceEditor } tab)
+        {
+            SelectText(tab, offset, selected.Text.Length, focusEditor: false, searchEditor: sourceEditor);
+            _searchFocus = (tab, new SearchHit(offset, selected.Text.Length, 0, ""));
+            RefreshSearchHighlights();
+        }
     }
 
     private void CloseSearchPanel()
@@ -467,7 +475,8 @@ public partial class MainWindow
         var allTabs = _allTabs.IsChecked == true;
         if (active is { Closing: false } && _searchHistorySeries.Record(options, submitted: !automatic) is { } series)
             RecordSearch(active, options, series, allTabs: allTabs && !selectAll);
-        var jumpToFirst = !selectAll && _searchInput.IsFocused;
+        // A mapped Markdown selection is already the current hit. Count without moving away from it.
+        var jumpToFirst = !selectAll && _searchInput.IsFocused && (!automatic || _searchFocus is null);
         var candidates = allTabs && !selectAll ? _tabs.Values.ToArray() : active is { } selected ? [selected] : [];
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _searchCancellation = source;
