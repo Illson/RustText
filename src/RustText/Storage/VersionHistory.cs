@@ -56,7 +56,7 @@ public sealed class VersionHistory
             throw new IOException(Ui.Text("Файл изменился с момента последнего сохранения. Версия не записана."));
         var digest = stamp.Sha256;
         var entries = (await ReadManifestAsync(cancellationToken).ConfigureAwait(false)).ToList();
-        var same = entries.FirstOrDefault(e => string.Equals(e.Path, fullPath, StringComparison.OrdinalIgnoreCase));
+        var same = entries.FirstOrDefault(e => FilePathIdentity.Comparer.Equals(e.Path, fullPath));
         if (same is not null && same.Sha256 == digest && (encoding is null || same.Encoding == encoding)) return same;
         if (encoding is null)
         {
@@ -103,7 +103,7 @@ public sealed class VersionHistory
         using var gate = AcquireLock();
         var normalized = Path.GetFullPath(path);
         var current = (await ReadManifestAsync(cancellationToken).ConfigureAwait(false))
-            .Where(item => string.Equals(item.Path, normalized, StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Where(item => FilePathIdentity.Comparer.Equals(item.Path, normalized)).ToArray();
         var legacy = await ReadLegacyListAsync(normalized, cancellationToken).ConfigureAwait(false);
         return current.Concat(legacy).OrderByDescending(item => item.CapturedMillis).ToArray();
     }
@@ -120,7 +120,7 @@ public sealed class VersionHistory
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var normalized = Path.GetFullPath(path);
-        if (!string.Equals(normalized, snapshot.Path, StringComparison.OrdinalIgnoreCase))
+        if (!FilePathIdentity.Comparer.Equals(normalized, snapshot.Path))
             throw new FileNotFoundException(Ui.Text("Снимок не найден."));
         if (snapshot.IsLegacy)
         {
@@ -136,7 +136,7 @@ public sealed class VersionHistory
 
         using var gate = AcquireLock();
         var item = (await ReadManifestAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(v => v.Id == snapshot.Id
-            && string.Equals(v.Path, normalized, StringComparison.OrdinalIgnoreCase)
+            && FilePathIdentity.Comparer.Equals(v.Path, normalized)
             && v.Sha256 == snapshot.Sha256 && v.Bytes == snapshot.Bytes)
             ?? throw new FileNotFoundException(Ui.Text("Снимок не найден."));
         var blob = Path.Combine(_blobs, item.Sha256);
@@ -177,7 +177,7 @@ public sealed class VersionHistory
             string fullPath;
             try { fullPath = Path.GetFullPath(pathText); }
             catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
-            if (!string.Equals(fullPath, normalizedPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!FilePathIdentity.Comparer.Equals(fullPath, normalizedPath)) continue;
 
             var encoding = item.TryGetProperty("encoding", out var encodingValue)
                 && encodingValue.ValueKind == JsonValueKind.String
@@ -223,7 +223,7 @@ public sealed class VersionHistory
         long total = 0;
         foreach (var entry in entries) total = checked(total + entry.Bytes);
 
-        var newestPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var newestPaths = new HashSet<string>(FilePathIdentity.Comparer);
         var newestIds = entries.Where(entry => newestPaths.Add(entry.Path))
             .Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
         for (var index = entries.Count - 1; index >= 0 && total > totalBytes; index--)

@@ -127,12 +127,25 @@ public partial class MainWindow
 
     private VersionHistory VersionStore() => VersionHistory.OpenDefault(Settings.VersionFileLimitBytes, Settings.VersionTotalLimitBytes);
 
+    private async Task CaptureVersionIfEnabledAsync(string path, TextEncodingKind? encoding, FileStamp expectedStamp,
+        CancellationToken token)
+    {
+        // Read committed settings after any queued writes from other windows, without holding
+        // the settings gate while reading the source file. Failed writes leave the previous settings in effect.
+        UserSettings settings;
+        await _workspace.SettingsGate.WaitAsync(token);
+        try { settings = Settings; }
+        finally { _workspace.SettingsGate.Release(); }
+        if (!settings.SavesVersionsFor(path)) return;
+        var store = VersionHistory.OpenDefault(settings.VersionFileLimitBytes, settings.VersionTotalLimitBytes);
+        await store.CaptureExpectedAsync(path, encoding, expectedStamp, token);
+    }
+
     private async Task<string?> CaptureVersionAsync(string path, TextEncodingKind? encoding, FileStamp expectedStamp)
     {
         try
         {
-            var store = VersionStore();
-            await store.CaptureExpectedAsync(path, encoding, expectedStamp, _lifetime.Token);
+            await CaptureVersionIfEnabledAsync(path, encoding, expectedStamp, _lifetime.Token);
             return null;
         }
         catch (Exception error) when (IsUserError(error))
@@ -375,7 +388,10 @@ public partial class MainWindow
                 }
 
                 await versionGate.WaitAsync(dialogToken);
-                try { await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, dialogToken); }
+                try
+                {
+                    await CaptureVersionIfEnabledAsync(path, active.DiskEncoding ?? active.Encoding, expected, dialogToken);
+                }
                 finally { versionGate.Release(); }
                 if (await DocumentFiles.GetStampAsync(path, dialogToken) != expected || active.Revision != revision)
                 {

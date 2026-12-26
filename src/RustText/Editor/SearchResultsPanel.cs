@@ -1,0 +1,113 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace RustText.Demo.Editor;
+
+internal sealed class SearchResultsPanel : Grid
+{
+    private const double Minimum = 32;
+    private readonly Control _results;
+    private readonly StackPanel _header;
+    private readonly Border _handle;
+    private readonly Func<double> _availableHeight;
+    private readonly Func<double> _defaultHeight;
+    private bool _sideBySide;
+
+    public SearchResultsPanel(Control commands, Control results,
+        Func<double> availableHeight, Func<double> defaultHeight)
+    {
+        _results = results;
+        _availableHeight = availableHeight;
+        _defaultHeight = defaultHeight;
+        var handle = _handle = new Border
+        {
+            Height = 7,
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.SizeNorthSouth),
+            Child = new Border
+            {
+                Width = 48, Height = 3, CornerRadius = new CornerRadius(2),
+                Background = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center,
+            },
+            IsVisible = results.IsVisible,
+        };
+        results.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) UpdateColumns();
+        };
+        AutomationProperties.SetAutomationId(handle, "SearchResultsResize");
+        var hint = Ui.Text("Перетащите границу, чтобы изменить высоту списка. Двойной щелчок вернёт автоматическую высоту.");
+        AutomationProperties.SetName(handle, hint);
+        ToolTip.SetTip(handle, hint);
+        _header = new StackPanel { Spacing = 2, Children = { handle, commands } };
+        _header.SizeChanged += (_, _) => UpdateHeight();
+        RowDefinitions = new RowDefinitions("Auto,Auto");
+        ColumnDefinitions = new ColumnDefinitions("2*,*");
+        RowSpacing = 2;
+        SetColumnSpan(_header, 2);
+        SetColumnSpan(results, 2);
+        SetRow(results, 1);
+        Children.Add(_header);
+        Children.Add(results);
+
+        double origin = 0;
+        handle.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2)
+            {
+                results.Height = double.NaN;
+                UpdateHeight();
+            }
+            else
+            {
+                origin = results.Bounds.Height + e.GetPosition(null).Y;
+                e.Pointer.Capture(handle);
+            }
+            e.Handled = true;
+        };
+        handle.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer.Captured != handle) return;
+            results.Height = Math.Clamp(origin - e.GetPosition(null).Y, Minimum, Maximum);
+            UpdateHeight();
+            e.Handled = true;
+        };
+        handle.PointerReleased += (_, e) =>
+        {
+            if (e.Pointer.Captured != handle) return;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        };
+    }
+
+    private double Maximum => Math.Max(Minimum, _availableHeight() - _header.Bounds.Height - RowSpacing);
+
+    // At very small pane heights, a command row and a result can share the same row.
+    public void SetSideBySide(bool sideBySide, bool balanceColumns)
+    {
+        ColumnDefinitions[0].Width = balanceColumns ? GridLength.Star : new GridLength(2, GridUnitType.Star);
+        if (_sideBySide == sideBySide) return;
+        _sideBySide = sideBySide;
+        UpdateColumns();
+        SetColumnSpan(_results, sideBySide ? 1 : 2);
+        SetColumn(_results, sideBySide ? 1 : 0);
+        SetRow(_results, sideBySide ? 0 : 1);
+        RowDefinitions[0].Height = sideBySide ? GridLength.Star : GridLength.Auto;
+    }
+
+    private void UpdateColumns()
+    {
+        _handle.IsVisible = _results.IsVisible && !_sideBySide;
+        SetColumnSpan(_header, _sideBySide && _results.IsVisible ? 1 : 2);
+        RowSpacing = _results.IsVisible && !_sideBySide ? 2 : 0;
+    }
+
+    // Keep the user's choice while a smaller window temporarily limits the list.
+    public void UpdateHeight() => _results.MaxHeight = _sideBySide ? Math.Max(0, _availableHeight())
+        : double.IsNaN(_results.Height) ? Math.Min(_defaultHeight(), Maximum) : Maximum;
+}

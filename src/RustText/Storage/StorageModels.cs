@@ -42,6 +42,13 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? GlassEnabled { get; init; }
     public int GlassIntensity { get; init; }
+    public bool FileVersionsEnabled { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? VersionExcludedPaths { get; init; }
+
+    internal bool SavesVersionsFor(string path) => FileVersionsEnabled &&
+        VersionExcludedPaths?.Contains(path, FilePathIdentity.Comparer) != true;
+
     public bool ShowDraftLineCount { get; init; } = true;
     public bool CreateDraftOnExternalRefresh { get; init; } = true;
     public int MaxTabRows { get; init; } = MinimumTabRows;
@@ -55,6 +62,8 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public int ArchivedDraftRetentionDays { get; init; } = 30;
     public bool ShowArchivedDrafts { get; init; } = true;
     public bool ShowToolbar { get; init; }
+    public bool ShowWhitespace { get; init; }
+    public bool WhitespaceOnlyInSelection { get; init; }
     public bool? WordWrap { get; init; }
     public double? FontSize { get; init; }
     public WorkspaceStartupMode WorkspaceStartupMode { get; init; } = WorkspaceStartupMode.LastUsed;

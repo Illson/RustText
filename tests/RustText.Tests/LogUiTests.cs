@@ -57,6 +57,58 @@ public sealed class LogUiTests
     }
 
     [Fact]
+    public Task LogWhitespaceMarkersTrackReverseSelectionWithoutChangingText() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "whitespace.log");
+        const string text = "a b\tc d";
+        await File.WriteAllTextAsync(path, text);
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            var box = (TextBox)Field(log, "_logText");
+            var overlay = (LogLevelBands)Field(log, "_levelBands");
+            int Marks()
+            {
+                window.UpdateLayout();
+                var drawing = new DrawingGroup();
+                using (var context = drawing.Open()) overlay.Render(context);
+                return drawing.Children.Count;
+            }
+            Assert.Equal(0, Marks());
+            window.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.All);
+            Assert.Equal(5, Marks()); // Two dots and the three strokes of the tab arrow.
+            window.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.Selection);
+            Assert.Equal(0, Marks());
+            box.SelectionStart = 4;
+            box.SelectionEnd = 1;
+            Assert.Equal(4, Marks());
+            Assert.Equal(text, box.Text);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
+    public Task FilteredSelectionCountsOnlyVisibleRowsAndRestoresSourcePosition() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "selection.log");
+        await File.WriteAllLinesAsync(path, ["[ERR] one", "[INF] skip", "[ERR] two"]);
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        try
+        {
+            await InvokeTask(log, "ShowLevelFilterAsync");
+            var panel = (LogLevelFilterPanel)Field(log, "_levelFilter");
+            panel.SetLevels(LogLevel.Error);
+            var filtered = (TextBox)Field(log, "_filteredLogText");
+            await HeadlessTests.WaitForAsync(() => filtered.Text?.EndsWith("[ERR] two") == true);
+            filtered.SelectAll();
+            Assert.Equal(2, log.TextPosition!.Value.SelectedLines);
+            panel.SetLevels(LogLevel.All);
+            Assert.Equal(0, log.TextPosition!.Value.SelectedLines);
+        }
+        finally { await CloseLogAsync(window, log); }
+    });
+
+    [Fact]
     public Task NewPageEditorUsesTheWindowsCaretPreference() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "caret.log");

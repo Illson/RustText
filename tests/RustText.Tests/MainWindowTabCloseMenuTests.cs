@@ -49,7 +49,7 @@ public sealed class MainWindowTabCloseMenuTests
             {
                 ControlAutomationPeer.CreatePeerForElement(item)!.ShowContextMenu();
                 Assert.True(menu.IsOpen);
-                Assert.Equal(kind == "document" ? 11 : 3, menu.Items.Count);
+                Assert.Equal(kind == "document" ? 13 : 3, menu.Items.Count);
                 window.UpdateLayout();
                 Assert.Contains(menu.GetVisualDescendants().OfType<MenuItem>(),
                     command => Equals(command.Header, "Закрытие вкладок"));
@@ -59,7 +59,9 @@ public sealed class MainWindowTabCloseMenuTests
                 Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Закрытие вкладок"));
                 if (kind == "document")
                 {
+                    Assert.False(FindItem(menu, "Рабочие пространства").IsEnabled);
                     Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Скопировать путь")).IsVisible);
+                    Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Сохранять версии этого файла")).IsChecked);
                     Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Режим лога")).IsChecked);
                     Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), command => Equals(command.Header, "Просмотр Markdown")).IsVisible);
                     var pin = Assert.IsType<ToggleButton>(FindTabAction(menu, attempt == 0 ? "Закрепить вкладку" : "Открепить вкладку"));

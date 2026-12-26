@@ -62,6 +62,34 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         _area.TextView.BackgroundRenderers.Remove(this);
     }
 
+    public static int SelectedLineCount(TextArea area)
+    {
+        var document = area.Document;
+        var lines = 0;
+        var last = 0;
+        // Both multi-caret and rectangular ranges are ordered by document offset.
+        // The delimiter belongs to its preceding line; the end offset is exclusive.
+        void Include(int start, int end)
+        {
+            // Replacing a document resets the caret before clearing the old selection.
+            if (start >= end || end > document.TextLength) return;
+            var first = document.GetLineByOffset(start).LineNumber;
+            var final = document.GetLineByOffset(end - 1).LineNumber;
+            lines += final - Math.Max(last, first - 1);
+            last = final;
+        }
+
+        if (area.Selection is MultiSelection multi)
+        {
+            foreach (var range in multi.Ranges) Include(range.Start, range.End);
+        }
+        else
+        {
+            foreach (var segment in area.Selection.Segments) Include(segment.StartOffset, segment.EndOffset);
+        }
+        return lines;
+    }
+
     public static CaretRange Primary(TextArea area)
     {
         if (area.Selection is MultiSelection multi) return multi.Primary;

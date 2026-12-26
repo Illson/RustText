@@ -123,10 +123,6 @@ public partial class MainWindow
     internal MainWindow? FindOtherWindow() =>
         _workspace.Windows.LastOrDefault(window => !ReferenceEquals(window, this) && !window._closed && window.IsVisible);
 
-    private MainWindow? FindOtherSessionWindow() =>
-        _workspace.Windows.LastOrDefault(window => !ReferenceEquals(window, this) && !window._closed
-            && window.IsVisible && SharesSessionWith(window));
-
     private bool SharesSessionWith(MainWindow window) =>
         ReferenceEquals(SessionStorage, window.SessionStorage)
         || string.Equals(SessionStorage.RootDirectory, window.SessionStorage.RootDirectory, StringComparison.OrdinalIgnoreCase);
@@ -173,10 +169,12 @@ public partial class MainWindow
         }
     }
 
-    private IEnumerable<WorkTab> TabsInVisualOrder()
+    private IEnumerable<WorkTab> TabsInVisualOrder() => WorkspaceTabsInVisualOrder(_root, _tabs);
+
+    private IEnumerable<WorkTab> WorkspaceTabsInVisualOrder(Group root, Dictionary<long, WorkTab> tabs)
     {
-        var byItem = _tabs.Values.ToDictionary(tab => tab.Item);
-        return Groups().SelectMany(group => group.Tabs.Items.OfType<TabItem>()).Select(item => byItem[item]);
+        var byItem = tabs.Values.ToDictionary(tab => tab.Item);
+        return Groups(root).SelectMany(group => group.Tabs.Items.OfType<TabItem>()).Select(item => byItem[item]);
     }
 
     private void OpenTabWindow(WorkTab tab, PixelPoint? dropPoint = null)

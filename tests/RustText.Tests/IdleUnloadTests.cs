@@ -1,6 +1,9 @@
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using AvaloniaEdit;
 using RustText.Demo.Editor;
 using RustText.Demo;
@@ -39,6 +42,192 @@ public sealed class IdleUnloadTests
             var restored = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
             Assert.Equal("first document with unsaved edits", restored.Text);
             Assert.True((bool)Property(tab, "Dirty")!);
+        }
+        finally
+        {
+            await CloseAsync(window);
+        }
+    });
+
+    [Fact]
+    public Task IdleUnloadKeepsLocalTextRecoverableWithUndoAfterExternalRefresh() => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
+        var path = Path.Combine(profile, "undoable.txt");
+        var neighbor = Path.Combine(profile, "visible.txt");
+        await File.WriteAllTextAsync(path, "disk");
+        await File.WriteAllTextAsync(neighbor, "visible");
+        var window = await OpenWorkspaceAsync(path, neighbor);
+        try
+        {
+            var tab = Tabs(window).Single(item => Equals(Property(item, "Path"), path));
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(tab, "Editor"));
+            editor.Document.Insert(editor.Document.TextLength, " + unsaved");
+            await File.WriteAllTextAsync(path, "external");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "external");
+            Assert.Equal(false, Property(tab, "Dirty"));
+            Assert.True(editor.CanUndo);
+            Assert.False(((TabItem)Property(tab, "Item")!).IsSelected);
+            SetProperty(tab, "LastWorked", DateTimeOffset.Now.AddMinutes(-10));
+
+            await CallAsync(window, "UnloadIdleEditorsAsync");
+
+            Assert.Same(editor, Property(tab, "Editor"));
+            Assert.Null(Property(tab, "Deferred"));
+            Assert.True(editor.CanUndo);
+            editor.Undo();
+            Assert.Equal("disk + unsaved", editor.Text);
+            Assert.Equal("external", await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData("note.md", true, false)]
+    [InlineData("note.md", true, true)]
+    [InlineData("note.md", false, false)]
+    [InlineData("note.txt", true, false)]
+    public Task IdleUnloadRestoresMarkdownMode(string name, bool preview, bool toggle) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, name);
+        var plain = Path.Combine(profile, "plain.txt");
+        await File.WriteAllTextAsync(path, "# Title");
+        await File.WriteAllTextAsync(plain, "Plain");
+        var window = await OpenWorkspaceAsync(plain, path);
+        try
+        {
+            var tab = Tabs(window).Single(t => Equals(Property(t, "Path"), path));
+            var item = (TabItem)Property(tab, "Item")!;
+            Assert.True(item.IsSelected);
+            if (preview)
+            {
+                ((Button)Property(tab, "MarkdownButton")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.NotNull(Property(tab, "MarkdownPreview"));
+            }
+            var neighbor = Tabs(window).Single(t => t != tab);
+            ((TabItem)Property(neighbor, "Item")!).IsSelected = true;
+            SetProperty(tab, "LastWorked", DateTimeOffset.Now.AddMinutes(-10));
+            await CallAsync(window, "UnloadIdleEditorsAsync");
+            Assert.Null(Property(tab, "Editor"));
+            Assert.Null(Property(tab, "MarkdownPreview"));
+
+            var changed = name == "note.txt";
+            if (changed) await File.WriteAllTextAsync(path, "Plain text");
+            if (toggle)
+            {
+                var command = HeadlessTests.TabCommands(item).Items.OfType<MenuItem>()
+                    .Single(menu => Equals(menu.Header, "Просмотр Markdown"));
+                Assert.True(command.IsChecked);
+                command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+            else item.IsSelected = true;
+            await HeadlessTests.WaitForAsync(() => item.IsSelected && Property(tab, "Editor") is DocumentEditor);
+            var restored = Assert.IsType<DocumentEditor>(Property(tab, "Editor"));
+            Assert.Equal(changed ? "Plain text" : "# Title", restored.Text);
+            var expected = preview && !toggle && !changed;
+            Assert.Equal(expected, restored.IsReadOnly);
+            Assert.Equal(!expected, restored.IsVisible);
+            Assert.Equal(expected, Property(tab, "MarkdownPreview") is MarkdownPreview);
+        }
+        finally
+        {
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FindWhileRestoringIdleMarkdownShowsSource(bool noMatches) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "note.md");
+        var plain = Path.Combine(profile, "plain.txt");
+        await File.WriteAllTextAsync(path, "# Title");
+        await File.WriteAllTextAsync(plain, "Plain");
+        var window = await OpenWorkspaceAsync(plain, path);
+        try
+        {
+            window.Activate();
+            var tab = Tabs(window).Single(t => Equals(Property(t, "Path"), path));
+            var neighbor = Tabs(window).Single(t => t != tab);
+            await CallAsync(window, "ToggleMarkdownAsync", tab);
+            Assert.NotNull(Property(tab, "MarkdownPreview"));
+            ((TabItem)Property(neighbor, "Item")!).IsSelected = true;
+            SetProperty(tab, "LastWorked", DateTimeOffset.Now.AddMinutes(-10));
+            await CallAsync(window, "UnloadIdleEditorsAsync");
+            Assert.NotNull(Property(tab, "DeferredMarkdownOffset"));
+
+            ((TabItem)Property(tab, "Item")!).IsSelected = true;
+            Assert.Equal(true, Property(tab, "Loading"));
+            Assert.Null(Property(tab, "Editor"));
+            window.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control
+            });
+            var input = Assert.IsType<TextBox>(Field(window, "_searchInput"));
+            Assert.True(input.IsFocused);
+            if (noMatches) input.Text = "not in the document";
+
+            await HeadlessTests.WaitForAsync(() => Property(tab, "Loading") is false);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = Assert.IsType<DocumentEditor>(Property(tab, "Editor"));
+            Assert.Equal("# Title", editor.Text);
+            Assert.True(editor.IsEffectivelyVisible);
+            Assert.False(editor.IsReadOnly);
+            Assert.Null(Property(tab, "MarkdownPreview"));
+            Assert.True(input.IsFocused);
+            Assert.Equal(noMatches ? "not in the document" : "", input.Text ?? "");
+            var results = Assert.IsType<ListBox>(Field(window, "_searchResults"));
+            Assert.Empty(results.Items);
+            input.Text = "Title";
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 1);
+            Assert.True(editor.IsEffectivelyVisible && input.IsFocused);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task IdleUnloadRestoresMarkdownScrollWithinNewRange(bool shorten) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "note.md");
+        var plain = Path.Combine(profile, "plain.txt");
+        static string Note(int count) => string.Concat(Enumerable.Repeat("Paragraph\n\n", count));
+        await File.WriteAllTextAsync(path, Note(150));
+        await File.WriteAllTextAsync(plain, "Plain");
+        var window = await OpenWorkspaceAsync(plain, path);
+        try
+        {
+            var tab = Tabs(window).Single(t => Equals(Property(t, "Path"), path));
+            var neighbor = Tabs(window).Single(t => t != tab);
+            await CallAsync(window, "ToggleMarkdownAsync", tab);
+            var preview = await ReadyPreviewAsync();
+            const double readingOffset = 2500;
+            preview.Offset = new(0, readingOffset);
+            window.UpdateLayout();
+            Assert.Equal(readingOffset, preview.Offset.Y);
+
+            ((TabItem)Property(neighbor, "Item")!).IsSelected = true;
+            SetProperty(tab, "LastWorked", DateTimeOffset.Now.AddMinutes(-10));
+            await CallAsync(window, "UnloadIdleEditorsAsync");
+            Assert.Null(Property(tab, "Editor"));
+            Assert.Null(Property(tab, "MarkdownPreview"));
+            Assert.Null(Property(tab, "RestoreMarkdownSourceScroll"));
+            if (shorten) await File.WriteAllTextAsync(path, Note(50));
+
+            ((TabItem)Property(tab, "Item")!).IsSelected = true;
+            var restored = await ReadyPreviewAsync();
+            Assert.NotSame(preview, restored);
+            if (shorten) Assert.InRange(restored.ScrollBarMaximum.Y, 1, readingOffset - 1);
+            Assert.Equal(shorten ? restored.ScrollBarMaximum.Y : readingOffset, restored.Offset.Y);
+
+            async Task<MarkdownPreview> ReadyPreviewAsync()
+            {
+                await HeadlessTests.WaitForAsync(() => Property(tab, "MarkdownPreview") is MarkdownPreview { ScrollBarMaximum.Y: > 0 });
+                window.UpdateLayout();
+                return Assert.IsType<MarkdownPreview>(Property(tab, "MarkdownPreview"));
+            }
         }
         finally
         {

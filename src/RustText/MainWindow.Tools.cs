@@ -264,6 +264,8 @@ public partial class MainWindow
 
     private void ApplyTextAppearance(bool applyWrap = true, bool preserveScroll = false)
     {
+        SetValue(WhitespaceMarkers.ModeProperty, !Settings.ShowWhitespace ? WhitespaceMode.Hidden
+            : Settings.WhitespaceOnlyInSelection ? WhitespaceMode.Selection : WhitespaceMode.All);
         Action? restore = null;
         if (IsVisible && !_home)
         {

@@ -312,16 +312,16 @@ public partial class MainWindow
             : FindSavedSelection(state.First, groupId) ?? FindSavedSelection(state.Second, groupId);
     }
 
-    private WorkspaceLayout CaptureLayout(Group group, Dictionary<long, WorkTab>? tabs = null)
+    private WorkspaceLayout CaptureLayout(Group group, Dictionary<long, WorkTab>? tabs = null, WorkTab? movingOut = null)
     {
         tabs ??= _tabs;
         return group.Axis is { } axis
             ? new WorkspaceLayout(group.Id, Split: axis.ToString(), Ratio: group.Ratio,
-                First: CaptureLayout(group.First!, tabs), Second: CaptureLayout(group.Second!, tabs))
+                First: CaptureLayout(group.First!, tabs, movingOut), Second: CaptureLayout(group.Second!, tabs, movingOut))
             : new WorkspaceLayout(group.Id, group.Tabs.Items.OfType<TabItem>()
                 .Select(item => tabs.Values.First(tab => ReferenceEquals(tab.Item, item)))
-                .Where(tab => !tab.IsTransient).Select(tab => tab.Id).ToArray(),
-                group.Tabs.SelectedItem is TabItem selected
+                .Where(tab => !tab.IsTransient && tab != movingOut).Select(tab => tab.Id).ToArray(),
+                group.Tabs.SelectedItem is TabItem selected && selected != movingOut?.Item
                     ? tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, selected) && !tab.IsTransient)?.Id : null);
     }
 
@@ -376,6 +376,61 @@ public partial class MainWindow
     }
 
     private Task SaveSessionAsync() => SaveWorkspaceSessionAsync(excludeWindow: null);
+
+    private readonly HashSet<StorageService> _archivedClosingStores = [];
+
+    private sealed record ClosingSessionHistory(StorageService Storage, HashSet<long> TabIds,
+        (int Index, SessionTab Tab)[] Previous);
+
+    private async Task ArchiveClosingSharedViewsAsync(WorkspaceViewState[] views, List<ClosingSessionHistory> rollback)
+    {
+        await _workspace.SaveGate.WaitAsync(_lifetime.Token);
+        try
+        {
+            var staged = new List<(WorkspaceViewState View, HashSet<long> Ids, List<SessionTab> Entries)>();
+            foreach (var view in views)
+            {
+                if (!SessionViews(view.Storage, this).Any()) continue;
+                var ids = new HashSet<long>();
+                var entries = new List<SessionTab>();
+                foreach (var tab in WorkspaceTabsInVisualOrder(view.Root, view.Tabs).ToArray())
+                {
+                    if (tab.IsTransient) continue;
+                    ids.Add(tab.Id);
+                    if (await CaptureClosedTabAsync(tab, view.Storage, preserveUnsavedText: true) is { } saved)
+                        entries.Add(saved);
+                }
+                staged.Add((view, ids, entries));
+            }
+
+            // Until this window disappears, its cached and live tabs must not re-enter Tabs in a survivor's checkpoint.
+            foreach (var (view, ids, entries) in staged)
+            {
+                var history = view.ClosedTabs;
+                rollback.Add(new(view.Storage, ids, history.Select((tab, index) => (Index: index, Tab: tab))
+                    .Where(entry => ids.Contains(entry.Tab.Id)).ToArray()));
+                history.RemoveAll(tab => ids.Contains(tab.Id));
+                entries.Reverse();
+                history.InsertRange(0, entries);
+                _archivedClosingStores.Add(view.Storage);
+            }
+        }
+        finally { _workspace.SaveGate.Release(); }
+    }
+
+    private void RestoreClosingSessionHistory(List<ClosingSessionHistory> views)
+    {
+        foreach (var view in views)
+        {
+            var history = _workspace.GetClosedTabs(view.Storage);
+            history.RemoveAll(tab => view.TabIds.Contains(tab.Id));
+            foreach (var (index, tab) in view.Previous)
+                history.Insert(Math.Clamp(index, 0, history.Count), tab);
+            _workspace.SetLastCheckpoint(StorageCacheKey(view.Storage), null);
+        }
+        _archivedClosingStores.Clear();
+        if (views.Count > 0) RefreshHistoryMenus();
+    }
 
     private async Task PreserveDetachedDraftsOnCloseAsync(HashSet<StorageService>? restartStores = null)
     {
@@ -528,16 +583,16 @@ public partial class MainWindow
         try
         {
             if (!ReferenceEquals(activeStorage, SessionStorage) || !ReferenceEquals(activeTabs, _tabs)) return;
-            var stores = _workspaceViews.Values.Select(view => view.Storage).Prepend(activeStorage).Distinct().ToArray();
-            foreach (var storage in stores)
+            var stores = _workspaceViews.Values.Prepend(CaptureWorkspaceView()).ToLookup(view => view.Storage);
+            foreach (var ownViews in stores)
             {
+                var storage = ownViews.Key;
                 var isActive = ReferenceEquals(storage, activeStorage);
                 if (_workspace.UnavailableSessions.Contains(StorageCacheKey(storage)))
                 {
                     if (isActive && forgetClosedTab is not null)
                         throw new IOException(Ui.Text("Сеанс недоступен. История оставлена без изменений."));
-                    if (_closing && SessionViews(storage, null).Where(view => ReferenceEquals(view.Owner, this))
-                        .SelectMany(view => view.View.Tabs.Values).Any(tab =>
+                    if (_closing && ownViews.SelectMany(view => view.Tabs.Values).Any(tab =>
                             (tab.Dirty || tab.Recovery is not null || tab.Deferred?.DraftRef is not null)
                             && (tab.Revision != 0 || !storage.HasFallbackDraft(tab.Id, (tab.Recovery ?? tab.Deferred)?.DraftRef))))
                         throw new IOException(Ui.Text("Сеанс недоступен. Сохраните новые правки в отдельные файлы перед закрытием окна."));
@@ -547,7 +602,8 @@ public partial class MainWindow
                 if (empty && forgetClosedTab is null && _closedTabs.SequenceEqual(_emptyHistoryBaseline)) continue;
                 var views = SessionViews(storage, isActive ? excludeWindow : null).ToList();
                 if (views.Count == 0) continue;
-                var saved = await SaveSessionViewsAsync(storage, views, isActive ? forgetClosedTab : null, isActive && _closing);
+                var force = _closing && (isActive || _archivedClosingStores.Contains(storage));
+                var saved = await SaveSessionViewsAsync(storage, views, isActive ? forgetClosedTab : null, force);
                 if (empty && saved is { Tabs.Count: 0, ClosedTabs: { } history })
                     _emptyHistoryBaseline = [.. history];
             }
@@ -557,7 +613,8 @@ public partial class MainWindow
 
     private IEnumerable<(MainWindow Owner, WorkspaceViewState View)> SessionViews(StorageService storage, MainWindow? excludeWindow)
     {
-        var windows = _workspace.Windows.Where(window => !window._closed && !ReferenceEquals(window, excludeWindow)).ToArray();
+        var windows = _workspace.Windows.Where(window => !window._closed && !ReferenceEquals(window, excludeWindow)
+            && !window._archivedClosingStores.Contains(storage)).ToArray();
         // A shared default session keeps the visible primary layout first, followed by detached and hidden views.
         foreach (var window in windows.OrderByDescending(window => window._windowId == WorkspaceCatalogStore.PrimaryWindowId))
         {
@@ -573,14 +630,15 @@ public partial class MainWindow
 
     private async Task<SessionState?> SaveSessionViewsAsync(StorageService storage,
         List<(MainWindow Owner, WorkspaceViewState View)> views, SessionTab? forget, bool force,
-        IReadOnlyList<SessionTab>? recovered = null, IReadOnlyDictionary<long, Func<TextReader>>? draftReaders = null)
+        IReadOnlyList<SessionTab>? recovered = null, IReadOnlyDictionary<long, Func<TextReader>>? draftReaders = null,
+        WorkTab? movingOut = null, SessionTab? movingIn = null)
     {
         var (owner, home) = views[0];
         var entries = views.SelectMany(pair =>
         {
             var byItem = pair.View.Tabs.Values.ToDictionary(tab => tab.Item);
             return pair.Owner.Groups(pair.View.Root).SelectMany(group => group.Tabs.Items.OfType<TabItem>())
-                .Select(item => (pair.Owner, Tab: byItem[item])).Where(entry => !entry.Tab.IsTransient);
+                .Select(item => (pair.Owner, Tab: byItem[item])).Where(entry => !entry.Tab.IsTransient && entry.Tab != movingOut);
         }).ToArray();
         var tabs = entries.Select(entry => entry.Tab).ToArray();
         var deferredTabs = tabs.Select(tab => tab.Deferred).ToArray();
@@ -596,7 +654,7 @@ public partial class MainWindow
             ? tracked.DestinationIds.OrderBy(pair => pair.Key).ToDictionary() : null;
         var session = new SessionState(state, capturedHistory, Math.Max(0, Array.IndexOf(tabs, selected)),
             double.IsFinite(home.Width) ? home.Width : 1080, double.IsFinite(home.Height) ? home.Height : 700,
-            home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs), home.Active.Id, detachedDrafts);
+            home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs, movingOut), home.Active.Id, detachedDrafts);
         var cacheKey = StorageCacheKey(storage);
         var fingerprint = CheckpointFingerprint(session, tabs);
         if (!force && forget is null && _workspace.GetLastCheckpoint(cacheKey) == fingerprint) return null;
@@ -621,6 +679,8 @@ public partial class MainWindow
                 readers.Add(tab.Id, document.CreateSnapshot().CreateReader);
         }
 
+        // The extra tab has no live control until the destination checkpoint is durable.
+        if (movingIn is not null) session = AppendWorkspaceTab(session, movingIn);
         var committed = await storage.SaveSessionWithDraftReadersAsync(session, readers, _lifetime.Token, preserveAllClosedTabs: preserveHistory);
         existing.Clear();
         for (var i = 0; i < tabs.Length; i++)
@@ -644,12 +704,13 @@ public partial class MainWindow
             await storage.RemoveHistoryFromPreviousCheckpointAsync(forget.Id,
                 forget.DraftRef is not null && committed.Tabs.All(tab => tab.Id != forget.Id), _lifetime.Token);
         }
-        _workspace.SetLastCheckpoint(cacheKey, fingerprint);
+        // An incoming tab was appended after fingerprinting the live controls.
+        _workspace.SetLastCheckpoint(cacheKey, movingIn is null ? fingerprint : null);
         return committed;
     }
 
-    private SessionTab? FindSavedLiveDraft(WorkTab tab) =>
-        _workspace.GetLiveDrafts(WorkspaceCacheKey).TryGetValue(tab.Id, out var saved)
+    private SessionTab? FindSavedLiveDraft(WorkTab tab, StorageService? storage = null) =>
+        _workspace.GetLiveDrafts(storage is null ? WorkspaceCacheKey : StorageCacheKey(storage)).TryGetValue(tab.Id, out var saved)
         && saved.Revision == tab.Revision
         && saved.Document.TryGetTarget(out var document)
         && ReferenceEquals(document, tab.Editor?.Document) ? saved.Saved : null;
@@ -1000,34 +1061,31 @@ public partial class MainWindow
         await _workspace.SaveGate.WaitAsync(_lifetime.Token);
         try
         {
-            var saved = CaptureTab(tab) with { ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
-            var isEmptyUntitled = tab.Path is null && (tab.Editor is { } liveEditor
-                ? liveEditor.Document.TextLength == 0
-                : IsKnownEmptyUntitledDraft(saved, SessionStorage));
-            if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
-                && (saved.DraftRef is not null || !isEmptyUntitled && tab.Path is null || preserveUnsavedText && tab.Dirty))
-                throw new IOException(Ui.Text("Сеанс недоступен. Сохраните черновик в отдельный файл перед закрытием вкладки."));
-
-            if (!isEmptyUntitled && tab.Editor is { } editor && (tab.Path is null || (preserveUnsavedText && tab.Dirty)))
-            {
-                if (FindSavedLiveDraft(tab) is { } existingDraft)
-                {
-                    saved = saved with { DraftRef = existingDraft.DraftRef, DraftSha256 = existingDraft.DraftSha256 };
-                }
-                else
-                {
-                    var snapshot = editor.Document.CreateSnapshot();
-                    saved = await SessionStorage.SaveClosedDraftAsync(saved, snapshot.CreateReader, _lifetime.Token);
-                }
-            }
-
-            _closedTabs.RemoveAll(item => item.Id == saved.Id);
-            if (!isEmptyUntitled) _closedTabs.Insert(0, saved);
+            var saved = await CaptureClosedTabAsync(tab, SessionStorage, preserveUnsavedText);
+            _closedTabs.RemoveAll(item => item.Id == tab.Id);
+            if (saved is not null) _closedTabs.Insert(0, saved);
             if (!deferHistoryLimit && !PreserveEmptyHistory(SessionStorage)) StorageService.TrimClosedBookmarks(_closedTabs);
         }
         finally { _workspace.SaveGate.Release(); }
 
         RefreshHistoryMenus();
+    }
+
+    // Called with SaveGate held, using the store of the view being closed rather than the visible workspace.
+    private async Task<SessionTab?> CaptureClosedTabAsync(WorkTab tab, StorageService storage, bool preserveUnsavedText)
+    {
+        var saved = CaptureTab(tab) with { ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        var isEmptyUntitled = tab.Path is null && (tab.Editor is { } liveEditor
+            ? liveEditor.Document.TextLength == 0
+            : IsKnownEmptyUntitledDraft(saved, storage));
+        if (_workspace.UnavailableSessions.Contains(StorageCacheKey(storage))
+            && (saved.DraftRef is not null || !isEmptyUntitled && tab.Path is null || preserveUnsavedText && tab.Dirty))
+            throw new IOException(Ui.Text("Сеанс недоступен. Сохраните черновик в отдельный файл перед закрытием вкладки."));
+        if (isEmptyUntitled) return null;
+        if (tab.Editor is not { } editor || tab.Path is not null && !(preserveUnsavedText && tab.Dirty)) return saved;
+        if (FindSavedLiveDraft(tab, storage) is { } existingDraft)
+            return saved with { DraftRef = existingDraft.DraftRef, DraftSha256 = existingDraft.DraftSha256 };
+        return await storage.SaveClosedDraftAsync(saved, editor.Document.CreateSnapshot().CreateReader, _lifetime.Token);
     }
 
     private Task RestoreLastClosedAsync() => _closedTabs.Count > 0 ? RestoreClosedAsync(_closedTabs[0]) : Task.CompletedTask;
@@ -1103,6 +1161,7 @@ public partial class MainWindow
                     Select(existing);
                     focusEditor(existing);
                     RemoveClosedEntry(saved);
+                    await RememberReopenedFileAsync(existing, saved);
                 }
                 return;
             }
@@ -1127,6 +1186,19 @@ public partial class MainWindow
             RemoveTab(tab);
             throw;
         }
+        await RememberReopenedFileAsync(tab, saved);
+    }
+
+    private async Task RememberReopenedFileAsync(WorkTab tab, SessionTab saved)
+    {
+        // A restored file disappears from Closed, whether reopened from disk or from a draft.
+        if (saved.Path is not { } path || !IsOpenTab(tab) || !SamePath(path, tab.Path)
+            || tab.Deferred is not null || _recent.Any(entry => SamePath(entry.Path, path))) return;
+        // A recovery preview reads the UTF-8 draft. Index the source without its draft offsets or view mode.
+        var warning = tab.Recovery is null
+            ? await RecordRecentAsync(tab)
+            : await WriteRecentAsync(new RecentFileEntry(path, SavedReadEncoding(saved)));
+        if (warning is not null && !_closed) SetStatus(warning);
     }
 
     private async Task RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved)
@@ -1157,20 +1229,24 @@ public partial class MainWindow
         RefreshHistoryMenus();
     }
 
-    private async Task<string?> RecordRecentAsync(WorkTab tab)
+    private Task<string?> RecordRecentAsync(WorkTab tab)
     {
         if (tab.Path is not { } path || tab.Recovery is not null)
         {
-            return null;
+            return Task.FromResult<string?>(null);
         }
 
         // A tab can be closed before its editor has been loaded.
         var view = CaptureTab(tab, includeEndings: false);
-        var entry = new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
+        return WriteRecentAsync(new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,
             Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,
             JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
-            SelectionUsesUtf8: view.SelectionUsesUtf8);
+            SelectionUsesUtf8: view.SelectionUsesUtf8));
+    }
+
+    private async Task<string?> WriteRecentAsync(RecentFileEntry entry)
+    {
         try
         {
             await _storage.AddRecentAsync(entry, _lifetime.Token);

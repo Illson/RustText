@@ -87,9 +87,9 @@ internal sealed partial class LogView
     private bool PageNavigationBlocked => HasPendingEdit;
     private bool EditLoadedPages => EditsPagesByDefault || _pageEdit is not null;
 
-    private Control BuildPageModeControls()
+    private WrapPanel BuildPageModeControls()
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6 };
         SetButtonStyle(_editPageButton, "focus-quiet");
         SetButtonStyle(_savePageButton, "focus-primary");
         SetButtonStyle(_cancelPageButton, "focus-quiet");
@@ -111,6 +111,14 @@ internal sealed partial class LogView
         panel.Children.Add(_savePageButton);
         panel.Children.Add(_cancelPageButton);
         return panel;
+    }
+
+    private void SetCompactPageModeControls(WrapPanel panel, bool compact)
+    {
+        if (compact == (panel.Children[0] == _cancelPageButton)) return;
+        _readModeLabel.IsVisible = !compact;
+        // Keep Cancel and Stop in the first row of the scroller when the other commands wrap.
+        panel.Children.Move(panel.Children.IndexOf(_cancelPageButton), compact ? 0 : panel.Children.Count - 1);
     }
 
     private async Task TogglePageEditAsync()

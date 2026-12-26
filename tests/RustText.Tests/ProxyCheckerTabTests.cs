@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -22,6 +23,92 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    [Theory]
+    [InlineData(1080, 420, false)]
+    [InlineData(650, 360, false)]
+    [InlineData(650, 360, true)]
+    [InlineData(870, 390, false)]
+    public Task SplitBelowKeepsCommandsAndOneLineOfInputAndResultsReachable(int width, int height, bool keepAbove) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            Ui.Initialize("ru");
+            var path = Path.Combine(profile, "sample.txt");
+            await File.WriteAllTextAsync(path, "sample");
+            var window = new MainWindow([path]) { Width = width, Height = height };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_restoreFinished"));
+                var view = OpenSplitChecker(window, "Разделить сверху и снизу", keepAbove);
+                Assert.Equal(new Size(width, height), window.Bounds.Size);
+                Assert.Equal(keepAbove, view.TranslatePoint(default, window)!.Value.Y < height / 2);
+                var visuals = view.GetVisualDescendants().ToArray();
+                var input = Assert.Single(visuals.OfType<TextEditor>());
+                var list = Assert.Single(visuals.OfType<ListBox>());
+                var listScroll = Assert.Single(list.GetVisualDescendants().OfType<ScrollViewer>());
+                var start = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Проверить"));
+                var copy = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Копировать рабочие"));
+                var toolbar = Assert.IsType<ScrollViewer>(start.FindAncestorOfType<ScrollViewer>());
+                var footer = Assert.IsType<ScrollViewer>(copy.FindAncestorOfType<ScrollViewer>());
+                var delay = Assert.Single(visuals.OfType<Button>(), b => Equals(b.Content, "Задержка ↕"));
+                var header = Assert.IsAssignableFrom<ScrollViewer>(delay.FindAncestorOfType<ScrollViewer>());
+                var scrollBarSize = Assert.IsType<double>(window.FindResource("ScrollBarSize"));
+                input.Text = new string('x', 80); // Long enough to require the editor's horizontal scrollbar, no port.
+                const string synthetic = "http://192.0.2.1:80";
+                var pending = (ConcurrentQueue<ProxyCheckResult>)typeof(ProxyCheckerView).GetField("_pending", Private)!.GetValue(view)!;
+                pending.Enqueue(new(1, "192.0.2.1:80", ProxyProtocol.Http, ProxyCheckStatus.Working, 5, "", synthetic, "DE"));
+                typeof(ProxyCheckerView).GetMethod("ReceiveResults", Private)!.Invoke(view, null);
+
+                window.UpdateLayout();
+                Assert.True(toolbar.Viewport.Height > 0 && footer.Viewport.Height > 0);
+                if (toolbar.ScrollBarMaximum.Y > 0) await ScrollDownAsync(window, toolbar);
+                if (footer.ScrollBarMaximum.Y > 0) await ScrollDownAsync(window, footer);
+                var textView = input.TextArea.TextView;
+                foreach (var language in Ui.Languages)
+                {
+                    typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, [language.Code]);
+                    window.UpdateLayout();
+                    output.WriteLine($"{language.Code} {window.Bounds.Size}: tab {view.Bounds.Size}, toolbar {toolbar.Viewport}, "
+                        + $"footer {footer.Viewport}, input {textView.Bounds.Height}, results {listScroll.Viewport.Height} DIP");
+                    await RevealAsync(start, toolbar);
+                    await RevealAsync(copy, footer);
+                    await RevealAsync(delay, header);
+                    Assert.True(textView.Bounds.Height >= textView.DefaultLineHeight + scrollBarSize);
+                    var row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+                    Assert.True(row.Bounds.Height > 0 && listScroll.Viewport.Height >= row.Bounds.Height);
+                    await HitPointAsync(window, textView);
+                    await HitPointAsync(window, row);
+                }
+
+                await ClickAsync(copy, footer);
+                Assert.Equal(synthetic, await window.Clipboard!.TryGetTextAsync());
+                await ClickAsync(start, toolbar);
+                await HeadlessTests.WaitForAsync(() => start.IsEnabled && !copy.IsEnabled);
+                Assert.Equal(ProxyCheckStatus.Invalid, Assert.IsType<ProxyCheckResult>(Assert.Single(list.Items)).Status);
+
+                async Task<Point> RevealAsync(Button button, ScrollViewer scroll)
+                {
+                    button.BringIntoView();
+                    window.UpdateLayout();
+                    AssertInViewport(button, scroll);
+                    return await HitPointAsync(window, button);
+                }
+
+                async Task ClickAsync(Button button, ScrollViewer scroll)
+                {
+                    var point = await RevealAsync(button, scroll);
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                }
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
+                Ui.Initialize("ru");
+            }
+        });
+
     [Fact]
     public Task SplitWindowKeepsInputResultsStatusAndCopyControlsReachable() =>
         HeadlessTests.RunAsync(async profile =>
@@ -34,15 +121,7 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
             try
             {
                 await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_restoreFinished"));
-                var tools = FindMenuItem(window.FindControl<Menu>("TopMenu")!, "_Инструменты");
-                Click(FindMenuItem(tools, "Прокси-чекер…"));
-                window.UpdateLayout();
-                var split = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                    b => Equals(ToolTip.GetTip(b), "Разделить слева и справа"));
-                split.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                window.UpdateLayout();
-                Assert.Equal(2, window.GetVisualDescendants().OfType<WorkspaceTabs>().Count());
-                var view = Assert.Single(window.GetVisualDescendants().OfType<ProxyCheckerView>());
+                var view = OpenSplitChecker(window, "Разделить слева и справа");
 
                 var visuals = view.GetVisualDescendants().ToArray();
                 var input = Assert.Single(visuals.OfType<TextEditor>());
@@ -111,14 +190,14 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                         output.WriteLine(measurement);
                         Assert.True(textView.Bounds.Height >= textView.DefaultLineHeight, measurement);
                         Assert.True(row is { Bounds.Height: > 0 } && listScroll.Viewport.Height >= row.Bounds.Height, measurement);
-                        await HitPointAsync(textView);
+                        await HitPointAsync(window, textView);
                         AssertStatus();
                         await CheckCommandsAsync(toolbar, commands);
                         await CheckCommandsAsync(footer, [filter, include, copy]);
                     }
                 }
 
-                var copyPoint = await HitPointAsync(copy);
+                var copyPoint = await HitPointAsync(window, copy);
                 window.MouseDown(copyPoint, MouseButton.Left);
                 window.MouseUp(copyPoint, MouseButton.Left);
                 Assert.Equal(synthetic, await window.Clipboard!.TryGetTextAsync());
@@ -128,13 +207,13 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 toolbar.Offset = default;
                 footer.Offset = default;
                 window.UpdateLayout();
-                await ScrollDownAsync(footer);
+                await ScrollDownAsync(window, footer);
                 input.Text = "invalid\nanother-invalid";
                 var resultChanges = (INotifyCollectionChanged)list.ItemsSource!;
                 var offsetAtFirstResult = -1d;
                 var offsetDuringRun = 0d;
                 resultChanges.CollectionChanged += ScrollAfterFirstResult;
-                var startPoint = await HitPointAsync(start);
+                var startPoint = await HitPointAsync(window, start);
                 window.MouseDown(startPoint, MouseButton.Left);
                 window.MouseUp(startPoint, MouseButton.Left);
                 await HeadlessTests.WaitForAsync(() => start.IsEnabled && progress.Text == "Geprüft 2 / 2");
@@ -156,7 +235,7 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 pending.Enqueue(working with { LineNumber = 3 });
                 receiveResults.Invoke(view, null);
                 window.UpdateLayout();
-                await ScrollDownAsync(footer);
+                await ScrollDownAsync(window, footer);
                 var userOffset = footer.Offset;
                 pending.Enqueue(working with { LineNumber = 4 });
                 receiveResults.Invoke(view, null);
@@ -165,7 +244,7 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
 
                 copy.BringIntoView();
                 window.UpdateLayout();
-                await HitPointAsync(copy);
+                await HitPointAsync(window, copy);
                 Assert.True(copy.Focus());
                 Assert.True(footer.Offset.Y > 0);
                 Func<string, Task> failClipboardWrite = _ => Task.FromException(new IOException("Clipboard unavailable"));
@@ -184,6 +263,30 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 AssertStatus();
                 Assert.Equal(default, footer.Offset);
                 Assert.Equal(0, footer.ScrollBarMaximum.Y);
+
+                Assert.Equal(180, filter.Bounds.Width);
+                var split = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
+                    splitter => !view.IsVisualAncestorOf(splitter));
+                var columns = Assert.IsType<Grid>(split.Parent).ColumnDefinitions;
+                columns[2].Width = new GridLength(154);
+                foreach (var language in Ui.Languages)
+                {
+                    typeof(MainWindow).GetMethod("ApplyLanguage", Private)!.Invoke(window, [language.Code]);
+                    window.UpdateLayout();
+                    filter.BringIntoView();
+                    window.UpdateLayout();
+                    Assert.Equal(154, view.Bounds.Width);
+                    AssertInViewport(filter, footer);
+                    Assert.Equal(134, filter.Bounds.Width);
+                    var arrow = filter.TranslatePoint(new Point(filter.Bounds.Width - 12, filter.Bounds.Height / 2), window)!.Value;
+                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(arrow) is Visual hit
+                        && (hit == filter || filter.IsVisualAncestorOf(hit)));
+                    window.MouseDown(arrow, MouseButton.Left);
+                    window.MouseUp(arrow, MouseButton.Left);
+                    Assert.True(filter.IsDropDownOpen);
+                    filter.IsDropDownOpen = false;
+                    output.WriteLine($"{language.Code}: region filter {filter.Bounds.Width} DIP in {footer.Viewport.Width} DIP");
+                }
 
                 async Task ResizeAsync(int width, int height)
                 {
@@ -204,38 +307,14 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
 
                 async Task CheckCommandsAsync(ScrollViewer scroll, Control[] controls)
                 {
-                    if (scroll.ScrollBarMaximum.Y > 0) await ScrollDownAsync(scroll);
+                    if (scroll.ScrollBarMaximum.Y > 0) await ScrollDownAsync(window, scroll);
                     foreach (var control in controls)
                     {
                         control.BringIntoView();
                         window.UpdateLayout();
                         AssertInViewport(control, scroll);
-                        if (control.IsEffectivelyEnabled) await HitPointAsync(control);
+                        if (control.IsEffectivelyEnabled) await HitPointAsync(window, control);
                     }
-                }
-
-                async Task ScrollDownAsync(ScrollViewer scroll)
-                {
-                    var point = scroll.TranslatePoint(new Point(scroll.Viewport.Width / 2, scroll.Viewport.Height / 2), window)!.Value;
-                    window.MouseWheel(point, new Vector(0, -1));
-                    await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > 0);
-                }
-
-                static void AssertInViewport(Control control, ScrollViewer scroll)
-                {
-                    var origin = control.TranslatePoint(default, scroll)!.Value;
-                    var size = control.Bounds.Size;
-                    Assert.True(size.Width > 0 && size.Height > 0 && origin.X >= -1 && origin.Y >= -1
-                        && origin.X + size.Width <= scroll.Viewport.Width + 1 && origin.Y + size.Height <= scroll.Viewport.Height + 1,
-                        $"{control}: {origin}, {size} in viewport {scroll.Viewport} (offset {scroll.Offset})");
-                }
-
-                async Task<Point> HitPointAsync(Control control)
-                {
-                    Point Center() => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit
-                        && (hit == control || control.IsVisualAncestorOf(hit)));
-                    return Center();
                 }
             }
             finally
@@ -245,6 +324,42 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 Ui.Initialize("ru");
             }
         });
+
+    [Theory]
+    [InlineData(650)]
+    [InlineData(616)]
+    public Task SpanishTimeoutCanBeEditedInSideCommands(int width) => HeadlessTests.RunAsync(async _ =>
+    {
+        Ui.Initialize("es");
+        using var view = new ProxyCheckerView { Width = width, Height = 90 };
+        var window = new Window { Content = view, Width = 700, Height = 360 };
+        window.Show();
+        try
+        {
+            window.Activate();
+            window.UpdateLayout();
+            var timeout = Assert.Single(view.GetVisualDescendants().OfType<NumericUpDown>(),
+                n => AutomationProperties.GetName(n) == "Tiempo de espera en segundos");
+            var input = Assert.Single(timeout.GetVisualDescendants().OfType<TextBox>());
+            var scroller = timeout.FindAncestorOfType<ScrollViewer>()!;
+            Assert.InRange(scroller.Bounds.Width, width / 4.0, width / 4.0 + 1);
+            timeout.BringIntoView();
+            window.UpdateLayout();
+            AssertInViewport(input, scroller);
+            var point = await HitPointAsync(window, input);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.True(input.IsFocused);
+            input.SelectAll();
+            window.KeyTextInput("17");
+            Assert.Equal("17", input.Text);
+        }
+        finally
+        {
+            window.Close();
+            Ui.Initialize("ru");
+        }
+    });
 
     [Theory]
     [InlineData("ru")]
@@ -559,6 +674,45 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
             await HeadlessTests.WaitForAsync(() => ReadFlag(window, "_closed"));
         }
     });
+
+    private static ProxyCheckerView OpenSplitChecker(MainWindow window, string splitLabel, bool keepAbove = false)
+    {
+        var tools = FindMenuItem(window.FindControl<Menu>("TopMenu")!, "_Инструменты");
+        Click(FindMenuItem(tools, "Прокси-чекер…"));
+        window.UpdateLayout();
+        // The selected tab moves to the new group. Move the sample instead to leave the checker on top.
+        if (keepAbove) Assert.Single(window.GetVisualDescendants().OfType<WorkspaceTabs>()).SelectedIndex = 0;
+        var split = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            b => Equals(ToolTip.GetTip(b), splitLabel));
+        split.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.UpdateLayout();
+        Assert.Equal(2, window.GetVisualDescendants().OfType<WorkspaceTabs>().Count());
+        return Assert.Single(window.GetVisualDescendants().OfType<ProxyCheckerView>());
+    }
+
+    private static async Task ScrollDownAsync(Window window, ScrollViewer scroll)
+    {
+        var point = scroll.TranslatePoint(new Point(scroll.Viewport.Width / 2, scroll.Viewport.Height / 2), window)!.Value;
+        window.MouseWheel(point, new Vector(0, -1));
+        await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > 0);
+    }
+
+    private static void AssertInViewport(Control control, ScrollViewer scroll)
+    {
+        var origin = control.TranslatePoint(default, scroll)!.Value;
+        var size = control.Bounds.Size;
+        Assert.True(size.Width > 0 && size.Height > 0 && origin.X >= -1 && origin.Y >= -1
+            && origin.X + size.Width <= scroll.Viewport.Width + 1 && origin.Y + size.Height <= scroll.Viewport.Height + 1,
+            $"{control}: {origin}, {size} in viewport {scroll.Viewport} (offset {scroll.Offset})");
+    }
+
+    private static async Task<Point> HitPointAsync(Window window, Control control)
+    {
+        Point Center() => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit
+            && (hit == control || control.IsVisualAncestorOf(hit)));
+        return Center();
+    }
 
     private static bool ReadFlag(MainWindow window, string name) =>
         (bool)typeof(MainWindow).GetField(name, Private)!.GetValue(window)!;

@@ -319,7 +319,12 @@ public partial class MainWindow
             _workspaceViews.Remove(workspaceId);
             RestoreWorkspaceWindowSize(view.Width, view.Height, view.Maximized);
             if (view.Home) await ShowHomeAsync();
-            else ShowGroups();
+            else
+            {
+                ShowGroups();
+                if (SelectedIn(_active) is { Deferred: not null } moved)
+                    await GuardAsync(() => ActivateDeferredDuringWorkspaceSwitchAsync(moved));
+            }
             ApplyTextAppearance();
             RefreshHistoryMenus();
             if (_workspaceLoadWarning is not null) SetStatus(_workspaceLoadWarning);
