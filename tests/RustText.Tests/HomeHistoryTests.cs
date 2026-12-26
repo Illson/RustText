@@ -53,16 +53,19 @@ public sealed class HomeHistoryTests
         Assert.Equal((false, false), MainWindow.SearchHistoryFile(path, "нет совпадений", CancellationToken.None));
     }
 
-    [Fact]
-    public Task ContentSearchShowsEachPathOnceEvenAfterReopening() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ContentSearchShowsEachPathOnceEvenAfterReopening(bool extendedRecent) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
         var path = Path.Combine(profile, "sample.txt");
+        var alias = @"\\?\" + path;
         var other = Path.Combine(Directory.CreateDirectory(Path.Combine(profile, "other")).FullName, "sample.txt");
         await File.WriteAllTextAsync(path, "match");
         await File.WriteAllTextAsync(other, "match");
-        await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8));
-        await storage.SaveSessionAsync(new SessionState([], [new SessionTab(11, path, TextEncodingKind.Utf8),
+        await storage.AddRecentAsync(new RecentFileEntry(extendedRecent ? alias : path, TextEncodingKind.Utf8));
+        await storage.SaveSessionAsync(new SessionState([], [new SessionTab(11, extendedRecent ? path : alias, TextEncodingKind.Utf8),
             new SessionTab(12, path.ToUpperInvariant(), TextEncodingKind.Utf8), new SessionTab(13, other, TextEncodingKind.Utf8),
             new SessionTab(14, other, TextEncodingKind.Utf8)]));
         var window = await OpenWorkspaceAsync();
@@ -81,32 +84,132 @@ public sealed class HomeHistoryTests
                     Equals(control.PlaceholderText, "Текст внутри файлов"));
                 input.Text = "match";
                 Click(Assert.Single(HomeButtons(window), control => Equals(control.Content, "Найти в файлах")));
-                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
-                    .Any(label => label.Text == "Найдено файлов: 2"));
+                Assert.Equal("Найдено файлов: 2", await WaitForContentSearchAsync(window));
                 Assert.Equal(2, HomeButtons(window).Count(button => AutomationProperties.GetName(button) == "sample.txt"));
             }
         }
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task RestoringTheLastClosedBookmarkKeepsTheFileSearchable() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecentFileUpdatesUseBothDriveSpellings(bool extendedFirst)
+    {
+        using var profile = new TempDirectory();
+        var storage = StorageService.OpenForTesting(profile.Path);
+        var normal = Path.Combine(profile.Path, "sample.txt");
+        var extended = @"\\?\" + normal;
+        var (first, second) = extendedFirst ? (extended, normal) : (normal, extended);
+        await storage.AddRecentAsync(new RecentFileEntry(first, TextEncodingKind.Utf8));
+        await storage.AddRecentAsync(new RecentFileEntry(second, TextEncodingKind.Utf8));
+        Assert.Equal(second, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+        Assert.Empty(await storage.RemoveRecentAsync(first));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RestoringTheLastClosedFileKeepsItsDiskContentSearchable(bool withDraft) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
         var path = Path.Combine(profile, "only-closed.txt");
-        await File.WriteAllTextAsync(path, "match");
-        await storage.SaveSessionAsync(new SessionState([], [new SessionTab(42, path, TextEncodingKind.Utf8)]));
+        const string diskText = "needle on disk";
+        const string draftText = "unsaved editor text";
+        var editorText = withDraft ? draftText : diskText;
+        await File.WriteAllTextAsync(path, diskText);
+        var saved = new SessionTab(42, path, TextEncodingKind.Utf8, Stamp: await DocumentFiles.GetStampAsync(path));
+        if (withDraft) saved = await storage.SaveClosedDraftAsync(saved, draftText);
+        await storage.SaveSessionAsync(new SessionState([], [saved]));
         var window = await OpenWorkspaceAsync();
         try
         {
+            Assert.Empty(await storage.GetRecentFilesAsync());
+            await FindDiskTextAsync();
             var closed = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
             await CallAsync(window, "RestoreClosedAsync", Assert.Single(closed));
             Assert.Empty(closed);
-            Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+            var editor = Assert.IsAssignableFrom<TextEditor>(ActiveEditor(window));
+            Assert.Equal(editorText, editor.Text);
             await CallAsync(window, "ShowHomeAsync");
-            await HeadlessTests.WaitForAsync(() => HasButton(window, "only-closed.txt"));
+            await FindDiskTextAsync();
+            Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+            Click(FindButton(window, "only-closed.txt"));
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(window, "_home")!);
+            Assert.Same(editor, ActiveEditor(window));
+            Assert.Equal(editorText, editor.Text);
+            Assert.Equal(diskText, await File.ReadAllTextAsync(path));
         }
         finally { await CloseAsync(window); }
+
+        async Task FindDiskTextAsync()
+        {
+            var input = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), control =>
+                Equals(control.PlaceholderText, "Текст внутри файлов"));
+            input.Text = "needle";
+            Click(Assert.Single(HomeButtons(window), control => Equals(control.Content, "Найти в файлах")));
+            var notice = await WaitForContentSearchAsync(window);
+            Assert.Equal("Найдено файлов: 1", notice);
+            Assert.Single(HomeButtons(window), button => AutomationProperties.GetName(button) == "only-closed.txt");
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ReopeningNamedPagedDraftKeepsOriginalDiskContentSearchable(bool viewDraftAsLog) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var path = Path.Combine(profile, "only-closed.log");
+        var original = DocumentFiles.Encode("needle на диске\n", TextEncodingKind.Windows1251, LineEndingKind.CrLf);
+        const string draftText = "черновик 🌿\n";
+        await File.WriteAllBytesAsync(path, original);
+        var saved = new SessionTab(42, path, TextEncodingKind.Utf8, Stamp: await DocumentFiles.GetStampAsync(path))
+        {
+            AutoDetectEncoding = false, DiskEncoding = TextEncodingKind.Windows1251,
+            DraftLogMode = viewDraftAsLog, DraftOffset = 0
+        };
+        saved = await storage.SaveClosedDraftAsync(saved, draftText);
+        await storage.SaveSessionAsync(new SessionState([], [saved]));
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Assert.Empty(await storage.GetRecentFilesAsync());
+            await FindOriginalAsync();
+            var closed = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
+            await CallAsync(window, "RestoreClosedAsync", Assert.Single(closed));
+            Assert.Empty(closed);
+            var tab = Property(window, "ActiveTab")!;
+            var log = Assert.IsType<LogView>(Property(tab, "Log"));
+            await log.InitialPageLoad;
+            Assert.Equal(!viewDraftAsLog, log.EditsPagesByDefault);
+            var recovery = Assert.IsType<SessionTab>(Property(tab, "Recovery"));
+            Assert.NotEqual(path, storage.GetDraftPath(recovery));
+
+            await CallAsync(window, "ShowHomeAsync");
+            await FindOriginalAsync();
+            var recent = Assert.Single(await storage.GetRecentFilesAsync());
+            Assert.Equal(path, recent.Path);
+            Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
+            Assert.Null(recent.LogOffset);
+            await CallAsync(window, "SaveSessionAsync");
+            var state = Assert.IsType<SessionState>(await storage.LoadSessionAsync());
+            var persisted = Assert.Single(state.Tabs);
+            Assert.Empty(state.ClosedTabs ?? []);
+            Assert.Equal(original, await File.ReadAllBytesAsync(path));
+            Assert.Equal(Encoding.UTF8.GetBytes(draftText), await File.ReadAllBytesAsync(storage.GetDraftPath(persisted)!));
+        }
+        finally { await CloseAsync(window); }
+
+        async Task FindOriginalAsync()
+        {
+            var input = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), control =>
+                Equals(control.PlaceholderText, "Текст внутри файлов"));
+            input.Text = "на диске";
+            Click(Assert.Single(HomeButtons(window), control => Equals(control.Content, "Найти в файлах")));
+            Assert.Equal("Найдено файлов: 1", await WaitForContentSearchAsync(window));
+            Assert.Single(HomeButtons(window), button => AutomationProperties.GetName(button) == "only-closed.log");
+        }
     });
 
     [Fact]
@@ -1109,6 +1212,14 @@ public sealed class HomeHistoryTests
         }
         finally { if (window.IsVisible) await CloseAsync(window); }
     });
+
+    private static async Task<string?> WaitForContentSearchAsync(MainWindow window)
+    {
+        string? notice = null;
+        await HeadlessTests.WaitForAsync(() => (notice = window.GetVisualDescendants().OfType<TextBlock>()
+            .Select(label => label.Text).FirstOrDefault(text => text?.StartsWith("Найдено файлов:", StringComparison.Ordinal) == true)) is not null);
+        return notice;
+    }
 
     private static IEnumerable<Button> HomeButtons(MainWindow window) =>
         window.GetVisualDescendants().OfType<Button>();

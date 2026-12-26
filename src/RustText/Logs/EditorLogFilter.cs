@@ -38,6 +38,7 @@ internal sealed class EditorLogFilter : IDisposable
         _panel = new LogLevelFilterPanel();
         _panel.LevelsChanged += OnLevelsChanged;
         _panel.CloseRequested += OnCloseRequested;
+        _panel.SizeChanged += (_, _) => SearchChromeSizeChanged?.Invoke();
         _sourceChanged = (_, _) =>
         {
             if (_panel.SelectedLevels != LogLevel.All) _ = RefreshProjectionAsync(_panel.SelectedLevels);
@@ -50,9 +51,12 @@ internal sealed class EditorLogFilter : IDisposable
     internal Control FilteredView => _filteredView;
     internal bool IsFiltering => _panel.SelectedLevels != LogLevel.All;
     internal TextEditor VisibleEditor => IsFiltering && _projection is { } projection ? projection : _source;
+    internal double SearchChromeHeight => _panel.DesiredSize.Height
+        + (_filteredView.IsVisible ? _status?.DesiredSize.Height ?? 0 : 0);
     internal TextEditor? SearchEditor => IsFiltering && SourceLines is not { Count: > 0 } ? null : VisibleEditor;
     internal IReadOnlyList<int>? SourceLines { get; private set; }
     internal event Action? TextPositionChanged;
+    internal event Action? SearchChromeSizeChanged;
     internal SearchHighlights? Highlights { get; private set; }
 
     public void Dispose()
@@ -80,6 +84,7 @@ internal sealed class EditorLogFilter : IDisposable
             _source.IsReadOnly = _sourceWasReadOnly;
             if (_minimapDock is not null) _minimapDock.IsVisible = true;
             ReleaseProjection();
+            SearchChromeSizeChanged?.Invoke();
             _searchContentChanged();
             return;
         }
@@ -174,6 +179,7 @@ internal sealed class EditorLogFilter : IDisposable
         AutomationProperties.SetName(projection, Ui.Text("Строки лога с выбранными уровнями"));
         AutomationProperties.SetAutomationId(projection, "LogLevelFilterResults");
         AutomationProperties.SetAutomationId(status, "LogLevelFilterStatus");
+        status.SizeChanged += (_, _) => SearchChromeSizeChanged?.Invoke();
         SelectionAutoScroll.Attach(projection.TextArea);
         EditorCaret.Attach(projection.TextArea);
         projection.TextArea.Caret.PositionChanged += (_, _) => TextPositionChanged?.Invoke();

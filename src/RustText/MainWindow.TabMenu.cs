@@ -168,7 +168,7 @@ public partial class MainWindow
                 await SaveWorkspaceSettingsAsync(current =>
                 {
                     if (!current.FileVersionsEnabled) return current;
-                    var exclusions = new HashSet<string>(current.VersionExcludedPaths ?? [], StringComparer.OrdinalIgnoreCase);
+                    var exclusions = new HashSet<string>(current.VersionExcludedPaths ?? [], FilePathIdentity.Comparer);
                     if (!exclusions.Add(path)) exclusions.Remove(path);
                     return current with { VersionExcludedPaths = exclusions.Count == 0 ? null : [.. exclusions] };
                 });

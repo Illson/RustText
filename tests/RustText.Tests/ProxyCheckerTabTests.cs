@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -323,6 +324,42 @@ public sealed class ProxyCheckerTabTests(ITestOutputHelper output)
                 Ui.Initialize("ru");
             }
         });
+
+    [Theory]
+    [InlineData(650)]
+    [InlineData(616)]
+    public Task SpanishTimeoutCanBeEditedInSideCommands(int width) => HeadlessTests.RunAsync(async _ =>
+    {
+        Ui.Initialize("es");
+        using var view = new ProxyCheckerView { Width = width, Height = 90 };
+        var window = new Window { Content = view, Width = 700, Height = 360 };
+        window.Show();
+        try
+        {
+            window.Activate();
+            window.UpdateLayout();
+            var timeout = Assert.Single(view.GetVisualDescendants().OfType<NumericUpDown>(),
+                n => AutomationProperties.GetName(n) == "Tiempo de espera en segundos");
+            var input = Assert.Single(timeout.GetVisualDescendants().OfType<TextBox>());
+            var scroller = timeout.FindAncestorOfType<ScrollViewer>()!;
+            Assert.InRange(scroller.Bounds.Width, width / 4.0, width / 4.0 + 1);
+            timeout.BringIntoView();
+            window.UpdateLayout();
+            AssertInViewport(input, scroller);
+            var point = await HitPointAsync(window, input);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.True(input.IsFocused);
+            input.SelectAll();
+            window.KeyTextInput("17");
+            Assert.Equal("17", input.Text);
+        }
+        finally
+        {
+            window.Close();
+            Ui.Initialize("ru");
+        }
+    });
 
     [Theory]
     [InlineData("ru")]

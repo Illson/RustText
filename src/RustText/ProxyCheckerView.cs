@@ -95,7 +95,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             Children =
             {
                 _start, _stop, LabeledField(Ui.Text("Без схемы"), _protocol),
-                LabeledField(Ui.Text("Тайм-аут, с"), _timeout), LabeledField(Ui.Text("Параллельно"), _parallelism), _lookupRegion
+                LabeledField(Ui.Text("Тайм-аут, с"), _timeout, wrap: true), LabeledField(Ui.Text("Параллельно"), _parallelism), _lookupRegion
             }
         };
         var toolbar = new Border
@@ -606,10 +606,14 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         Text = text, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center
     };
 
-    private static StackPanel LabeledField(string text, Control field)
+    private static Panel LabeledField(string text, Control field, bool wrap = false)
     {
         AutomationProperties.SetName(field, text);
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Label(text), field } };
+        var label = Label(text);
+        if (!wrap)
+            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { label, field } };
+        label.TextWrapping = TextWrapping.Wrap;
+        return new WrapPanel { ItemSpacing = 6, LineSpacing = 3, Children = { label, field } };
     }
 
     private static NumericUpDown Number(int value, int minimum, int maximum) => new()

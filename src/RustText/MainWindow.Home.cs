@@ -158,7 +158,7 @@ public partial class MainWindow
                 .Select(item => (item.Path, Encoding: RecentReadEncoding(item)))
                 .Concat(_closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item)))
                     .Select(item => (Path: item.Path!, Encoding: item.Log is null ? SavedReadEncoding(item) : SavedLogReadEncoding(item))))
-                .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+                .DistinctBy(item => item.Path, FilePathIdentity.Comparer).ToArray();
             using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             contentSearch = source;
             stopSearch.IsVisible = true;
@@ -167,7 +167,7 @@ public partial class MainWindow
             {
                 var (matches, skipped) = await Task.Run(() =>
                 {
-                    var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var found = new HashSet<string>(FilePathIdentity.Comparer);
                     var unread = 0;
                     foreach (var (path, encoding) in paths)
                     {

@@ -1,0 +1,337 @@
+using System.Collections;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using RustText.Demo;
+using RustText.Demo.Editor;
+using RustText.Demo.Logs;
+using Xunit;
+
+namespace RustText.Tests;
+
+[Collection(HeadlessCollection.Name)]
+public sealed class SearchPanelLayoutReviewTests
+{
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MaximizedFindLeavesAFullLineOfTheFilteredProjection(bool narrow) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "ordinary.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(1, 80).SelectMany(i =>
+            new[] { $"Error needle {i}", $"Info needle {i}" }));
+        var window = new MainWindow([path]) { Width = narrow ? 650 : 1080, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tab = Tabs(window).Single();
+            await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            var source = Property<DocumentEditor>(tab, "Editor");
+            if (narrow) Split(window, Orientation.Horizontal);
+            Call(window, "Select", tab);
+            Call(window, "ShowEditorLevelFilter", tab);
+            var filter = Property<EditorLogFilter>(tab, "EditorLogFilter");
+            filter.PanelControl.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
+            Assert.False(source.IsVisible);
+            Assert.NotSame(source, filter.VisibleEditor);
+            Assert.DoesNotContain("Info", filter.VisibleEditor.Text);
+            window.UpdateLayout();
+            if (narrow)
+                Assert.True(filter.PanelControl.Bounds.Height > 40, $"Filter did not wrap: {filter.PanelControl.Bounds}");
+
+            Press(window, Key.F);
+            Field<TextBox>(window, "_searchInput").Text = "needle";
+            var results = Field<ListBox>(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 80 && results.Bounds.Height > 0);
+            var grip = SearchGrip(window.FindControl<Border>("PanelHost")!);
+            var originalHeight = results.Bounds.Height;
+            Drag(window, grip, -70);
+            Assert.True(results.Bounds.Height >= originalHeight + 60);
+            Drag(window, grip, -700);
+            AssertFullLine();
+            if (narrow)
+            {
+                window.Height = 360;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Size == new Size(650, 360));
+                window.UpdateLayout();
+                AssertFullLine();
+            }
+
+            void AssertFullLine()
+            {
+                var view = filter.VisibleEditor.TextArea.TextView;
+                Assert.True(view.IsEffectivelyVisible && view.Bounds.Height >= view.DefaultLineHeight,
+                    $"Projection {view.Bounds}, line {view.DefaultLineHeight}, filter {filter.PanelControl.Bounds}, results {results.Bounds}");
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public Task StackedLogAndReplaceKeepBothResultsAndLogTextVisible(bool logFirst, bool nested) => HeadlessTests.RunAsync(async profile =>
+    {
+        var logPath = Path.Combine(profile, "local.log");
+        var editorPath = Path.Combine(profile, "editor.txt");
+        var lines = Enumerable.Range(1, 80).Select(i => nested ? $"hit row {i:D6}" : $"hit {i}").ToArray();
+        await File.WriteAllLinesAsync(logPath, lines);
+        await File.WriteAllLinesAsync(editorPath, lines);
+        var window = new MainWindow([logPath, editorPath]) { Width = 650, Height = 360 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tabs = Tabs(window);
+            var logTab = tabs.Single(t => Property<string>(t, "Path") == logPath);
+            var editorTab = tabs.Single(t => t != logTab);
+            var log = Property<LogView>(logTab, "Log");
+            await log.InitialPageLoad;
+            Split(window, Orientation.Vertical);
+            if (nested)
+            {
+                Call(window, "Select", logTab);
+                Call(window, "SplitGroup", Property<object>(logTab, "Group"), Orientation.Horizontal);
+            }
+            window.UpdateLayout();
+            Assert.Equal(new Size(650, 360), window.Bounds.Size);
+            var localHits = Field<StackPanel>(log, "_searchResultButtons");
+            var globalHits = Field<ListBox>(window, "_searchResults");
+            if (logFirst)
+            {
+                await OpenLocalAsync(useButton: false);
+                await OpenGlobalAsync();
+            }
+            else
+            {
+                await OpenGlobalAsync();
+                await OpenLocalAsync(useButton: true);
+                Call(window, "Select", editorTab);
+                await HeadlessTests.WaitForAsync(() => globalHits.ItemCount == 80);
+            }
+            window.UpdateLayout();
+            Assert.True(globalHits.IsEffectivelyVisible);
+            var globalHit = Assert.IsType<ListBoxItem>(globalHits.ContainerFromIndex(0));
+            var globalScroll = Assert.Single(globalHits.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.True(globalScroll.Viewport.Height >= globalHit.Bounds.Height && globalHit.Bounds.Height > 0);
+            var logText = log.VisibleLogText;
+            var textViewport = Assert.Single(logText.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+            var textLine = Assert.Single(logText.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+            var hit = localHits.Children[0];
+            var localScroll = Assert.Single(log.GetVisualDescendants().OfType<ScrollViewer>(), v => v.Content == localHits);
+            var hitTop = hit.TranslatePoint(default, log)!.Value.Y;
+            var textTop = logText.TranslatePoint(default, log)!.Value.Y;
+            Assert.True(textLine.Length >= lines[0].Length && textViewport.Height >= textLine.Height && textViewport.Width >= textLine.Width
+                && hit.Bounds.Height > 0 && localScroll.Viewport.Height >= hit.Bounds.Height && hitTop >= 0
+                && hitTop + hit.Bounds.Height <= log.Bounds.Height && textTop >= 0
+                && textTop + logText.Bounds.Height <= log.Bounds.Height,
+                $"Log {log.Bounds}, text {logText.Bounds} at {textTop}, viewport {textViewport}, line {textLine.Length} chars / {textLine.Width}×{textLine.Height}, hit {hit.Bounds} at {hitTop}, global {globalHits.Bounds}");
+            if (nested)
+            {
+                Assert.InRange(log.Bounds.Width, 1, 330);
+                Assert.InRange(log.Bounds.Height, 1, 99);
+                var input = Field<TextBox>(log, "_searchBox");
+                var inputViewport = Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+                var inputLine = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+                var commands = input.FindAncestorOfType<ScrollViewer>()!;
+                var inputLeft = input.TranslatePoint(default, commands)!.Value.X;
+                Assert.True(inputViewport.Width >= inputLine.Width && inputLine.Length == input.Text!.Length
+                    && inputLeft >= 0 && inputLeft + input.Bounds.Width <= commands.Viewport.Width + 1,
+                    $"Local input {input.Bounds} at {inputLeft}, commands {commands.Viewport}, query viewport {inputViewport}, line {inputLine.Length} chars / {inputLine.Width} DIP");
+            }
+            logText.ClearSelection();
+            var point = Center(window, hit);
+            Assert.True(window.InputHitTest(point) is Visual target && (target == hit || hit.IsVisualAncestorOf(target)));
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            await HeadlessTests.WaitForAsync(() => logText.SelectedText == "hit");
+
+            // Return to the regular stacked layout without resetting the local query or hit list.
+            Call(window, "CloseSearchPanel");
+            var regularSize = nested ? new Size(1050, 1000) : new Size(650, 850);
+            window.Width = regularSize.Width;
+            window.Height = regularSize.Height;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Size == regularSize);
+            window.UpdateLayout();
+            var grip = SearchGrip(log);
+            Assert.True(grip.IsEffectivelyVisible);
+            Assert.Equal("hit", Field<TextBox>(log, "_searchBox").Text);
+            var initial = localScroll.Bounds.Height;
+            Drag(window, grip, -45);
+            Assert.True(localScroll.Bounds.Height >= initial + 40,
+                $"Log after resize: {log.Bounds}; result list: {initial} → {localScroll.Bounds.Height}");
+
+            async Task OpenGlobalAsync()
+            {
+                Call(window, "Select", editorTab);
+                Press(window, Key.H);
+                Assert.True(Field<TextBox>(window, "_replacement").IsVisible);
+                Field<TextBox>(window, "_searchInput").Text = "hit";
+                await HeadlessTests.WaitForAsync(() => globalHits.ItemCount == 80);
+            }
+
+            async Task OpenLocalAsync(bool useButton)
+            {
+                Call(window, "Select", logTab);
+                if (useButton)
+                {
+                    var button = Field<Button>(log, "_openSearchButton");
+                    window.UpdateLayout();
+                    button.BringIntoView();
+                    await HeadlessTests.WaitForAsync(() => IsOverButton(Center(window, button)));
+                    var point = Center(window, button);
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+
+                    bool IsOverButton(Point point) => window.InputHitTest(point) is Visual target
+                        && (target == button || button.IsVisualAncestorOf(target));
+                }
+                else Press(window, Key.F);
+                var input = Field<TextBox>(log, "_searchBox");
+                Assert.True(input.IsFocused, $"Local search: {input.IsEffectivelyVisible}; focus: {window.FocusManager?.GetFocusedElement()}");
+                input.Text = "hit";
+                await HeadlessTests.WaitForAsync(() => localHits.Children.Count >= 5);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ShortLogPaneKeepsCancelOrStopSaveClickableWithoutSearch(bool saving) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "editable.log");
+        const string original = "original line\n";
+        const string edited = "edited line\n";
+        await File.WriteAllTextAsync(path, original);
+        var publishing = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log = new LogView(path, state: new LogTabState(AutoRefresh: false, EditPages: saving), draftName: saving ? "Draft" : null)
+        {
+            CommitDraftPage = async (_, _, _, _, token) =>
+            {
+                publishing.SetResult(token);
+                await Task.Delay(Timeout.Infinite, token);
+            }
+        };
+        var window = new Window { Width = 320, Height = 90, Content = log };
+        window.Show();
+        Task? save = null;
+        try
+        {
+            await log.InitialPageLoad;
+            if (!saving) await (Task)typeof(LogView).GetMethod("TogglePageEditAsync", Private)!.Invoke(log, null)!;
+            window.UpdateLayout();
+            var editor = Assert.IsType<AvaloniaEdit.TextEditor>(log.VisiblePageEditor);
+            editor.Text = edited;
+            Assert.True(log.HasPendingEdit);
+            if (saving)
+            {
+                save = log.SavePageEditAsync();
+                await HeadlessTests.WaitForAsync(() => publishing.Task.IsCompleted);
+                Assert.False(save.IsCompleted);
+            }
+            window.UpdateLayout();
+            Assert.InRange(log.Bounds.Height, 1, 99);
+            Assert.False(log.CaptureState().SearchVisible);
+            var button = Field<Button>(log, "_cancelPageButton");
+            Assert.Equal(saving ? "Остановить сохранение" : "Отменить", button.Content);
+            await ClickButtonAsync(window, button);
+
+            if (save is not null)
+            {
+                Assert.True((await publishing.Task).IsCancellationRequested);
+                await save;
+                Assert.False(log.IsWritingPage);
+                Assert.True(log.HasPendingEdit);
+                Assert.Equal(edited, editor.Text);
+                Assert.False(editor.IsReadOnly);
+                Assert.Empty(Directory.EnumerateFiles(profile, ".rusttext-page-*.pending"));
+            }
+            else
+            {
+                await HeadlessTests.WaitForAsync(() => log.IsReadOnly && log.VisibleLogText.Text == "original line");
+                Assert.False(log.HasPendingEdit);
+            }
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+
+            window.Width = 850;
+            window.Height = 400;
+            await HeadlessTests.WaitForAsync(() => log.Bounds.Size == new Size(850, 400));
+            if (!saving) await (Task)typeof(LogView).GetMethod("TogglePageEditAsync", Private)!.Invoke(log, null)!;
+            Assert.Equal("Отменить", button.Content);
+            await ClickButtonAsync(window, button);
+            await HeadlessTests.WaitForAsync(() => !log.HasPendingEdit && (saving ? editor.Text == original : log.IsReadOnly));
+        }
+        finally
+        {
+            log.Dispose();
+            if (save is not null) await save;
+            await CloseAsync(window);
+        }
+    });
+
+    private static async Task ClickButtonAsync(Window window, Button button)
+    {
+        window.UpdateLayout();
+        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled, $"Unavailable: {button.Content}");
+        // Layout can update before the headless renderer publishes the new hit-test geometry.
+        await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, button)) is Visual target
+            && (target == button || button.IsVisualAncestorOf(target)));
+        var point = Center(window, button);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
+
+    private static void Press(Window window, Key key) => window.RaiseEvent(new KeyEventArgs
+    {
+        RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = KeyModifiers.Control
+    });
+
+    private static void Split(MainWindow window, Orientation orientation) =>
+        Call(window, "SplitGroup", Field<object>(window, "_root"), orientation);
+
+    private static object[] Tabs(MainWindow window) => Field<IDictionary>(window, "_tabs").Values.Cast<object>().ToArray();
+    private static T Field<T>(object instance, string name) => (T)instance.GetType().GetField(name, Private)!.GetValue(instance)!;
+    private static T Property<T>(object instance, string name) => (T)instance.GetType().GetProperty(name)!.GetValue(instance)!;
+    private static object? Call(MainWindow window, string name, params object?[] parameters) =>
+        typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, parameters);
+
+    private static Control SearchGrip(Control scope) => Assert.Single(scope.GetVisualDescendants().OfType<Control>(),
+        control => AutomationProperties.GetAutomationId(control) == "SearchResultsResize");
+
+    private static Point Center(Window window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+    private static void Drag(Window window, Control grip, double delta)
+    {
+        window.UpdateLayout();
+        var start = Center(window, grip);
+        window.MouseMove(start);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(start + new Vector(0, delta), RawInputModifiers.LeftMouseButton);
+        window.MouseUp(start + new Vector(0, delta), MouseButton.Left);
+        window.UpdateLayout();
+    }
+
+    private static async Task CloseAsync(Window window)
+    {
+        window.Close();
+        await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+    }
+}

@@ -1065,6 +1065,76 @@ public sealed class VersionTests
         }
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task SaveUsesCommittedVersionSettingsWhenExclusionIsPending(bool acrossWindows, bool failSettingsWrite) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "pending-exclusion.txt");
+        await File.WriteAllTextAsync(path, "before");
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { AutoCheckUpdatesChoiceMade = true, AutoCheckUpdates = false });
+        var settingsPath = Path.Combine(storage.RootDirectory, "settings.json");
+        var history = VersionHistory.OpenDefault();
+        var first = await OpenWorkspaceAsync(path);
+        MainWindow? second = null;
+        try
+        {
+            var tab = ActiveTab(first);
+            if (acrossWindows)
+            {
+                Invoke(first, "NewTab", "scratch");
+                Invoke(first, "OpenTabWindow", ActiveTab(first), null);
+                second = Assert.IsType<MainWindow>(first.FindOtherWindow());
+                await CallAsync(second, "OpenPathAsync", path, false, null);
+                Assert.Same(Read<TextEditor>(tab, "Editor").Document, Read<TextEditor>(ActiveTab(second), "Editor").Document);
+            }
+            var command = Assert.Single(HeadlessTests.TabCommands(Read<TabItem>(tab, "Item")).Items.OfType<MenuItem>(),
+                candidate => Equals(candidate.Header, "Сохранять версии этого файла"));
+            Assert.True(command.IsChecked);
+            var saveWindow = second ?? first;
+            Read<TextEditor>(ActiveTab(saveWindow), "Editor").Document.Text = "after";
+
+            var gate = Read<SemaphoreSlim>(Field(first, "_workspace"), "SettingsGate");
+            using (failSettingsWrite ? File.Open(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
+            {
+                await gate.WaitAsync();
+                Task saving;
+                try
+                {
+                    // This is the state supplied by a real menu click. The gate queues persistence before the save.
+                    command.IsChecked = false;
+                    command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    saving = CallAsync(saveWindow, "SaveAsync", false);
+                }
+                finally { gate.Release(); }
+                await saving;
+                await gate.WaitAsync();
+                gate.Release();
+            }
+
+            Assert.Equal("after", await File.ReadAllTextAsync(path));
+            Assert.Equal(failSettingsWrite, (await storage.LoadSettingsAsync()).SavesVersionsFor(path));
+            Assert.Equal(failSettingsWrite, command.IsChecked);
+            var snapshots = await history.ListAsync(path);
+            if (failSettingsWrite)
+            {
+                var contents = new List<string>();
+                foreach (var snapshot in snapshots) contents.Add(Encoding.UTF8.GetString(await history.ReadAsync(path, snapshot)));
+                Assert.Equal(new[] { "after", "before" }, contents.Order());
+            }
+            else Assert.Empty(snapshots);
+        }
+        finally
+        {
+            if (second is { IsVisible: true }) await CloseAsync(second);
+            await CloseAsync(first);
+        }
+    });
+
     [Fact]
     public Task FileVersionExclusionFollowsTheClickedPathAndCanBeRemovedInSettings() => HeadlessTests.RunAsync(async profile =>
     {
@@ -1125,6 +1195,73 @@ public sealed class VersionTests
         }
         finally { await CloseAsync(window); }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task VersionExclusionMatchesEitherDriveSpelling(bool extendedFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var normal = Path.Combine(profile, "aliases.txt");
+        var extended = @"\\?\" + normal;
+        var (first, second) = extendedFirst ? (extended, normal) : (normal, extended);
+        var storage = StorageService.OpenDefault();
+        await File.WriteAllTextAsync(normal, "original");
+        await storage.SaveSettingsAsync(new UserSettings { VersionExcludedPaths = [second] });
+        var window = await OpenWorkspaceAsync(first);
+        try
+        {
+            var tab = ActiveTab(window);
+            var command = Assert.Single(HeadlessTests.TabCommands(Read<TabItem>(tab, "Item")).Items.OfType<MenuItem>(),
+                candidate => Equals(candidate.Header, "Сохранять версии этого файла"));
+            Assert.False(command.IsChecked);
+            Read<TextEditor>(tab, "Editor").Document.Text = "excluded edit";
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("excluded edit", await File.ReadAllTextAsync(normal));
+            Assert.Empty(await VersionHistory.OpenDefault().ListAsync(first));
+
+            await CallAsync(window, "OpenPathAsync", second, false, null);
+            Assert.Same(tab, ActiveTab(window));
+            Assert.Single((System.Collections.IDictionary)Field(window, "_tabs"));
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await HeadlessTests.WaitForAsync(() => command.IsChecked);
+            Assert.Null((await storage.LoadSettingsAsync()).VersionExcludedPaths);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VersionHistoryUsesOneTimelineForBothDriveSpellings(bool extendedFirst)
+    {
+        using var folder = new TempDirectory();
+        var normal = Path.Combine(folder.Path, "sample.txt");
+        var extended = @"\\?\" + normal;
+        var (first, second) = extendedFirst ? (extended, normal) : (normal, extended);
+        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(folder.Path, "other")).FullName, "sample.txt");
+        var store = VersionHistory.Open(Path.Combine(folder.Path, "versions"), 1024, 4096);
+        await File.WriteAllTextAsync(normal, "original");
+        var snapshot = await store.CaptureAsync(first, TextEncodingKind.Utf8);
+        Assert.Equal(snapshot, Assert.Single(await store.ListAsync(second)));
+        Assert.Equal("original", Encoding.UTF8.GetString(await store.ReadAsync(second, snapshot!)));
+        Assert.Equal(snapshot, await store.CaptureAsync(second, TextEncodingKind.Utf8));
+        Assert.Empty(await store.ListAsync(other));
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\logs\sample.txt", @"\\?\UNC\server\share\logs\sample.txt", false)]
+    [InlineData(@"\\?\UNC\SERVER\SHARE\logs\sample.txt", @"\\server\share\logs\sample.txt", false)]
+    [InlineData(@"\\server\share\logs\sample.txt", @"\\?\UNC\server\other\logs\sample.txt", true)]
+    [InlineData(@"\\server\share\logs\sample.txt", @"\\?\UNC\other\share\logs\sample.txt", true)]
+    [InlineData(@"C:\logs\sample.txt.", @"\\?\C:\logs\sample.txt.", true)]
+    [InlineData(@"C:\logs\sample.txt", @"\\?\C:\other\sample.txt", true)]
+    [InlineData(@"C:\logs\NUL.txt", @"\\?\C:\logs\NUL.txt", true)]
+    [InlineData(@"\\GLOBALROOT\Device\sample.txt", @"\\?\GLOBALROOT\Device\sample.txt", true)]
+    public void VersionExclusionOnlyMatchesEquivalentWindowsPaths(string recorded, string opened, bool savesVersions)
+    {
+        var settings = new UserSettings { VersionExcludedPaths = [recorded] };
+        Assert.Equal(savesVersions, settings.SavesVersionsFor(opened));
+    }
 
     [Fact]
     public Task ContextMenuComparesSuccessiveSnapshotsForTheRightClickedTab() => HeadlessTests.RunAsync(async profile =>

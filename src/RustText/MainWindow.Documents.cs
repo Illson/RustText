@@ -694,6 +694,7 @@ public partial class MainWindow
             RefreshSearchForLevelFilter(tab);
         });
         filter.TextPositionChanged += UpdatePosition;
+        filter.SearchChromeSizeChanged += _searchPanel.UpdateHeight;
         tab.EditorLogFilter = filter;
         Grid.SetRow(filter.PanelControl, 1);
         Grid.SetColumnSpan(filter.PanelControl, 2);
@@ -701,6 +702,7 @@ public partial class MainWindow
         Grid.SetColumnSpan(filter.FilteredView, 2);
         grid.Children.Add(filter.PanelControl);
         grid.Children.Add(filter.FilteredView);
+        _searchPanel.UpdateHeight();
         filter.PanelControl.Focus();
     }
 
@@ -711,6 +713,7 @@ public partial class MainWindow
         if (filter.PanelControl.Parent is Panel panelParent) panelParent.Children.Remove(filter.PanelControl);
         if (filter.FilteredView.Parent is Panel viewParent) viewParent.Children.Remove(filter.FilteredView);
         filter.Dispose();
+        _searchPanel.UpdateHeight();
         if (filter.IsFiltering) RefreshSearchForLevelFilter(tab);
         if (ReferenceEquals(tab, ActiveTab) && tab.Editor is { } editor) UpdateEditorPosition(tab, editor);
         if (!_closing && ReferenceEquals(tab, ActiveTab)) tab.Editor?.Focus();
@@ -922,6 +925,10 @@ public partial class MainWindow
         log.SearchLevelsChanged += () =>
         {
             if (ReferenceEquals(tab.Log, log)) RefreshSearchForLevelFilter(tab);
+        };
+        log.SearchFocused += () =>
+        {
+            if (ReferenceEquals(tab.Log, log)) _navigationVersion++;
         };
         tab.Item.Content = log;
         UpdateTab(tab);
@@ -1754,7 +1761,7 @@ public partial class MainWindow
         _ => "UTF-8"
     };
 
-    private bool SamePath(string? left, string? right) => string.Equals(left, right, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    private bool SamePath(string? left, string? right) => FilePathIdentity.Comparer.Equals(left, right);
 
     private void ScheduleJsonValidation(WorkTab tab, bool updateFolding = false)
     {

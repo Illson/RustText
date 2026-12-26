@@ -49,10 +49,10 @@ public partial class MainWindow
     private async Task ToggleMarkdownAsync(WorkTab tab)
     {
         if (!CanSwitch()) return;
+        // Reserve the navigation when clicked, not when the file finishes loading.
+        var navigation = ++_navigationVersion;
         if (tab.Deferred is not null)
         {
-            // Opening search or switching tabs (even away and back) supersedes this request.
-            var navigation = _navigationVersion;
             await ActivateDeferredAsync(tab);
             if (navigation != _navigationVersion || _home) return;
         }
@@ -99,6 +99,12 @@ public partial class MainWindow
 
     private void ShowMarkdownSource(WorkTab tab)
     {
+        // A search can request the source before the idle-unloaded editor is reattached.
+        if (tab.DeferredMarkdownOffset.HasValue)
+        {
+            tab.DeferredMarkdownOffset = null;
+            if (tab.MarkdownButton is not null) UpdateMarkdownIcon(tab);
+        }
         if (tab.MarkdownPreview is not { } preview) return;
         preview.Cancel();
         ((Grid)preview.Parent!).Children.Remove(preview);

@@ -47,7 +47,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public string[]? VersionExcludedPaths { get; init; }
 
     internal bool SavesVersionsFor(string path) => FileVersionsEnabled &&
-        VersionExcludedPaths?.Contains(path, StringComparer.OrdinalIgnoreCase) != true;
+        VersionExcludedPaths?.Contains(path, FilePathIdentity.Comparer) != true;
 
     public bool ShowDraftLineCount { get; init; } = true;
     public bool CreateDraftOnExternalRefresh { get; init; } = true;

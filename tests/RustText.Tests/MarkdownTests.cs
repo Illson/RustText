@@ -1990,6 +1990,117 @@ public sealed class MarkdownTests
     });
 
     [Fact]
+    public Task DeferredPreviewRespectsTheLogSearchButton() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "help.md");
+        var logPath = Path.Combine(profile, "active.log");
+        await File.WriteAllTextAsync(path, "# Help");
+        await File.WriteAllTextAsync(logPath, "needle in the log");
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, logPath, TextEncodingKind.Utf8, Log: new LogTabState(AutoRefresh: false)),
+            new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<LogView>().Any());
+            var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await log.InitialPageLoad;
+            window.Activate();
+            window.UpdateLayout();
+            var find = Assert.Single(log.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Поиск в логе"));
+            find.BringIntoView();
+            Point Center() => find.TranslatePoint(new Point(find.Bounds.Width / 2, find.Bounds.Height / 2), window)!.Value;
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit
+                && (hit == find || find.IsVisualAncestorOf(hit)));
+            var preview = Mode(window)!;
+            var markdown = preview.FindAncestorOfType<TabItem>()!;
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(Loaded());
+
+            // Headless pointer input pumps the dispatcher; dispatch the hit-tested button's click
+            // without yielding so the deferred file read cannot win the race first.
+            find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            search.Text = "needle";
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.False(markdown.IsSelected);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.Same(search, window.FocusManager.GetFocusedElement());
+            Assert.Equal("needle", search.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task LatestDeferredPreviewRequestWinsInEitherLoadOrder(bool olderLoadsFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "notes.txt");
+        var a = Path.Combine(profile, "A.md");
+        var b = Path.Combine(profile, "B.md");
+        var large = "\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n";
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(a, "# First" + (olderLoadsFirst ? "" : large));
+        await File.WriteAllTextAsync(b, "# Second" + (olderLoadsFirst ? large : ""));
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, plain, TextEncodingKind.Utf8), new(2, a, TextEncodingKind.Utf8), new(3, b, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "Plain"));
+            window.Activate();
+            window.UpdateLayout();
+            var buttons = window.GetVisualDescendants().OfType<Button>()
+                .Where(button => AutomationProperties.GetAutomationId(button) == "MarkdownMode").ToArray();
+            Assert.Equal(2, buttons.Length);
+            var older = buttons[0].FindAncestorOfType<TabItem>()!;
+            var latest = buttons[1].FindAncestorOfType<TabItem>()!;
+            var early = olderLoadsFirst ? older : latest;
+            var late = olderLoadsFirst ? latest : older;
+            var gate = (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
+                BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            await gate.WaitAsync();
+            try
+            {
+                buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Null(Editor(older));
+                Assert.Null(Editor(latest));
+                await HeadlessTests.WaitForAsync(() => Editor(early) is not null);
+                Assert.Equal(olderLoadsFirst ? "# First" : "# Second", Editor(early)!.Text);
+                Assert.Null(Editor(late));
+                Assert.False(older.IsSelected);
+                Assert.Equal(!olderLoadsFirst, latest.IsSelected);
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => Editor(late) is not null);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.False(older.IsSelected);
+            Assert.True(latest.IsSelected);
+            Assert.True(Editor(older)!.IsVisible);
+            Assert.False(Editor(latest)!.IsVisible);
+            Assert.True(Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>()).IsKeyboardFocusWithin);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+
+        static DocumentEditor? Editor(TabItem item) => (item.Content as Grid)?.Children.OfType<DocumentEditor>().SingleOrDefault();
+    });
+
+    [Fact]
     public Task CanPreviewAnInactiveRestoredMarkdownTab() => HeadlessTests.RunAsync(async profile =>
     {
         var plain = Path.Combine(profile, "notes.txt");

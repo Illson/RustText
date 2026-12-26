@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using RustText.Demo.Logs;
 
 namespace RustText.Demo;
 
@@ -58,7 +59,9 @@ public partial class MainWindow
     private List<(MainWindow Owner, WorkspaceViewState View)> MoveDestinationViews(StorageService destination)
     {
         var views = SessionViews(destination, null).ToList();
-        if (views.Any(pair => !pair.Owner._restoreFinished || pair.Owner._closing || pair.Owner._validatingStartupSession))
+        if (views.Any(pair => pair.Owner._closing))
+            throw new InvalidOperationException(Ui.Text("Окно выбранного рабочего пространства закрывается."));
+        if (views.Any(pair => !pair.Owner._restoreFinished || pair.Owner._validatingStartupSession))
             throw new InvalidOperationException(Ui.Text("Основное окно ещё не восстановило сеанс."));
         return views;
     }
@@ -92,6 +95,8 @@ public partial class MainWindow
         SessionState checkpoint)
     {
         var editor = tab.Editor;
+        if (editor is not null && HasUndoableLocalEdit(tab, editor))
+            throw new IOException(Ui.Text("Локальные правки можно вернуть через Ctrl+Z. Восстановите и сохраните их перед переносом вкладки."));
         var enabledEditors = DocumentViews(tab).Select(pair => pair.Tab.Editor)
             .OfType<AvaloniaEdit.TextEditor>().Where(view => view.IsEnabled).ToArray();
         var revision = tab.Revision;
@@ -115,8 +120,10 @@ public partial class MainWindow
                     FileShare.Read | FileShare.Delete), new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false));
             }
 
-            // A clean editor transfers only a path. Keep those exact bytes readable and prevent
-            // replacement on Windows until the original editor is no longer needed.
+            // A path-only transfer must reopen the same log or the exact bytes of a clean editor.
+            // Hold the verified handle until both checkpoints are committed and the source is removed.
+            using var logFile = original is { Path: { } logPath, DraftRef: null, Log: { } logState }
+                ? LogView.OpenWorkspaceTransferFile(logPath, tab.Log, logState) : null;
             using var file = editor is not null && !tab.Dirty && original.Path is { } filePath
                 ? new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
                     FileOptions.Asynchronous | FileOptions.SequentialScan) : null;
@@ -147,7 +154,7 @@ public partial class MainWindow
             }
             catch (Exception error) when (IsUserError(error))
             {
-                throw new IOException(Ui.Format($"Копия сохранена в другом пространстве. Исходная вкладка оставлена открытой. {error.Message}"), error);
+                throw new IOException(Ui.Format($"Перенос не завершён. Исходная вкладка оставлена открытой. Проверьте выбранное пространство перед повторной попыткой. {error.Message}"), error);
             }
         }
         finally

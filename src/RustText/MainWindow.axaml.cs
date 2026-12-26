@@ -741,8 +741,7 @@ public partial class MainWindow : Window
         var switchGateHeld = false;
         var sessionSaved = false;
         (TextEditor Editor, bool WasEnabled)[] closingEditors = [];
-        WorkTab[] archivedTabs = [];
-        var priorHistory = new List<(int Index, SessionTab Tab)>();
+        var priorHistory = new List<ClosingSessionHistory>();
         try
         {
             _themeMenu.IsSubMenuOpen = false;
@@ -764,57 +763,32 @@ public partial class MainWindow : Window
             switchGateHeld = true;
             if (_closed) return;
 
-            closingEditors = _workspace.Windows
-                .Where(window => !window._closed && window.SharesSessionWith(this))
-                .SelectMany(window => window._tabs.Values)
+            var closingViews = _workspaceViews.Values.Prepend(CaptureWorkspaceView()).ToArray();
+            closingEditors = closingViews.Select(view => view.Storage).Distinct()
+                .SelectMany(storage => SessionViews(storage, null))
+                .SelectMany(pair => pair.View.Tabs.Values)
                 .Select(tab => tab.Editor)
                 .OfType<TextEditor>()
+                .Distinct()
                 .Select(editor => (editor, editor.IsEnabled))
                 .ToArray();
             foreach (var (editor, _) in closingEditors) editor.IsEnabled = false;
 
-            if (FindOtherSessionWindow() is not null)
-            {
-                archivedTabs = TabsInVisualOrder().ToArray();
-                var closingIds = archivedTabs.Select(tab => tab.Id).ToHashSet();
-                for (var index = 0; index < _closedTabs.Count; index++)
-                {
-                    if (closingIds.Contains(_closedTabs[index].Id))
-                    {
-                        priorHistory.Add((index, _closedTabs[index]));
-                    }
-                }
-
-                foreach (var tab in archivedTabs)
-                    await RememberClosedAsync(tab, preserveUnsavedText: true, deferHistoryLimit: true);
-
-                await SaveWorkspaceSessionAsync(excludeWindow: this);
-                if (!PreserveEmptyHistory(SessionStorage) && StorageService.TrimClosedBookmarks(_closedTabs) > 0)
-                    RefreshHistoryMenus();
-            }
-            else
-            {
-                await SaveSessionAsync();
-            }
+            await ArchiveClosingSharedViewsAsync(closingViews, priorHistory);
+            await SaveSessionAsync();
             await PreserveDetachedDraftsOnCloseAsync();
             await _storage.DrainSearchHistoryAsync(CancellationToken.None);
+            foreach (var store in _archivedClosingStores)
+                if (!PreserveEmptyHistory(store)) StorageService.TrimClosedBookmarks(_workspace.GetClosedTabs(store));
             sessionSaved = true;
 
             CloseWorkspaceContents();
             Close();
+            if (priorHistory.Count > 0) RefreshHistoryMenus();
         }
         catch (Exception error) when (IsUserError(error) && !sessionSaved)
         {
-            if (archivedTabs.Length != 0)
-            {
-                var closingIds = archivedTabs.Select(tab => tab.Id).ToHashSet();
-                _closedTabs.RemoveAll(item => closingIds.Contains(item.Id));
-                foreach (var (index, tab) in priorHistory.OrderBy(entry => entry.Index))
-                {
-                    _closedTabs.Insert(Math.Clamp(index, 0, _closedTabs.Count), tab);
-                }
-                RefreshHistoryMenus();
-            }
+            RestoreClosingSessionHistory(priorHistory);
 
             SetStatus(Ui.Format($"Не удалось записать сессию. {error.Message}"));
             foreach (var tab in _tabs.Values)

@@ -460,7 +460,7 @@ public partial class MainWindow
         return height - ReservedHeight(_root);
 
         // Each stacked group needs its own tab strip and some visible text.
-        static double ReservedHeight(Group group) => group.Axis switch
+        double ReservedHeight(Group group) => group.Axis switch
         {
             Orientation.Vertical => 5 + Math.Max(ReservedHeight(group.First!) / group.Ratio,
                 ReservedHeight(group.Second!) / (1 - group.Ratio)),
@@ -468,6 +468,8 @@ public partial class MainWindow
             _ when group.Tabs.SelectedItem is TabItem { Content: ProxyCheckerView } => 148, // commands, headers and one row
             _ when group.Tabs.SelectedItem is TabItem { Content: ShellTab } => 152, // command input
             _ when group.Tabs.SelectedItem is TabItem { Content: LogView } => 230, // header and navigation
+            _ when SelectedIn(group)?.EditorLogFilter is { } filter => 80 + filter.SearchChromeHeight
+                + Math.Max(0, Math.Ceiling(filter.VisibleEditor.TextArea.TextView.DefaultLineHeight) - 17),
             _ => 80,
         };
     }

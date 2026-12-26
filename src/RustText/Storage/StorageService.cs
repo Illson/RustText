@@ -630,7 +630,7 @@ internal sealed class StorageService
         try
         {
             var entries = (await GetRecentFilesAsync(token).ConfigureAwait(false)).ToList();
-            entries.RemoveAll(entry => string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase));
+            entries.RemoveAll(entry => FilePathIdentity.Comparer.Equals(entry.Path, path));
             if (replacement is not null)
             {
                 entries.Insert(0, replacement with { LastWorkedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
@@ -1406,7 +1406,7 @@ internal static class SettingsExtensions
         MaxTabRows = settings.MaxTabRows == 0 ? 0 : Math.Max(UserSettings.MinimumTabRows, settings.MaxTabRows),
         RecentFileLimit = Math.Clamp(settings.RecentFileLimit, 1, 100),
         VersionExcludedPaths = settings.VersionExcludedPaths is { Length: > 0 } paths
-            ? paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : null,
+            ? paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(FilePathIdentity.Comparer).ToArray() : null,
         VersionFileLimitBytes = Math.Clamp(settings.VersionFileLimitBytes, 0, 50 * 1024 * 1024),
         VersionTotalLimitBytes = Math.Clamp(settings.VersionTotalLimitBytes, 0, 1024L * 1024 * 1024),
         ArchiveClosedDraftAfterMinutes = Math.Clamp(settings.ArchiveClosedDraftAfterMinutes, 0, 525_600),

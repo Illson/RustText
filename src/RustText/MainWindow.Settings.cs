@@ -172,7 +172,7 @@ public partial class MainWindow
         var files = SettingsPage(Ui.Text("Файлы и версии"), SettingsRow(Ui.Text("Файлы больше 100 МиБ"), largeFiles),
             fileVersions,
             SettingsRow(Ui.Text("Лимит снимка файла, МиБ"), perFile), SettingsRow(Ui.Text("Общий лимит снимков, МиБ"), total));
-        var removedExclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var removedExclusions = new HashSet<string>(FilePathIdentity.Comparer);
         if (initial.VersionExcludedPaths is { Length: > 0 } excluded)
         {
             var title = Ui.Text("Файлы без версий");
