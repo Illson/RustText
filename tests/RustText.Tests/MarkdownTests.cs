@@ -100,18 +100,22 @@ public sealed class MarkdownTests
 
         Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
         Assert.Equal(1, reads);
-        foreach (var offset in new[] { 4096, 4097, document.TextLength })
-        {
-            document.Insert(offset, "y");
-            Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
-            Assert.Equal(1, reads);
-        }
+        InsertOutsidePrefix(4096);
+        InsertOutsidePrefix(4097);
+        InsertOutsidePrefix(document.TextLength);
 
         document.Replace(4095, 1, "A");
         Assert.True(MarkdownFormat.LooksLikeMarkdown(document, onRead));
         Assert.Equal(2, reads);
         Assert.True(MarkdownFormat.LooksLikeMarkdown(document, onRead));
         Assert.Equal(2, reads);
+
+        void InsertOutsidePrefix(int offset)
+        {
+            document.Insert(offset, "y");
+            Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+            Assert.Equal(1, reads);
+        }
     }
 
     [Fact]
