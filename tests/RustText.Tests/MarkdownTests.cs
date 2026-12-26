@@ -92,6 +92,29 @@ public sealed class MarkdownTests
     }
 
     [Fact]
+    public void ProbeReadsAgainOnlyWhenAnEditTouchesThePrefix()
+    {
+        var document = new TextDocument(new string(' ', 4093) + "#  " + new string('x', 64));
+        var reads = 0;
+        Action onRead = () => reads++;
+
+        Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+        Assert.Equal(1, reads);
+        foreach (var offset in new[] { 4096, 4097, document.TextLength })
+        {
+            document.Insert(offset, "y");
+            Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+            Assert.Equal(1, reads);
+        }
+
+        document.Replace(4095, 1, "A");
+        Assert.True(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+        Assert.Equal(2, reads);
+        Assert.True(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
     public void RecognizesJsonArrayNestedBeyondDefaultReaderDepth()
     {
         var text = "[1, /* ](url) */ " + new string('[', 64) + "0" + new string(']', 65);

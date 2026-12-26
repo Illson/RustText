@@ -32,17 +32,18 @@ internal static partial class MarkdownFormat
     }
 
     // Called while typing. Only inspect the start of a message, never parse the whole buffer here.
-    internal static bool LooksLikeMarkdown(TextDocument document)
+    internal static bool LooksLikeMarkdown(TextDocument document, Action? onPrefixRead = null)
     {
         var length = Math.Min(document.TextLength, ProbeLength);
         var probe = Probes.GetValue(document, static doc => new Probe(doc));
-        return probe.Result ??= CheckPrefix(document, length);
+        return probe.Result ??= CheckPrefix(document, length, onPrefixRead);
     }
 
-    private static bool CheckPrefix(TextDocument document, int length)
+    private static bool CheckPrefix(TextDocument document, int length, Action? onPrefixRead)
     {
         Span<char> prefix = stackalloc char[length];
         document.CopyTextTo(0, prefix);
+        onPrefixRead?.Invoke();
         ReadOnlySpan<char> text = prefix;
         while (!text.IsEmpty && (text[0] == '\uFEFF' || char.IsWhiteSpace(text[0])))
             text = text[1..];
