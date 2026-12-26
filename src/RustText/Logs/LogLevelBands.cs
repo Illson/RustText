@@ -4,12 +4,15 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using RustText.Demo.Editor;
 
 namespace RustText.Demo.Logs;
 
 // Keep the native text box responsible for hit testing, selection and copying.
 internal sealed class LogLevelBands(TextBox textBox) : Control
 {
+    static LogLevelBands() => AffectsRender<LogLevelBands>(WhitespaceMarkers.ModeProperty);
+
     private readonly List<int> _starts = [];
     private readonly List<LogLevel> _levels = [];
     private readonly List<(long Start, long End)> _sourceOffsets = [];
@@ -146,6 +149,7 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
                         context.FillRectangle(brush, new Rect(0, y, Bounds.Width, line.Height));
                     context.FillRectangle(brush, new Rect(0, y, 2, line.Height));
                 }
+                WhitespaceMarkers.DrawLogRow(context, textBox, line, origin.X, y, Bounds.Width);
             }
             y += line.Height;
         }
@@ -153,7 +157,7 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
 
     private TextPresenter? FindTextPresenter() => textBox.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
 
-    private int RowIndex(int textIndex)
+    internal int RowIndex(int textIndex)
     {
         var index = _starts.BinarySearch(textIndex);
         return index < 0 ? ~index - 1 : index;

@@ -9,10 +9,12 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using RustText.Demo.Platform;
 using Xunit;
@@ -23,6 +25,69 @@ namespace RustText.Tests;
 public sealed class SettingsSidebarTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public async Task LegacySettingsKeepVersionsEnabledAndGlobalTogglePreservesExclusions()
+    {
+        using var profile = new TempDirectory();
+        var storage = StorageService.OpenForTesting(profile.Path);
+        var path = Path.Combine(profile.Path, "local.txt");
+        var other = Path.Combine(profile.Path, "other.txt");
+        await File.WriteAllTextAsync(Path.Combine(storage.RootDirectory, "settings.json"), "{\"untitled_tab_limit\":12}");
+        var settings = await storage.LoadSettingsAsync();
+        Assert.True(settings.SavesVersionsFor(path));
+        Assert.Null(settings.VersionExcludedPaths);
+        await storage.SaveSettingsAsync(settings with { FileVersionsEnabled = false, VersionExcludedPaths = [path] });
+        settings = await storage.LoadSettingsAsync();
+        Assert.False(settings.SavesVersionsFor(other));
+        await storage.SaveSettingsAsync(settings with { FileVersionsEnabled = true });
+        settings = await storage.LoadSettingsAsync();
+        Assert.False(settings.SavesVersionsFor(path.ToUpperInvariant()));
+        Assert.True(settings.SavesVersionsFor(other));
+    }
+
+    [Fact]
+    public Task DisablingFileVersionsStopsSnapshotsButNotSavingOrRestore() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "versions.txt");
+        var history = VersionHistory.OpenDefault();
+        await File.WriteAllTextAsync(path, "original");
+        var original = await history.CaptureAsync(path, TextEncodingKind.Utf8);
+        await File.WriteAllTextAsync(path, "before");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionFilesVersions", "SettingsFileVersions", false);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            editor.Document.Text = "after";
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("after", await File.ReadAllTextAsync(path));
+            Assert.Equal(original, Assert.Single(await history.ListAsync(path)));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var show = CallAsync(window, "ShowVersionsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = window.OwnedWindows.Single();
+            var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedIndex = 0;
+            await HeadlessTests.WaitForAsync(() => dialog.GetVisualDescendants().OfType<TextBox>()
+                .Any(box => box.Text == "original"));
+            dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Восстановить в редакторе"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await show;
+            Assert.Equal("original", Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()).Text);
+            Assert.Equal("after", await File.ReadAllTextAsync(path));
+            Assert.Equal(original, Assert.Single(await history.ListAsync(path)));
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionFilesVersions", "SettingsFileVersions", true);
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Contains(await history.ListAsync(path), version => version.Sha256 != original!.Sha256);
+        }
+        finally { await CloseAsync(window); }
+    });
 
     [Fact]
     public Task WindowsAssociationsOpenFromFileSettings() => HeadlessTests.RunAsync(async _ =>
@@ -816,6 +881,10 @@ public sealed class SettingsSidebarTests
                 Assert.Equal(english ? "Save" : "Сохранить", FindControl<Button>(dialog, "SettingsSave").Content);
                 Assert.Equal(english ? "Show toolbar" : "Показывать панель инструментов",
                     FindControl<CheckBox>(dialog, "SettingsShowToolbar").Content);
+                Assert.Equal(english ? "Show spaces and tabs" : "Показывать пробелы и табуляцию",
+                    FindControl<CheckBox>(dialog, "SettingsShowWhitespace").Content);
+                Assert.Equal(english ? "Only in selected text" : "Только в выделенном тексте",
+                    FindControl<CheckBox>(dialog, "SettingsWhitespaceOnlyInSelection").Content);
                 Assert.Equal(english ? "File history" : "История файлов", window.FindControl<TextBlock>("StatusText")!.Text);
                 Assert.Equal(english ? "Find in text" : "Найти в тексте", ((TextBox)Field(window, "_searchInput")).PlaceholderText);
                 SelectSection(dialog, "SettingsSectionDraftArchive");
@@ -1176,6 +1245,11 @@ public sealed class SettingsSidebarTests
             SelectSection(dialog, "SettingsSectionEditor");
             FindControl<TextBox>(dialog, "SettingsFontSize").Text = "21";
             FindControl<CheckBox>(dialog, "SettingsShowToolbar").IsChecked = true;
+            var selection = FindControl<CheckBox>(dialog, "SettingsWhitespaceOnlyInSelection");
+            Assert.False(selection.IsEnabled);
+            FindControl<CheckBox>(dialog, "SettingsShowWhitespace").IsChecked = true;
+            Assert.True(selection.IsEnabled);
+            selection.IsChecked = true;
             FindControl<Button>(dialog, "SettingsCancel")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await showSettings;
@@ -1183,6 +1257,8 @@ public sealed class SettingsSidebarTests
             var saved = await storage.LoadSettingsAsync();
             Assert.Equal(original.FontSize, saved.FontSize);
             Assert.False(saved.ShowToolbar);
+            Assert.False(saved.ShowWhitespace);
+            Assert.False(saved.WhitespaceOnlyInSelection);
             Assert.False(Toolbar(window).IsVisible);
         }
         finally
@@ -1190,6 +1266,68 @@ public sealed class SettingsSidebarTests
             foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
             await CloseAsync(window);
         }
+    });
+
+    [Fact]
+    public Task WhitespaceMarkersFollowSelectedRangesWithoutEditingTheDocument() => HeadlessTests.RunAsync(async profile =>
+    {
+        const string text = "a b\tc d\ne\tf";
+        var path = Path.Combine(profile, "whitespace.txt");
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            var view = editor.TextArea.TextView;
+            var overlay = Assert.Single(view.Layers.OfType<EditorSelection>());
+            (int Dots, int Arrows) Markers()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var drawing = new DrawingGroup();
+                using (var context = drawing.Open()) overlay.Render(context);
+                var shapes = drawing.Children.OfType<GeometryDrawing>().ToArray();
+                return (shapes.Count(shape => (shape.Brush as ISolidColorBrush)?.Color == FocusTheme.Muted.Color && shape.GetBounds().Width > 0),
+                    shapes.Count(shape => (shape.Pen?.Brush as ISolidColorBrush)?.Color == FocusTheme.Muted.Color && shape.GetBounds().Width > 0) / 3);
+            }
+
+            Assert.Equal((0, 0), Markers());
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsShowWhitespace", enabled: true);
+            Assert.Equal(WhitespaceMode.All, window.GetValue(WhitespaceMarkers.ModeProperty));
+            Assert.Equal((2, 2), Markers());
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsWhitespaceOnlyInSelection", enabled: true);
+            Assert.Equal((0, 0), Markers());
+            editor.Select(1, 2);
+            Assert.Equal((1, 0), Markers());
+            editor.Select(3, 1);
+            Assert.Equal((0, 1), Markers());
+            Assert.Equal("\t", editor.SelectedText);
+            var multi = Assert.Single(view.BackgroundRenderers.OfType<MultiCaretEditing>());
+            multi.SelectMatches([new(2, 1), new(5, 5), new(9, 10)]);
+            Assert.Equal((1, 1), Markers());
+            editor.TextArea.ClearSelection();
+            Assert.Equal((0, 0), Markers());
+            Assert.Equal(text, editor.Text);
+            Assert.False(editor.CanUndo);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task WhitespaceSettingsPersistBothFlagsAndKeepTheSelectionPreferenceWhenDisabled() => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsShowWhitespace", enabled: true);
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsWhitespaceOnlyInSelection", enabled: true);
+            await CloseAsync(window);
+            window = await OpenWorkspaceAsync();
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsShowWhitespace", enabled: false);
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsShowWhitespace", enabled: true);
+            await ChangeSettingsCheckBoxAsync(window, "SettingsSectionEditor", "SettingsWhitespaceOnlyInSelection", enabled: false);
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]

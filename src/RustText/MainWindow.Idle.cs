@@ -126,7 +126,9 @@ public partial class MainWindow
                 // Saving a draft can yield to a new search that needs these editors.
                 if (IsSearchingAllTabs) return;
                 ForgetSearchTab(tab);
+                var previewOffset = tab.MarkdownPreview?.ReadingOffset;
                 _ = DetachEditor(tab);
+                tab.DeferredMarkdownOffset = previewOffset;
                 SetDeferred(tab, saved);
             }
         }

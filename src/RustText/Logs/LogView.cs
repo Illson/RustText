@@ -144,9 +144,11 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly ViewportScrollBar _verticalLogScrollbar = new();
     private Grid? _contentViewport;
     private Grid? _levelFilterViewport;
-    private readonly StackPanel _searchPanel = new()
+    private readonly Border _searchPanel = new()
     {
-        Spacing = 2,
+        Padding = new Thickness(6, 0, 6, 3),
+        BorderThickness = new Thickness(0, 1, 0, 0),
+        BorderBrush = FocusTheme.Border,
         Background = FocusTheme.Panel,
         IsVisible = false,
     };
@@ -593,6 +595,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
         _searchPanel.IsVisible = true;
+        _searchPanel.UpdateLayout(); // Attach the command scroller's content before focusing it.
         _searchBox.Focus();
         _searchBox.SelectAll();
         if (_searchResults.Count == 0 && _searchCancellation is null) ScheduleSearch();
@@ -717,14 +720,15 @@ internal sealed partial class LogView : UserControl, IDisposable
         contextGrid.Children.Add(titleGroup);
         Grid.SetColumn(contextActions, 1);
         contextGrid.Children.Add(contextActions);
-        root.Children.Add(new Border
+        var header = new Border
         {
             Padding = new Thickness(10, 5),
             Background = FocusTheme.Chrome,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = contextGrid,
-        });
+        };
+        root.Children.Add(header);
 
         var content = new Grid
         {
@@ -779,33 +783,29 @@ internal sealed partial class LogView : UserControl, IDisposable
         SearchBar.StyleCommand(_moreButton);
         SearchBar.AddRow(searchRow, 0, SearchBar.Options(_regexBox, _caseBox, _wholeWordBox),
             _searchBox, _searchButton, _moreButton, SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), () => CloseSearch()));
-        _searchPanel.Children.Add(searchRow);
         var searchResults = new ScrollViewer
         {
-            MaxHeight = 48,
             Content = _searchResultButtons,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        root.SizeChanged += (_, e) => searchResults.MaxHeight = Math.Clamp(e.NewSize.Height / 8, 32, 48);
+
         _cancelSearchButton = SearchBar.Icon("■", Ui.Text("Остановить поиск"), StopSearch);
         var searchActions = new List<Control> { _cancelSearchButton, SearchBar.ResultsToggle(searchResults) };
         if (_showSearchHistory is not null)
             searchActions.Insert(0, SearchBar.Command(Ui.Text("История поиска"),
                 () => _showSearchHistory(_searchBox, _regexBox, _caseBox, _wholeWordBox, _searchHistorySeries.Reset)));
-        _searchPanel.Children.Add(SearchBar.Footer(_searchStatusText, searchActions.ToArray()));
-        _searchPanel.Children.Add(searchResults);
-        var searchFrame = new Border
+        var searchFooter = SearchBar.Footer(_searchStatusText, searchActions.ToArray());
+        var commandStack = new StackPanel { Spacing = 2, Children = { searchRow, searchFooter } };
+        var searchCommands = new ScrollViewer
         {
-            Padding = new Thickness(6, 3),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = FocusTheme.Border,
-            Background = FocusTheme.Panel,
-            Child = _searchPanel,
-            [!IsVisibleProperty] = _searchPanel[!IsVisibleProperty],
+            Content = commandStack,
+            AllowAutoHide = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        Grid.SetRow(searchFrame, 2);
-        root.Children.Add(searchFrame);
+        Grid.SetRow(_searchPanel, 2);
+        root.Children.Add(_searchPanel);
 
         SetNavigationIcon(_startButton, Ui.Text("В начало лога"));
         SetNavigationIcon(_previousButton, Ui.Text("Предыдущая страница"));
@@ -896,11 +896,73 @@ internal sealed partial class LogView : UserControl, IDisposable
             Background = FocusTheme.Chrome,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = footerContent,
+            Child = new ScrollViewer
+            {
+                Content = footerContent,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            },
         };
         Grid.SetRow(footer, 3);
         root.Children.Add(footer);
+
+        const double textHeight = 60;
+        var panel = new SearchResultsPanel(searchCommands, searchResults,
+            () => AvailableHeight() - textHeight - root.RowDefinitions[0].ActualHeight
+                - root.RowDefinitions[3].ActualHeight - _searchPanel.Padding.Bottom - _searchPanel.BorderThickness.Top,
+            () => Math.Clamp(root.Bounds.Height / 8, 32, 48));
+        _searchPanel.Child = panel;
+        footer.SizeChanged += (_, _) => panel.UpdateHeight();
+        header.SizeChanged += (_, _) => UpdateSearchLayout();
+        root.SizeChanged += (_, _) => UpdateSearchLayout();
+        _levelFilter.SizeChanged += (_, _) => UpdateSearchLayout();
+        _filterStatus.SizeChanged += (_, _) => UpdateSearchLayout();
+        _filterStatus.PropertyChanged += VisibilityChanged;
+        _levelFilter.PropertyChanged += VisibilityChanged;
+        _searchPanel.PropertyChanged += VisibilityChanged;
+        searchResults.PropertyChanged += VisibilityChanged;
         return root;
+
+        double FilterHeight() => (_levelFilter.IsVisible ? _levelFilter.Bounds.Height : 0)
+            + (_filterStatus.IsVisible ? _filterStatus.Bounds.Height : 0);
+
+        double AvailableHeight() => root.Bounds.Height - (_levelFilter.Parent == commandStack ? 0 : FilterHeight());
+
+        void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == IsVisibleProperty) UpdateSearchLayout();
+        }
+
+        void UpdateSearchLayout()
+        {
+            // Scroll wrapped navigation first. In a very short split, temporarily replace
+            // the log toolbars with search, leaving one text line and one hit visible.
+            const double oneLine = 32, minimumNavigation = 32, commandRows = 58;
+            var searchChrome = searchResults.IsVisible ? 48 : 4; // padding, grip and one hit
+            var compactSearch = commandRows + searchChrome;
+            var roomWithFilter = root.Bounds.Height - FilterHeight();
+            var compact = _searchPanel.IsVisible && roomWithFilter < compactSearch + oneLine + 38 + minimumNavigation;
+            header.IsVisible = footer.IsVisible = !compact;
+
+            // Share the command scroller rather than letting the filter and its status
+            // consume the last line of the source or filtered viewport.
+            var shareCommands = compact && _levelFilter.IsVisible && roomWithFilter < compactSearch + oneLine;
+            MoveTo(_levelFilter, shareCommands ? commandStack : logViewport);
+            MoveTo(_filterStatus, shareCommands ? commandStack : content);
+            var room = AvailableHeight();
+            searchCommands.MaxHeight = compact ? Math.Max(28, room - oneLine - searchChrome) : double.PositiveInfinity;
+            footer.MaxHeight = _searchPanel.IsVisible
+                ? Math.Max(minimumNavigation, room - header.Bounds.Height - textHeight - compactSearch)
+                : double.PositiveInfinity;
+            panel.UpdateHeight();
+        }
+
+        static void MoveTo(Control control, Panel target)
+        {
+            if (control.Parent is not Panel parent || parent == target) return;
+            parent.Children.Remove(control);
+            target.Children.Add(control);
+        }
     }
 
     private static void SetButtonStyle(Button button, string styleClass)
@@ -985,14 +1047,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         _logText.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
         foreach (var text in new[] { _logText, _filteredLogText })
             text.AddHandler(PointerPressedEvent, StopFollowingOnSelection, RoutingStrategies.Tunnel, handledEventsToo: true);
-        _logText.PropertyChanged += (_, e) =>
+        _logText.PropertyChanged += OnTextPositionChanged;
+        _filteredLogText.PropertyChanged += OnTextPositionChanged;
+        void OnTextPositionChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property == TextBox.CaretIndexProperty || e.Property == TextBox.SelectionStartProperty
                 || e.Property == TextBox.SelectionEndProperty || e.Property == TextBox.TextProperty)
             {
+                if (GetValue(WhitespaceMarkers.ModeProperty) == WhitespaceMode.Selection)
+                    (ReferenceEquals(sender, _logText) ? _levelBands : _filteredLevelBands)?.InvalidateVisual();
                 TextPositionChanged?.Invoke();
             }
-        };
+        }
         AddHandler(PointerWheelChangedEvent, OnLogPointerWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ScrollGestureEvent, (_, e) =>
         {
@@ -2807,26 +2873,34 @@ internal sealed partial class LogView : UserControl, IDisposable
         TextPositionChanged?.Invoke();
     }
 
-    internal (long Line, int Selected, bool IsPageLine)? TextPosition
+    internal (long Line, int Selected, int SelectedLines, bool IsPageLine)? TextPosition
     {
         get
         {
-            if (_page is null) return null;
-            if (_pageEdit is not null && _pageEditor is { } editor)
+            var filtered = _levelFilterViewport?.IsVisible == true;
+            if (!filtered && _page is null) return null;
+            if (!filtered && _pageEdit is not null && _pageEditor is { } editor)
             {
                 var line = editor.TextArea.Caret.Line;
                 var first = _displaySourceLineNumbers.FirstOrDefault();
-                return (first + line - 1 ?? line, editor.SelectionLength, first is null);
+                return (first + line - 1 ?? line, editor.SelectionLength, MultiCaretEditing.SelectedLineCount(editor.TextArea), first is null);
             }
-            var text = _logText.Text.AsSpan();
-            var caret = Math.Clamp(_logText.CaretIndex, 0, text.Length);
-            var start = Math.Clamp(_logText.SelectionStart, 0, text.Length);
-            var end = Math.Clamp(_logText.SelectionEnd, 0, text.Length);
+            var box = filtered ? _filteredLogText : _logText;
+            var length = box.Text?.Length ?? 0;
+            var caret = Math.Clamp(box.CaretIndex, 0, length);
+            var start = Math.Clamp(box.SelectionStart, 0, length);
+            var end = Math.Clamp(box.SelectionEnd, 0, length);
             var selected = Math.Abs(end - start);
-            var index = Array.BinarySearch(_displayRowStarts, caret);
-            var pageLine = index < 0 ? Math.Max(0, ~index - 1) : index;
-            var fileLine = _displaySourceLineNumbers.ElementAtOrDefault(pageLine);
-            return (fileLine ?? pageLine + 1, selected, fileLine is null);
+            int RowAt(int offset)
+            {
+                if (filtered) return Math.Max(0, _filteredLevelBands!.RowIndex(offset));
+                var index = Array.BinarySearch(_displayRowStarts, offset);
+                return index < 0 ? Math.Max(0, ~index - 1) : index;
+            }
+            var pageLine = RowAt(caret);
+            var fileLine = (filtered ? _filteredSourceLineNumbers : _displaySourceLineNumbers).ElementAtOrDefault(pageLine);
+            var lines = selected == 0 ? 0 : RowAt(Math.Max(start, end) - 1) - RowAt(Math.Min(start, end)) + 1;
+            return (fileLine ?? pageLine + 1, selected, lines, fileLine is null);
         }
     }
 

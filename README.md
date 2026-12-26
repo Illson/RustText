@@ -23,6 +23,8 @@ RustText follows the Windows display language and falls back to English. Choose 
 
 The built-in workspace appears as **Default · RustText** in English. Names you give your own workspaces stay the same when you switch languages.
 
+To move a tab and its unsaved edits, right-click the tab and choose **Workspaces → Move to “…”**. The current workspace stays open.
+
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
 Choose **Theme → Astra** for blue accents or click the planet button next to **Astra** for the gold Saturn theme. A few stars twinkle slowly above the tabs, with an occasional shooting star. The editor keeps a solid background.
@@ -40,8 +42,11 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 - **Read and edit Markdown.** Click `</>` on the tab to preview the current text, including unsaved edits. Each code block has a Copy button in its upper-right corner. Click the eye to return to the source, or right-click the tab and toggle **Markdown preview**. RustText also recognizes Markdown in pasted notes and `.txt` files. Oversized previews show a message and leave the source available.
 - **Search terminal output.** In CMD or PowerShell, press `Ctrl+F` to find text and `F3` or `Shift+F3` to move between matches.
 - **Select words.** In the editor, press `Ctrl+Shift+→` to select to the end of a word without trailing spaces or tabs.
+- **Inspect a selection.** The bottom-right status bar shows the number of characters and distinct lines selected. In **Tools → Settings… → Editor**, turn on **Show spaces and tabs** to see dots and arrows. Choose **Only in selected text** to hide them outside the selection.
+- **Resize search results.** In the editor or log viewer, drag the top edge of the search panel. Double-click the edge to restore automatic sizing.
 - **Find files and reuse searches.** The home page searches recent and closed files by extension and text content. The editor and log viewer keep search history, including typed and pasted queries. Filter it by the current file or untitled tab.
 - **Keep workspaces and unsaved tabs.** Restore layout and drafts, reopen closed notes, and compare or restore local file versions. Right-click a file's editor tab and choose **File versions…** to see its local snapshots. Each row shows the lines added or removed since the preceding snapshot.
+- **Control file versions.** Turn off **Save file versions** under **Tools → Settings… → Files and versions**, or uncheck **Save versions of this file** on a tab’s context menu. The same settings page lists excluded paths. Existing snapshots remain available.
 - **Save protected Windows files.** If Windows denies a save, approve UAC to save the document or log page while keeping the other tabs open. Configure file associations in **Tools → Settings… → Files and versions**.
 - **Investigate large logs:** search across pages, filter by severity, jump by time or position, and follow new lines across log rotation. A `+` marks page-relative numbers until file line numbers are known. For logs of 128 MiB or more, start indexing on demand. RustText can reuse a saved index when Windows confirms the file version.
 - **Run terminal commands.** Paste a multiline PowerShell script and press `Enter` to run it as a single block. Commands are highlighted above their output. Use `↑` and `↓` to recall commands or open **Command history** below the input to search, preview, copy, insert or rerun a saved command. Tabs running the same shell in one window share new history entries. Rerunning keeps your draft. After CMD starts an external process, direct reruns are disabled for the rest of that session. If CMD or PowerShell cannot confirm that it is ready, use **Insert** and check the prompt before pressing `Enter`. Press `Ctrl+Enter` to skip history. **Run as administrator** accepts multiline PowerShell and CMD input. Long PowerShell and elevated commands show an activity bar and elapsed time. Scroll up to pause automatic scrolling or select **End** to follow new output.

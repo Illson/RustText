@@ -54,6 +54,62 @@ public sealed class HomeHistoryTests
     }
 
     [Fact]
+    public Task ContentSearchShowsEachPathOnceEvenAfterReopening() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var path = Path.Combine(profile, "sample.txt");
+        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(profile, "other")).FullName, "sample.txt");
+        await File.WriteAllTextAsync(path, "match");
+        await File.WriteAllTextAsync(other, "match");
+        await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8));
+        await storage.SaveSessionAsync(new SessionState([], [new SessionTab(11, path, TextEncodingKind.Utf8),
+            new SessionTab(12, path.ToUpperInvariant(), TextEncodingKind.Utf8), new SessionTab(13, other, TextEncodingKind.Utf8),
+            new SessionTab(14, other, TextEncodingKind.Utf8)]));
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await SearchAsync();
+            Click(HomeButtons(window).Last(button => AutomationProperties.GetName(button) == "sample.txt"));
+            await HeadlessTests.WaitForAsync(() => ActiveEditor(window)?.Text == "match");
+            await CallAsync(window, "ShowHomeAsync");
+            await SearchAsync();
+
+            async Task SearchAsync()
+            {
+                await HeadlessTests.WaitForAsync(() => HasButton(window, "sample.txt"));
+                var input = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), control =>
+                    Equals(control.PlaceholderText, "Текст внутри файлов"));
+                input.Text = "match";
+                Click(Assert.Single(HomeButtons(window), control => Equals(control.Content, "Найти в файлах")));
+                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.Text == "Найдено файлов: 2"));
+                Assert.Equal(2, HomeButtons(window).Count(button => AutomationProperties.GetName(button) == "sample.txt"));
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task RestoringTheLastClosedBookmarkKeepsTheFileSearchable() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenForTesting(profile);
+        var path = Path.Combine(profile, "only-closed.txt");
+        await File.WriteAllTextAsync(path, "match");
+        await storage.SaveSessionAsync(new SessionState([], [new SessionTab(42, path, TextEncodingKind.Utf8)]));
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var closed = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
+            await CallAsync(window, "RestoreClosedAsync", Assert.Single(closed));
+            Assert.Empty(closed);
+            Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+            await CallAsync(window, "ShowHomeAsync");
+            await HeadlessTests.WaitForAsync(() => HasButton(window, "only-closed.txt"));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task NewHomeSearchStartsBeforeThePreviousSearchFinishesCancelling() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "second.txt");

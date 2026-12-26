@@ -51,7 +51,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
     private readonly CheckBox _lookupRegion = new() { Name = "ProxyCheckerLookupRegion", Content = Ui.Text("Проверять регион") };
     private readonly Button _start = new() { Content = Ui.Text("Проверить"), Classes = { "focus-primary" } };
     private readonly Button _stop = new() { Content = Ui.Text("Остановить") };
-    private readonly ComboBox _copyFilter = new() { Name = "ProxyCheckerCopyFilter", Width = 180 };
+    private readonly ComboBox _copyFilter = new RegionFilter { Name = "ProxyCheckerCopyFilter" };
     private readonly CheckBox _includeRegion = new() { Name = "ProxyCheckerIncludeRegion", Content = Ui.Text("С регионом") };
     private readonly List<string> _regions = [];
     private readonly Button _copy = new() { Content = Ui.Text("Копировать рабочие") };
@@ -89,6 +89,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
 
         var commands = new WrapPanel
         {
+            Margin = new Thickness(10, 8),
             ItemSpacing = 8,
             LineSpacing = 6,
             Children =
@@ -102,8 +103,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             Child = ScrollPanel(commands),
             Background = FocusTheme.Panel,
             BorderBrush = FocusTheme.Border,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(10, 8)
+            BorderThickness = new Thickness(0, 0, 0, 1)
         };
 
         var inputHint = Label(Ui.Text("По одному адресу на строку"));
@@ -114,8 +114,10 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             Margin = new Thickness(10, 7),
             Children = { new TextBlock { Text = Ui.Text("Список прокси"), FontWeight = FontWeight.SemiBold }, inputHint }
         };
-        var left = new DockPanel { Children = { inputHeader, _input } };
-        DockPanel.SetDock(inputHeader, Dock.Top);
+        // The editor's horizontal scrollbar overlays the last line on long addresses.
+        double InputLineHeight() => _input.TextArea.TextView.DefaultLineHeight
+            + (this.FindResource("ScrollBarSize") is double size ? size : 0);
+        var left = Pane(inputHeader, _input, InputLineHeight);
 
         var filters = new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Margin = new Thickness(8, 7) };
         for (var i = 0; i < _filters.Length; i++)
@@ -157,9 +159,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _empty.VerticalAlignment = VerticalAlignment.Center;
         _empty.IsHitTestVisible = false;
         var results = new Panel { Children = { list, _empty } };
-        var right = new DockPanel { Children = { filters, tableHeader, results } };
-        DockPanel.SetDock(filters, Dock.Top);
-        DockPanel.SetDock(tableHeader, Dock.Top);
+        var right = Pane(new StackPanel { Children = { filters, tableHeader } }, results, () => ResultRowMinHeight);
 
         var splitter = new GridSplitter
         {
@@ -198,7 +198,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
 
         Content = new CheckerLayout(toolbar, status, body, () =>
         {
-            var inputHeight = inputHeader.DesiredSize.Height + _input.TextArea.TextView.DefaultLineHeight;
+            var inputHeight = inputHeader.DesiredSize.Height + InputLineHeight();
             var resultsHeight = filters.DesiredSize.Height + tableHeader.DesiredSize.Height + ResultRowMinHeight;
             return Math.Ceiling(Math.Max(inputHeight, resultsHeight));
         })
@@ -234,17 +234,71 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         _progress.Text = Ui.Text("Проверка через connectivitycheck.gstatic.com");
     }
 
+    private sealed class RegionFilter : ComboBox
+    {
+        protected override Type StyleKeyOverride => typeof(ComboBox);
+
+        // Keep a stable width when the selection changes, but never push the arrow out of the column.
+        protected override Size MeasureOverride(Size availableSize) =>
+            base.MeasureOverride(availableSize).WithWidth(Math.Min(180, availableSize.Width));
+    }
+
+    private static DockPanel Pane(Control header, Control content, Func<double> lineHeight)
+    {
+        var scroll = ScrollPanel(header, lineHeight);
+        DockPanel.SetDock(scroll, Dock.Top);
+        return new DockPanel { Children = { scroll, content } };
+    }
+
+    private sealed class HeaderScroll(Func<double> lineHeight) : ScrollViewer
+    {
+        protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            base.MeasureOverride(availableSize.WithHeight(Math.Max(0, availableSize.Height - Math.Ceiling(lineHeight()))));
+    }
+
     private sealed class CheckerLayout(Control toolbar, Control status, Control body, Func<double> minimumBodyHeight) : DockPanel
     {
+        // Two status lines with the top margin and separator, or a full row of buttons.
+        private const double CommandRowHeight = 43;
+        private const double CompactFooterHeight = 56;
+        private bool _compact;
+        private bool _sideCommands;
+
         protected override Size MeasureOverride(Size availableSize)
         {
+            // At minimum window height even the smallest global search leaves too little
+            // room for a command row above the filter and a result. Use the sides instead.
+            _sideCommands = availableSize.Height < CommandRowHeight + 2 * ResultRowMinHeight;
+            if (_sideCommands)
+            {
+                var side = availableSize.WithWidth(availableSize.Width / 4);
+                toolbar.Measure(side);
+                status.Measure(side);
+                body.Measure(availableSize.WithWidth(availableSize.Width / 2));
+                return new Size(toolbar.DesiredSize.Width + body.DesiredSize.Width + status.DesiredSize.Width,
+                    Math.Max(body.DesiredSize.Height, Math.Max(toolbar.DesiredSize.Height, status.DesiredSize.Height)));
+            }
+
             // Reserve a full line below the wrapping headers before measuring both command areas.
             body.Measure(availableSize);
             var chromeHeight = Math.Max(0, availableSize.Height - minimumBodyHeight());
+            // In a short split, share one row between both independently scrollable command areas.
+            _compact = chromeHeight < CommandRowHeight + CompactFooterHeight;
+            if (_compact)
+            {
+                var commands = new Size(availableSize.Width / 2, CommandRowHeight);
+                toolbar.Measure(commands);
+                status.Measure(commands);
+                body.Measure(availableSize.WithHeight(Math.Max(0, availableSize.Height - CommandRowHeight)));
+                return new Size(Math.Max(body.DesiredSize.Width, toolbar.DesiredSize.Width + status.DesiredSize.Width),
+                    CommandRowHeight + body.DesiredSize.Height);
+            }
+
             status.Measure(availableSize.WithHeight(chromeHeight));
             // Leave room for a two-line status or a full control when both bars need to scroll.
-            const double compactFooterHeight = 56;
-            var reservedFooter = Math.Min(status.DesiredSize.Height, compactFooterHeight);
+            var reservedFooter = Math.Min(status.DesiredSize.Height, CompactFooterHeight);
             toolbar.Measure(availableSize.WithHeight(chromeHeight - reservedFooter));
             status.Measure(availableSize.WithHeight(chromeHeight - toolbar.DesiredSize.Height));
             var dockedHeight = toolbar.DesiredSize.Height + status.DesiredSize.Height;
@@ -252,15 +306,35 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             return new Size(Math.Max(body.DesiredSize.Width, Math.Max(toolbar.DesiredSize.Width, status.DesiredSize.Width)),
                 dockedHeight + body.DesiredSize.Height);
         }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (_sideCommands)
+            {
+                var side = finalSize.Width / 4;
+                toolbar.Arrange(new Rect(0, 0, side, finalSize.Height));
+                body.Arrange(new Rect(side, 0, finalSize.Width / 2, finalSize.Height));
+                status.Arrange(new Rect(finalSize.Width - side, 0, side, finalSize.Height));
+                return finalSize;
+            }
+            if (!_compact) return base.ArrangeOverride(finalSize);
+            var half = finalSize.Width / 2;
+            toolbar.Arrange(new Rect(0, 0, half, CommandRowHeight));
+            status.Arrange(new Rect(half, 0, half, CommandRowHeight));
+            body.Arrange(new Rect(0, CommandRowHeight, finalSize.Width, Math.Max(0, finalSize.Height - CommandRowHeight)));
+            return finalSize;
+        }
     }
 
-    private static ScrollViewer ScrollPanel(Control content) => new()
+    private static ScrollViewer ScrollPanel(Control content, Func<double>? reserveLine = null)
     {
-        Content = content,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        AllowAutoHide = false
-    };
+        var scroll = reserveLine is null ? new ScrollViewer() : new HeaderScroll(reserveLine);
+        scroll.Content = content;
+        scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        scroll.AllowAutoHide = false;
+        return scroll;
+    }
 
     public void Dispose()
     {

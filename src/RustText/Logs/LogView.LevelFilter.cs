@@ -583,6 +583,7 @@ internal sealed partial class LogView
                 lineNumbers.Add(row.SourceLine);
         }
         _filteredSourceLineNumbers = [.. lineNumbers];
+        TextPositionChanged?.Invoke();
         _filterStatus.Text = page.Rows.Count == 0 ? Ui.Text("Совпадений нет") : page.Rows[0].SourceLine is { } line
             ? Ui.Format($"От строки {LineNumbers.Format(line)}") : Ui.Format($"От байта {LineNumbers.Format(page.Rows[0].StartOffset)}");
         UpdateLineGutterText();
@@ -743,6 +744,7 @@ internal sealed partial class LogView
         _lineGutterScrollViewer.VerticalAlignment = VerticalAlignment.Top;
         ((Grid)_contentViewport!.Children[0]).Children.Add(_levelFilterViewport);
         _levelFilterViewport.IsVisible = true;
+        TextPositionChanged?.Invoke();
     }
 
     private void ShowSourceViewport()
@@ -751,6 +753,7 @@ internal sealed partial class LogView
         var wasFiltered = _levelFilterViewport.IsVisible;
         if (!wasFiltered) return;
         _levelFilterViewport.IsVisible = false;
+        TextPositionChanged?.Invoke();
         ((Grid)_contentViewport.Children[0]).Children.Remove(_levelFilterViewport);
         _filterStatus.IsVisible = false;
         _filteredPage = null;

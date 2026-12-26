@@ -52,6 +52,7 @@ internal sealed class EditorLogFilter : IDisposable
     internal TextEditor VisibleEditor => IsFiltering && _projection is { } projection ? projection : _source;
     internal TextEditor? SearchEditor => IsFiltering && SourceLines is not { Count: > 0 } ? null : VisibleEditor;
     internal IReadOnlyList<int>? SourceLines { get; private set; }
+    internal event Action? TextPositionChanged;
     internal SearchHighlights? Highlights { get; private set; }
 
     public void Dispose()
@@ -175,6 +176,8 @@ internal sealed class EditorLogFilter : IDisposable
         AutomationProperties.SetAutomationId(status, "LogLevelFilterStatus");
         SelectionAutoScroll.Attach(projection.TextArea);
         EditorCaret.Attach(projection.TextArea);
+        projection.TextArea.Caret.PositionChanged += (_, _) => TextPositionChanged?.Invoke();
+        projection.TextArea.SelectionChanged += (_, _) => TextPositionChanged?.Invoke();
         var logLevels = new LogLevelColorizer { Enabled = true };
         projection.TextArea.TextView.LineTransformers.Add(logLevels);
         projection.TextArea.TextView.BackgroundRenderers.Add(logLevels);

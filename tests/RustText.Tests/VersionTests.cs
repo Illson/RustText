@@ -1066,6 +1066,67 @@ public sealed class VersionTests
     });
 
     [Fact]
+    public Task FileVersionExclusionFollowsTheClickedPathAndCanBeRemovedInSettings() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "local.txt");
+        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(profile, "other")).FullName, "local.txt");
+        await File.WriteAllTextAsync(path, "first");
+        await File.WriteAllTextAsync(other, "second");
+        var history = VersionHistory.OpenDefault();
+        var window = await OpenWorkspaceAsync(path, other);
+        try
+        {
+            var tabs = (System.Collections.IDictionary)Field(window, "_tabs");
+            var tab = tabs.Values.Cast<object>().Single(candidate => Property(candidate, "Path") as string == path);
+            var item = Read<TabItem>(tab, "Item");
+            var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, item);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+            var command = Assert.Single(menu.Items.OfType<MenuItem>(), candidate => Equals(candidate.Header, "Сохранять версии этого файла"));
+            Assert.True(command.IsChecked);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Close();
+            await HeadlessTests.WaitForAsync(() => !command.IsChecked);
+            Assert.Equal(other, Property(ActiveTab(window), "Path"));
+            Read<TextEditor>(ActiveTab(window), "Editor").Document.Text = "other edit";
+            await CallAsync(window, "SaveAsync", false);
+            Assert.NotEmpty(await history.ListAsync(other));
+        }
+        finally { await CloseAsync(window); }
+
+        window = await OpenWorkspaceAsync(path.ToUpperInvariant());
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            editor.Document.Text = "excluded edit";
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal("excluded edit", await File.ReadAllTextAsync(path));
+            Assert.Empty(await history.ListAsync(path));
+            foreach (var action in new[] { "Отмена", "Сохранить" })
+            {
+                var show = CallAsync(window, "ShowSettingsAsync");
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+                var dialog = window.OwnedWindows.Single();
+                dialog.GetVisualDescendants().OfType<ListBoxItem>().Single(i => Equals(i.Content, "Файлы и версии")).IsSelected = true;
+                var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), box => box.Items.Contains(path));
+                list.SelectedIndex = 0;
+                Click("Убрать из исключений");
+                Assert.Empty(list.Items);
+                Click(action);
+                await show;
+
+                void Click(string label) => dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, label))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            editor.Document.Text = "included edit";
+            await CallAsync(window, "SaveAsync", false);
+            Assert.Equal(2, (await history.ListAsync(path)).Count);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
     public Task ContextMenuComparesSuccessiveSnapshotsForTheRightClickedTab() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "with-snapshots.txt");

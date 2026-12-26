@@ -131,6 +131,7 @@ public partial class MainWindow
     {
         try
         {
+            if (!Settings.SavesVersionsFor(path)) return null;
             var store = VersionStore();
             await store.CaptureExpectedAsync(path, encoding, expectedStamp, _lifetime.Token);
             return null;
@@ -375,7 +376,11 @@ public partial class MainWindow
                 }
 
                 await versionGate.WaitAsync(dialogToken);
-                try { await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, dialogToken); }
+                try
+                {
+                    if (Settings.SavesVersionsFor(path))
+                        await versions.CaptureExpectedAsync(path, active.DiskEncoding ?? active.Encoding, expected, dialogToken);
+                }
                 finally { versionGate.Release(); }
                 if (await DocumentFiles.GetStampAsync(path, dialogToken) != expected || active.Revision != revision)
                 {

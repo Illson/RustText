@@ -417,8 +417,10 @@ public partial class MainWindow
     private void AttachEditor(WorkTab tab, TextDocument document, bool resetDirtyState)
     {
         EnsureIdleUnloadTimer();
+        // Reuse the scroll viewer: ShowAsync keeps its range until the new page is laid out.
+        var previewOffset = tab.DeferredMarkdownOffset;
+        var preview = tab.MarkdownPreview;
         // Keep listening across a replacement. WatchEditorFile below reconciles path and settings.
-        var wasPreview = tab.MarkdownPreview is not null;
         var replacedView = DetachEditor(tab, keepFileWatch: true) is not null || tab.Log is not null;
         tab.Log?.Close();
         tab.Log = null;
@@ -644,7 +646,8 @@ public partial class MainWindow
         ];
         tab.Minimap = minimap;
         tab.MinimapDock = minimapDock;
-        if (wasPreview && tab.MarkdownButton is not null) ShowMarkdownPreview(tab);
+        if (tab.MarkdownButton is not null && (preview is not null || previewOffset.HasValue))
+            ShowMarkdownPreview(tab, preview, previewOffset);
         WatchEditorFile(tab);
         UpdateTab(tab);
         ScheduleJsonValidation(tab, updateFolding: true);
@@ -681,8 +684,16 @@ public partial class MainWindow
     {
         if (tab.Editor is not { Parent: Grid grid } editor || tab.EditorLogFilter is not null) return;
         ShowMarkdownSource(tab);
-        var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab),
-            () => RefreshSearchForLevelFilter(tab));
+        void UpdatePosition()
+        {
+            if (ReferenceEquals(tab, ActiveTab)) UpdateEditorPosition(tab, editor);
+        }
+        var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab), () =>
+        {
+            UpdatePosition();
+            RefreshSearchForLevelFilter(tab);
+        });
+        filter.TextPositionChanged += UpdatePosition;
         tab.EditorLogFilter = filter;
         Grid.SetRow(filter.PanelControl, 1);
         Grid.SetColumnSpan(filter.PanelControl, 2);
@@ -701,6 +712,7 @@ public partial class MainWindow
         if (filter.FilteredView.Parent is Panel viewParent) viewParent.Children.Remove(filter.FilteredView);
         filter.Dispose();
         if (filter.IsFiltering) RefreshSearchForLevelFilter(tab);
+        if (ReferenceEquals(tab, ActiveTab) && tab.Editor is { } editor) UpdateEditorPosition(tab, editor);
         if (!_closing && ReferenceEquals(tab, ActiveTab)) tab.Editor?.Focus();
     }
 
@@ -800,6 +812,7 @@ public partial class MainWindow
         tab.DecodedSnapshot = null;
         // An idle unload or mode switch preserves the draft. Only an edit invalidates its source.
         CloseEditorLevelFilter(tab);
+        tab.DeferredMarkdownOffset = null;
         SetMarkdownAvailable(tab, false);
         if (tab.Editor is not { } editor)
         {
@@ -1680,10 +1693,13 @@ public partial class MainWindow
 
     private void UpdateEditorPosition(WorkTab tab, TextEditor editor)
     {
-        var area = editor.TextArea;
+        var filter = tab.EditorLogFilter;
+        var area = (filter?.VisibleEditor ?? editor).TextArea;
+        var line = area.Caret.Line;
+        if (filter?.SourceLines is { } source && line > 0 && line <= source.Count) line = source[line - 1];
         var count = MultiCaretEditing.Count(area);
         var carets = count > 1 ? Ui.Format($" · Курсоры: {LineNumbers.Format(count)}") : "";
-        var position = FormatCaretStatus(area.Caret.Line, area.Selection.Length);
+        var position = FormatCaretStatus(line, area.Selection.Length, MultiCaretEditing.SelectedLineCount(area));
         FormatText.Text = Ui.Format($"{position} · Стлб. {LineNumbers.Format(area.Caret.Column)} · {EncodingName(tab.Encoding)} · {tab.Format.Ending}{carets}");
     }
 
@@ -1693,12 +1709,15 @@ public partial class MainWindow
             ? tab.Recovery is null ? Ui.Text("Редактор по страницам") : Ui.Text("Редактирование черновика")
             : tab.IsLog ? Ui.Text("Просмотр лога") : "";
         FormatText.Text = tab.Log?.TextPosition is { } position
-            ? Ui.Format($"{FormatCaretStatus(position.Line, position.Selected, position.IsPageLine)} · {mode}")
+            ? Ui.Format($"{FormatCaretStatus(position.Line, position.Selected, position.SelectedLines, position.IsPageLine)} · {mode}")
             : mode;
     }
 
-    private static string FormatCaretStatus(long line, int selected, bool isPageLine = false) =>
-        Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
+    private static string FormatCaretStatus(long line, int selected, int selectedLines, bool isPageLine = false)
+    {
+        var position = Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
+        return selectedLines == 0 ? position : Ui.Combine(position, Ui.Format($", строк: {LineNumbers.Format(selectedLines)}"));
+    }
 
     private void SetSyntax(WorkTab tab)
     {
@@ -1893,6 +1912,8 @@ public partial class MainWindow
         public TextEditor? Editor { get; set; }
         public Button? MarkdownButton { get; set; }
         public MarkdownPreview? MarkdownPreview { get; set; }
+        public double? DeferredMarkdownOffset { get; set; }
+        public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter
             ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;

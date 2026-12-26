@@ -1758,6 +1758,42 @@ public sealed class MarkdownTests
         }
     });
 
+    [Theory]
+    [InlineData(200)]
+    [InlineData(20)]
+    public Task DiskRefreshPreservesPreviewOffset(int blocks) => HeadlessTests.RunAsync(async profile =>
+    {
+        static string Headings(int count) => string.Join("\n\n", Enumerable.Range(1, count).Select(i => $"## Block {i}"));
+        var path = Path.Combine(profile, "note.md");
+        await File.WriteAllTextAsync(path, Headings(200));
+        var window = new MainWindow([path]) { Width = 820, Height = 590 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Mode(window) is not null);
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MarkdownPreview? Preview() => window.GetVisualDescendants().OfType<MarkdownPreview>().SingleOrDefault();
+            await HeadlessTests.WaitForAsync(() => Preview() is { } preview && Shows(preview, "Block 200"));
+            window.UpdateLayout();
+            const double offset = 2000;
+            Preview()!.Offset = new Vector(0, offset);
+            Assert.Equal(offset, Preview()!.Offset.Y);
+
+            await File.WriteAllTextAsync(path, Headings(blocks) + "\n\n# Last");
+            await HeadlessTests.WaitForAsync(() => Preview() is { } preview && Shows(preview, "Last"));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var updated = Preview()!;
+            Assert.True(updated.ScrollBarMaximum.Y > 0);
+            Assert.Equal(blocks == 200, updated.ScrollBarMaximum.Y > offset);
+            Assert.Equal(Math.Min(offset, updated.ScrollBarMaximum.Y), updated.Offset.Y);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
     [Fact]
     public Task SaveAndReloadInPreviewKeepMarkdownOnDisk() => HeadlessTests.RunAsync(async profile =>
     {
@@ -1834,6 +1870,117 @@ public sealed class MarkdownTests
             editor.Text = "\uFEFF# Markdown";
             Assert.False(json.Enabled);
             Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task DeferredPreviewRespectsLaterTabAndSearch(bool viaMenu, bool returnToFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var first = Path.Combine(profile, "first.txt");
+        var path = Path.Combine(profile, "help.md");
+        var last = Path.Combine(profile, "last.txt");
+        await File.WriteAllTextAsync(first, "First");
+        await File.WriteAllTextAsync(path, "# Help\n\n" + string.Concat(Enumerable.Repeat(new string('x', 950) + "\n\n", 40)));
+        await File.WriteAllTextAsync(last, "ccc");
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, first, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8), new(3, last, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "First"));
+            window.Activate();
+            var button = Mode(window)!;
+            var markdown = button.FindAncestorOfType<TabItem>()!;
+            var tabs = window.GetVisualDescendants().OfType<TabItem>().ToArray();
+            var initial = tabs.Single(t => t.IsSelected);
+            var neighbor = tabs.Single(t => t != markdown && t != initial);
+            neighbor.IsSelected = true;
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "ccc"));
+            initial.IsSelected = true;
+            window.UpdateLayout();
+
+            if (viaMenu)
+                HeadlessTests.TabCommands(markdown).Items.OfType<MenuItem>()
+                    .Single(item => Equals(item.Header, "Просмотр Markdown")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Make the later choice before yielding to the file read continuation.
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            Assert.False(Loaded());
+            neighbor.IsSelected = true;
+            if (returnToFirst) initial.IsSelected = true;
+            typeof(MainWindow).GetMethod("OpenSearchPanel", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, [false]);
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            search.Text = "ccc";
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True((returnToFirst ? initial : neighbor).IsSelected);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.Equal("ccc", search.Text);
+            Assert.Same(search, window.FocusManager.GetFocusedElement());
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Fact]
+    public Task DeferredPreviewRespectsLaterSearchWithoutChangingTabs() => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "notes.txt");
+        var path = Path.Combine(profile, "help.md");
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, "# Help\n\n" + new string('x', 40000));
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, plain, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "Plain"));
+            window.Activate();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            editor.TextArea.Focus();
+            Assert.True(editor.TextArea.IsKeyboardFocusWithin);
+            var button = Mode(window)!;
+            var markdown = button.FindAncestorOfType<TabItem>()!;
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(Loaded());
+
+            // Dispatch Ctrl+F synchronously, before the queued file read can complete.
+            editor.TextArea.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control
+            });
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            search.Text = "Plain";
+            Assert.False(markdown.IsSelected);
+            Assert.True(search.IsEffectivelyVisible);
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.False(markdown.IsSelected);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.Equal("Plain", search.Text);
+            Assert.Same(search, window.FocusManager.GetFocusedElement());
+
+            // A fresh preview request after loading should still win over the older search.
+            Mode(window)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True(markdown.IsSelected);
+            Assert.False(search.IsEffectivelyVisible);
+            Assert.True(Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>()).IsKeyboardFocusWithin);
         }
         finally
         {

@@ -104,10 +104,12 @@ public partial class MainWindow
         void Rebuild()
         {
             timedRows.Clear();
+            // Match the search order: prefer recent files, then the newest closed entry for each path.
+            var remaining = contentMatches is null ? null : new HashSet<string>(contentMatches, contentMatches.Comparer);
             var recentFiles = _recent.Where(item => MatchesFile(item.Path, item.Path)
-                && (contentMatches?.Contains(item.Path) ?? true)).ToArray();
+                && (remaining?.Remove(item.Path) ?? true)).ToArray();
             var closedFiles = _closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item))
-                && (contentMatches?.Contains(path) ?? true)).ToArray();
+                && (remaining?.Remove(path) ?? true)).ToArray();
             var storage = SessionStorage;
             var closedDrafts = string.IsNullOrWhiteSpace(extension.Text) && contentMatches is null
                 ? DraftHistory(storage).Where(item => MatchesName(item.Name)).ToArray() : [];

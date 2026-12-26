@@ -1405,6 +1405,8 @@ internal static class SettingsExtensions
         UntitledTabLimit = Math.Clamp(settings.UntitledTabLimit, 1, 200),
         MaxTabRows = settings.MaxTabRows == 0 ? 0 : Math.Max(UserSettings.MinimumTabRows, settings.MaxTabRows),
         RecentFileLimit = Math.Clamp(settings.RecentFileLimit, 1, 100),
+        VersionExcludedPaths = settings.VersionExcludedPaths is { Length: > 0 } paths
+            ? paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : null,
         VersionFileLimitBytes = Math.Clamp(settings.VersionFileLimitBytes, 0, 50 * 1024 * 1024),
         VersionTotalLimitBytes = Math.Clamp(settings.VersionTotalLimitBytes, 0, 1024L * 1024 * 1024),
         ArchiveClosedDraftAfterMinutes = Math.Clamp(settings.ArchiveClosedDraftAfterMinutes, 0, 525_600),

@@ -30,6 +30,11 @@ public partial class MainWindow
             SelectedIndex = 1 + Array.FindIndex(Ui.Languages, item => item.Code == initial.Language)
         }, "SettingsLanguage");
         var limit = SettingsInput(initial.UntitledTabLimit, "SettingsDraftTitleLimit");
+        var fileVersions = SettingsControl(new CheckBox
+        {
+            Content = Ui.Text("Сохранять версии файлов"),
+            IsChecked = initial.FileVersionsEnabled
+        }, "SettingsFileVersions");
         var perFile = SettingsInput(initial.VersionFileLimitBytes / (1024 * 1024), "SettingsVersionFileLimit");
         var total = SettingsInput(initial.VersionTotalLimitBytes / (1024 * 1024), "SettingsVersionTotalLimit");
         var draftOnRefreshLabel = Ui.Text("Создавать вкладку черновика при обновлении файла с диска");
@@ -69,6 +74,19 @@ public partial class MainWindow
             Content = Ui.Text("Показывать панель инструментов"),
             IsChecked = initial.ShowToolbar
         }, "SettingsShowToolbar");
+        var showWhitespace = SettingsControl(new CheckBox
+        {
+            Content = Ui.Text("Показывать пробелы и табуляцию"),
+            IsChecked = initial.ShowWhitespace
+        }, "SettingsShowWhitespace");
+        var selectionOnly = SettingsControl(new CheckBox
+        {
+            Content = Ui.Text("Только в выделенном тексте"),
+            Margin = new Thickness(24, 0, 0, 0),
+            IsChecked = initial.WhitespaceOnlyInSelection,
+            IsEnabled = initial.ShowWhitespace
+        }, "SettingsWhitespaceOnlyInSelection");
+        showWhitespace.IsCheckedChanged += (_, _) => selectionOnly.IsEnabled = showWhitespace.IsChecked == true;
         var fontSize = SettingsInput(_fontSize, "SettingsFontSize");
         var maxTabRows = SettingsInput(Math.Max(UserSettings.MinimumTabRows, initial.MaxTabRows), "SettingsMaxTabRows");
         var unlimitedTabRows = SettingsControl(new CheckBox
@@ -145,14 +163,35 @@ public partial class MainWindow
             [Ui.Text("дней"), Ui.Text("недель"), Ui.Text("месяцев"), Ui.Text("лет")], [1, 7, 30, 365], 3650);
 
         var editor = SettingsPage(Ui.Text("Редактор"), SettingsRow(Ui.Text("Язык интерфейса"), language),
-            showToolbar, wordWrap, SettingsRow(Ui.Text("Размер текста (8–48 px)"), fontSize));
+            showToolbar, wordWrap, showWhitespace, selectionOnly, SettingsRow(Ui.Text("Размер текста (8–48 px)"), fontSize));
         var rowLimitFields = SettingsRow(Ui.Text("Максимум рядов вкладок"), maxTabRows);
         rowLimitFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
         Grid.SetColumn(unlimitedTabRows, 2);
         rowLimitFields.Children.Add(unlimitedTabRows);
         var tabs = SettingsPage(Ui.Text("Вкладки"), rowLimitFields, closeTabOnDoubleClick, showTabSplitButtons);
         var files = SettingsPage(Ui.Text("Файлы и версии"), SettingsRow(Ui.Text("Файлы больше 100 МиБ"), largeFiles),
+            fileVersions,
             SettingsRow(Ui.Text("Лимит снимка файла, МиБ"), perFile), SettingsRow(Ui.Text("Общий лимит снимков, МиБ"), total));
+        var removedExclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (initial.VersionExcludedPaths is { Length: > 0 } excluded)
+        {
+            var title = Ui.Text("Файлы без версий");
+            var paths = SettingsControl(new ListBox { MaxHeight = 120 }, "SettingsVersionExclusions");
+            AutomationProperties.SetName(paths, title);
+            ScrollViewer.SetHorizontalScrollBarVisibility(paths, ScrollBarVisibility.Auto);
+            foreach (var path in excluded) paths.Items.Add(path);
+            var remove = FocusButton(Button(Ui.Text("Убрать из исключений"), () =>
+            {
+                if (paths.SelectedItem is not string path) return;
+                removedExclusions.Add(path);
+                paths.Items.Remove(path);
+            }));
+            remove.IsEnabled = false;
+            paths.SelectionChanged += (_, _) => remove.IsEnabled = paths.SelectedItem is string;
+            files.Children.Add(new TextBlock { Text = title });
+            files.Children.Add(paths);
+            files.Children.Add(remove);
+        }
         var workspaceHistoryFields = SettingsRow(Ui.Text("Сколько удалённых пространств хранить"), workspaceHistory);
         workspaceHistoryFields.ColumnDefinitions = new ColumnDefinitions("*,78,Auto");
         Grid.SetColumn(unlimitedWorkspaceHistory, 2);
@@ -302,12 +341,20 @@ public partial class MainWindow
         UserSettings Merge(UserSettings current, UserSettings edited)
         {
             previous = current;
+            var exclusions = current.VersionExcludedPaths;
+            if (removedExclusions.Count > 0 && exclusions is not null)
+            {
+                exclusions = exclusions.Where(path => !removedExclusions.Contains(path)).ToArray();
+                if (exclusions.Length == 0) exclusions = null;
+            }
             return current with
             {
                 Language = Changed(initial.Language, edited.Language, current.Language),
                 UntitledTabLimit = Changed(initial.UntitledTabLimit, edited.UntitledTabLimit, current.UntitledTabLimit),
                 VersionFileLimitBytes = Changed(initial.VersionFileLimitBytes, edited.VersionFileLimitBytes, current.VersionFileLimitBytes),
                 VersionTotalLimitBytes = Changed(initial.VersionTotalLimitBytes, edited.VersionTotalLimitBytes, current.VersionTotalLimitBytes),
+                FileVersionsEnabled = Changed(initial.FileVersionsEnabled, edited.FileVersionsEnabled, current.FileVersionsEnabled),
+                VersionExcludedPaths = exclusions,
                 ShowDraftLineCount = Changed(initial.ShowDraftLineCount, edited.ShowDraftLineCount, current.ShowDraftLineCount),
                 CreateDraftOnExternalRefresh = Changed(initial.CreateDraftOnExternalRefresh, edited.CreateDraftOnExternalRefresh,
                     current.CreateDraftOnExternalRefresh),
@@ -319,6 +366,9 @@ public partial class MainWindow
                 UseUpdateMirror = Changed(initial.UseUpdateMirror, edited.UseUpdateMirror, current.UseUpdateMirror),
                 OpenLargeFilesAsLog = Changed(initial.OpenLargeFilesAsLog, edited.OpenLargeFilesAsLog, current.OpenLargeFilesAsLog),
                 ShowToolbar = Changed(initial.ShowToolbar, edited.ShowToolbar, current.ShowToolbar),
+                ShowWhitespace = Changed(initial.ShowWhitespace, edited.ShowWhitespace, current.ShowWhitespace),
+                WhitespaceOnlyInSelection = Changed(initial.WhitespaceOnlyInSelection, edited.WhitespaceOnlyInSelection,
+                    current.WhitespaceOnlyInSelection),
                 WordWrap = Changed(initial.WordWrap, edited.WordWrap, current.WordWrap),
                 FontSize = Changed(initial.FontSize, edited.FontSize, current.FontSize),
                 WorkspaceStartupMode = Changed(initial.WorkspaceStartupMode, edited.WorkspaceStartupMode, current.WorkspaceStartupMode),
@@ -413,6 +463,7 @@ public partial class MainWindow
                 UntitledTabLimit = length,
                 VersionFileLimitBytes = fileLimit * 1024 * 1024,
                 VersionTotalLimitBytes = totalLimit * 1024 * 1024,
+                FileVersionsEnabled = fileVersions.IsChecked == true,
                 ShowDraftLineCount = draftLines.IsChecked == true,
                 CreateDraftOnExternalRefresh = draftOnRefresh.IsChecked == true,
                 MaxTabRows = tabRowLimit,
@@ -422,6 +473,8 @@ public partial class MainWindow
                 UseUpdateMirror = useMirror.IsChecked == true,
                 OpenLargeFilesAsLog = largeFiles.SelectedIndex switch { 1 => true, 2 => false, _ => null },
                 ShowToolbar = showToolbar.IsChecked == true,
+                ShowWhitespace = showWhitespace.IsChecked == true,
+                WhitespaceOnlyInSelection = selectionOnly.IsChecked == true,
                 WordWrap = wordWrap.IsChecked == true,
                 FontSize = parsedFontSize,
                 WorkspaceStartupMode = startup,

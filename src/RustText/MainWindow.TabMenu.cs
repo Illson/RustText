@@ -159,23 +159,44 @@ public partial class MainWindow
         logMode.ToggleType = MenuItemToggleType.CheckBox;
         var preview = Command(Ui.Text("Просмотр Markdown"), () => Run(() => ToggleMarkdownAsync(tab)));
         preview.ToggleType = MenuItemToggleType.CheckBox;
+        var saveVersions = new MenuItem { Header = Ui.Text("Сохранять версии этого файла"), ToggleType = MenuItemToggleType.CheckBox };
+        saveVersions.Click += (_, _) => Run(async () =>
+        {
+            if (!IsOpenTab(tab) || tab.IsTransient || tab.Path is not { } path) return;
+            try
+            {
+                await SaveWorkspaceSettingsAsync(current =>
+                {
+                    if (!current.FileVersionsEnabled) return current;
+                    var exclusions = new HashSet<string>(current.VersionExcludedPaths ?? [], StringComparer.OrdinalIgnoreCase);
+                    if (!exclusions.Add(path)) exclusions.Remove(path);
+                    return current with { VersionExcludedPaths = exclusions.Count == 0 ? null : [.. exclusions] };
+                });
+            }
+            finally { saveVersions.IsChecked = tab.Path is { } currentPath && Settings.SavesVersionsFor(currentPath); }
+        });
         var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
+        var moveWorkspace = MenuGroup(Ui.Text("Рабочие пространства"));
         var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
         context.Items.Add(new Separator());
-        foreach (var command in new[] { copyPath, versions, filter, saveCopy, preview, logMode, moveWindow })
+        foreach (var command in new[] { copyPath, versions, saveVersions, filter, saveCopy, preview, logMode, moveWorkspace, moveWindow })
             context.Items.Add(command);
         void Refresh()
         {
-            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            copyPath.IsVisible = moveWorkspace.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            if (moveWorkspace.IsVisible) PopulateTabWorkspaceMenu(moveWorkspace, tab);
             versions.IsVisible = tab.Path is not null && !tab.IsTransient;
             versions.IsEnabled = CanShowVersions(tab);
+            saveVersions.IsVisible = versions.IsVisible;
+            saveVersions.IsEnabled = Settings.FileVersionsEnabled && !tab.Saving && !tab.Closing;
+            saveVersions.IsChecked = tab.Path is { } path && Settings.SavesVersionsFor(path);
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
             filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
             preview.IsVisible = tab.MarkdownButton is not null;
-            preview.IsChecked = tab.MarkdownPreview is not null;
+            preview.IsChecked = tab.IsMarkdownPreview;
             preview.IsEnabled = logMode.IsEnabled;
             filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
                 || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved

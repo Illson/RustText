@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _checkpoint;
     private Group _root;
     private Group _active;
+    private long _navigationVersion;
     private bool _home;
     private bool _closing;
     private Task _closeAttempt = Task.CompletedTask;
@@ -143,7 +144,7 @@ public partial class MainWindow : Window
         EnsureIdleUnloadTimer();
         if (!_restoreWorkspace)
         {
-            _wordWrapMenu.IsChecked = _wordWrap;
+            ApplyTextAppearance();
             ApplyToolbarVisibility();
             RefreshHistoryMenusLocal();
             _restoreFinished = true;
@@ -586,6 +587,7 @@ public partial class MainWindow : Window
             if (left + right > 0)
             {
                 group.Ratio = Math.Clamp(left / (left + right), .1, .9);
+                if (!horizontal && PanelHost.IsVisible) _searchPanel.UpdateHeight();
             }
         };
         split.Children.Add(first);
@@ -633,6 +635,7 @@ public partial class MainWindow : Window
 
     private void ActivateTab(WorkTab tab)
     {
+        _navigationVersion++;
         if (_home)
         {
             ShowGroups();
