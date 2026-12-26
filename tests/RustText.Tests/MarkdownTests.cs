@@ -71,6 +71,53 @@ public sealed class MarkdownTests
     public void RecognizesMessageStructure(string text, bool expected) =>
         Assert.Equal(expected, MarkdownFormat.LooksLikeMarkdown(new TextDocument(text)));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProbingAfterTypingDoesNotAllocateAPrefixPerKey(bool atEnd)
+    {
+        var document = new TextDocument(string.Concat(Enumerable.Repeat(
+            "Text for editing, scrolling, search and replacement.\n", 200)));
+        Assert.False(MarkdownFormat.LooksLikeMarkdown(document));
+        long allocated = 0;
+        for (var i = 0; i < 64; i++)
+        {
+            document.Insert(atEnd ? document.TextLength : i, "ж");
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var markdown = MarkdownFormat.LooksLikeMarkdown(document);
+            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.False(markdown);
+        }
+        Assert.InRange(allocated, 0, 64 * 1024);
+    }
+
+    [Fact]
+    public void ProbeReadsAgainOnlyWhenAnEditTouchesThePrefix()
+    {
+        var document = new TextDocument(new string(' ', 4093) + "#  " + new string('x', 64));
+        var reads = 0;
+        Action onRead = () => reads++;
+
+        Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+        Assert.Equal(1, reads);
+        InsertOutsidePrefix(4096);
+        InsertOutsidePrefix(4097);
+        InsertOutsidePrefix(document.TextLength);
+
+        document.Replace(4095, 1, "A");
+        Assert.True(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+        Assert.Equal(2, reads);
+        Assert.True(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+        Assert.Equal(2, reads);
+
+        void InsertOutsidePrefix(int offset)
+        {
+            document.Insert(offset, "y");
+            Assert.False(MarkdownFormat.LooksLikeMarkdown(document, onRead));
+            Assert.Equal(1, reads);
+        }
+    }
+
     [Fact]
     public void RecognizesJsonArrayNestedBeyondDefaultReaderDepth()
     {
@@ -1894,6 +1941,76 @@ public sealed class MarkdownTests
             var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
             Assert.True(editor.IsVisible && !editor.IsReadOnly);
             Assert.Equal(131_074, editor.Document.LineCount);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
+    [InlineData("notes.txt")]
+    [InlineData("notes")]
+    [InlineData(null)]
+    public Task MarkdownFollowsEditsWithinTheProbe(string? fileName) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, fileName ?? "empty.txt");
+        await File.WriteAllTextAsync(path, "Title");
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any());
+            if (fileName is null)
+            {
+                window.KeyPress(Key.N, RawInputModifiers.Control, PhysicalKey.N, "n");
+                window.UpdateLayout();
+            }
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            if (fileName is null) editor.Text = "Title";
+            var document = editor.Document;
+            editor.CaretOffset = 0;
+            editor.TextArea.PerformTextInput("#");
+            Assert.Null(editor.SyntaxHighlighting);
+            editor.TextArea.PerformTextInput(" ");
+            Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
+            document.Remove(0, 2);
+            Assert.Null(editor.SyntaxHighlighting);
+            editor.Select(0, 0);
+            EditorClipboard.PasteText(editor, "# ");
+            Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
+            document.UndoStack.Undo();
+            Assert.Equal("Title", editor.Text);
+            Assert.Null(editor.SyntaxHighlighting);
+
+            // The first non-space of the heading must be inside [0, 4096).
+            editor.Text = new string(' ', 4093) + "# ";
+            document.Insert(4095, "x");
+            Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
+            document.Insert(4096, "y");
+            document.Insert(4097, "z");
+            Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
+            using (document.RunUpdate())
+            {
+                document.Replace(4095, 1, " ");
+                document.Insert(document.TextLength, "!");
+            }
+            Assert.Null(editor.SyntaxHighlighting);
+            document.UndoStack.Undo();
+            Assert.Equal("Markdown", editor.SyntaxHighlighting?.Name);
+            document.UndoStack.Redo();
+            Assert.Null(editor.SyntaxHighlighting);
+            if (fileName is null)
+            {
+                // JSON detection can depend on text beyond the Markdown probe.
+                editor.Text = new string(' ', 4096);
+                var json = Assert.Single(editor.TextArea.TextView.LineTransformers.OfType<JsonColorizer>());
+                document.Insert(4096, "{}");
+                Assert.True(json.Enabled);
+                document.UndoStack.Undo();
+                Assert.False(json.Enabled);
+            }
         }
         finally
         {

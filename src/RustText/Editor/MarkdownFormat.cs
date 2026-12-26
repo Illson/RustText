@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using AvaloniaEdit.Document;
 
@@ -13,10 +14,37 @@ internal static partial class MarkdownFormat
     internal static bool DetectByContent(string? extension) =>
         string.IsNullOrEmpty(extension) || extension.Equals(".txt", StringComparison.OrdinalIgnoreCase);
 
-    // Called while typing. Only inspect the start of a message, never parse the whole buffer here.
-    internal static bool LooksLikeMarkdown(TextDocument document)
+    private const int ProbeLength = 4096;
+    private static readonly ConditionalWeakTable<TextDocument, Probe> Probes = new();
+
+    // Shared views use the same result. Invalidate on each change, including inside a batched update.
+    private sealed class Probe
     {
-        var text = document.GetTextAsMemory(0, Math.Min(document.TextLength, 4096)).Span;
+        public bool? Result;
+
+        public Probe(TextDocument document)
+        {
+            document.Changed += (_, change) =>
+            {
+                if (change.Offset < ProbeLength) Result = null;
+            };
+        }
+    }
+
+    // Called while typing. Only inspect the start of a message, never parse the whole buffer here.
+    internal static bool LooksLikeMarkdown(TextDocument document, Action? onPrefixRead = null)
+    {
+        var length = Math.Min(document.TextLength, ProbeLength);
+        var probe = Probes.GetValue(document, static doc => new Probe(doc));
+        return probe.Result ??= CheckPrefix(document, length, onPrefixRead);
+    }
+
+    private static bool CheckPrefix(TextDocument document, int length, Action? onPrefixRead)
+    {
+        Span<char> prefix = stackalloc char[length];
+        document.CopyTextTo(0, prefix);
+        onPrefixRead?.Invoke();
+        ReadOnlySpan<char> text = prefix;
         while (!text.IsEmpty && (text[0] == '\uFEFF' || char.IsWhiteSpace(text[0])))
             text = text[1..];
         if (text.IsEmpty || text[0] == '{' || text.StartsWith("//") || text.StartsWith("/*")) return false;
