@@ -39,17 +39,11 @@ public partial class MainWindow
         {
             if (!_workspace.SettingsReady)
             {
-                try
-                {
-                    _workspace.Settings = _workspace.StartupSettings ?? await _storage.LoadSettingsAsync(_lifetime.Token);
-                    // A locked profile may only become readable after the window has been built in the system language.
-                    if (_workspace.StartupSettings is null && Settings.Language is { } language && ApplyLanguage(language))
-                        RefreshFileAssociationLanguage();
-                }
-                finally
-                {
-                    _workspace.SettingsReady = true;
-                }
+                _workspace.Settings = _workspace.StartupSettings ?? await _storage.LoadSettingsAsync(_lifetime.Token);
+                _workspace.SettingsReady = true;
+                // A locked profile may only become readable after the window has been built in the system language.
+                if (_workspace.StartupSettings is null && Settings.Language is { } language && ApplyLanguage(language))
+                    RefreshFileAssociationLanguage();
                 if (OperatingSystem.IsWindows())
                 {
                     // Older profiles could save the disabled default without recording a choice.
@@ -123,7 +117,7 @@ public partial class MainWindow
         }
         _closedTabs.RemoveAll(tab => IsKnownEmptyUntitledDraft(tab, SessionStorage));
         if (state is not null && !_startEmpty) RestoreDetachedDraftTracking(SessionStorage, _workspaceId, state);
-        if (Settings.WordWrap is null || Settings.FontSize is null)
+        if (_workspace.SettingsReady && (Settings.WordWrap is null || Settings.FontSize is null))
         {
             await SaveWorkspaceSettingsAsync(settings => settings with
             {
@@ -1098,6 +1092,7 @@ public partial class MainWindow
     private async Task RestoreClosedCoreAsync(SessionTab saved, bool allowDuringWorkspaceSwitch)
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
+            || _workspace.Windows.Any(window => window._archivedClosingStores.Contains(SessionStorage))
             || !_closedTabs.Any(tab => tab.Id == saved.Id)
             || !_workspace.ClosedTabOperations.Add(saved.Id))
         {
@@ -1195,10 +1190,13 @@ public partial class MainWindow
         if (saved.Path is not { } path || !IsOpenTab(tab) || !SamePath(path, tab.Path)
             || tab.Deferred is not null || _recent.Any(entry => SamePath(entry.Path, path))) return;
         // A recovery preview reads the UTF-8 draft. Index the source without its draft offsets or view mode.
-        var warning = tab.Recovery is null
-            ? await RecordRecentAsync(tab)
-            : await WriteRecentAsync(new RecentFileEntry(path, SavedReadEncoding(saved)));
-        if (warning is not null && !_closed) SetStatus(warning);
+        var entry = tab.Recovery is null ? CaptureRecent(tab, path) : new RecentFileEntry(path, SavedReadEncoding(saved));
+        var warning = await WriteRecentAsync(entry);
+        if (warning is not null && !_closed)
+        {
+            tab.PendingRecent = entry;
+            SetStatus(warning);
+        }
     }
 
     private async Task RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved)
@@ -1236,13 +1234,18 @@ public partial class MainWindow
             return Task.FromResult<string?>(null);
         }
 
+        return WriteRecentAsync(CaptureRecent(tab, path));
+    }
+
+    private RecentFileEntry CaptureRecent(WorkTab tab, string path)
+    {
         // A tab can be closed before its editor has been loaded.
         var view = CaptureTab(tab, includeEndings: false);
-        return WriteRecentAsync(new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
+        return new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,
             Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,
             JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
-            SelectionUsesUtf8: view.SelectionUsesUtf8));
+            SelectionUsesUtf8: view.SelectionUsesUtf8);
     }
 
     private async Task<string?> WriteRecentAsync(RecentFileEntry entry)

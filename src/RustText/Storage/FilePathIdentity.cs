@@ -17,9 +17,11 @@ internal static class FilePathIdentity
 
     private static string? Key(string? path)
     {
-        if (path is null || !path.StartsWith(ExtendedPrefix, StringComparison.Ordinal)) return path;
+        if (path is null) return null;
+        var extended = path.StartsWith(ExtendedPrefix, StringComparison.Ordinal);
+        if (!extended && !path.StartsWith(@"\\.\", StringComparison.Ordinal)) return path;
         var qualified = path.AsSpan(ExtendedPrefix.Length);
-        var unc = qualified.StartsWith(UncPrefix, StringComparison.OrdinalIgnoreCase);
+        var unc = extended && qualified.StartsWith(UncPrefix, StringComparison.OrdinalIgnoreCase);
         if (!unc && (qualified.Length < 3 || !char.IsAsciiLetter(qualified[0]) || qualified[1] != ':' || qualified[2] != '\\'))
             return path; // Do not fold arbitrary device or volume paths into ordinary file paths.
 

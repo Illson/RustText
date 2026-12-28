@@ -25,6 +25,12 @@ public partial class MainWindow
         SetCaption(null);
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         string? recentWarning = null;
+        foreach (var tab in _tabs.Values.Where(tab => tab.PendingRecent is not null).ToArray())
+        {
+            if (tab.PendingRecent is not { } entry || !IsOpenTab(tab) || !SamePath(entry.Path, tab.Path)) continue;
+            if (_recent.Any(item => SamePath(entry.Path, item.Path)) || await WriteRecentAsync(entry) is null)
+                tab.PendingRecent = null;
+        }
         try { _recent = await _storage.GetRecentFilesAsync(_lifetime.Token); }
         catch (Exception error) when (IsUserError(error))
         {

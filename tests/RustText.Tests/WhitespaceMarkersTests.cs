@@ -19,8 +19,6 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class WhitespaceMarkersTests
 {
-    private static readonly string MixedLine = "abc " + string.Concat(Enumerable.Repeat("אבג ", 3000)) + "אבג xyz";
-
     [Theory]
     [InlineData(false, 0)]
     [InlineData(false, 0.5)]
@@ -32,7 +30,9 @@ public sealed class WhitespaceMarkersTests
     public Task EditorDrawsOnlyVisibleMixedDirectionSpaces(bool selection, double horizontalFraction, bool embeddedNumbers = false) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "whitespace-bidi.txt");
-        var text = embeddedNumbers ? "abc " + string.Concat(Enumerable.Repeat("אבג 123 אבג\t", 128)) + "אבג xyz" : MixedLine;
+        // The independent caret oracle is quadratic. Keep the 12k line for the disjoint selection.
+        var text = embeddedNumbers ? "abc " + string.Concat(Enumerable.Repeat("אבג 123 אבג\t", 128)) + "אבג xyz"
+            : "abc " + string.Concat(Enumerable.Repeat("אבג ", selection ? 3000 : 512)) + "אבג xyz";
         await File.WriteAllTextAsync(path, text);
         var window = new MainWindow([path]) { Width = 1040, Height = 500 };
         window.Show();
@@ -173,6 +173,80 @@ public sealed class WhitespaceMarkersTests
     });
 
     [Theory]
+    [InlineData("\u0301", "אבג")]
+    [InlineData("\u200D", "אבג")]
+    [InlineData("\u0301", "xyz")]
+    [InlineData("\u200D", "xyz")]
+    public Task SpaceWithinClusterUsesItsOwnSelectionAndTheWholeAdvance(string suffix, string tail) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = "a " + suffix + "b c " + tail;
+        var box = new TextBox { Text = text };
+        using var layout = new TextLayout(text, new Typeface("Consolas"), 14, Brushes.Black);
+        var row = Assert.Single(layout.TextLines);
+        box.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.All);
+        Assert.Equal(3, Draw().Count);
+        box.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.Selection);
+        box.SelectionStart = 1;
+        box.SelectionEnd = 2;
+        var dot = Assert.IsType<GeometryDrawing>(Assert.Single(Draw()));
+        var left = row.GetDistanceFromCharacterHit(new CharacterHit(1));
+        var right = row.GetDistanceFromCharacterHit(new CharacterHit(3));
+        Assert.Equal((left + right) / 2, dot.Geometry!.Bounds.Center.X, 2);
+        box.SelectionStart = 2;
+        box.SelectionEnd = 3;
+        Assert.Empty(Draw());
+        return Task.CompletedTask;
+
+        DrawingCollection Draw()
+        {
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open()) WhitespaceMarkers.DrawLogRow(context, box, row, 0, 0, 800);
+            return drawing.Children;
+        }
+    });
+
+    [Theory]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(24)]
+    [InlineData(25)]
+    [InlineData(26)]
+    public Task ScrollingManyBidiRowsDoesNotRebuildTheWholeCache(int count) => HeadlessTests.RunAsync(_ =>
+    {
+        var text = "abc " + string.Concat(Enumerable.Repeat("אבג 123 ", 4096)) + "xyz";
+        var box = new TextBox { Text = text };
+        box.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.All);
+        var layouts = Enumerable.Range(0, count).Select(_ => new TextLayout(text, new Typeface("Consolas"), 14, Brushes.Black)).ToArray();
+        try
+        {
+            var rows = layouts.Select(layout => new ObservedTextLine(Assert.Single(layout.TextLines))).ToArray();
+            Render(0);
+            var initial = rows.Sum(row => row.Runs.Reads);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 1; i <= 4; i++) Render(i * 30);
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            var reads = rows.Sum(row => row.Runs.Reads) - initial;
+            Console.WriteLine($"{count} rows: {reads} reads, {bytes} bytes, {timer.Elapsed.TotalMilliseconds:F2} ms");
+            // At 26 rows the compressed indices exceed 2 MiB. Keep most of each pass warm.
+            Assert.InRange(reads, 1, count == 26 ? initial : count * 512);
+
+            void Render(double scroll)
+            {
+                foreach (var row in rows)
+                {
+                    var drawing = new DrawingGroup();
+                    using (var context = drawing.Open()) WhitespaceMarkers.DrawLogRow(context, box, row, -scroll, 0, 800);
+                    Assert.InRange(drawing.Children.Count, 10, 100);
+                }
+            }
+        }
+        finally { foreach (var layout in layouts) layout.Dispose(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData(1024)]
     [InlineData(4096)]
     public Task RepeatedMixedDirectionRendersStayViewportBounded(int fragments) => HeadlessTests.RunAsync(_ =>
@@ -230,7 +304,8 @@ public sealed class WhitespaceMarkersTests
             {
                 if (text[index] is not (' ' or '\t')) continue;
                 var leading = row.GetDistanceFromCharacterHit(new CharacterHit(index));
-                var trailing = row.GetDistanceFromCharacterHit(new CharacterHit(index, 1));
+                var span = System.Globalization.StringInfo.GetNextTextElementLength(text, index);
+                var trailing = row.GetDistanceFromCharacterHit(new CharacterHit(index, span));
                 var x = origin + (leading + trailing) * 0.5;
                 if (trailing != leading && x >= 0 && x < width) (text[index] == ' ' ? dots : arrows).Add(x);
             }

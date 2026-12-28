@@ -177,7 +177,7 @@ public partial class MainWindow
         return Groups(root).SelectMany(group => group.Tabs.Items.OfType<TabItem>()).Select(item => byItem[item]);
     }
 
-    private void OpenTabWindow(WorkTab tab, PixelPoint? dropPoint = null)
+    private async Task OpenTabWindow(WorkTab tab, PixelPoint? dropPoint = null)
     {
         if (!CanDragTab(tab)) return;
         if (_startEmpty && !CanTransferStoredDraft(tab, sharesStorage: false)) return;
@@ -186,12 +186,24 @@ public partial class MainWindow
         var windowId = "window:" + Guid.NewGuid().ToString("N");
         var sourceStorage = SessionStorage;
         var primaryStorage = _workspace.GetStorage(workspaceId, WorkspaceCatalogStore.PrimaryWindowId);
+        if (_startEmpty)
+        {
+            // The default checkpoint isn't mounted. Register an independent session for crash recovery.
+            await _workspace.CatalogStore.SetWindowWorkspaceAsync(windowId, workspaceId, _lifetime.Token);
+            _workspace.Catalog = await _workspace.CatalogStore.LoadAsync();
+            if (!CanDragTab(tab) || !IsOpenTab(tab) || _workspaceSwitchPending || !ReferenceEquals(sourceStorage, SessionStorage)
+                || !CanTransferStoredDraft(tab, sharesStorage: false))
+            {
+                _workspace.Catalog = await _workspace.CatalogStore.RemoveWindowAsync(windowId);
+                return;
+            }
+        }
         var independent = !_startEmpty && !ReferenceEquals(sourceStorage, primaryStorage);
         var sharedStorage = independent || workspaceId != WorkspaceCatalogStore.DefaultWorkspaceId ? sourceStorage : null;
         if (sharedStorage is not null)
             _workspace.ShareSession(workspaceId, windowId, sharedStorage);
         var window = new MainWindow([], _workspace, workspaceId, windowId,
-            shareDefaultSession: sharedStorage is null, restoreWorkspace: false)
+            shareDefaultSession: !_startEmpty && sharedStorage is null, restoreWorkspace: false)
         {
             _fontSize = _fontSize,
             _wordWrap = _wordWrap,
@@ -248,6 +260,8 @@ public partial class MainWindow
         copy.DraftOriginName = tab.DraftOriginName;
         try
         {
+            copy.DeferredMarkdownOffset = tab.DeferredMarkdownOffset;
+            copy.PendingRecent = tab.PendingRecent;
             destination.SetDeferred(copy, saved);
             copy.JsonValidationRequested = tab.JsonValidationRequested;
             copy.SyntaxHighlightingDisabled = tab.SyntaxHighlightingDisabled;

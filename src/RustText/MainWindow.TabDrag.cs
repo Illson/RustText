@@ -88,7 +88,7 @@ public partial class MainWindow
         Run(() =>
         {
             if (target is { } drop) TransferTab(drag.Tab, drop.Window, drop.Group, drop.Before);
-            else if (window is null) OpenTabWindow(drag.Tab, screenPoint);
+            else if (window is null) return OpenTabWindow(drag.Tab, screenPoint);
             return Task.CompletedTask;
         });
     }

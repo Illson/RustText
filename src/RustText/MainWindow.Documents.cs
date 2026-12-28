@@ -688,7 +688,7 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab, ActiveTab)) UpdateEditorPosition(tab, editor);
         }
-        var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab), () =>
+        var filter = new EditorLogFilter(grid, editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab), () =>
         {
             UpdatePosition();
             RefreshSearchForLevelFilter(tab);
@@ -696,12 +696,6 @@ public partial class MainWindow
         filter.TextPositionChanged += UpdatePosition;
         filter.SearchChromeSizeChanged += _searchPanel.UpdateHeight;
         tab.EditorLogFilter = filter;
-        Grid.SetRow(filter.PanelControl, 1);
-        Grid.SetColumnSpan(filter.PanelControl, 2);
-        Grid.SetRow(filter.FilteredView, 2);
-        Grid.SetColumnSpan(filter.FilteredView, 2);
-        grid.Children.Add(filter.PanelControl);
-        grid.Children.Add(filter.FilteredView);
         _searchPanel.UpdateHeight();
         filter.PanelControl.Focus();
     }
@@ -710,8 +704,6 @@ public partial class MainWindow
     {
         if (tab.EditorLogFilter is not { } filter) return;
         tab.EditorLogFilter = null;
-        if (filter.PanelControl.Parent is Panel panelParent) panelParent.Children.Remove(filter.PanelControl);
-        if (filter.FilteredView.Parent is Panel viewParent) viewParent.Children.Remove(filter.FilteredView);
         filter.Dispose();
         _searchPanel.UpdateHeight();
         if (filter.IsFiltering) RefreshSearchForLevelFilter(tab);
@@ -926,7 +918,7 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab.Log, log)) RefreshSearchForLevelFilter(tab);
         };
-        log.SearchFocused += () =>
+        log.SearchNavigationRequested += () =>
         {
             if (ReferenceEquals(tab.Log, log)) _navigationVersion++;
         };
@@ -1920,6 +1912,7 @@ public partial class MainWindow
         public Button? MarkdownButton { get; set; }
         public MarkdownPreview? MarkdownPreview { get; set; }
         public double? DeferredMarkdownOffset { get; set; }
+        public RecentFileEntry? PendingRecent { get; set; }
         public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter

@@ -108,9 +108,12 @@ public sealed class HomeHistoryTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task RestoringTheLastClosedFileKeepsItsDiskContentSearchable(bool withDraft) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, true, true)]
+    public Task RestoringTheLastClosedFileKeepsItsDiskContentSearchable(bool withDraft, bool blockRecent, bool detach = false) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
         var path = Path.Combine(profile, "only-closed.txt");
@@ -127,10 +130,21 @@ public sealed class HomeHistoryTests
             Assert.Empty(await storage.GetRecentFilesAsync());
             await FindDiskTextAsync();
             var closed = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
-            await CallAsync(window, "RestoreClosedAsync", Assert.Single(closed));
+            var recent = Path.Combine(storage.RootDirectory, "recent-files.json");
+            if (blockRecent) await File.WriteAllTextAsync(recent, "[]");
+            using (blockRecent ? File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+                await CallAsync(window, "RestoreClosedAsync", Assert.Single(closed));
             Assert.Empty(closed);
             var editor = Assert.IsAssignableFrom<TextEditor>(ActiveEditor(window));
             Assert.Equal(editorText, editor.Text);
+            if (detach)
+            {
+                var previous = window;
+                Invoke(previous, "OpenTabWindow", ActiveTab(previous), null);
+                window = Assert.IsType<MainWindow>(previous.FindOtherWindow());
+                await HeadlessTests.WaitForAsync(() => !previous.IsVisible);
+                editor = Assert.IsAssignableFrom<TextEditor>(ActiveEditor(window));
+            }
             await CallAsync(window, "ShowHomeAsync");
             await FindDiskTextAsync();
             Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);

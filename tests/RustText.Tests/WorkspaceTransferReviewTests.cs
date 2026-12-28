@@ -15,6 +15,108 @@ public sealed class WorkspaceTransferReviewTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public Task DetachingFromEmptyStartupKeepsBothMovesToDefault(bool detachedFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var primary = await OpenAsync();
+        MainWindow? detached = null;
+        var expected = new[] { "first draft", "detached draft", "last draft" };
+        try
+        {
+            foreach (var text in expected) Invoke(primary, "NewTab", text);
+            var tabs = Tabs(primary).ToArray();
+            await CallAsync(primary, "MoveTabToWorkspaceAsync", tabs[0], WorkspaceCatalogStore.DefaultWorkspaceId);
+            Assert.Equal(expected[0], await storage.LoadDraftAsync(Assert.Single((await storage.LoadSessionAsync())!.Tabs)));
+            await CallAsync(primary, "OpenTabWindow", tabs[1], null);
+            detached = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(detached, "_restoreFinished"));
+            await CallAsync(primary, "MoveTabToWorkspaceAsync", tabs[2], WorkspaceCatalogStore.DefaultWorkspaceId);
+            Assert.Empty(Tabs(primary));
+            Invoke(detached, "NewTab", "another checkpoint");
+            await CallAsync(detached, "SaveSessionAsync");
+            var catalog = await new WorkspaceCatalogStore(profile).LoadAsync();
+            Assert.Equal(WorkspaceCatalogStore.DefaultWorkspaceId, catalog.WindowAssignments[(string)Field(detached, "_windowId")]);
+            var independent = Read<StorageService>(detached, "SessionStorage");
+            var snapshot = (await independent.LoadSessionAsync())!;
+            Assert.Contains(expected[1], await Task.WhenAll(snapshot.Tabs.Select(tab => independent.LoadDraftAsync(tab))));
+            await CloseAsync(detachedFirst ? detached : primary);
+            await CloseAsync(detachedFirst ? primary : detached);
+        }
+        finally
+        {
+            if (detached is { IsVisible: true }) await CloseAsync(detached);
+            if (primary.IsVisible) await CloseAsync(primary);
+        }
+
+        var reopened = await OpenAsync();
+        try
+        {
+            await CallAsync(reopened, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            await CallAsync(reopened, "SaveSessionAsync");
+            var state = Assert.IsType<SessionState>(await storage.LoadSessionAsync());
+            var texts = new List<string?>();
+            foreach (var tab in state.Tabs.Concat(state.ClosedTabs ?? [])) texts.Add(await storage.LoadDraftAsync(tab));
+            foreach (var text in expected) Assert.Single(texts, candidate => candidate == text);
+        }
+        finally { await CloseAsync(reopened); }
+    });
+
+    [Fact]
+    public Task UncommittedCloseCannotRestoreADuplicateFromSharedHistory() => HeadlessTests.RunAsync(async profile =>
+    {
+        var target = await new WorkspaceCatalogStore(profile).CreateAsync("Target");
+        var primary = await OpenAsync();
+        MainWindow? detached = null;
+        try
+        {
+            await CallAsync(primary, "SwitchWorkspaceAsync", target.Id);
+            Invoke(primary, "NewTab", "unique hidden draft");
+            var hidden = ActiveTab(primary);
+            Invoke(primary, "NewTab", "detached anchor");
+            Invoke(primary, "OpenTabWindow", ActiveTab(primary), null);
+            detached = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(detached, "_restoreFinished"));
+            await CallAsync(primary, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            var storage = Read<StorageService>(detached, "SessionStorage");
+            var cached = ((IDictionary)Field(primary, "_workspaceViews"))[target.Id]!;
+            var views = Array.CreateInstance(cached.GetType(), 1);
+            views.SetValue(cached, 0);
+            // Stop between staging the shared history and rolling back a failed checkpoint.
+            var archive = typeof(MainWindow).GetMethod("ArchiveClosingSharedViewsAsync", Instance)!;
+            var rollback = Activator.CreateInstance(archive.GetParameters()[1].ParameterType)!;
+            await CallAsync(primary, archive.Name, views, rollback);
+            try
+            {
+                Assert.Single((IEnumerable<SessionTab>)Field(detached, "_closedTabs"));
+                await CallAsync(detached, "RestoreLastClosedAsync");
+            }
+            finally { Invoke(primary, "RestoreClosingSessionHistory", rollback); }
+            Assert.Single(Tabs(detached));
+            Read<TextEditor>(hidden, "Editor").Document.Insert(0, "NEW ");
+            await CallAsync(detached, "SaveSessionAsync");
+            var saved = Assert.Single((await storage.LoadSessionAsync())!.Tabs, item => item.Id == Read<long>(hidden, "Id"));
+            Assert.Equal("NEW unique hidden draft", await storage.LoadDraftAsync(saved));
+        }
+        finally
+        {
+            if (detached is { IsVisible: true }) await CloseAsync(detached);
+            if (primary.IsVisible) await CloseAsync(primary);
+        }
+
+        var reopened = await OpenAsync();
+        try
+        {
+            await CallAsync(reopened, "SwitchWorkspaceAsync", target.Id);
+            var tab = Assert.Single(Tabs(reopened));
+            await HeadlessTests.WaitForAsync(() => Read<TextEditor?>(tab, "Editor")?.Text == "NEW unique hidden draft");
+        }
+        finally { await CloseAsync(reopened); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public Task MovedDraftSurvivesBothWindowCloseOrdersAndReopens(bool detachedFirst) => HeadlessTests.RunAsync(async profile =>
     {
         const string text = "перенесённый черновик\nsecond line\n";
@@ -247,6 +349,38 @@ public sealed class WorkspaceTransferReviewTests
             Assert.Equal(paged, Assert.IsType<LogTabState>(saved.Log).EditPages);
         }
         finally { await CloseAsync(primary); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PausedTransferRejectsTruncationButAllowsAppend(bool paged) => HeadlessTests.RunAsync(async profile =>
+    {
+        var target = await new WorkspaceCatalogStore(profile).CreateAsync("Target");
+        var path = Path.Combine(profile, "paused.log");
+        var text = new string('a', 260) + "old paused data" + new string('b', 260);
+        await File.WriteAllTextAsync(path, text + "\n");
+        var window = await OpenAsync();
+        try
+        {
+            await CallAsync(window, "OpenSinglePathAsync", path, !paged, null, paged);
+            var tab = ActiveTab(window);
+            var log = Read<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SetTabAutoRefresh", tab, false);
+            await File.WriteAllTextAsync(path, "new");
+            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id));
+            Assert.Same(tab, Assert.Single(Tabs(window)));
+            Assert.Equal(text, Assert.Single(((LogPage)Field(log, "_page")).Rows).Text);
+            await File.WriteAllTextAsync(path, text.Replace("old", "new") + "\nappended\n");
+            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id));
+            Assert.Same(tab, Assert.Single(Tabs(window)));
+            await File.WriteAllTextAsync(path, text + "\n");
+            await File.AppendAllTextAsync(path, "appended\n");
+            await CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id);
+            Assert.Empty(Tabs(window));
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Fact]

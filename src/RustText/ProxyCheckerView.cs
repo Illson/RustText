@@ -95,7 +95,7 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             Children =
             {
                 _start, _stop, LabeledField(Ui.Text("Без схемы"), _protocol),
-                LabeledField(Ui.Text("Тайм-аут, с"), _timeout, wrap: true), LabeledField(Ui.Text("Параллельно"), _parallelism), _lookupRegion
+                LabeledField(Ui.Text("Тайм-аут, с"), _timeout), LabeledField(Ui.Text("Параллельно"), _parallelism), _lookupRegion
             }
         };
         var toolbar = new Border
@@ -297,8 +297,8 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
             }
 
             status.Measure(availableSize.WithHeight(chromeHeight));
-            // Leave room for a two-line status or a full control when both bars need to scroll.
-            var reservedFooter = Math.Min(status.DesiredSize.Height, CompactFooterHeight);
+            // Keep the region selector full width when the toolbar can scroll independently.
+            var reservedFooter = Math.Min(status.DesiredSize.Height, chromeHeight - CommandRowHeight);
             toolbar.Measure(availableSize.WithHeight(chromeHeight - reservedFooter));
             status.Measure(availableSize.WithHeight(chromeHeight - toolbar.DesiredSize.Height));
             var dockedHeight = toolbar.DesiredSize.Height + status.DesiredSize.Height;
@@ -606,12 +606,10 @@ internal sealed class ProxyCheckerView : UserControl, IDisposable
         Text = text, Foreground = FocusTheme.Muted, VerticalAlignment = VerticalAlignment.Center
     };
 
-    private static Panel LabeledField(string text, Control field, bool wrap = false)
+    private static Panel LabeledField(string text, Control field)
     {
         AutomationProperties.SetName(field, text);
         var label = Label(text);
-        if (!wrap)
-            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { label, field } };
         label.TextWrapping = TextWrapping.Wrap;
         return new WrapPanel { ItemSpacing = 6, LineSpacing = 3, Children = { label, field } };
     }

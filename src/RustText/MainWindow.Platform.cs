@@ -134,7 +134,7 @@ public partial class MainWindow
         // the settings gate while reading the source file. Failed writes leave the previous settings in effect.
         UserSettings settings;
         await _workspace.SettingsGate.WaitAsync(token);
-        try { settings = Settings; }
+        try { settings = await ReadSettingsUnderGateAsync(token); }
         finally { _workspace.SettingsGate.Release(); }
         if (!settings.SavesVersionsFor(path)) return;
         var store = VersionHistory.OpenDefault(settings.VersionFileLimitBytes, settings.VersionTotalLimitBytes);

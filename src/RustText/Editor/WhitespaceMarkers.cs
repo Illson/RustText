@@ -195,6 +195,7 @@ internal sealed class WhitespaceMarkers
         private const int ByteBudget = 2 * 1024 * 1024;
         private readonly ConditionalWeakTable<TextLine, BidiIndex> _indices = new();
         private readonly Queue<(WeakReference<TextLine> Row, long Bytes)> _recent = new();
+        private readonly Queue<WeakReference<TextLine>> _evicted = new();
         private WeakReference<TextLine>? _largeRow;
         private WeakReference<BidiIndex>? _largeIndex;
         private long _bytes;
@@ -217,10 +218,22 @@ internal sealed class WhitespaceMarkers
                 else _largeIndex.SetTarget(index);
                 return;
             }
+            // On a sequential scan, readmitting a just-evicted row would evict the next visible row.
+            foreach (var weak in _evicted)
+            {
+                if (!weak.TryGetTarget(out var previous) || !ReferenceEquals(previous, row)) continue;
+                weak.SetTarget(null!);
+                return;
+            }
             while (_recent.Count >= Capacity || _bytes + index.StorageBytes > ByteBudget)
             {
                 var old = _recent.Dequeue();
-                if (old.Row.TryGetTarget(out var previous)) _indices.Remove(previous);
+                if (old.Row.TryGetTarget(out var previous))
+                {
+                    _indices.Remove(previous);
+                    if (_evicted.Count == Capacity) _evicted.Dequeue();
+                    _evicted.Enqueue(old.Row);
+                }
                 _bytes -= old.Bytes;
             }
             _indices.Add(row, index);
@@ -234,6 +247,7 @@ internal sealed class WhitespaceMarkers
         private readonly record struct GlyphCheckpoint(int Index, double X);
 
         private const int GlyphStride = 64;
+        private const int RunStride = 8;
         private readonly double[] _runEnds;
         private readonly int[] _columns;
         private readonly Dictionary<int, List<GlyphCheckpoint>>? _glyphStarts;
@@ -241,11 +255,11 @@ internal sealed class WhitespaceMarkers
 
         internal BidiIndex(TextLine row, IReadOnlyList<TextRun> runs, VisualLine? visual)
         {
-            _runEnds = new double[runs.Count];
+            _runEnds = new double[runs.Count / RunStride];
             _columns = new int[runs.Count];
             // Approximate storage including the arrays and cache entry, not the
             // formatter's existing runs, which the index never references.
-            StorageBytes = 160 + 12L * runs.Count;
+            StorageBytes = 160 + 4L * runs.Count + 8L * _runEnds.Length;
             var order = ArrayPool<int>.Shared.Rent(runs.Count);
             try
             {
@@ -256,7 +270,7 @@ internal sealed class WhitespaceMarkers
                 for (var i = 0; i < runs.Count; i++)
                 {
                     if (runs[i] is DrawableTextRun drawable) x += drawable.Size.Width;
-                    _runEnds[i] = x;
+                    if ((i + 1) % RunStride == 0) _runEnds[i / RunStride] = x;
                     if (runs[i] is not ShapedTextRun shaped)
                     {
                         hasInlineRuns |= runs[i] is DrawableTextRun;
@@ -325,11 +339,14 @@ internal sealed class WhitespaceMarkers
             var right = left + width;
             var runs = row.TextRuns;
             List<Marker>? markers = null;
-            for (var run = UpperBound(_runEnds, left); run < runs.Count; run++)
+            var block = UpperBound(_runEnds, left);
+            var nextOrigin = block == 0 ? row.Start : _runEnds[block - 1];
+            for (var run = block * RunStride; run < runs.Count && nextOrigin < right; run++)
             {
-                var origin = run == 0 ? row.Start : _runEnds[run - 1];
-                if (origin >= right) break;
-                if (_runEnds[run] <= origin || runs[run] is not ShapedTextRun shaped) continue;
+                var origin = nextOrigin;
+                if (runs[run] is not DrawableTextRun drawable) continue;
+                nextOrigin += drawable.Size.Width;
+                if (nextOrigin <= left || nextOrigin <= origin || drawable is not ShapedTextRun shaped) continue;
                 var glyphs = shaped.ShapedBuffer;
                 var firstCluster = shaped.GlyphRun.Metrics.FirstCluster;
                 var text = shaped.Text.Span;
@@ -361,13 +378,15 @@ internal sealed class WhitespaceMarkers
                     var center = x + advance / 2;
                     if (advance > 0 && center >= left && center < right)
                     {
-                        // A character inside a cluster has no separate caret
-                        // width. Only its last logical character can span it.
+                        // A space and its combining marks share the cluster's advance.
+                        var start = cluster - firstCluster;
                         var nextGlyph = glyphs.IsLeftToRight ? glyph : firstGlyph - 1;
                         var end = (uint)nextGlyph < (uint)glyphs.Length
                             ? glyphs[nextGlyph].GlyphCluster - firstCluster : text.Length;
-                        if (end > 0 && end <= text.Length && text[end - 1] is ' ' or '\t')
-                            (markers ??= new()).Add(new(_columns[run] + end - 1, center, advance));
+                        if (start >= 0 && end <= text.Length)
+                            for (var i = start; i < end; i++)
+                                if (text[i] is ' ' or '\t')
+                                    (markers ??= new()).Add(new(_columns[run] + i, center, advance));
                     }
                     x += advance;
                 }
@@ -400,6 +419,9 @@ internal sealed class WhitespaceMarkers
             if (index < 0) break;
             var x1 = origin + row.GetDistanceFromCharacterHit(new CharacterHit(column + index));
             var x2 = origin + row.GetDistanceFromCharacterHit(new CharacterHit(column + index, 1));
+            // The selection can end inside a cluster; measure to its next caret stop.
+            if (x2 == x1)
+                x2 = origin + row.GetDistanceFromCharacterHit(row.GetNextCaretCharacterHit(new CharacterHit(column + index)));
             var x = (x1 + x2) / 2;
             var width = Math.Abs(x2 - x1);
             var marker = text[index];

@@ -163,13 +163,14 @@ public partial class MainWindow
         saveVersions.Click += (_, _) => Run(async () =>
         {
             if (!IsOpenTab(tab) || tab.IsTransient || tab.Path is not { } path) return;
+            var enabled = saveVersions.IsChecked;
             try
             {
                 await SaveWorkspaceSettingsAsync(current =>
                 {
                     if (!current.FileVersionsEnabled) return current;
                     var exclusions = new HashSet<string>(current.VersionExcludedPaths ?? [], FilePathIdentity.Comparer);
-                    if (!exclusions.Add(path)) exclusions.Remove(path);
+                    if (!(enabled ? exclusions.Remove(path) : exclusions.Add(path))) return current;
                     return current with { VersionExcludedPaths = exclusions.Count == 0 ? null : [.. exclusions] };
                 });
             }
@@ -178,7 +179,7 @@ public partial class MainWindow
         var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
         var moveWorkspace = MenuGroup(Ui.Text("Рабочие пространства"));
-        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
+        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => Run(() => OpenTabWindow(tab)));
         context.Items.Add(new Separator());
         foreach (var command in new[] { copyPath, versions, saveVersions, filter, saveCopy, preview, logMode, moveWorkspace, moveWindow })
             context.Items.Add(command);

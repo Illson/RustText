@@ -20,7 +20,9 @@ internal sealed class EditorLogFilter : IDisposable
     private readonly LogLevelFilterPanel _panel;
     private TextEditor? _projection;
     private TextBlock? _status;
-    private readonly Grid _filteredView;
+    private readonly Grid _host;
+    private readonly ScrollViewer _controls = new();
+    private readonly StackPanel _commands = new();
     private readonly EventHandler<DocumentChangeEventArgs> _sourceChanged;
     private GroupedLineNumberMargin? _lineNumberMargin;
     private CancellationTokenSource? _scanCancellation;
@@ -28,7 +30,7 @@ internal sealed class EditorLogFilter : IDisposable
     private bool _closing;
     private bool _disposed;
 
-    internal EditorLogFilter(TextEditor source, Control? minimapDock, Action closeRequested, Action searchContentChanged)
+    internal EditorLogFilter(Grid host, TextEditor source, Control? minimapDock, Action closeRequested, Action searchContentChanged)
     {
         _source = source;
         _minimapDock = minimapDock;
@@ -44,15 +46,33 @@ internal sealed class EditorLogFilter : IDisposable
             if (_panel.SelectedLevels != LogLevel.All) _ = RefreshProjectionAsync(_panel.SelectedLevels);
         };
         source.Document.Changed += _sourceChanged;
-        _filteredView = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), IsVisible = false };
+        _commands.Children.Add(_panel);
+        _controls.Content = _commands;
+        _host = host;
+        _host.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        _host.Children.Add(_controls);
+        _host.SizeChanged += OnHostSizeChanged;
+        UpdateLayout();
+    }
+
+    private void OnHostSizeChanged(object? sender, SizeChangedEventArgs args) => UpdateLayout();
+
+    private void UpdateLayout()
+    {
+        // A short split needs the same space for text with or without a projection.
+        var compact = _host.Bounds.Height < 110;
+        Grid.SetRow(_controls, compact ? 2 : 1);
+        Grid.SetColumn(_controls, compact ? 2 : 0);
+        Grid.SetColumnSpan(_controls, compact ? 1 : 2);
+        _controls.Width = compact ? Math.Min(250, _host.Bounds.Width * 0.45) : double.NaN;
+        _controls.MaxHeight = compact ? double.PositiveInfinity : Math.Max(0, _host.Bounds.Height - 48);
     }
 
     internal LogLevelFilterPanel PanelControl => _panel;
-    internal Control FilteredView => _filteredView;
     internal bool IsFiltering => _panel.SelectedLevels != LogLevel.All;
     internal TextEditor VisibleEditor => IsFiltering && _projection is { } projection ? projection : _source;
-    internal double SearchChromeHeight => _panel.DesiredSize.Height
-        + (_filteredView.IsVisible ? _status?.DesiredSize.Height ?? 0 : 0);
+    // Wrapped controls in the side column must not grow the vertical reservation and move themselves back on top.
+    internal double SearchChromeHeight => Grid.GetColumn(_controls) == 2 ? 32 : _controls.DesiredSize.Height;
     internal TextEditor? SearchEditor => IsFiltering && SourceLines is not { Count: > 0 } ? null : VisibleEditor;
     internal IReadOnlyList<int>? SourceLines { get; private set; }
     internal event Action? TextPositionChanged;
@@ -67,6 +87,9 @@ internal sealed class EditorLogFilter : IDisposable
         _panel.LevelsChanged -= OnLevelsChanged;
         _panel.CloseRequested -= OnCloseRequested;
         _source.Document.Changed -= _sourceChanged;
+        _host.SizeChanged -= OnHostSizeChanged;
+        _host.Children.Remove(_controls);
+        _host.ColumnDefinitions.RemoveAt(2);
         CancelScan();
         _source.IsReadOnly = _sourceWasReadOnly;
         _source.IsVisible = true;
@@ -79,7 +102,6 @@ internal sealed class EditorLogFilter : IDisposable
         if (_panel.SelectedLevels == LogLevel.All)
         {
             CancelScan();
-            _filteredView.IsVisible = false;
             _source.IsVisible = true;
             _source.IsReadOnly = _sourceWasReadOnly;
             if (_minimapDock is not null) _minimapDock.IsVisible = true;
@@ -92,7 +114,6 @@ internal sealed class EditorLogFilter : IDisposable
         _source.IsReadOnly = true;
         _source.IsVisible = false;
         if (_minimapDock is not null) _minimapDock.IsVisible = false;
-        _filteredView.IsVisible = true;
         _ = RefreshProjectionAsync(_panel.SelectedLevels);
     }
 
@@ -166,6 +187,7 @@ internal sealed class EditorLogFilter : IDisposable
         {
             Text = Ui.Text("Подготовка фильтрованного просмотра · только чтение"),
             Foreground = FocusTheme.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(8, 2)
         };
         var projection = new TextEditor
@@ -190,10 +212,10 @@ internal sealed class EditorLogFilter : IDisposable
         Highlights = new SearchHighlights(projection);
         projection.TextArea.TextView.BackgroundRenderers.Add(Highlights);
         FocusTheme.ThemeChanged += projection.TextArea.TextView.Redraw;
-        Grid.SetRow(status, 0);
-        Grid.SetRow(projection, 1);
-        _filteredView.Children.Add(status);
-        _filteredView.Children.Add(projection);
+        _commands.Children.Add(status);
+        Grid.SetRow(projection, 2);
+        Grid.SetColumnSpan(projection, 2);
+        _host.Children.Add(projection);
         _status = status;
         _projection = projection;
     }
@@ -205,7 +227,8 @@ internal sealed class EditorLogFilter : IDisposable
             FocusTheme.ThemeChanged -= projection.TextArea.TextView.Redraw;
             projection.Document = new TextDocument();
         }
-        _filteredView.Children.Clear();
+        if (_status is not null) _commands.Children.Remove(_status);
+        if (_projection is not null) _host.Children.Remove(_projection);
         _projection = null;
         _status = null;
         _lineNumberMargin = null;

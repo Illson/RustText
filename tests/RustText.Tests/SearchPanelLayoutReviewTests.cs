@@ -24,6 +24,61 @@ public sealed class SearchPanelLayoutReviewTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task StackedFilterKeepsTextVisibleDuringReplaceInAnotherGroup(bool nested) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "ordinary.log");
+        var other = Path.Combine(profile, "other.txt");
+        var lines = Enumerable.Range(1, 80).Select(i => $"Error hit {i}").ToArray();
+        await File.WriteAllLinesAsync(path, lines);
+        await File.WriteAllLinesAsync(other, Enumerable.Repeat("plain hit", 80));
+        var window = new MainWindow([path, other]) { Width = 650, Height = 360 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tab = Tabs(window).Single(t => Property<string>(t, "Path") == path);
+            var editorTab = Tabs(window).Single(t => t != tab);
+            Split(window, Orientation.Vertical);
+            Call(window, "Select", tab);
+            await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            if (nested) Call(window, "SplitGroup", Property<object>(tab, "Group"), Orientation.Horizontal);
+            Call(window, "ShowEditorLevelFilter", tab);
+            var filter = Property<EditorLogFilter>(tab, "EditorLogFilter");
+            filter.PanelControl.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
+            Call(window, "Select", editorTab);
+            Press(window, Key.H);
+            Field<TextBox>(window, "_searchInput").Text = "hit";
+            var results = Field<ListBox>(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 80 && results.Bounds.Height > 0);
+            window.UpdateLayout();
+            var view = filter.VisibleEditor.TextArea.TextView;
+            Assert.True(view.IsEffectivelyVisible && view.Bounds.Height >= view.DefaultLineHeight,
+                $"Projection {view.Bounds}, line {view.DefaultLineHeight}, filter {filter.PanelControl.Bounds}");
+            var hit = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
+            Assert.True(hit.Bounds.Height > 0 && results.Bounds.Height >= hit.Bounds.Height);
+            Assert.True(filter.PanelControl.IsEffectivelyVisible);
+            filter.PanelControl.SetLevels(LogLevel.All);
+            window.UpdateLayout();
+            var source = filter.VisibleEditor.TextArea.TextView;
+            Assert.True(source.IsEffectivelyVisible && source.Bounds.Height >= source.DefaultLineHeight,
+                $"Source {source.Bounds}, line {source.DefaultLineHeight}, filter {filter.PanelControl.Bounds}");
+            filter.PanelControl.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
+            view = filter.VisibleEditor.TextArea.TextView;
+            Call(window, "CloseSearchPanel");
+            window.Height = 850;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 850);
+            window.UpdateLayout();
+            Assert.True(view.Bounds.Height >= view.DefaultLineHeight && filter.PanelControl.Bounds.Width >= view.Bounds.Width);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task MaximizedFindLeavesAFullLineOfTheFilteredProjection(bool narrow) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "ordinary.log");
@@ -145,6 +200,13 @@ public sealed class SearchPanelLayoutReviewTests
             {
                 Assert.InRange(log.Bounds.Width, 1, 330);
                 Assert.InRange(log.Bounds.Height, 1, 99);
+                await HeadlessTests.WaitForAsync(() => log.KnownLineCount.HasValue);
+                log.SetFont(null, 14);
+                window.UpdateLayout();
+                Assert.Equal(0, Field<ScrollViewer>(log, "_lineGutterScrollViewer").Width);
+                var zoomedLine = Assert.Single(logText.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+                Assert.True(zoomedLine.Length >= lines[0].Length,
+                    $"Text {logText.Bounds}, line {zoomedLine.Length} chars / {zoomedLine.Width} DIP");
                 var input = Field<TextBox>(log, "_searchBox");
                 var inputViewport = Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
                 var inputLine = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
@@ -168,6 +230,14 @@ public sealed class SearchPanelLayoutReviewTests
             window.Height = regularSize.Height;
             await HeadlessTests.WaitForAsync(() => window.Bounds.Size == regularSize);
             window.UpdateLayout();
+            if (nested)
+            {
+                var gutter = Field<ScrollViewer>(log, "_lineGutterScrollViewer");
+                var restored = gutter.Width;
+                log.SetFont(null, 14);
+                Assert.True(restored > 0);
+                Assert.Equal(restored, gutter.Width);
+            }
             var grip = SearchGrip(log);
             Assert.True(grip.IsEffectivelyVisible);
             Assert.Equal("hit", Field<TextBox>(log, "_searchBox").Text);

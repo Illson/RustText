@@ -706,12 +706,22 @@ public partial class MainWindow
         dialog.Show(this);
     }
 
+    private async Task<UserSettings> ReadSettingsUnderGateAsync(CancellationToken token)
+    {
+        if (!_workspace.SettingsReady)
+        {
+            _workspace.Settings = await _storage.LoadSettingsAsync(token);
+            _workspace.SettingsReady = true;
+        }
+        return Settings;
+    }
+
     private async Task SaveWorkspaceSettingsAsync(Func<UserSettings, UserSettings> update)
     {
         await _workspace.SettingsGate.WaitAsync(_lifetime.Token);
         try
         {
-            var previous = Settings;
+            var previous = await ReadSettingsUnderGateAsync(_lifetime.Token);
             var settings = update(previous);
             if (settings == previous) return;
 

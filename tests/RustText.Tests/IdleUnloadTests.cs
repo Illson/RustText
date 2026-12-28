@@ -83,17 +83,19 @@ public sealed class IdleUnloadTests
     });
 
     [Theory]
-    [InlineData("note.md", true, false)]
-    [InlineData("note.md", true, true)]
-    [InlineData("note.md", false, false)]
-    [InlineData("note.txt", true, false)]
-    public Task IdleUnloadRestoresMarkdownMode(string name, bool preview, bool toggle) => HeadlessTests.RunAsync(async profile =>
+    [InlineData("note.md", true, false, false)]
+    [InlineData("note.md", true, true, false)]
+    [InlineData("note.md", false, false, false)]
+    [InlineData("note.txt", true, false, false)]
+    [InlineData("note.md", true, false, true)]
+    public Task IdleUnloadRestoresMarkdownMode(string name, bool preview, bool toggle, bool detach) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, name);
         var plain = Path.Combine(profile, "plain.txt");
         await File.WriteAllTextAsync(path, "# Title");
         await File.WriteAllTextAsync(plain, "Plain");
         var window = await OpenWorkspaceAsync(plain, path);
+        MainWindow? detached = null;
         try
         {
             var tab = Tabs(window).Single(t => Equals(Property(t, "Path"), path));
@@ -120,6 +122,13 @@ public sealed class IdleUnloadTests
                 Assert.True(command.IsChecked);
                 command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             }
+            else if (detach)
+            {
+                typeof(MainWindow).GetMethod("OpenTabWindow", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [tab, null]);
+                detached = Assert.IsType<MainWindow>(window.FindOtherWindow());
+                tab = Assert.Single(Tabs(detached));
+                item = (TabItem)Property(tab, "Item")!;
+            }
             else item.IsSelected = true;
             await HeadlessTests.WaitForAsync(() => item.IsSelected && Property(tab, "Editor") is DocumentEditor);
             var restored = Assert.IsType<DocumentEditor>(Property(tab, "Editor"));
@@ -131,6 +140,7 @@ public sealed class IdleUnloadTests
         }
         finally
         {
+            if (detached is not null) await CloseAsync(detached);
             await CloseAsync(window);
         }
     });

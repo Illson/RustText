@@ -1989,8 +1989,13 @@ public sealed class MarkdownTests
         }
     });
 
-    [Fact]
-    public Task DeferredPreviewRespectsTheLogSearchButton() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("hit")]
+    [InlineData("F3")]
+    [InlineData("submit")]
+    [InlineData("Enter")]
+    public Task DeferredPreviewRespectsLogSearchNavigation(string action) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "help.md");
         var logPath = Path.Combine(profile, "active.log");
@@ -2016,9 +2021,35 @@ public sealed class MarkdownTests
             var preview = Mode(window)!;
             var markdown = preview.FindAncestorOfType<TabItem>()!;
             bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            Button? result = null;
+            TextBox? query = null;
+            if (action != "open")
+            {
+                find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+                query.Text = "needle";
+                var hits = (StackPanel)typeof(LogView).GetField("_searchResultButtons", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(log)!;
+                await HeadlessTests.WaitForAsync(() => hits.Children.Count > 0 && log.VisibleLogText.SelectedText == "needle");
+                result = Assert.IsType<Button>(hits.Children[0]);
+                log.VisibleLogText.ClearSelection();
+            }
             preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(Loaded());
 
+            if (result is not null)
+            {
+                if (action == "hit") result.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else if (action == "submit")
+                    Assert.Single(log.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Найти"))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else if (action == "Enter") query!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                else window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F3 });
+                await HeadlessTests.WaitForAsync(Loaded);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.False(markdown.IsSelected);
+                await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "needle");
+                return;
+            }
             // Headless pointer input pumps the dispatcher; dispatch the hit-tested button's click
             // without yielding so the deferred file read cannot win the race first.
             find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

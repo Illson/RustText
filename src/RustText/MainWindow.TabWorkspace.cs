@@ -123,7 +123,7 @@ public partial class MainWindow
             // A path-only transfer must reopen the same log or the exact bytes of a clean editor.
             // Hold the verified handle until both checkpoints are committed and the source is removed.
             using var logFile = original is { Path: { } logPath, DraftRef: null, Log: { } logState }
-                ? LogView.OpenWorkspaceTransferFile(logPath, tab.Log, logState) : null;
+                ? await LogView.OpenWorkspaceTransferFileAsync(logPath, tab.Log, logState, _lifetime.Token) : null;
             using var file = editor is not null && !tab.Dirty && original.Path is { } filePath
                 ? new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
                     FileOptions.Asynchronous | FileOptions.SequentialScan) : null;
