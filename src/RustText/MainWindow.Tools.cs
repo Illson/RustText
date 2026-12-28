@@ -297,6 +297,7 @@ public partial class MainWindow
             if (tab.Editor is { } editor) ApplyEditorAppearance(editor);
             tab.MarkdownPreview?.SetZoom(_fontSize);
             if (tab.EditorLogFilter is { IsFiltering: true } filter) ApplyEditorAppearance(filter.VisibleEditor);
+            tab.EditorLogFilter?.UpdateGutters();
 
             tab.Log?.SetFont(font, _fontSize);
             tab.Shell?.SetAppearance(_fontSize, _wordWrap, font);
@@ -304,6 +305,7 @@ public partial class MainWindow
             if (tab.ConsoleText is { } console)
                 console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap, font);
         }
+        if (PanelHost.IsVisible) _searchPanel.UpdateHeight();
         if (restore is not null)
         {
             UpdateLayout();

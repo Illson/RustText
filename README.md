@@ -45,7 +45,7 @@ Choose **Theme → Astra** for blue accents or click the planet button next to *
 - **Search terminal output.** In CMD or PowerShell, press `Ctrl+F` to find text and `F3` or `Shift+F3` to move between matches.
 - **Select words.** In the editor, press `Ctrl+Shift+→` to select to the end of a word without trailing spaces or tabs.
 - **Inspect a selection.** The bottom-right status bar shows the number of characters and distinct lines selected. In **Tools → Settings… → Editor**, turn on **Show spaces and tabs** to see dots and arrows. Choose **Only in selected text** to hide them outside the selection.
-- **Resize search results.** In the editor or log viewer, drag the top edge of the search panel. Double-click the edge to restore automatic sizing.
+- **Resize search results.** In the editor or log viewer, drag the top edge of the search panel. Double-click the edge to restore automatic sizing. If space is tight, scroll the search controls to reach the other commands.
 - **Find files and reuse searches.** The home page searches recent and closed files by extension and text content. The editor and log viewer keep search history, including typed and pasted queries. Filter it by the current file or untitled tab.
 - **Keep workspaces and unsaved tabs.** Restore layout and drafts, reopen closed notes, and compare or restore local file versions. Right-click a file's editor tab and choose **File versions…** to see its local snapshots. Each row shows the lines added or removed since the preceding snapshot.
 - **Control file versions.** Turn off **Save file versions** under **Tools → Settings… → Files and versions**, or uncheck **Save versions of this file** on a tab’s context menu. The same settings page lists excluded paths. Existing snapshots remain available.

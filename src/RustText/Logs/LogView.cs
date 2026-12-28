@@ -980,14 +980,24 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (narrowSearchCommands.IsVisible != narrowColumns)
             {
                 _logText.Padding = _filteredLogText.Padding = new Thickness(narrowColumns ? 1 : 8, 6);
-                // Leave the query and Close together; wrap the secondary commands in the scroller below.
+                // At the minimum split width the query needs the entire row, including the Close cell.
                 narrowSearchCommands.IsVisible = narrowColumns;
                 options.IsVisible = !narrowColumns;
                 searchRow.ColumnSpacing = narrowColumns ? 0 : 4;
                 Grid.SetColumn(_searchBox, narrowColumns ? 0 : 1);
-                Grid.SetColumnSpan(_searchBox, narrowColumns ? 4 : 1);
-                if (narrowColumns) _searchBox.MinWidth = 0;
-                else _searchBox.ClearValue(MinWidthProperty);
+                Grid.SetColumnSpan(_searchBox, narrowColumns ? 5 : 1);
+                _searchPanel.Padding = new Thickness(narrowColumns ? 0 : 6, 0, narrowColumns ? 0 : 6, 3);
+                if (narrowColumns)
+                {
+                    _searchBox.MinWidth = 0;
+                    _searchBox.Padding = new Thickness(0, 2);
+                }
+                else
+                {
+                    _searchBox.ClearValue(MinWidthProperty);
+                    _searchBox.ClearValue(PaddingProperty);
+                }
+                MoveTo(closeSearch, narrowColumns ? narrowSearchCommands : searchRow);
                 MoveTo(_searchButton, narrowColumns ? narrowSearchCommands : searchRow);
                 MoveTo(_moreButton, narrowColumns ? narrowSearchCommands : searchRow);
                 MoveTo(_regexBox, narrowColumns ? narrowSearchCommands : options);

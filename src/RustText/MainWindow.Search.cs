@@ -110,9 +110,15 @@ public partial class MainWindow
             SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
             SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
             resultsToggle);
-        var commands = new StackPanel { Spacing = 2, Children = { rows, footer } };
-        _searchPanel = new SearchResultsPanel(commands, _searchResults, AvailableSearchHeight,
-            () => ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112));
+        var commands = new ScrollViewer
+        {
+            Content = new StackPanel { Spacing = 2, Children = { rows, footer } },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        _searchPanel = new SearchResultsPanel(commands, _searchResults, () => AvailableSearchHeight(compact: false),
+            () => ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112),
+            () => AvailableSearchHeight(compact: true));
         PanelHost.Child = _searchPanel;
         SizeChanged += (_, _) => _searchPanel.UpdateHeight();
         ToolbarHost.SizeChanged += (_, _) => _searchPanel.UpdateHeight();
@@ -267,6 +273,7 @@ public partial class MainWindow
         if (replace) CloseFilterForReplacement();
         PanelHost.IsVisible = true;
         _replaceMode.IsChecked = replace;
+        PanelHost.UpdateLayout(); // Attach the command scroller before the first focus request.
         _searchInput.Focus();
         _searchInput.SelectAll();
         ScheduleSearch();
@@ -460,7 +467,7 @@ public partial class MainWindow
             ScrollToSearchHit(editor, current.Hit.Offset);
     }
 
-    private double AvailableSearchHeight()
+    private double AvailableSearchHeight(bool compact)
     {
         var height = Bounds.Height - TitleBar.Bounds.Height - StatusBar.Bounds.Height
             - (ToolbarHost.IsVisible ? ToolbarHost.Bounds.Height : 0)
@@ -473,6 +480,7 @@ public partial class MainWindow
             Orientation.Vertical => 5 + Math.Max(ReservedHeight(group.First!) / group.Ratio,
                 ReservedHeight(group.Second!) / (1 - group.Ratio)),
             Orientation.Horizontal => Math.Max(ReservedHeight(group.First!), ReservedHeight(group.Second!)),
+            _ when compact => EditorHeight(group),
             _ when group.Tabs.SelectedItem is TabItem { Content: ProxyCheckerView } => 148, // commands, headers and one row
             _ when group.Tabs.SelectedItem is TabItem { Content: ShellTab } => 152, // command input
             _ when group.Tabs.SelectedItem is TabItem { Content: LogView } => 230, // header and navigation
@@ -487,6 +495,7 @@ public partial class MainWindow
             var line = Math.Ceiling(editor?.TextArea.TextView.DefaultLineHeight ?? 17);
             var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
             var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
+            if (compact) return header + Math.Max(30, line) + notices;
             return Math.Max(80, header + line + 16) + notices + (filter?.SearchChromeHeight ?? 0);
         }
     }

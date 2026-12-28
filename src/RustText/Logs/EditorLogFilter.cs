@@ -66,11 +66,20 @@ internal sealed class EditorLogFilter : IDisposable
         Grid.SetColumnSpan(_controls, compact ? 1 : 2);
         _controls.Width = compact ? Math.Min(250, _host.Bounds.Width * 0.45) : double.NaN;
         _controls.MaxHeight = compact ? double.PositiveInfinity : Math.Max(0, _host.Bounds.Height - 48);
+        UpdateGutters();
         if (_minimapDock is not null)
         {
             var available = _host.Bounds.Width - (compact ? _controls.Width : 0);
             _minimapDock.IsVisible = !IsFiltering && available >= 160;
         }
+    }
+
+    internal void UpdateGutters()
+    {
+        var available = _host.Bounds.Width - (Grid.GetColumn(_controls) == 2 ? _controls.Width : 0);
+        var visible = available >= _source.FontSize * 4 + 32;
+        foreach (var margin in _source.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>()) margin.IsVisible = visible;
+        if (_lineNumberMargin is not null) _lineNumberMargin.IsVisible = visible;
     }
 
     internal LogLevelFilterPanel PanelControl => _panel;
@@ -99,6 +108,7 @@ internal sealed class EditorLogFilter : IDisposable
         _source.IsReadOnly = _sourceWasReadOnly;
         _source.IsVisible = true;
         if (_minimapDock is not null) _minimapDock.IsVisible = true;
+        foreach (var margin in _source.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>()) margin.IsVisible = true;
         ReleaseProjection();
     }
 
@@ -165,6 +175,7 @@ internal sealed class EditorLogFilter : IDisposable
             projection.CaretOffset = 0;
             _lineNumberMargin ??= GroupedLineNumberMargin.ReplaceExisting(projection);
             _lineNumberMargin?.SetSourceLineNumbers(filtered.SourceLines);
+            UpdateGutters();
             SourceLines = filtered.SourceLines;
             status.Text = Ui.Format($"Просмотр фильтра · только чтение · {filtered.SourceLines.Count} строк");
             _searchContentChanged();

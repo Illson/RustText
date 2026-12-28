@@ -26,6 +26,10 @@ public sealed class SearchPanelLayoutReviewTests
     [InlineData(120)]
     [InlineData(120, 6)]
     [InlineData(120, 8)]
+    [InlineData(120, 11)]
+    [InlineData(120, 12)]
+    [InlineData(180, 12)]
+    [InlineData(120, 36)]
     [InlineData(160)]
     [InlineData(180)]
     [InlineData(220)]
@@ -387,8 +391,54 @@ public sealed class SearchPanelLayoutReviewTests
         }
     });
 
-    [Fact]
-    public Task MaximizedFindReservesTheSeparateTabActionsRow() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(120)]
+    [InlineData(180)]
+    [InlineData(320)]
+    public Task LocalLogQueryStaysReadableBesideReplace(int width) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "local.log");
+        var other = Path.Combine(profile, "other.txt");
+        foreach (var file in new[] { path, other }) await File.WriteAllLinesAsync(file, Enumerable.Repeat("row", 80));
+        var window = new MainWindow([path, other]) { Width = 650, Height = 360 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tab = Tabs(window).Single(t => Property<string>(t, "Path") == path);
+            var peer = Tabs(window).Single(t => t != tab);
+            var log = Property<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            Split(window, Orientation.Vertical);
+            Call(window, "Select", tab);
+            Call(window, "SplitGroup", Property<object>(tab, "Group"), Orientation.Horizontal);
+            Call(window, "Select", tab);
+            SetColumnWidth(window, tab, width);
+            Press(window, Key.F);
+            var input = Field<TextBox>(log, "_searchBox");
+            Assert.True(input.IsFocused);
+            window.KeyTextInput("row");
+            await HeadlessTests.WaitForAsync(() => Field<StackPanel>(log, "_searchResultButtons").Children.Count > 0);
+            Call(window, "Select", peer);
+            Press(window, Key.H);
+            Field<TextBox>(window, "_searchInput").Text = "row";
+            await HeadlessTests.WaitForAsync(() => Field<ListBox>(window, "_searchResults").ItemCount == 80);
+            window.UpdateLayout();
+            Assert.Equal("row", input.Text);
+            var viewport = Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+            var line = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+            Assert.True(viewport.Width >= line.Width && line.Width > 0 && viewport.Height >= line.Height,
+                $"Log {log.Bounds}, query {input.Bounds}, viewport {viewport}, line {line.Width}×{line.Height}");
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(36, false)]
+    [InlineData(36, true)]
+    public Task MaximizedFindReservesTheSeparateTabActionsRow(int zoom, bool zoomFirst) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "moderately-long-document-name.log");
         await File.WriteAllLinesAsync(path, Enumerable.Repeat("Error hit", 80));
@@ -409,11 +459,22 @@ public sealed class SearchPanelLayoutReviewTests
             Field<TextBox>(window, "_searchInput").Text = "hit";
             var results = Field<ListBox>(window, "_searchResults");
             await HeadlessTests.WaitForAsync(() => results.ItemCount > 0 && results.Bounds.Height > 0);
+            if (zoomFirst) Zoom();
             var before = results.Bounds.Height;
             Drag(window, SearchGrip(window.FindControl<Border>("PanelHost")!), -700);
             Assert.True(results.Bounds.Height > before);
+            if (!zoomFirst) Zoom();
+            window.UpdateLayout();
             var view = editor.TextArea.TextView;
-            Assert.True(view.Bounds.Height >= view.DefaultLineHeight, $"View {view.Bounds}, line {view.DefaultLineHeight}");
+            Assert.Equal(12d + zoom, editor.FontSize);
+            view.EnsureVisualLines();
+            var line = view.VisualLines[0].TextLines[0];
+            Assert.True(view.Bounds.Height >= line.Height, $"View {view.Bounds}, line {line.Height}");
+
+            void Zoom()
+            {
+                for (var i = 0; i < zoom; i++) Call(window, "ResizeText", 1d);
+            }
         }
         finally { await CloseAsync(window); }
     });

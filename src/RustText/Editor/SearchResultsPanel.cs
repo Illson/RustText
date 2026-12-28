@@ -11,6 +11,8 @@ internal sealed class SearchResultsPanel : Grid
 {
     private const double Minimum = 32;
     private readonly Control _results;
+    private readonly Control _commands;
+    private readonly Func<double>? _commandBudget;
     private readonly StackPanel _header;
     private readonly Border _handle;
     private readonly Func<double> _availableHeight;
@@ -18,8 +20,10 @@ internal sealed class SearchResultsPanel : Grid
     private bool _sideBySide;
 
     public SearchResultsPanel(Control commands, Control results,
-        Func<double> availableHeight, Func<double> defaultHeight)
+        Func<double> availableHeight, Func<double> defaultHeight, Func<double>? commandBudget = null)
     {
+        _commands = commands;
+        _commandBudget = commandBudget;
         _results = results;
         _availableHeight = availableHeight;
         _defaultHeight = defaultHeight;
@@ -37,7 +41,9 @@ internal sealed class SearchResultsPanel : Grid
         };
         results.PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty) UpdateColumns();
+            if (e.Property != IsVisibleProperty) return;
+            UpdateColumns();
+            UpdateHeight();
         };
         AutomationProperties.SetAutomationId(handle, "SearchResultsResize");
         var hint = Ui.Text("Перетащите границу, чтобы изменить высоту списка. Двойной щелчок вернёт автоматическую высоту.");
@@ -90,7 +96,8 @@ internal sealed class SearchResultsPanel : Grid
     // At very small pane heights, a command row and a result can share the same row.
     public void SetSideBySide(bool sideBySide, bool balanceColumns)
     {
-        ColumnDefinitions[0].Width = balanceColumns ? GridLength.Star : new GridLength(2, GridUnitType.Star);
+        // The command scroller also needs room for its vertical scrollbar.
+        ColumnDefinitions[0].Width = new GridLength(balanceColumns ? 1.25 : 2, GridUnitType.Star);
         if (_sideBySide == sideBySide) return;
         _sideBySide = sideBySide;
         UpdateColumns();
@@ -108,6 +115,19 @@ internal sealed class SearchResultsPanel : Grid
     }
 
     // Keep the user's choice while a smaller window temporarily limits the list.
-    public void UpdateHeight() => _results.MaxHeight = _sideBySide ? Math.Max(0, _availableHeight())
-        : double.IsNaN(_results.Height) ? Math.Min(_defaultHeight(), Maximum) : Maximum;
+    public void UpdateHeight()
+    {
+        // When the list already shows a single hit, scroll commands instead of clipping the editor.
+        if (_commandBudget is not null)
+        {
+            const double commandRow = 26;
+            var budget = _commandBudget();
+            var tight = budget < Minimum + _handle.Height + commandRow + 4;
+            _header.Spacing = RowSpacing = _results.IsVisible && !tight ? 2 : 0;
+            var reserved = _results.IsVisible ? Minimum + RowSpacing + _handle.Height + _header.Spacing : 0;
+            _commands.MaxHeight = Math.Max(commandRow, budget - reserved);
+        }
+        _results.MaxHeight = _sideBySide ? Math.Max(0, _availableHeight())
+            : double.IsNaN(_results.Height) ? Math.Min(_defaultHeight(), Maximum) : Maximum;
+    }
 }
