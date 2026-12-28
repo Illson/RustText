@@ -312,7 +312,7 @@ public partial class MainWindow
                 : targetWindowId;
             if (ownerId == targetWindowId)
                 await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token,
-                    targetWindowId == WorkspaceCatalogStore.PrimaryWindowId ? null : BorrowedWorkspaces(targetWindowId, workspaceId));
+                    BorrowedWorkspaces(targetWindowId, workspaceId));
             else
             {
                 var active = _workspace.Windows.FirstOrDefault(w => !w._closed && w._windowId == ownerId)?._workspaceId;

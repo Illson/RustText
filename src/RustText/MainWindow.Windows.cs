@@ -176,10 +176,14 @@ public partial class MainWindow
         // owner has closed. Commit the new pointer before the closing window goes away.
         foreach (var (ownerId, assigned) in catalog.WindowAssignments)
         {
-            if (ownerId == WorkspaceCatalogStore.PrimaryWindowId) continue;
+            var primary = ownerId == WorkspaceCatalogStore.PrimaryWindowId;
+            if (primary && catalog.BorrowedWorkspaces?.ContainsKey(ownerId) != true) continue;
             var active = _workspace.Windows.FirstOrDefault(window => window != this && !window._closed
                 && window._windowId == ownerId)?._workspaceId;
             var remaining = BorrowedWorkspaces(ownerId, active);
+            // Specific/empty startup can override the primary view. Keep the last assignment
+            // unless the primary has closed and a borrower is taking its place.
+            if (primary && (active is not null || remaining.Length == 0)) active = assigned;
             if (active is null && remaining.Length == 0) continue;
             var selected = active ?? remaining[0];
             var additional = active is null ? remaining[1..] : remaining;
@@ -264,18 +268,20 @@ public partial class MainWindow
     {
         if (_windowId != WorkspaceCatalogStore.PrimaryWindowId) return;
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
-        foreach (var assignment in _workspace.Catalog.WindowAssignments.Where(item => item.Key != WorkspaceCatalogStore.PrimaryWindowId).ToArray())
+        foreach (var assignment in _workspace.Catalog.WindowAssignments)
         {
-            if (_workspace.Windows.Any(window => !window._closed && window._windowId == assignment.Key)) continue;
-            var window = new MainWindow([], _workspace, assignment.Value, assignment.Key)
+            if (assignment.Key != WorkspaceCatalogStore.PrimaryWindowId)
             {
-                _recent = _recent
-            };
-            App.TrackWindow(window);
-            window.Show();
+                if (_workspace.Windows.Any(window => !window._closed && window._windowId == assignment.Key)) continue;
+                var window = new MainWindow([], _workspace, assignment.Value, assignment.Key) { _recent = _recent };
+                App.TrackWindow(window);
+                window.Show();
+            }
             foreach (var id in _workspace.Catalog.BorrowedWorkspaces?.GetValueOrDefault(assignment.Key) ?? [])
             {
                 var storage = _workspace.GetStorage(id, assignment.Key);
+                // A specific startup workspace may have already mounted this checkpoint.
+                if (ReferenceEquals(storage, SessionStorage)) continue;
                 var alias = "window:" + Guid.NewGuid().ToString("N");
                 _workspace.ShareSession(id, alias, storage);
                 var detached = new MainWindow([], _workspace, id, alias) { _recent = _recent };

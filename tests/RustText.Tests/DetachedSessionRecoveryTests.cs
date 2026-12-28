@@ -601,6 +601,127 @@ public sealed class DetachedSessionRecoveryTests
             }
         });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task SnapshotRestoresNamedPrimaryAndBorrowerAfterPrimarySwitch(bool viaThird, bool closePrimaryFirst) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var catalog = new WorkspaceCatalogStore(profile);
+            var a = await catalog.CreateAsync("A");
+            var b = await catalog.CreateAsync("B");
+            var c = await catalog.CreateAsync("C");
+            using var snapshot = new TempDirectory();
+            var primary = await OpenWindowAsync();
+            try
+            {
+                await CallAsync(primary, "SwitchWorkspaceAsync", a.Id);
+                Invoke(primary, "NewTab", "owner");
+                Invoke(primary, "NewTab", "borrowed");
+                await CallAsync(primary, "OpenTabWindow", ActiveTab(primary), null);
+                var borrower = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+                if (viaThird)
+                {
+                    await CallAsync(borrower, "SwitchWorkspaceAsync", c.Id);
+                    Assert.Equal(c.Id, Field(borrower, "_workspaceId"));
+                }
+                await CallAsync(primary, "SwitchWorkspaceAsync", b.Id);
+                if (viaThird) await CallAsync(borrower, "SwitchWorkspaceAsync", a.Id);
+                Invoke(primary, "NewTab", "new workspace");
+                Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(borrower), "Editor")).Document.Text = "updated";
+                await CallAsync(primary, "SaveSessionAsync");
+                await CallAsync(borrower, "SaveSessionAsync");
+
+                // Normal shutdown rewrites both the catalog and the shared checkpoint.
+                foreach (var path in Directory.GetFiles(profile, "*", SearchOption.AllDirectories))
+                {
+                    var copy = Path.Combine(snapshot.Path, Path.GetRelativePath(profile, path));
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.Copy(path, copy);
+                }
+            }
+            finally
+            {
+                while (primary.FindOtherWindow() is { } window) await CloseAsync(window);
+                await CloseAsync(primary);
+            }
+
+            Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot.Path);
+            try
+            {
+                primary = await OpenWindowAsync();
+                try
+                {
+                    Assert.Equal(b.Id, Field(primary, "_workspaceId"));
+                    Assert.Equal("new workspace", Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(primary), "Editor")).Text);
+                    var borrower = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+                    await HeadlessTests.WaitForAsync(() => (bool)Field(borrower, "_restoreFinished"));
+                    Assert.Equal(2, WorkspaceWindows(primary).Length);
+                    Assert.Equal(a.Id, Field(borrower, "_workspaceId"));
+                    var texts = new List<string>();
+                    foreach (var tab in Tabs(borrower))
+                    {
+                        Invoke(borrower, "Select", tab);
+                        await HeadlessTests.WaitForAsync(() => Property(tab, "Editor") is TextEditor);
+                        texts.Add(((TextEditor)Property(tab, "Editor")!).Text);
+                    }
+                    Assert.Equal(new[] { "owner", "updated" }, texts.Order());
+                    if (closePrimaryFirst) await CloseAsync(primary);
+                    await CloseAsync(borrower);
+                }
+                finally
+                {
+                    while (primary.FindOtherWindow() is { } window) await CloseAsync(window);
+                    if (primary.IsVisible) await CloseAsync(primary);
+                }
+
+                var saved = await new WorkspaceCatalogStore(snapshot.Path).LoadAsync();
+                Assert.Equal(closePrimaryFirst ? a.Id : b.Id, Assert.Single(saved.WindowAssignments).Value);
+                Assert.Empty(saved.BorrowedWorkspaces ?? []);
+                var storage = StorageService.OpenWorkspace(snapshot.Path, a.Id, WorkspaceCatalogStore.PrimaryWindowId);
+                var state = Assert.IsType<SessionState>(await storage.LoadSessionAsync());
+                var drafts = await Task.WhenAll((closePrimaryFirst ? state.Tabs : state.ClosedTabs!).Select(tab => storage.LoadDraftAsync(tab)));
+                Assert.Equal(new[] { "owner", "updated" }, drafts.Order());
+                Assert.Empty(closePrimaryFirst ? state.ClosedTabs ?? [] : state.Tabs);
+                var other = StorageService.OpenWorkspace(snapshot.Path, b.Id, WorkspaceCatalogStore.PrimaryWindowId);
+                Assert.Equal("new workspace", await other.LoadDraftAsync(Assert.Single((await other.LoadSessionAsync())!.Tabs)));
+            }
+            finally { Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile); }
+        });
+
+    [Fact]
+    public Task SpecificStartupMountsBorrowedPrimaryCheckpointOnlyOnce() => HeadlessTests.RunAsync(async profile =>
+    {
+        var catalog = new WorkspaceCatalogStore(profile);
+        var a = await catalog.CreateAsync("A");
+        var b = await catalog.CreateAsync("B");
+        await catalog.SetWindowWorkspaceAsync(WorkspaceCatalogStore.PrimaryWindowId, b.Id, borrowedWorkspaces: [a.Id]);
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings
+        {
+            WorkspaceStartupMode = WorkspaceStartupMode.Specific, StartupWorkspaceId = a.Id
+        });
+        var storage = StorageService.OpenWorkspace(profile, a.Id, WorkspaceCatalogStore.PrimaryWindowId);
+        await storage.SaveSessionAsync(new SessionState([new(1, null, TextEncodingKind.Utf8)]),
+            new Dictionary<long, string> { [1] = "updated" });
+        var primary = await OpenWindowAsync();
+        try
+        {
+            Assert.Single(WorkspaceWindows(primary));
+            Assert.Equal(a.Id, Field(primary, "_workspaceId"));
+            Assert.Equal("updated", Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(primary), "Editor")).Text);
+        }
+        finally
+        {
+            while (primary.FindOtherWindow() is { } window) await CloseAsync(window);
+            await CloseAsync(primary);
+        }
+        var saved = await catalog.LoadAsync();
+        Assert.Equal(b.Id, saved.WindowAssignments[WorkspaceCatalogStore.PrimaryWindowId]);
+        Assert.Empty(saved.BorrowedWorkspaces ?? []);
+    });
+
     [Fact]
     public Task FailedPrimaryRestoreKeepsBothPrimaryDraftsAndSecondWindowAssignment() =>
         HeadlessTests.RunAsync(async profile =>
