@@ -315,7 +315,7 @@ public partial class MainWindow
                     BorrowedWorkspaces(targetWindowId, workspaceId));
             else
             {
-                var active = _workspace.Windows.FirstOrDefault(w => !w._closed && w._windowId == ownerId)?._workspaceId;
+                var active = LiveOwnerAssignment(ownerId);
                 var selected = active ?? workspaceId;
                 var borrowed = BorrowedWorkspaces(ownerId, active).Append(workspaceId).Where(id => id != selected).Distinct().ToArray();
                 // Keep an independent parked workspace discoverable if it still has documents.

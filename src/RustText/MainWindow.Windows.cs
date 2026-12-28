@@ -49,13 +49,21 @@ public partial class MainWindow
         public long NextId;
         public TabDrag? Drag;
 
+        public WorkspaceSession()
+        {
+            // The profile store also owns the primary default checkpoint, even while parked.
+            SessionStores.Add((WorkspaceCatalogStore.DefaultWorkspaceId, WorkspaceCatalogStore.PrimaryWindowId), Storage);
+        }
+
         public StorageService GetStorage(string workspaceId, string windowId, bool shareDefaultSession = false)
         {
-            if (workspaceId == WorkspaceCatalogStore.DefaultWorkspaceId
-                && (windowId == WorkspaceCatalogStore.PrimaryWindowId || shareDefaultSession))
-                return Storage;
             var key = (workspaceId, windowId);
             if (SessionStores.TryGetValue(key, out var storage)) return storage;
+            if (shareDefaultSession && workspaceId == WorkspaceCatalogStore.DefaultWorkspaceId)
+            {
+                ShareSession(workspaceId, windowId, Storage);
+                return Storage;
+            }
             storage = StorageService.OpenWorkspace(Storage.ProfileBaseDirectory, workspaceId, windowId);
             SessionStores.Add(key, storage);
             return storage;
@@ -164,6 +172,17 @@ public partial class MainWindow
         ReferenceEquals(SessionStorage, window.SessionStorage)
         || string.Equals(SessionStorage.RootDirectory, window.SessionStorage.RootDirectory, StringComparison.OrdinalIgnoreCase);
 
+    private string? LiveOwnerAssignment(string ownerId)
+    {
+        var owner = _workspace.Windows.FirstOrDefault(window => window != this && !window._closed && window._windowId == ownerId);
+        if (owner is null) return null;
+        // Specific/empty startup overrides the primary view, not its saved assignment.
+        // In particular, the empty view uses the default ID but a different checkpoint.
+        return ownerId == WorkspaceCatalogStore.PrimaryWindowId
+            ? _workspace.Catalog?.WindowAssignments.GetValueOrDefault(ownerId) ?? owner._workspaceId
+            : owner._workspaceId;
+    }
+
     private string[] BorrowedWorkspaces(string ownerId, string? activeId)
     {
         // A tab detached a second time still saves to the first window's directory.
@@ -188,12 +207,9 @@ public partial class MainWindow
         {
             var primary = ownerId == WorkspaceCatalogStore.PrimaryWindowId;
             if (primary && catalog.BorrowedWorkspaces?.ContainsKey(ownerId) != true) continue;
-            var active = _workspace.Windows.FirstOrDefault(window => window != this && !window._closed
-                && window._windowId == ownerId)?._workspaceId;
+            var active = LiveOwnerAssignment(ownerId);
             var remaining = BorrowedWorkspaces(ownerId, active);
-            // Specific/empty startup can override the primary view. Keep the last assignment
-            // unless the primary has closed and a borrower is taking its place.
-            if (primary && (active is not null || remaining.Length == 0)) active = assigned;
+            if (primary && remaining.Length == 0) active = assigned;
             if (active is null && remaining.Length == 0) continue;
             var selected = active ?? remaining[0];
             var additional = active is null ? remaining[1..] : remaining;
@@ -280,7 +296,7 @@ public partial class MainWindow
         var owner = _workspace.Windows.FirstOrDefault(window => !window._closed && window != this
             && !_workspace.SharedSessionAliases.Contains((_workspaceId, window._windowId))
             && _workspace.SessionStores.GetValueOrDefault((_workspaceId, window._windowId)) == storage);
-        if (owner is null || owner._workspaceId == _workspaceId || owner._workspaceViews.ContainsKey(_workspaceId)) return;
+        if (owner is null || ReferenceEquals(owner.SessionStorage, storage) || owner._workspaceViews.ContainsKey(_workspaceId)) return;
 
         // The restored borrower mounted all tabs. Keep the owner's parked view empty
         // but attached to the same history so either close order hands off drafts once.
@@ -359,8 +375,8 @@ public partial class MainWindow
             _wordWrap = _wordWrap,
             _recent = _recent
         };
-        if (sharedStorage is not null)
-            window.Closed += (_, _) => _workspace.ReleaseSharedSession(workspaceId, windowId, sharedStorage);
+        if (!_startEmpty)
+            window.Closed += (_, _) => _workspace.ReleaseSharedSession(workspaceId, windowId, sourceStorage);
         if (dropPoint is { } point)
         {
             window.WindowStartupLocation = WindowStartupLocation.Manual;
