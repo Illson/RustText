@@ -524,14 +524,8 @@ public partial class MainWindow
                             && document == entry.Tab.SearchDraftId && receipt.DestinationId is { } mapped)
                         {
                             destination ??= await LoadHandoffDestinationAsync(primary, token);
-                            // The archive may hold either a pending edit or the last sent
-                            // revision after a rollback. Only the exact predecessor is stale.
-                            var previousHash = receipt.SentSha256;
-                            if (entry.Sha256 == receipt.SentSha256)
-                            {
-                                if (destination.AcceptedHandoffs?.GetValueOrDefault(recovery.Branches[id]) >= receipt.Sequence) continue;
-                                previousHash = receipt.ReplacedSha256;
-                            }
+                            var (delivered, previousHash) = ResolveHandoff(destination, recovery.Branches[id], receipt, entry.Sha256);
+                            if (delivered) continue;
                             if (previousHash is not null) replaced.Add((mapped, document, previousHash));
                         }
                         await source.DraftArchive.CopyEntryToAsync(entry, primary.DraftArchive, token);
@@ -565,6 +559,16 @@ public partial class MainWindow
         return checkpoint ?? new SessionState([]);
     }
 
+    private static (bool Delivered, string? PreviousHash) ResolveHandoff(SessionState destination, Guid branch,
+        DraftHandoff receipt, string? sourceHash)
+    {
+        // The destination may have rolled back even if the source has since changed
+        // again. Its accepted prefix determines which revision we can replace.
+        var accepted = destination.AcceptedHandoffs?.GetValueOrDefault(branch) >= receipt.Sequence;
+        return (accepted && sourceHash is not null && sourceHash == receipt.SentSha256,
+            accepted ? receipt.SentSha256 : receipt.ReplacedSha256);
+    }
+
     private async Task MergeDetachedDraftsAsync(StorageService source, DetachedDraftRecovery recovery,
         SessionTab[] drafts, CancellationToken token)
     {
@@ -596,18 +600,17 @@ public partial class MainWindow
             recovery.Transferred.TryGetValue(draft.Id, out var previous);
             // A document ID is not a revision. The receiving checkpoint must include
             // the handoff itself, even when a later edit or deletion removed the copy.
-            if (previous is not null && SameRevision(draft, previous))
+            if (previous?.SearchDraftId is { } document && document == draft.SearchDraftId && previous.Path == draft.Path)
             {
                 var branch = recovery.Branches.GetValueOrDefault(draft.Id);
                 if (recovery.Handoffs.TryGetValue(draft.Id, out var receipt))
                 {
-                    if (checkpoint.AcceptedHandoffs?.GetValueOrDefault(branch) >= receipt.Sequence) continue;
-                    // The backup may contain the exact revision replaced by this handoff.
-                    // Never overwrite an independent edit or a reused local tab number.
-                    previous = previous with { DraftSha256 = receipt.ReplacedSha256 };
+                    var (delivered, previousHash) = ResolveHandoff(checkpoint, branch, receipt, draft.DraftSha256);
+                    if (delivered) continue;
+                    previous = previous with { DraftSha256 = previousHash };
                 }
-                else if (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == branch
-                    || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId))
+                else if (SameRevision(draft, previous) && (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == branch
+                    || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId)))
                     continue; // Older manifests have no per-transfer sequence.
             }
             if (committedTabs[draft.Id].Any(tab => SameRevision(draft, tab))

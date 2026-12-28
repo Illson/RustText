@@ -987,8 +987,14 @@ public sealed class WorkspaceTransferReviewTests
     [InlineData("replace", true, true, true)]
     [InlineData("replace", false, true, true)]
     [InlineData("edit-fallback", true, true, true)]
+    [InlineData("replace", true, true, false, false, true)]
+    [InlineData("replace", true, true, true, true, true)]
+    [InlineData("replace", false, true, false, false, true)]
+    [InlineData("replace", false, true, true, true, true)]
+    [InlineData("edit-fallback", true, true, false, false, true)]
+    [InlineData("edit-fallback", true, true, true, true, true)]
     public Task HandoffReceiptsSurviveOnlyCommittedRevisions(string action, bool loseLatest, bool saveOther,
-        bool archive = false, bool archiveBeforeSnapshot = false) =>
+        bool archive = false, bool archiveBeforeSnapshot = false, bool thirdRevision = false) =>
         HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenDefault();
@@ -1044,6 +1050,14 @@ public sealed class WorkspaceTransferReviewTests
                 var latest = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
                 var expected = action switch { "retry" or "edit-source" => "borrowed", "retry-independent" => "primary-edit", _ => "second-revision" };
                 Assert.Equal(expected, await storage.LoadDraftAsync(latest));
+                if (thirdRevision)
+                {
+                    await CallAsync(owner, "RestoreClosedAsync", History(owner));
+                    sourceText = "third-revision";
+                    Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = sourceText;
+                    await CallAsync(owner, "CloseTabAsync", ActiveTab(owner));
+                    await CallAsync(owner, "SaveSessionAsync");
+                }
             }
             if (action == "edit-primary")
             {
@@ -1066,8 +1080,15 @@ public sealed class WorkspaceTransferReviewTests
             }
             var source = StorageService.OpenWorkspace(profile, workspace, (string)Field(owner, "_windowId"));
             var saved = (await source.LoadSessionAsync())!;
-            if (!retry && action != "edit-source") Assert.True(saved.ClosedDraftMappingsConfirmed);
+            if (!retry && action != "edit-source" && !thirdRevision) Assert.True(saved.ClosedDraftMappingsConfirmed);
             var original = Assert.Single(saved.ClosedTabs!, tab => tab.SearchDraftId == key);
+            if (thirdRevision)
+            {
+                Assert.Null(saved.DetachedDrafts![original.Id]);
+                var second = saved.DestinationHandoffs![original.Id];
+                Assert.Equal(sent.DraftSha256, second.ReplacedSha256);
+                Assert.NotEqual(original.DraftSha256, second.SentSha256);
+            }
             if (retry || action == "edit-source")
             {
                 Assert.Null(saved.DetachedDrafts![original.Id]);
@@ -1135,15 +1156,15 @@ public sealed class WorkspaceTransferReviewTests
                 await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
                 var matching = ((List<SessionTab>)Field(primary, "_closedTabs")).Where(tab => tab.SearchDraftId == key);
                 var texts = await Task.WhenAll(matching.Select(tab => storage.LoadDraftAsync(tab)));
-                var copyArchive = archive && (retry || action == "edit-source" || loseLatest && action is "first" or "replace" or "edit-fallback");
+                var copyArchive = archive && (thirdRevision || retry || action == "edit-source" || loseLatest && action is "first" or "replace" or "edit-fallback");
                 string[] expected = action switch
                 {
                     "delete" => [],
                     "edit-primary" => ["primary-edit"],
                     "edit-fallback" or "retry-independent" when copyArchive => ["primary-edit"],
                     _ when copyArchive => [],
-                    "edit-fallback" or "retry-independent" => ["primary-edit", "second-revision"],
-                    "replace" or "retry" or "edit-source" => ["second-revision"],
+                    "edit-fallback" or "retry-independent" => ["primary-edit", sourceText],
+                    "replace" or "retry" or "edit-source" => [sourceText],
                     _ => ["borrowed"]
                 };
                 Assert.Equal(expected, texts.Order());
