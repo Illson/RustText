@@ -835,6 +835,8 @@ public partial class MainWindow
             return;
         }
 
+        // The click supersedes a pending preview even if replacement finds no next hit.
+        _navigationVersion++;
         ShowMarkdownSource(tab);
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);

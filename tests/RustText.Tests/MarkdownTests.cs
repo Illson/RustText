@@ -1938,6 +1938,7 @@ public sealed class MarkdownTests
     [InlineData("open")]
     [InlineData("type")]
     [InlineData("replace")]
+    [InlineData("replaceAll")]
     [InlineData("case")]
     [InlineData("Enter")]
     public Task DeferredPreviewRespectsLaterSearchWithoutChangingTabs(string action) => HeadlessTests.RunAsync(async profile =>
@@ -1963,7 +1964,7 @@ public sealed class MarkdownTests
             bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
             void OpenSearch() => editor.TextArea.RaiseEvent(new KeyEventArgs
             {
-                RoutedEvent = InputElement.KeyDownEvent, Key = action == "replace" ? Key.H : Key.F, KeyModifiers = KeyModifiers.Control
+                RoutedEvent = InputElement.KeyDownEvent, Key = action is "replace" or "replaceAll" ? Key.H : Key.F, KeyModifiers = KeyModifiers.Control
             });
             if (action != "open") OpenSearch();
             if (action == "replace")
@@ -1971,19 +1972,24 @@ public sealed class MarkdownTests
                 var replacement = (TextBox)typeof(MainWindow).GetField("_replacement", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
                 Assert.True(replacement.Focus());
             }
-            if (action is "Enter" or "case") Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text = "Plain";
+            if (action is "Enter" or "case" or "replaceAll") Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text = "Plain";
+            if (action == "replaceAll")
+                window.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "Заменить на").Text = "Changed";
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(Loaded());
 
             // Dispatch the later command before the queued file read can complete.
             if (action == "open") OpenSearch();
             var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
-            if (action == "case") ToggleCase(window);
+            if (action == "replaceAll")
+                window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Заменить все"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else if (action == "case") ToggleCase(window);
             else if (action == "Enter") search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             else search.Text = "Plain";
             Assert.False(markdown.IsSelected);
             Assert.True(search.IsEffectivelyVisible);
-            await HeadlessTests.WaitForAsync(Loaded);
+            await HeadlessTests.WaitForAsync(() => Loaded() && (action != "replaceAll" || editor.Text == "Changed"));
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.False(markdown.IsSelected);
             Assert.True(search.IsEffectivelyVisible);
