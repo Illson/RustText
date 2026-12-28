@@ -141,7 +141,8 @@ public partial class MainWindow
             if (!ReferenceEquals(tab.Log, log) || log.CurrentOffset is null) return;
         }
         else if (tab.Editor is null) return;
-        if (!_closed && Settings.CollectStatistics && IsOpenTab(tab))
+        // The first page may finish while its workspace is hidden in this window.
+        if (!_closed && Settings.CollectStatistics && FindTabWorkspace(tab) is not null)
             _storage.Statistics.Opened(Path.GetExtension(path));
     }
 

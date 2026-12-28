@@ -38,6 +38,8 @@ public sealed class UsageStatisticsTests
                 var log = window.GetVisualDescendants().OfType<LogView>().Single();
                 await log.InitialPageLoad;
                 Assert.True(log.EditsPagesByDefault);
+                // The page can finish before the editor joins the window's visual tree.
+                await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextEditor>().Any());
             }
             var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
             editor.TextArea.Focus();
@@ -351,6 +353,23 @@ public sealed class UsageStatisticsTests
         Assert.Equal(3, loaded.Totals.LogFiles);
     });
 
+    private const long BookmarkOffset = 160_000;
+
+    private static async Task<RecentFileEntry> SeedBookmarkedLogAsync(StorageService storage, string profile)
+    {
+        var path = Path.Combine(profile, "bookmarked.log");
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("before\r\n", 20_000))
+            + string.Concat(Enumerable.Repeat("[ERR] token\r\n", 30_000)));
+        using var seed = new LogView(path);
+        await seed.InitialPageLoad;
+        var bookmark = seed.CaptureState() with { Offset = BookmarkOffset };
+        Assert.NotNull(bookmark.Identity);
+        Assert.NotNull(bookmark.Fingerprint);
+        var entry = new RecentFileEntry(path, bookmark.Encoding, ViewAsLog: true, LogOffset: BookmarkOffset, Log: bookmark);
+        await storage.AddRecentAsync(entry);
+        return entry;
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -363,19 +382,7 @@ public sealed class UsageStatisticsTests
             await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = true });
             var other = Path.Combine(profile, "other.txt");
             await File.WriteAllTextAsync(other, "keep source window open");
-            var path = Path.Combine(profile, "bookmarked.log");
-            const long offset = 160_000;
-            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("before\r\n", 20_000))
-                + string.Concat(Enumerable.Repeat("[ERR] token\r\n", 30_000)));
-            using (var seed = new LogView(path))
-            {
-                await seed.InitialPageLoad;
-                var bookmark = seed.CaptureState() with { Offset = offset };
-                Assert.NotNull(bookmark.Identity);
-                Assert.NotNull(bookmark.Fingerprint);
-                await storage.AddRecentAsync(new RecentFileEntry(path, bookmark.Encoding, ViewAsLog: true,
-                    LogOffset: offset, Log: bookmark));
-            }
+            var path = (await SeedBookmarkedLogAsync(storage, profile)).Path;
 
             var window = new MainWindow([other]);
             MainWindow? detached = null;
@@ -393,7 +400,7 @@ public sealed class UsageStatisticsTests
                 if (waitForPage)
                 {
                     await initial.InitialPageLoad;
-                    Assert.Equal(offset, initial.CurrentOffset);
+                    Assert.Equal(BookmarkOffset, initial.CurrentOffset);
                     await HeadlessTests.WaitForAsync(() => !ReferenceEquals(command, Entry()));
                 }
                 else
@@ -401,7 +408,7 @@ public sealed class UsageStatisticsTests
                     Assert.False(initial.InitialPageLoad.IsCompleted);
                     Assert.Null(initial.CurrentOffset);
                     // Snapshots may precede the page, but must not reset a verified bookmark.
-                    Assert.Equal(offset, initial.CaptureState().Offset);
+                    Assert.Equal(BookmarkOffset, initial.CaptureState().Offset);
                     Assert.Equal(0, WindowStorage(window).Statistics.Totals.LogFiles);
                 }
 
@@ -429,12 +436,12 @@ public sealed class UsageStatisticsTests
                 Assert.True(await stats.FlushAsync(loadForDisplay: true));
                 Assert.Equal(1, stats.Totals.LogFiles);
                 Assert.Equal(1, stats.Totals.TextFiles);
-                Assert.Equal(offset, log.CurrentOffset);
+                Assert.Equal(BookmarkOffset, log.CurrentOffset);
                 Assert.False(log.EditsPagesByDefault);
                 Assert.StartsWith("[ERR] token", log.VisibleLogText.Text);
                 var saved = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
-                Assert.Equal(offset, saved.LogOffset);
-                Assert.Equal(offset, saved.Log?.Offset);
+                Assert.Equal(BookmarkOffset, saved.LogOffset);
+                Assert.Equal(BookmarkOffset, saved.Log?.Offset);
             }
             finally
             {
@@ -442,6 +449,83 @@ public sealed class UsageStatisticsTests
                 await CloseAsync(window);
             }
         });
+
+    [Theory]
+    [InlineData("switch-before")]
+    [InlineData("switch-after")]
+    [InlineData("close-before")]
+    public Task BookmarkedLogCountsHiddenButNotClosedTabs(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = true });
+        var next = await new WorkspaceCatalogStore(profile).CreateAsync("Other");
+        var entry = await SeedBookmarkedLogAsync(storage, profile);
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var stats = WindowStorage(window).Statistics;
+            var opening = CallAsync(window, "OpenRecentAsync", entry);
+            var active = typeof(MainWindow).GetProperty("ActiveTab", Private)!;
+            var tab = active.GetValue(window)!;
+            var original = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            Assert.False(original.InitialPageLoad.IsCompleted);
+
+            // Hold only the repeated Recent command's continuations; the workspace switch still runs on the UI thread.
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task repeat;
+            LogView log;
+            try
+            {
+                var ui = SynchronizationContext.Current!;
+                SynchronizationContext.SetSynchronizationContext(new DelayedContext(ui, release.Task));
+                try { repeat = CallAsync(window, "OpenRecentAsync", entry); }
+                finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                Assert.Same(tab, active.GetValue(window));
+                log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+                Assert.NotSame(original, log);
+                Assert.Null(log.CurrentOffset);
+                Assert.Equal(BookmarkOffset, log.CaptureState().Offset);
+                Assert.Equal(0, stats.Totals.LogFiles);
+                if (action == "switch-before") await SwitchAsync(next.Id);
+                if (action == "close-before") await CallAsync(window, "CloseTabAsync", tab);
+                Assert.False(log.InitialPageLoad.IsCompleted);
+            }
+            finally { release.SetResult(); }
+
+            await Task.WhenAll(opening, repeat, original.InitialPageLoad, log.InitialPageLoad);
+            if (action == "close-before")
+                Assert.Equal(0, TabCount(window));
+            else
+            {
+                await HeadlessTests.WaitForAsync(() => !(bool)tab.GetType().GetProperty("PendingLogOpenCount")!.GetValue(tab)!);
+                if (action == "switch-after") await SwitchAsync(next.Id);
+                await SwitchAsync(WorkspaceCatalogStore.DefaultWorkspaceId);
+                Assert.Same(log, Assert.Single(window.GetVisualDescendants().OfType<LogView>()));
+                Assert.Equal(BookmarkOffset, log.CurrentOffset);
+                Assert.StartsWith("[ERR] token", log.VisibleLogText.Text);
+            }
+            await CallAsync(window, "SaveSessionAsync");
+            var cold = new UsageStatistics(storage.RootDirectory);
+            Assert.True(await cold.FlushAsync(loadForDisplay: true));
+            var expected = action == "close-before" ? 0L : 1L;
+            Assert.Equal((expected, expected), (stats.Totals.LogFiles, cold.Totals.LogFiles));
+
+            async Task SwitchAsync(string id)
+            {
+                await CallAsync(window, "SwitchWorkspaceAsync", id);
+                Assert.Equal(id, typeof(MainWindow).GetField("_workspaceId", Private)!.GetValue(window));
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private sealed class DelayedContext(SynchronizationContext ui, Task release) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) =>
+            ui.Post(async _ => { await release; callback(state); }, null);
+    }
 
     [Theory]
     [InlineData(true)]
