@@ -116,7 +116,7 @@ public partial class MainWindow
         OpenSinglePathCoreAsync(path, asLog, encoding, editPages, initializeEditor: null);
 
     private async Task<WorkTab?> OpenSinglePathCoreAsync(string path, bool asLog, TextEncodingKind? encoding, bool editPages,
-        Action<WorkTab>? initializeEditor)
+        Action<WorkTab>? initializeEditor, LogTabState? initialLog = null)
     {
         if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
         var focusEditor = CaptureEditorFocusRequest();
@@ -125,7 +125,7 @@ public partial class MainWindow
         {
             initializeEditor?.Invoke(tab);
             focusEditor(tab);
-        });
+        }, initialLog);
         return request.Tab;
     }
 
@@ -218,13 +218,22 @@ public partial class MainWindow
         return useLog;
     }
 
-    private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, Action<WorkTab>? onEditorReady)
+    private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, Action<WorkTab>? onEditorReady,
+        LogTabState? initialLog = null)
     {
         var tab = request.Tab;
         if (_closed || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)) return;
         if (!request.IsNew)
         {
-            if (encoding is not null && !tab.Loading && !tab.Dirty)
+            if (initialLog is not null && tab.Log is { HasPendingEdit: false } log && tab.Recovery is null
+                && !tab.Loading && !tab.Dirty && !tab.Saving && !tab.Closing)
+            {
+                var editPages = log.EditsPagesByDefault;
+                tab.AutoDetectEncoding = encoding is null;
+                AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
+                if (editPages) FocusPagedEditorAfterLoad(tab, tab.Log!);
+            }
+            else if (encoding is not null && !tab.Loading && !tab.Dirty)
                 await ReloadAsync(tab, encoding);
             onEditorReady?.Invoke(tab);
             return;
@@ -233,8 +242,8 @@ public partial class MainWindow
         {
             if (request.Mode != FileOpenMode.Editor)
             {
-                AttachLog(tab, tab.Path!, encoding, new LogTabState(encoding, WordWrap: _wordWrap,
-                    AutoRefresh: tab.AutoRefresh, EditPages: request.Mode == FileOpenMode.PagedEditor));
+                var state = initialLog ?? new LogTabState(encoding, AutoRefresh: tab.AutoRefresh);
+                AttachLog(tab, tab.Path!, encoding, state with { WordWrap = _wordWrap, EditPages = request.Mode == FileOpenMode.PagedEditor });
                 if (request.Mode == FileOpenMode.PagedEditor && ReferenceEquals(tab, ActiveTab))
                     FocusPagedEditorAfterLoad(tab, tab.Log!);
             }

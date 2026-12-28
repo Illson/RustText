@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -275,6 +276,84 @@ public sealed class UsageStatisticsTests
         Assert.True(await stats.FlushAsync());
         Assert.False(File.Exists(Path.Combine(profile, "statistics.json")));
     });
+
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("recent")]
+    [InlineData("closed")]
+    public Task ExplicitReopenCountsOnlyTheNewFileTab(string command) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = true });
+        var path = Path.Combine(profile, "sample.txt");
+        await File.WriteAllTextAsync(path, "old");
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            await CallAsync(window, "OpenPathAsync", path, false, null);
+            var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+            await CallAsync(window, "CloseTabAsync", tab);
+            await File.WriteAllTextAsync(path, "new from disk");
+            switch (command)
+            {
+                case "direct": await CallAsync(window, "OpenPathAsync", path, false, null); break;
+                case "recent": await CallAsync(window, "OpenRecentAsync", Assert.Single(await storage.GetRecentFilesAsync())); break;
+                case "closed":
+                    window.KeyPress(Key.T, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.T, "t");
+                    await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<TextEditor>()
+                        .Any(editor => editor.Text == "new from disk")
+                        && (int)typeof(MainWindow).GetField("_closedTabRestoreOperations", Private)!.GetValue(window)! == 0);
+                    break;
+            }
+            Assert.Equal("new from disk", Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()).Text);
+        }
+        finally { await CloseAsync(window); }
+        var loaded = StorageService.OpenDefault().Statistics;
+        Assert.True(await loaded.FlushAsync(loadForDisplay: true));
+        Assert.Equal(2, loaded.Totals.TextFiles);
+    });
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task LogOpeningCountsTheFinalPageOnce(bool recent, bool busy) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = true });
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            for (var i = 0; i < 3; i++)
+            {
+                var path = Path.Combine(profile, $"sample{i}.log");
+                await File.WriteAllLinesAsync(path, Enumerable.Repeat($"[ERR] sample row {i}", 12000));
+                await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8, ViewAsLog: true, LogOffset: 32));
+                var entry = (await storage.GetRecentFilesAsync()).Single(e => e.Path == path);
+                using var hold = busy ? File.Open(Path.Combine(storage.RootDirectory, "recent-files.json"),
+                    FileMode.Open, FileAccess.Read, FileShare.None) : null;
+                if (recent) await CallAsync(window, "OpenRecentAsync", entry);
+                else await CallAsync(window, "OpenPathAsync", path, true, null);
+                var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+                await log.InitialPageLoad;
+                Assert.NotNull(log.CurrentOffset);
+                Assert.Contains($"sample row {i}", log.VisibleLogText.Text);
+            }
+            await CallAsync(window, "SaveSessionAsync");
+        }
+        finally { await CloseAsync(window); }
+        var loaded = StorageService.OpenDefault().Statistics;
+        Assert.True(await loaded.FlushAsync(loadForDisplay: true));
+        Assert.Equal(3, loaded.Totals.LogFiles);
+    });
+
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static Task CallAsync(MainWindow window, string name, params object?[] args) =>
+        (Task)typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, args)!;
 
     private static Task ReadyAsync(MainWindow window) => HeadlessTests.WaitForAsync(() =>
         (bool)typeof(MainWindow).GetField("_restoreFinished", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!);

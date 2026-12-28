@@ -1230,6 +1230,8 @@ public partial class MainWindow
             RemoveTab(tab);
             throw;
         }
+        if (saved.DraftRef is null && saved.Path is not null && tab.Deferred is null && Settings.CollectStatistics)
+            Run(() => CountOpenedFileAsync(tab));
         await RememberReopenedFileAsync(tab, saved);
     }
 
@@ -1348,20 +1350,12 @@ public partial class MainWindow
     private async Task OpenRecentAsync(RecentFileEntry entry)
     {
         var encoding = RecentReadEncoding(entry);
-        var tab = entry.Log?.EditPages == true
-            ? await OpenSinglePathAsync(entry.Path, asLog: false, encoding, editPages: true)
-            : await OpenSinglePathCoreAsync(entry.Path, entry.ViewAsLog, encoding, editPages: false, RestoreRecentEditor);
-        if (tab?.Log is { } paged && _tabs.TryGetValue(tab.Id, out var current) && ReferenceEquals(current, tab))
-        {
-            if (paged.HasPendingEdit || tab.Recovery is not null || entry.Log is null && entry.LogOffset is null) return;
-            var log = (entry.Log ?? new LogTabState(entry.Encoding, entry.LogOffset ?? 0)) with
-            {
-                WordWrap = _wordWrap,
-                EditPages = paged.EditsPagesByDefault
-            };
-            AttachLog(tab, entry.Path, encoding, log);
-            if (paged.EditsPagesByDefault) FocusPagedEditorAfterLoad(tab, tab.Log!);
-        }
+        // Start the final page directly; a second attachment would invalidate the first
+        // load and race with both recording history and counting a successful open.
+        var log = entry.Log ?? (entry.LogOffset is { } offset ? new LogTabState(entry.Encoding, offset) : null);
+        var editPages = log?.EditPages == true;
+        await OpenSinglePathCoreAsync(entry.Path, !editPages && entry.ViewAsLog, encoding, editPages,
+            editPages ? null : RestoreRecentEditor, log);
 
         void RestoreRecentEditor(WorkTab opened)
         {
