@@ -10,6 +10,7 @@ namespace RustText.Demo.Editor;
 internal sealed class SearchResultsPanel : Grid
 {
     private const double Minimum = 32;
+    private const double HandleHeight = 7;
     private readonly Control _results;
     private readonly Control _commands;
     private readonly Func<double>? _commandBudget;
@@ -29,7 +30,7 @@ internal sealed class SearchResultsPanel : Grid
         _defaultHeight = defaultHeight;
         var handle = _handle = new Border
         {
-            Height = 7,
+            Height = HandleHeight,
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.SizeNorthSouth),
             Child = new Border
@@ -122,7 +123,9 @@ internal sealed class SearchResultsPanel : Grid
         {
             const double commandRow = 26;
             var budget = _commandBudget();
-            var tight = budget < Minimum + _handle.Height + commandRow + 4;
+            var tight = budget < Minimum + HandleHeight + commandRow + 4;
+            // Give up the grip's transparent insets before clipping the last text line.
+            _handle.Height = Math.Clamp(budget - Minimum - commandRow, 3, HandleHeight);
             _header.Spacing = RowSpacing = _results.IsVisible && !tight ? 2 : 0;
             var reserved = _results.IsVisible ? Minimum + RowSpacing + _handle.Height + _header.Spacing : 0;
             _commands.MaxHeight = Math.Max(commandRow, budget - reserved);

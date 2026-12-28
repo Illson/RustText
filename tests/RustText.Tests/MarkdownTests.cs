@@ -2010,6 +2010,80 @@ public sealed class MarkdownTests
         }
     });
 
+    [Theory]
+    [InlineData("query")]
+    [InlineData("replacement")]
+    [InlineData("collapse")]
+    [InlineData("untouched")]
+    public Task DeferredPreviewRespectsSearchClicksWithoutTyping(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "notes.txt");
+        var path = Path.Combine(profile, "help.md");
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, "# Help\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n");
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, plain, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "Plain"));
+            window.Activate();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            editor.TextArea.Focus();
+            editor.TextArea.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.H, KeyModifiers = KeyModifiers.Control });
+            window.UpdateLayout();
+            var button = Mode(window)!;
+            var markdown = button.FindAncestorOfType<TabItem>()!;
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            var replacement = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "Заменить на");
+            Control target = action switch
+            {
+                "collapse" => window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Список ▾")),
+                "query" => Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()),
+                _ => replacement
+            };
+            Assert.True(replacement.IsEffectivelyVisible);
+            var gate = LargeDocumentGate();
+            await gate.WaitAsync();
+            try
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (action != "untouched")
+                {
+                    Point Center() => target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit)));
+                    var point = Center();
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                    Assert.True(target.IsFocused);
+                    if (target is Button toggle) Assert.Equal("Список ▸", toggle.Content);
+                }
+                Assert.False(Loaded());
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(action == "untouched", markdown.IsSelected);
+            if (action == "untouched")
+                Assert.True(Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>()).IsKeyboardFocusWithin);
+            else
+            {
+                Assert.True(replacement.IsEffectivelyVisible);
+                Assert.Same(target, window.FocusManager!.GetFocusedElement());
+            }
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    private static SemaphoreSlim LargeDocumentGate() => (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
+        BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
     private static void ToggleCase(Control panel)
     {
         var option = Assert.Single(panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>(),
@@ -2136,8 +2210,7 @@ public sealed class MarkdownTests
             var latest = buttons[1].FindAncestorOfType<TabItem>()!;
             var early = olderLoadsFirst ? older : latest;
             var late = olderLoadsFirst ? latest : older;
-            var gate = (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
-                BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            var gate = LargeDocumentGate();
             await gate.WaitAsync();
             try
             {

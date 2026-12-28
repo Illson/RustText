@@ -394,8 +394,96 @@ public sealed class SearchPanelLayoutReviewTests
     [Theory]
     [InlineData(120)]
     [InlineData(180)]
+    [InlineData(259)]
+    [InlineData(260)]
     [InlineData(320)]
-    public Task LocalLogQueryStaysReadableBesideReplace(int width) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(360)]
+    [InlineData(400)]
+    [InlineData(500)]
+    [InlineData(320, 850)]
+    [InlineData(120, 850)]
+    public Task LocalLogQueryStaysReadableBesideReplace(int width, int expanded = 600) => WithLogBesideReplaceAsync(width, async (window, log) =>
+    {
+        var input = Field<TextBox>(log, "_searchBox");
+        var commands = input.FindAncestorOfType<ScrollViewer>()!;
+        foreach (var height in new[] { 360, expanded })
+        {
+            window.Height = height;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+            window.UpdateLayout();
+            Assert.Equal("row", input.Text);
+            var viewport = Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+            var line = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+            var x = input.TranslatePoint(default, commands)!.Value.X;
+            Assert.True(viewport.Width >= line.Width && line.Width > 0 && viewport.Height >= line.Height
+                && x >= 0 && x + input.Bounds.Width <= commands.Viewport.Width + 1,
+                $"Log {log.Bounds}, commands {commands.Viewport}, query {input.Bounds}, viewport {viewport}, line {line.Width}×{line.Height}");
+        }
+
+        var close = commands.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "×"));
+        close.BringIntoView();
+        window.UpdateLayout();
+        var left = close.TranslatePoint(default, commands)!.Value.X;
+        Assert.True(left >= 0 && left + close.Bounds.Width <= commands.Viewport.Width + 1,
+            $"Log {log.Bounds}, commands {commands.Viewport}, close {close.Bounds} at {left}");
+        await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, close)) is Visual hit && (hit == close || close.IsVisualAncestorOf(hit)));
+        var point = Center(window, close);
+        var results = Field<ListBox>(window, "_searchResults");
+        var before = results.Bounds.Height;
+        window.MouseDown(point, MouseButton.Left);
+        window.UpdateLayout();
+        var pressed = Center(window, close);
+        window.MouseUp(point, MouseButton.Left);
+        window.UpdateLayout();
+        Assert.Equal(point.X, pressed.X, 3);
+        Assert.Equal(point.Y, pressed.Y, 3);
+        Assert.False(input.IsEffectivelyVisible);
+        Assert.True(results.IsEffectivelyVisible && results.Bounds.Height < before);
+        Assert.True(double.IsNaN(window.FindControl<Border>("PanelHost")!.Height));
+    });
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(180)]
+    [InlineData(320)]
+    [InlineData(500)]
+    public Task ZoomedLogKeepsOneLineBesideReplace(int width) => WithLogBesideReplaceAsync(width, async (window, log) =>
+    {
+        for (var size = 13; size <= 48; size++)
+        {
+            Call(window, "ResizeText", 1d);
+            CheckLine(size);
+        }
+        foreach (var height in new[] { 600, 360 })
+        {
+            window.Height = height;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+            CheckLine(48);
+        }
+        Call(window, "ResizeText", -36d);
+        CheckLine(12);
+        Assert.Equal(6, log.VisibleLogText.Padding.Top);
+
+        void CheckLine(int size)
+        {
+            window.UpdateLayout();
+            var text = log.VisibleLogText;
+            Assert.Equal(size, text.FontSize);
+            var viewport = Assert.Single(text.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+            var line = Assert.Single(text.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+            var results = Field<ListBox>(window, "_searchResults");
+            var hit = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
+            var local = Field<StackPanel>(log, "_searchResultButtons");
+            var localScroll = local.FindAncestorOfType<ScrollViewer>()!;
+            Assert.True(viewport.Width >= line.Width && line.Width > 0 && line.Height > 0 && viewport.Height >= line.Height,
+                $"Font {size}, log {log.Bounds}, text {text.Bounds}, viewport {viewport}, line {line.Width}×{line.Height}, local {localScroll.Viewport}, global {results.Bounds}");
+            Assert.True(localScroll.Viewport.Height >= local.Children[0].Bounds.Height && local.Children[0].Bounds.Height > 0,
+                $"Font {size}, log {log.Bounds}, local {localScroll.Viewport}, hit {local.Children[0].Bounds}");
+            Assert.True(Assert.Single(results.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Height >= hit.Bounds.Height && hit.Bounds.Height > 0);
+        }
+    });
+
+    private static Task WithLogBesideReplaceAsync(int width, Func<MainWindow, LogView, Task> check) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "local.log");
         var other = Path.Combine(profile, "other.txt");
@@ -425,11 +513,7 @@ public sealed class SearchPanelLayoutReviewTests
             Field<TextBox>(window, "_searchInput").Text = "row";
             await HeadlessTests.WaitForAsync(() => Field<ListBox>(window, "_searchResults").ItemCount == 80);
             window.UpdateLayout();
-            Assert.Equal("row", input.Text);
-            var viewport = Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
-            var line = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
-            Assert.True(viewport.Width >= line.Width && line.Width > 0 && viewport.Height >= line.Height,
-                $"Log {log.Bounds}, query {input.Bounds}, viewport {viewport}, line {line.Width}×{line.Height}");
+            await check(window, log);
         }
         finally { await CloseAsync(window); }
     });

@@ -101,6 +101,7 @@ public partial class MainWindow
         var resultsToggle = SearchBar.ResultsToggle(_searchResults);
         resultsToggle.Click += (_, _) =>
         {
+            _navigationVersion++;
             if (_searchResults.IsVisible) RevealShellHitAfterLayout(onlyIfVisible: true);
         };
         var footer = SearchBar.Footer(_searchStatus,
@@ -120,6 +121,11 @@ public partial class MainWindow
             () => ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112),
             () => AvailableSearchHeight(compact: true));
         PanelHost.Child = _searchPanel;
+        // A click in an already focused field can move the caret without changing the query.
+        PanelHost.AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, (_, _) => ReleaseSearchHeight(), RoutingStrategies.Bubble, handledEventsToo: true);
+        PointerCaptureLost += (_, _) => ReleaseSearchHeight();
+        Deactivated += (_, _) => ReleaseSearchHeight();
         SizeChanged += (_, _) => _searchPanel.UpdateHeight();
         ToolbarHost.SizeChanged += (_, _) => _searchPanel.UpdateHeight();
         ToolbarHost.PropertyChanged += (_, e) =>
@@ -301,8 +307,14 @@ public partial class MainWindow
             ? selected with { Options = options } : null;
     }
 
+    private void ReleaseSearchHeight()
+    {
+        if (!double.IsNaN(PanelHost.Height)) PanelHost.Height = double.NaN;
+    }
+
     private void CloseSearchPanel()
     {
+        ReleaseSearchHeight();
         _searchHistorySeries.Reset();
         _editorNavigation?.Cancel();
         // F3 still works after Esc, but a closed search must not pin the whole document.
@@ -492,7 +504,7 @@ public partial class MainWindow
             var tab = SelectedIn(group);
             var filter = tab?.EditorLogFilter;
             var editor = filter?.VisibleEditor ?? tab?.Editor;
-            var line = Math.Ceiling(editor?.TextArea.TextView.DefaultLineHeight ?? 17);
+            var line = tab?.Log?.TextLineHeight ?? Math.Ceiling(editor?.TextArea.TextView.DefaultLineHeight ?? 17);
             var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
             var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
             if (compact) return header + Math.Max(30, line) + notices;

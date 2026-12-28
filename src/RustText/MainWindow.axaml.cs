@@ -250,6 +250,11 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // Activation clears the previous tab's search hits on pointer down. Don't
+            // move the pressed command out from under the pointer before release.
+            if (kind == PointerUpdateKind.LeftButtonPressed && PanelHost.IsVisible
+                && e.Source is Visual target && target.FindAncestorOfType<Button>(includeSelf: true) is not null)
+                PanelHost.Height = PanelHost.Bounds.Height;
             _active = group;
             if (SelectedIn(group) is { } tab) ActivateTab(tab);
             else RefreshToolbar(null);

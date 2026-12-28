@@ -132,6 +132,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         Foreground = FocusTheme.Gutter,
     };
     private double _gutterWidth = 64;
+    internal double TextLineHeight { get; private set; }
     private Action? _updateSearchLayout;
     private readonly ScrollViewer _lineGutterScrollViewer = new()
     {
@@ -748,12 +749,13 @@ internal sealed partial class LogView : UserControl, IDisposable
             Background = FocusTheme.Editor,
         };
         Grid.SetRow(content, 1);
-        _lineGutterScrollViewer.Content = new Border
+        var gutter = new Border
         {
             Padding = new Thickness(5, 6, 11, 6),
             Background = FocusTheme.Chrome,
             Child = _lineGutterText,
         };
+        _lineGutterScrollViewer.Content = gutter;
         AutomationProperties.SetName(_lineGutterScrollViewer, Ui.Text("Номера строк лога"));
         AutomationProperties.SetAutomationId(_lineGutterScrollViewer, "LogLineNumbers");
         AutomationProperties.SetHelpText(_lineGutterScrollViewer, PageLineNumberHint);
@@ -928,6 +930,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             () => Math.Clamp(root.Bounds.Height / 8, 32, 48));
         _searchPanel.Child = panel;
         _updateSearchLayout = UpdateSearchLayout;
+        _logText.SizeChanged += (_, _) => UpdateTextInsets();
+        _filteredLogText.SizeChanged += (_, _) => UpdateTextInsets();
         footer.SizeChanged += (_, _) => panel.UpdateHeight();
         header.SizeChanged += (_, _) => UpdateSearchLayout();
         root.SizeChanged += (_, _) => UpdateSearchLayout();
@@ -949,18 +953,31 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (e.Property == IsVisibleProperty) UpdateSearchLayout();
         }
 
+        void UpdateTextInsets()
+        {
+            // The stacked list can also leave only a single text line. Use the actual
+            // row after layout, keeping the gutter and both projections aligned.
+            var vertical = Math.Clamp(Math.Floor((VisibleLogText.Bounds.Height - TextLineHeight) / 2), 0, 6);
+            _logText.Padding = _filteredLogText.Padding = new Thickness(_minimap.IsVisible ? 8 : 1, vertical);
+            gutter.Padding = new Thickness(5, vertical, 11, vertical);
+        }
+
         void UpdateSearchLayout()
         {
             // Scroll wrapped navigation first. In a very short split, temporarily replace
             // the log toolbars with search, leaving one text line and one hit visible.
-            const double oneLine = 32, minimumNavigation = 32, commandRows = 58, minimumCommandHeight = 28;
-            var searchChrome = searchResults.IsVisible ? 48 : 4; // padding, grip and one hit
+            const double minimumNavigation = 32, commandRows = 58, minimumCommandHeight = 28;
+            const double minimumResults = 48; // padding, grip and one hit
+            var oneLine = Math.Max(32, TextLineHeight);
+            var searchChrome = searchResults.IsVisible ? minimumResults : searchInsets;
             var compactSearch = commandRows + searchChrome;
             var roomWithFilter = root.Bounds.Height - FilterHeight();
             // A global Replace panel can leave only one row of height in a stacked log pane.
             // Give the log, its commands and its hits separate columns rather than clipping a row.
-            var useSideBySide = root.Bounds.Height < oneLine + minimumCommandHeight + 40; // grip, padding and one hit
-            var narrowColumns = useSideBySide && root.Bounds.Width * 0.4 < _gutterWidth + _minimap.Width + 64;
+            var useSideBySide = root.Bounds.Height < oneLine + minimumCommandHeight + minimumResults;
+            // In the three-column layout both text and commands normally take two fifths.
+            var columnWidth = useSideBySide ? root.Bounds.Width * 0.4 : root.Bounds.Width;
+            var narrowColumns = columnWidth < _gutterWidth + _minimap.Width + 64;
             if (sideBySide != useSideBySide)
             {
                 sideBySide = useSideBySide;
@@ -970,8 +987,6 @@ internal sealed partial class LogView : UserControl, IDisposable
                 Grid.SetColumn(_searchPanel, sideBySide ? 1 : 0);
                 Grid.SetRow(footer, sideBySide ? 1 : 3);
                 Grid.SetColumn(footer, sideBySide ? 1 : 0);
-                Grid.SetRow(options, sideBySide ? 1 : 0);
-                Grid.SetColumnSpan(options, sideBySide ? 5 : 1);
                 _singleLineSearchHits = sideBySide;
                 foreach (var hit in _searchResultButtons.Children.OfType<Button>())
                     if (hit.Content is TextBlock label) SetSearchHitLayout(label);
@@ -979,18 +994,24 @@ internal sealed partial class LogView : UserControl, IDisposable
             // In a narrow nested split the fixed gutter and minimap can take the entire text column.
             _lineGutterScrollViewer.Width = narrowColumns ? 0 : _gutterWidth;
             _minimap.IsVisible = !narrowColumns;
+            UpdateTextInsets();
             panel.SetSideBySide(sideBySide, balanceColumns: narrowColumns);
-            if (narrowSearchCommands.IsVisible != narrowColumns)
+            // A taller pane can still be too narrow for a single row. Allow for the
+            // command scroller and insets, moving the three options off the row first.
+            var separateOptions = sideBySide || columnWidth < 360;
+            Grid.SetRow(options, separateOptions ? 1 : 0);
+            Grid.SetColumnSpan(options, separateOptions ? 5 : 1);
+            var wrapCommands = columnWidth < 260 || (sideBySide && narrowColumns);
+            if (narrowSearchCommands.IsVisible != wrapCommands)
             {
-                _logText.Padding = _filteredLogText.Padding = new Thickness(narrowColumns ? 1 : 8, 6);
                 // At the minimum split width the query needs the entire row, including the Close cell.
-                narrowSearchCommands.IsVisible = narrowColumns;
-                options.IsVisible = !narrowColumns;
-                searchRow.ColumnSpacing = narrowColumns ? 0 : 4;
-                Grid.SetColumn(_searchBox, narrowColumns ? 0 : 1);
-                Grid.SetColumnSpan(_searchBox, narrowColumns ? 5 : 1);
-                _searchPanel.Padding = new Thickness(narrowColumns ? 0 : 6, 0, narrowColumns ? 0 : 6, 3);
-                if (narrowColumns)
+                narrowSearchCommands.IsVisible = wrapCommands;
+                options.IsVisible = !wrapCommands;
+                searchRow.ColumnSpacing = wrapCommands ? 0 : 4;
+                Grid.SetColumn(_searchBox, wrapCommands ? 0 : 1);
+                Grid.SetColumnSpan(_searchBox, wrapCommands ? 5 : 1);
+                _searchPanel.Padding = new Thickness(wrapCommands ? 0 : 6, 0, wrapCommands ? 0 : 6, 3);
+                if (wrapCommands)
                 {
                     _searchBox.MinWidth = 0;
                     _searchBox.Padding = new Thickness(0, 2);
@@ -1000,13 +1021,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                     _searchBox.ClearValue(MinWidthProperty);
                     _searchBox.ClearValue(PaddingProperty);
                 }
-                MoveTo(closeSearch, narrowColumns ? narrowSearchCommands : searchRow);
-                MoveTo(_searchButton, narrowColumns ? narrowSearchCommands : searchRow);
-                MoveTo(_moreButton, narrowColumns ? narrowSearchCommands : searchRow);
-                MoveTo(_regexBox, narrowColumns ? narrowSearchCommands : options);
-                MoveTo(_caseBox, narrowColumns ? narrowSearchCommands : options);
-                MoveTo(_wholeWordBox, narrowColumns ? narrowSearchCommands : options);
-                foreach (var action in searchActions) MoveTo(action, narrowColumns ? narrowSearchCommands : footerActions);
+                MoveTo(closeSearch, wrapCommands ? narrowSearchCommands : searchRow);
+                MoveTo(_searchButton, wrapCommands ? narrowSearchCommands : searchRow);
+                MoveTo(_moreButton, wrapCommands ? narrowSearchCommands : searchRow);
+                MoveTo(_regexBox, wrapCommands ? narrowSearchCommands : options);
+                MoveTo(_caseBox, wrapCommands ? narrowSearchCommands : options);
+                MoveTo(_wholeWordBox, wrapCommands ? narrowSearchCommands : options);
+                foreach (var action in searchActions) MoveTo(action, wrapCommands ? narrowSearchCommands : footerActions);
             }
             var stackedCompact = !sideBySide && _searchPanel.IsVisible
                 && roomWithFilter < compactSearch + oneLine + 38 + minimumNavigation;
@@ -3003,14 +3024,17 @@ internal sealed partial class LogView : UserControl, IDisposable
             : string.Empty;
 
         var typeface = new Typeface(_lineGutterText.FontFamily);
-        double Measure(string label) => new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            typeface, _lineGutterText.FontSize, _lineGutterText.Foreground).Width;
+        FormattedText Measure(string label) => new(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, _lineGutterText.FontSize, _lineGutterText.Foreground);
         var lastKnown = last ?? sourceLineNumbers.LastOrDefault(value => value.HasValue) ?? 0;
-        var width = Measure(LineNumbers.Format(Math.Max(KnownLineCount ?? 0, lastKnown)));
+        var numbers = Measure(LineNumbers.Format(Math.Max(KnownLineCount ?? 0, lastKnown)));
+        var lineHeight = Math.Ceiling(numbers.Height);
+        var width = numbers.Width;
         if (lastPageLine > 0)
-            width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)));
+            width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)).Width);
         var measured = Math.Max(32, Math.Ceiling(width) + 16);
-        if (_gutterWidth == measured) return;
+        if (_gutterWidth == measured && TextLineHeight == lineHeight) return;
+        TextLineHeight = lineHeight;
         _gutterWidth = measured;
         _updateSearchLayout?.Invoke();
     }
