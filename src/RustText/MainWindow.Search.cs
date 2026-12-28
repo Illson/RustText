@@ -144,7 +144,9 @@ public partial class MainWindow
         _searchHistorySeries.Observe(_searchInput);
         _searchInput.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBox.TextProperty) ScheduleSearch();
+            if (e.Property != TextBox.TextProperty) return;
+            if (PanelHost.IsVisible) _navigationVersion++;
+            ScheduleSearch();
         };
         _regexOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch(caseChanged: true);
@@ -502,6 +504,7 @@ public partial class MainWindow
 
     private async Task FindMatchesAsync(bool selectAll = false, bool automatic = false)
     {
+        if (!automatic) _navigationVersion++;
         CancelSearch();
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
@@ -749,6 +752,7 @@ public partial class MainWindow
             return;
         }
 
+        _navigationVersion++;
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
         {

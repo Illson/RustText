@@ -48,6 +48,8 @@ public partial class MainWindow
                 if (!CanMoveToWorkspace(tab)) return;
                 checkpoint ??= new SessionState([]);
                 if (HasWorkspaceDuplicate(tab, MoveDestinationViews(destination), checkpoint)) return;
+                if (await RetryRecentAsync(tab) is { } warning) throw new IOException(warning);
+                if (!CanMoveToWorkspace(tab)) return;
                 await CommitWorkspaceMoveAsync(tab, workspaceId, destination, checkpoint);
             }
             finally { _workspace.SaveGate.Release(); }
@@ -122,8 +124,10 @@ public partial class MainWindow
 
             // A path-only transfer must reopen the same log or the exact bytes of a clean editor.
             // Hold the verified handle until both checkpoints are committed and the source is removed.
-            using var logFile = original is { Path: { } logPath, DraftRef: null, Log: { } logState }
-                ? await LogView.OpenWorkspaceTransferFileAsync(logPath, tab.Log, logState, _lifetime.Token) : null;
+            using var logFile = original is { Path: { } logPath, DraftRef: null, Log: not null }
+                ? new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
+            if (logFile is not null)
+                await LogView.VerifyWorkspaceTransferAsync(logFile, tab.Log, original.Log!, _lifetime.Token);
             using var file = editor is not null && !tab.Dirty && original.Path is { } filePath
                 ? new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
                     FileOptions.Asynchronous | FileOptions.SequentialScan) : null;
@@ -150,7 +154,7 @@ public partial class MainWindow
             {
                 if (original.DraftSha256 is { } hash && !hash.Equals(committed.Tabs[^1].DraftSha256, StringComparison.OrdinalIgnoreCase))
                     throw new IOException(Ui.Text("Содержимое вкладки изменилось."));
-                await FinishWorkspaceMoveAsync(tab, revision, workspaceId, destination, committed.Tabs[^1], views.Count > 0);
+                await FinishWorkspaceMoveAsync(tab, revision, workspaceId, destination, committed.Tabs[^1], views.Count > 0, logFile);
             }
             catch (Exception error) when (IsUserError(error))
             {
@@ -166,7 +170,7 @@ public partial class MainWindow
     }
 
     private async Task FinishWorkspaceMoveAsync(WorkTab tab, long revision, string workspaceId,
-        StorageService destination, SessionTab incoming, bool wasLive)
+        StorageService destination, SessionTab incoming, bool wasLive, FileStream? logFile)
     {
         // Closing a split replaces the root and active group while the checkpoint is written.
         var views = MoveDestinationViews(destination);
@@ -186,7 +190,19 @@ public partial class MainWindow
         try
         {
             if (!duplicate && tab.Revision == revision)
+            {
                 await SaveSessionViewsAsync(source, SessionViews(source, null).ToList(), forget: null, force: true, movingOut: tab);
+                if (logFile is not null)
+                {
+                    // The handle prevents rotation, but a writer can truncate it during either checkpoint.
+                    try { await LogView.VerifyWorkspaceTransferAsync(logFile, tab.Log, incoming.Log!, _lifetime.Token); }
+                    catch
+                    {
+                        await SaveSessionViewsAsync(source, SessionViews(source, null).ToList(), forget: null, force: true);
+                        throw;
+                    }
+                }
+            }
 
             var current = SessionViews(destination, null).ToList();
             duplicate = duplicate || HasWorkspaceDuplicate(tab, current, copy: copy);

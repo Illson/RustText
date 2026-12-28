@@ -697,6 +697,7 @@ public partial class MainWindow
         filter.SearchChromeSizeChanged += _searchPanel.UpdateHeight;
         tab.EditorLogFilter = filter;
         _searchPanel.UpdateHeight();
+        UpdateLayout();
         filter.PanelControl.Focus();
     }
 

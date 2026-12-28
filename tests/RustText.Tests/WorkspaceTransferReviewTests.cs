@@ -12,6 +12,40 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class WorkspaceTransferReviewTests
 {
+    [Fact]
+    public Task ReturningDetachedTabKeepsAnOlderClosedDraftWithTheSameId() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var closed = await storage.SaveClosedDraftAsync(new(2, null, TextEncodingKind.Utf8), "older");
+        await storage.SaveSessionAsync(new([], [closed]));
+        var primary = await OpenAsync();
+        MainWindow? detached = null;
+        try
+        {
+            Invoke(primary, "NewTab", "returning");
+            var tab = ActiveTab(primary);
+            Assert.Equal(closed.Id, Read<long>(tab, "Id"));
+            Invoke(primary, "NewTab", "anchor");
+            await CallAsync(primary, "OpenTabWindow", tab, null);
+            detached = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(detached, "_restoreFinished"));
+            await CallAsync(primary, "MoveTabToWorkspaceAsync", ActiveTab(primary), WorkspaceCatalogStore.DefaultWorkspaceId);
+            await CallAsync(primary, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            Invoke(detached, "TransferTab", ActiveTab(detached), primary, Field(primary, "_active"), null);
+            await HeadlessTests.WaitForAsync(() => !detached.IsVisible);
+            await CallAsync(primary, "SaveSessionAsync");
+            var state = (await storage.LoadSessionAsync())!;
+            Assert.Equal("older", await storage.LoadDraftAsync(Assert.Single(state.ClosedTabs!, item => item.Id == closed.Id)));
+            Assert.Contains("returning", await Task.WhenAll(state.Tabs.Select(item => storage.LoadDraftAsync(item))));
+        }
+        finally
+        {
+            if (detached is { IsVisible: true }) await CloseAsync(detached);
+            if (primary.IsVisible) await CloseAsync(primary);
+        }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -377,6 +411,66 @@ public sealed class WorkspaceTransferReviewTests
             Assert.Same(tab, Assert.Single(Tabs(window)));
             await File.WriteAllTextAsync(path, text + "\n");
             await File.AppendAllTextAsync(path, "appended\n");
+            await CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id);
+            Assert.Empty(Tabs(window));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task TruncationDuringMoveKeepsPausedSourceOpenAndCheckpointed() => HeadlessTests.RunAsync(async profile =>
+    {
+        var target = await new WorkspaceCatalogStore(profile).CreateAsync("Target");
+        var path = Path.Combine(profile, "late.log");
+        await File.WriteAllTextAsync(path, "old paused data\n");
+        var window = await OpenAsync();
+        try
+        {
+            await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
+            Invoke(window, "NewTab", "anchor");
+            var targetTabs = Read<TabControl>(Field(window, "_active"), "Tabs");
+            await CallAsync(window, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            await CallAsync(window, "OpenSinglePathAsync", path, true, null, false);
+            var tab = ActiveTab(window);
+            var log = Read<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SetTabAutoRefresh", tab, false);
+            targetTabs.Items.CollectionChanged += (_, e) =>
+            {
+                if (e.NewItems is not null) File.WriteAllText(path, "new");
+            };
+            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id));
+            Assert.Same(tab, Assert.Single(Tabs(window)));
+            Assert.Contains("old paused data", log.VisibleLogText.Text);
+            Assert.Equal(path, Assert.Single((await StorageService.OpenDefault().LoadSessionAsync())!.Tabs).Path);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task PausedTransferChecksFilteredRowsOutsideTheSourcePage() => HeadlessTests.RunAsync(async profile =>
+    {
+        var target = await new WorkspaceCatalogStore(profile).CreateAsync("Target");
+        var path = Path.Combine(profile, "filtered.log");
+        var padding = string.Concat(Enumerable.Repeat("Info padding\n", 200));
+        var text = padding + "Error old\n" + padding;
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenAsync();
+        try
+        {
+            await CallAsync(window, "OpenSinglePathAsync", path, true, null, false);
+            var tab = ActiveTab(window);
+            var log = Read<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SetTabAutoRefresh", tab, false);
+            log.OpenInlineLevelFilter();
+            ((LogLevelFilterPanel)Field(log, "_levelFilter")).SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => log.VisibleLogText.Text?.Contains("Error old") == true);
+            await File.WriteAllTextAsync(path, text.Replace("old", "new") + "Info appended\n");
+            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id));
+            Assert.Same(tab, Assert.Single(Tabs(window)));
+            Assert.Contains("Error old", log.VisibleLogText.Text);
+            await File.WriteAllTextAsync(path, text + "Info appended\n");
             await CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id);
             Assert.Empty(Tabs(window));
         }

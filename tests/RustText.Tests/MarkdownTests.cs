@@ -1934,8 +1934,11 @@ public sealed class MarkdownTests
         }
     });
 
-    [Fact]
-    public Task DeferredPreviewRespectsLaterSearchWithoutChangingTabs() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("type")]
+    [InlineData("Enter")]
+    public Task DeferredPreviewRespectsLaterSearchWithoutChangingTabs(string action) => HeadlessTests.RunAsync(async profile =>
     {
         var plain = Path.Combine(profile, "notes.txt");
         var path = Path.Combine(profile, "help.md");
@@ -1956,16 +1959,20 @@ public sealed class MarkdownTests
             var button = Mode(window)!;
             var markdown = button.FindAncestorOfType<TabItem>()!;
             bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.False(Loaded());
-
-            // Dispatch Ctrl+F synchronously, before the queued file read can complete.
-            editor.TextArea.RaiseEvent(new KeyEventArgs
+            void OpenSearch() => editor.TextArea.RaiseEvent(new KeyEventArgs
             {
                 RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control
             });
+            if (action != "open") OpenSearch();
+            if (action == "Enter") Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement()).Text = "Plain";
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(Loaded());
+
+            // Dispatch the later command before the queued file read can complete.
+            if (action == "open") OpenSearch();
             var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
-            search.Text = "Plain";
+            if (action == "Enter") search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            else search.Text = "Plain";
             Assert.False(markdown.IsSelected);
             Assert.True(search.IsEffectivelyVisible);
             await HeadlessTests.WaitForAsync(Loaded);
@@ -1994,6 +2001,7 @@ public sealed class MarkdownTests
     [InlineData("hit")]
     [InlineData("F3")]
     [InlineData("submit")]
+    [InlineData("type")]
     [InlineData("Enter")]
     public Task DeferredPreviewRespectsLogSearchNavigation(string action) => HeadlessTests.RunAsync(async profile =>
     {
@@ -2027,9 +2035,9 @@ public sealed class MarkdownTests
             {
                 find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
-                query.Text = "needle";
+                query.Text = action == "type" ? "need" : "needle";
                 var hits = (StackPanel)typeof(LogView).GetField("_searchResultButtons", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(log)!;
-                await HeadlessTests.WaitForAsync(() => hits.Children.Count > 0 && log.VisibleLogText.SelectedText == "needle");
+                await HeadlessTests.WaitForAsync(() => hits.Children.Count > 0 && log.VisibleLogText.SelectedText == query.Text);
                 result = Assert.IsType<Button>(hits.Children[0]);
                 log.VisibleLogText.ClearSelection();
             }
@@ -2039,6 +2047,7 @@ public sealed class MarkdownTests
             if (result is not null)
             {
                 if (action == "hit") result.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else if (action == "type") query!.Text = "needle";
                 else if (action == "submit")
                     Assert.Single(log.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Найти"))
                         .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

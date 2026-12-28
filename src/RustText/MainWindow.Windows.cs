@@ -252,11 +252,16 @@ public partial class MainWindow
             MoveTab(tab, group, before);
             return;
         }
-        if (!CanTransferStoredDraft(tab, SharesSessionWith(destination))) return;
+        var shared = SharesSessionWith(destination);
+        if (!CanTransferStoredDraft(tab, shared)) return;
 
         var detachedRecovery = destination.PrepareDetachedDraftRecovery();
         var saved = CaptureTab(tab);
-        var copy = destination.AddTab(tab.Id, group, select: false);
+        // Independent sessions may have assigned this ID to another live or closed draft.
+        if (!shared && (destination._closedTabs.Any(item => item.Id == tab.Id)
+            || SessionViews(destination.SessionStorage, null).Any(pair => pair.View.Tabs.ContainsKey(tab.Id))))
+            saved = saved with { Id = NextId() };
+        var copy = destination.AddTab(saved.Id, group, select: false);
         copy.DraftOriginName = tab.DraftOriginName;
         try
         {
@@ -289,7 +294,7 @@ public partial class MainWindow
 
         RemoveTab(tab);
         if (detachedRecovery is { } recoveryTarget)
-            destination.RecordDetachedDraft(tab.Id, recoveryTarget);
+            destination.RecordDetachedDraft(copy.Id, recoveryTarget);
         if (_tabs.Count == 0 && !_closing && destination.IsVisible)
         {
             Close();

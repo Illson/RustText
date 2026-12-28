@@ -1084,7 +1084,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchHistorySeries.Observe(_searchBox);
         _searchBox.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBox.TextProperty) ScheduleSearch();
+            if (e.Property != TextBox.TextProperty) return;
+            if (_searchPanel.IsVisible) SearchNavigationRequested?.Invoke();
+            ScheduleSearch();
         };
         _regexBox.IsCheckedChanged += (_, _) => ScheduleSearch();
         _caseBox.IsCheckedChanged += (_, _) => ScheduleSearch();

@@ -113,7 +113,9 @@ public sealed class HomeHistoryTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, true, true)]
-    public Task RestoringTheLastClosedFileKeepsItsDiskContentSearchable(bool withDraft, bool blockRecent, bool detach = false) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(true, true, false, true)]
+    public Task RestoringTheLastClosedFileKeepsItsDiskContentSearchable(bool withDraft, bool blockRecent,
+        bool detach = false, bool move = false) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenForTesting(profile);
         var path = Path.Combine(profile, "only-closed.txt");
@@ -124,6 +126,7 @@ public sealed class HomeHistoryTests
         var saved = new SessionTab(42, path, TextEncodingKind.Utf8, Stamp: await DocumentFiles.GetStampAsync(path));
         if (withDraft) saved = await storage.SaveClosedDraftAsync(saved, draftText);
         await storage.SaveSessionAsync(new SessionState([], [saved]));
+        var target = move ? await new WorkspaceCatalogStore(profile).CreateAsync("Target") : null;
         var window = await OpenWorkspaceAsync();
         try
         {
@@ -143,6 +146,14 @@ public sealed class HomeHistoryTests
                 Invoke(previous, "OpenTabWindow", ActiveTab(previous), null);
                 window = Assert.IsType<MainWindow>(previous.FindOtherWindow());
                 await HeadlessTests.WaitForAsync(() => !previous.IsVisible);
+                editor = Assert.IsAssignableFrom<TextEditor>(ActiveEditor(window));
+            }
+            if (target is not null)
+            {
+                await CallAsync(window, "MoveTabToWorkspaceAsync", ActiveTab(window), target.Id);
+                await FindDiskTextAsync();
+                await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
+                await HeadlessTests.WaitForAsync(() => ActiveEditor(window) is TextEditor);
                 editor = Assert.IsAssignableFrom<TextEditor>(ActiveEditor(window));
             }
             await CallAsync(window, "ShowHomeAsync");

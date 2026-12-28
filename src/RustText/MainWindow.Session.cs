@@ -1263,6 +1263,15 @@ public partial class MainWindow
         return null;
     }
 
+    private async Task<string?> RetryRecentAsync(WorkTab tab)
+    {
+        if (tab.PendingRecent is not { } entry || !IsOpenTab(tab) || !SamePath(entry.Path, tab.Path)) return null;
+        if (!_recent.Any(item => SamePath(entry.Path, item.Path)) && await WriteRecentAsync(entry) is { } warning)
+            return warning;
+        tab.PendingRecent = null;
+        return null;
+    }
+
     internal static string FormatRecentUpdateError(Exception error) =>
         Ui.Format($"Не удалось обновить список недавних файлов. {Ui.TranslateLabel(error.Message)}");
 
