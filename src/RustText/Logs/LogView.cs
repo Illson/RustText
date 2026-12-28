@@ -616,6 +616,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public bool CloseSearch()
     {
         if (!_searchPanel.IsVisible) return false;
+        SearchNavigationRequested?.Invoke();
         _searchPanel.IsVisible = false;
         _searchHistorySeries.Reset();
         StopSearch();
@@ -1109,6 +1110,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         _trimButton.Click += async (_, _) => await TrimBeginningAsync();
         _cancelTrimButton.Click += (_, _) => _trimCancellation?.Cancel();
+        // A caret click, moving focus or invoking a command from the keyboard can
+        // supersede deferred navigation without changing the search query.
+        _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
+        _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
+        _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();

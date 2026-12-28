@@ -2020,7 +2020,7 @@ public sealed class MarkdownTests
         var plain = Path.Combine(profile, "notes.txt");
         var path = Path.Combine(profile, "help.md");
         await File.WriteAllTextAsync(plain, "Plain");
-        await File.WriteAllTextAsync(path, "# Help\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n");
+        await File.WriteAllTextAsync(path, "# Help" + LargeCodeBlock());
         await StorageService.OpenDefault().SaveSessionAsync(new([
             new(1, plain, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8)]));
         var window = new MainWindow([]);
@@ -2052,11 +2052,7 @@ public sealed class MarkdownTests
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (action != "untouched")
                 {
-                    Point Center() => target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
-                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit)));
-                    var point = Center();
-                    window.MouseDown(point, MouseButton.Left);
-                    window.MouseUp(point, MouseButton.Left);
+                    await ClickControlAsync(window, target);
                     Assert.True(target.IsFocused);
                     if (target is Button toggle) Assert.Equal("Список ▸", toggle.Content);
                 }
@@ -2081,8 +2077,21 @@ public sealed class MarkdownTests
         }
     });
 
+    private static string LargeCodeBlock() => "\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n";
+
     private static SemaphoreSlim LargeDocumentGate() => (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
         BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+    private static async Task ClickControlAsync(Window window, Control target)
+    {
+        window.UpdateLayout();
+        Point Center() => target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+        await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit)));
+        var point = Center();
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
 
     private static void ToggleCase(Control panel)
     {
@@ -2090,6 +2099,80 @@ public sealed class MarkdownTests
             button => button.IsEffectivelyVisible && Equals(button.Content, "Aa"));
         option.IsChecked = !option.IsChecked;
     }
+
+    [Theory]
+    [InlineData("query")]
+    [InlineData("focusedQuery")]
+    [InlineData("collapse")]
+    [InlineData("keyboard")]
+    [InlineData("focus")]
+    [InlineData("escape")]
+    [InlineData("untouched")]
+    public Task DeferredPreviewRespectsLogSearchWithoutTyping(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "help.md");
+        var logPath = Path.Combine(profile, "active.log");
+        await File.WriteAllTextAsync(path, "# Help" + LargeCodeBlock());
+        await File.WriteAllTextAsync(logPath, "needle in the log");
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, logPath, TextEncodingKind.Utf8, Log: new LogTabState(AutoRefresh: false)),
+            new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<LogView>().Any());
+            var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await log.InitialPageLoad;
+            window.Activate();
+            window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("needle");
+            await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "needle");
+            var toggle = Assert.Single(log.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Список ▾"));
+            var preview = Mode(window)!;
+            var markdown = preview.FindAncestorOfType<TabItem>()!;
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            if (action is "keyboard" or "focus") Assert.True(toggle.Focus());
+            var gate = LargeDocumentGate();
+            await gate.WaitAsync();
+            try
+            {
+                // Invoke without moving focus for the already-focused field and keyboard cases.
+                if (action is "query" or "collapse" or "untouched") await ClickControlAsync(window, preview);
+                else preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (action is "query" or "focusedQuery" or "collapse")
+                {
+                    Control target = action == "collapse" ? toggle : query;
+                    if (action == "focusedQuery") Assert.True(query.IsFocused);
+                    await ClickControlAsync(window, target);
+                    Assert.True(target.IsFocused);
+                }
+                else if (action == "focus") Assert.True(query.Focus());
+                else if (action is "keyboard" or "escape")
+                {
+                    var key = action == "keyboard" ? Key.Space : Key.Escape;
+                    var physical = action == "keyboard" ? PhysicalKey.Space : PhysicalKey.Escape;
+                    window.KeyPress(key, RawInputModifiers.None, physical, "");
+                    window.KeyRelease(key, RawInputModifiers.None, physical, "");
+                }
+                if (action is "collapse" or "keyboard") Assert.Equal("Список ▸", toggle.Content);
+                if (action == "escape") Assert.False(query.IsEffectivelyVisible);
+                Assert.False(Loaded());
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(action == "untouched", markdown.IsSelected);
+            if (action is "query" or "focusedQuery" or "focus") Assert.True(query.IsFocused);
+            if (action is "collapse" or "keyboard") Assert.True(toggle.IsFocused);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
 
     [Theory]
     [InlineData("open")]
@@ -2190,7 +2273,7 @@ public sealed class MarkdownTests
         var plain = Path.Combine(profile, "notes.txt");
         var a = Path.Combine(profile, "A.md");
         var b = Path.Combine(profile, "B.md");
-        var large = "\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n";
+        var large = LargeCodeBlock();
         await File.WriteAllTextAsync(plain, "Plain");
         await File.WriteAllTextAsync(a, "# First" + (olderLoadsFirst ? "" : large));
         await File.WriteAllTextAsync(b, "# Second" + (olderLoadsFirst ? large : ""));
