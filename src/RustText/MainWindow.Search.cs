@@ -141,6 +141,10 @@ public partial class MainWindow
             e.Handled = true;
             Run(FindAsync);
         };
+        _replacement.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty && PanelHost.IsVisible) _navigationVersion++;
+        };
         _searchHistorySeries.Observe(_searchInput);
         _searchInput.PropertyChanged += (_, e) =>
         {
@@ -148,6 +152,8 @@ public partial class MainWindow
             if (PanelHost.IsVisible) _navigationVersion++;
             ScheduleSearch();
         };
+        foreach (var option in new[] { _regexOption, _caseOption, _wordOption, _allTabs, _onlyCurrent, _replaceMode })
+            option.IsCheckedChanged += (_, _) => { if (PanelHost.IsVisible) _navigationVersion++; };
         _regexOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch(caseChanged: true);
         _wordOption.IsCheckedChanged += (_, _) => ScheduleSearch();
@@ -470,10 +476,19 @@ public partial class MainWindow
             _ when group.Tabs.SelectedItem is TabItem { Content: ProxyCheckerView } => 148, // commands, headers and one row
             _ when group.Tabs.SelectedItem is TabItem { Content: ShellTab } => 152, // command input
             _ when group.Tabs.SelectedItem is TabItem { Content: LogView } => 230, // header and navigation
-            _ when SelectedIn(group)?.EditorLogFilter is { } filter => 80 + filter.SearchChromeHeight
-                + Math.Max(0, Math.Ceiling(filter.VisibleEditor.TextArea.TextView.DefaultLineHeight) - 17),
-            _ => 80,
+            _ => EditorHeight(group),
         };
+
+        double EditorHeight(Group group)
+        {
+            var tab = SelectedIn(group);
+            var filter = tab?.EditorLogFilter;
+            var editor = filter?.VisibleEditor ?? tab?.Editor;
+            var line = Math.Ceiling(editor?.TextArea.TextView.DefaultLineHeight ?? 17);
+            var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
+            var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
+            return Math.Max(80, header + line + 16) + notices + (filter?.SearchChromeHeight ?? 0);
+        }
     }
 
     private void RefreshSearchForActiveTab()

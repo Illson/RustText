@@ -86,7 +86,7 @@ public partial class MainWindow : Window
             if (_windowId == WorkspaceCatalogStore.PrimaryWindowId || _restartingForUpdate && HasRestorableWindowAssignment()) return;
             try
             {
-                _workspace.Catalog = await _workspace.CatalogStore.RemoveWindowAsync(_windowId);
+                await ReleaseWindowAssignmentsAsync();
             }
             catch (Exception error) when (IsUserError(error))
             {
@@ -207,7 +207,7 @@ public partial class MainWindow : Window
         group.CloseButton = Button("×", () => CloseGroup(group));
         ToolTip.SetTip(group.CloseButton, Ui.Text("Закрыть группу"));
         AutomationProperties.SetName(group.CloseButton, Ui.Text("Закрыть группу"));
-        var tools = new WrapPanel { ItemSpacing = 2 };
+        var tools = new WrapPanel { ItemSpacing = 2, Classes = { "tab-actions" } };
         foreach (var button in new[] { add, restore, across, below, group.CloseButton })
         {
             button.Classes.Add("focus-icon");
@@ -215,6 +215,15 @@ public partial class MainWindow : Window
         }
 
         ApplyTabHeaderSettings(group);
+        group.Tabs.SizeChanged += (_, e) =>
+        {
+            // Avoid a second button row taking the entire height of a short split.
+            tools.Classes.Set("compact-tab-actions", e.NewSize.Height < 140);
+        };
+        group.Tabs.HeaderHeightChanged += () =>
+        {
+            if (PanelHost.IsVisible) _searchPanel.UpdateHeight();
+        };
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
@@ -778,6 +787,7 @@ public partial class MainWindow : Window
             await SaveSessionAsync();
             await PreserveDetachedDraftsOnCloseAsync();
             await _storage.DrainSearchHistoryAsync(CancellationToken.None);
+            await PreserveBorrowedWindowAssignmentAsync();
             foreach (var store in _archivedClosingStores)
                 if (!PreserveEmptyHistory(store)) StorageService.TrimClosedBookmarks(_workspace.GetClosedTabs(store));
             sessionSaved = true;

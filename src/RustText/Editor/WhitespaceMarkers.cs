@@ -196,26 +196,22 @@ internal sealed class WhitespaceMarkers
         private readonly ConditionalWeakTable<TextLine, BidiIndex> _indices = new();
         private readonly Queue<(WeakReference<TextLine> Row, long Bytes)> _recent = new();
         private readonly Queue<WeakReference<TextLine>> _evicted = new();
-        private WeakReference<TextLine>? _largeRow;
-        private WeakReference<BidiIndex>? _largeIndex;
+        private readonly ConditionalWeakTable<TextLine, WeakReference<BidiIndex>> _large = new();
         private long _bytes;
 
         internal BidiIndex? TryGet(TextLine row)
         {
             if (_indices.TryGetValue(row, out var index)) return index;
-            return _largeRow?.TryGetTarget(out var large) == true && ReferenceEquals(large, row)
-                && _largeIndex?.TryGetTarget(out index) == true ? index : null;
+            return _large.TryGetValue(row, out var weak) && weak.TryGetTarget(out index) ? index : null;
         }
 
         internal void Add(TextLine row, BidiIndex index)
         {
             if (index.StorageBytes > ByteBudget)
             {
-                // Reuse a single exceptional row until GC needs the storage.
-                if (_largeRow is null) _largeRow = new(row);
-                else _largeRow.SetTarget(row);
-                if (_largeIndex is null) _largeIndex = new(index);
-                else _largeIndex.SetTarget(index);
+                // Adjacent oversized rows must not evict each other on every frame.
+                // Neither the row nor the index is retained against collection.
+                _large.AddOrUpdate(row, new(index));
                 return;
             }
             // On a sequential scan, readmitting a just-evicted row would evict the next visible row.

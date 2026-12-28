@@ -254,6 +254,7 @@ public partial class MainWindow
             tab.PendingFileOpenMode = null;
             tab.Loading = false;
         }
+        if (Settings.CollectStatistics) Run(() => CountOpenedFileAsync(tab));
         if (await RecordRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
@@ -447,6 +448,7 @@ public partial class MainWindow
         EditorSelection.Attach(editor.TextArea);
         SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
+        TrackEditorStatistics(editor.TextArea);
         editor.Options.ShowBoxForControlCharacters = true;
         var jsonColorizer = new JsonColorizer();
         editor.TextArea.TextView.LineTransformers.Add(jsonColorizer);
@@ -511,6 +513,7 @@ public partial class MainWindow
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         var notices = new StackPanel { Children = { banner } };
+        notices.SizeChanged += (_, _) => { if (PanelHost.IsVisible) _searchPanel.UpdateHeight(); };
         Grid.SetColumnSpan(notices, 2);
         grid.Children.Add(notices);
         Control? slowNotice = null;
@@ -884,6 +887,7 @@ public partial class MainWindow
         log.SetFont(SelectedFont, _fontSize);
         tab.Log = log;
         if (console is not null) tab.IsTransient = true;
+        else log.AddHandler(TextBox.CopyingToClipboardEvent, CountLogCopy);
         if (_closing || tab.Closing) log.SetWindowCloseInputBlocked(true);
         if (draftName is null)
         {
@@ -1913,7 +1917,7 @@ public partial class MainWindow
         public Button? MarkdownButton { get; set; }
         public MarkdownPreview? MarkdownPreview { get; set; }
         public double? DeferredMarkdownOffset { get; set; }
-        public RecentFileEntry? PendingRecent { get; set; }
+        public PendingRecentWrite? PendingRecent { get; set; }
         public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter

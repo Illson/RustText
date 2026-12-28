@@ -22,9 +22,15 @@ public sealed class SearchPanelLayoutReviewTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task StackedFilterKeepsTextVisibleDuringReplaceInAnotherGroup(bool nested) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(0)]
+    [InlineData(120)]
+    [InlineData(120, 6)]
+    [InlineData(120, 8)]
+    [InlineData(160)]
+    [InlineData(180)]
+    [InlineData(220)]
+    [InlineData(240)]
+    public Task StackedFilterKeepsTextVisibleDuringReplaceInAnotherGroup(int width, int zoom = 0) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "ordinary.log");
         var other = Path.Combine(profile, "other.txt");
@@ -42,7 +48,10 @@ public sealed class SearchPanelLayoutReviewTests
             Split(window, Orientation.Vertical);
             Call(window, "Select", tab);
             await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            var nested = width > 0;
             if (nested) Call(window, "SplitGroup", Property<object>(tab, "Group"), Orientation.Horizontal);
+            Call(window, "Select", tab);
+            if (nested) SetColumnWidth(window, tab, width);
             Call(window, "ShowEditorLevelFilter", tab);
             var filter = Property<EditorLogFilter>(tab, "EditorLogFilter");
             filter.PanelControl.SetLevels(LogLevel.Error);
@@ -52,26 +61,48 @@ public sealed class SearchPanelLayoutReviewTests
             Field<TextBox>(window, "_searchInput").Text = "hit";
             var results = Field<ListBox>(window, "_searchResults");
             await HeadlessTests.WaitForAsync(() => results.ItemCount == 80 && results.Bounds.Height > 0);
-            window.UpdateLayout();
-            var view = filter.VisibleEditor.TextArea.TextView;
-            Assert.True(view.IsEffectivelyVisible && view.Bounds.Height >= view.DefaultLineHeight,
-                $"Projection {view.Bounds}, line {view.DefaultLineHeight}, filter {filter.PanelControl.Bounds}");
-            var hit = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
-            Assert.True(hit.Bounds.Height > 0 && results.Bounds.Height >= hit.Bounds.Height);
-            Assert.True(filter.PanelControl.IsEffectivelyVisible);
+            for (var i = 0; i < zoom; i++) Call(window, "ResizeText", 1d);
+            AssertLineAndResult("Projection");
+            // Keep Replace active in the peer group: a mouse click would move focus and restart search.
             filter.PanelControl.SetLevels(LogLevel.All);
-            window.UpdateLayout();
-            var source = filter.VisibleEditor.TextArea.TextView;
-            Assert.True(source.IsEffectivelyVisible && source.Bounds.Height >= source.DefaultLineHeight,
-                $"Source {source.Bounds}, line {source.DefaultLineHeight}, filter {filter.PanelControl.Bounds}");
+            AssertLineAndResult("Source");
             filter.PanelControl.SetLevels(LogLevel.Error);
             await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
-            view = filter.VisibleEditor.TextArea.TextView;
+            if (zoom > 0)
+            {
+                window.UpdateLayout();
+                var all = Field<Button>(filter.PanelControl, "_toggleAll");
+                all.BringIntoView();
+                await ClickButtonAsync(window, all);
+                Assert.False(filter.IsFiltering);
+                filter.PanelControl.SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
+            }
+            var view = filter.VisibleEditor.TextArea.TextView;
             Call(window, "CloseSearchPanel");
+            if (nested) SetColumnWidth(window, tab, 320);
             window.Height = 850;
             await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 850);
             window.UpdateLayout();
             Assert.True(view.Bounds.Height >= view.DefaultLineHeight && filter.PanelControl.Bounds.Width >= view.Bounds.Width);
+
+            void AssertLineAndResult(string phase)
+            {
+                window.UpdateLayout();
+                Assert.Equal(12d + zoom, filter.VisibleEditor.FontSize);
+                var text = filter.VisibleEditor.TextArea.TextView;
+                Assert.True(text.IsEffectivelyVisible && text.Bounds.Width > 0 && text.Bounds.Height > 0,
+                    $"{phase}: empty viewport {text.Bounds}");
+                text.EnsureVisualLines();
+                var line = text.VisualLines[0].TextLines[0];
+                var hit = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
+                var scroll = Assert.Single(results.GetVisualDescendants().OfType<ScrollViewer>());
+                var controls = filter.PanelControl.FindAncestorOfType<ScrollViewer>()!;
+                Assert.True(line.Width > 0 && text.Bounds.Width >= line.Width && text.Bounds.Height >= line.Height,
+                    $"{phase}: viewport {text.Bounds}, line {line.Width}×{line.Height}, filter {controls.Viewport}, results {scroll.Viewport}");
+                Assert.True(results.IsEffectivelyVisible && hit.Bounds.Height > 0 && scroll.Viewport.Height >= hit.Bounds.Height);
+                Assert.True(filter.PanelControl.IsEffectivelyVisible && controls.Viewport.Width > 0 && controls.Viewport.Height > 0);
+            }
         }
         finally { await CloseAsync(window); }
     });
@@ -355,6 +386,48 @@ public sealed class SearchPanelLayoutReviewTests
             await CloseAsync(window);
         }
     });
+
+    [Fact]
+    public Task MaximizedFindReservesTheSeparateTabActionsRow() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "moderately-long-document-name.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("Error hit", 80));
+        var window = new MainWindow([path]) { Width = 650, Height = 700 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tab = Tabs(window).Single();
+            await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            Split(window, Orientation.Horizontal);
+            Call(window, "Select", tab);
+            SetColumnWidth(window, tab, 240);
+            var editor = Property<DocumentEditor>(tab, "Editor");
+            editor.TextArea.Focus();
+            Press(window, Key.F);
+            Field<TextBox>(window, "_searchInput").Text = "hit";
+            var results = Field<ListBox>(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => results.ItemCount > 0 && results.Bounds.Height > 0);
+            var before = results.Bounds.Height;
+            Drag(window, SearchGrip(window.FindControl<Border>("PanelHost")!), -700);
+            Assert.True(results.Bounds.Height > before);
+            var view = editor.TextArea.TextView;
+            Assert.True(view.Bounds.Height >= view.DefaultLineHeight, $"View {view.Bounds}, line {view.DefaultLineHeight}");
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private static void SetColumnWidth(MainWindow window, object tab, double width)
+    {
+        window.UpdateLayout();
+        var item = Property<TabItem>(tab, "Item");
+        var split = item.GetVisualAncestors().OfType<Grid>().First(grid =>
+            grid.ColumnDefinitions.Count == 3 && grid.Children.OfType<GridSplitter>().Any());
+        var pane = item.GetVisualAncestors().OfType<Control>().First(control => control.Parent == split);
+        split.ColumnDefinitions[Grid.GetColumn(pane)].Width = new GridLength(width);
+        window.UpdateLayout();
+    }
 
     private static async Task ClickButtonAsync(Window window, Button button)
     {

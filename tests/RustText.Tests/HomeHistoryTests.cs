@@ -1243,6 +1243,8 @@ public sealed class HomeHistoryTests
         string? notice = null;
         await HeadlessTests.WaitForAsync(() => (notice = window.GetVisualDescendants().OfType<TextBlock>()
             .Select(label => label.Text).FirstOrDefault(text => text?.StartsWith("Найдено файлов:", StringComparison.Ordinal) == true)) is not null);
+        // The notice can be set before the new Expander templates attach their rows to the visual tree.
+        window.UpdateLayout();
         return notice;
     }
 

@@ -1084,6 +1084,7 @@ public sealed class VersionTests
             await CallAsync(window, "SaveAsync", false);
             Assert.Equal("after", await File.ReadAllTextAsync(path));
             Assert.False((await storage.LoadSettingsAsync()).SavesVersionsFor(path));
+            Assert.True(((MenuItem)Field(window, "_themeMenu")).IsEnabled);
             Assert.Empty(await VersionHistory.OpenDefault().ListAsync(path));
             var command = Assert.Single(HeadlessTests.TabCommands(Read<TabItem>(ActiveTab(window), "Item")).Items.OfType<MenuItem>(),
                 item => Equals(item.Header, "Сохранять версии этого файла"));

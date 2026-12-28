@@ -235,6 +235,7 @@ internal sealed partial class LogView
         editor.Options.AllowScrollBelowDocument = false;
         _pageSelection = new(editor.TextArea, () => _logScrollViewer);
         EditorCaret.Attach(editor.TextArea);
+        MainWindow.TrackEditorStatistics(editor.TextArea);
         var levels = new LogLevelColorizer { Enabled = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) };
         editor.TextArea.TextView.LineTransformers.Add(levels);
         editor.TextArea.TextView.BackgroundRenderers.Add(levels);

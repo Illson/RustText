@@ -41,7 +41,11 @@ internal static class EditorClipboard
             try
             {
                 var text = await clipboard.TryGetTextAsync();
-                if (!string.IsNullOrEmpty(text) && ReferenceEquals(document, editor.Document) && CanPaste()) insert(text);
+                if (!string.IsNullOrEmpty(text) && ReferenceEquals(document, editor.Document) && CanPaste())
+                {
+                    insert(text);
+                    editor.TextArea.OnTextPasted(new TextEventArgs(text));
+                }
             }
             finally { queue.Release(); }
         }
@@ -108,8 +112,10 @@ internal static class EditorClipboard
         document.Changed += changed;
         try
         {
-            await clipboard.SetTextAsync(lineText.Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Replace('\r', '\n').Replace("\n", Environment.NewLine, StringComparison.Ordinal));
+            var copied = lineText.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n').Replace("\n", Environment.NewLine, StringComparison.Ordinal);
+            await clipboard.SetTextAsync(copied);
+            editor.TextArea.OnTextCopied(new TextEventArgs(copied));
         }
         finally
         {

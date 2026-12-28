@@ -132,10 +132,7 @@ public partial class MainWindow
     {
         // Read committed settings after any queued writes from other windows, without holding
         // the settings gate while reading the source file. Failed writes leave the previous settings in effect.
-        UserSettings settings;
-        await _workspace.SettingsGate.WaitAsync(token);
-        try { settings = await ReadSettingsUnderGateAsync(token); }
-        finally { _workspace.SettingsGate.Release(); }
+        var settings = await ReadCommittedSettingsAsync(token);
         if (!settings.SavesVersionsFor(path)) return;
         var store = VersionHistory.OpenDefault(settings.VersionFileLimitBytes, settings.VersionTotalLimitBytes);
         await store.CaptureExpectedAsync(path, encoding, expectedStamp, token);
@@ -569,8 +566,25 @@ public partial class MainWindow
         _availableUpdate = release;
         UpdateNoticeDetails.IsEnabled = !_workspace.UpdateCheckInProgress;
         UpdateNoticeText.Text = release is null ? null : Ui.Format($"Обновление {release.Version}");
+        SetUpdateHint(release is not null && release.Version == UpdateService.RolledBackUpdateVersion
+            ? Ui.Text("После сбоя восстановлена предыдущая версия. Повторите установку вручную.") : null);
         AutomationProperties.SetName(UpdateNoticeDetails, UpdateNoticeText.Text ?? Ui.Text("Проверить обновления"));
         UpdateNotice.IsVisible = release is not null;
+    }
+
+    private void SetUpdateHint(string? reason)
+    {
+        var action = Ui.Text("Что нового и скачать обновление");
+        var hint = reason is null ? action : Ui.Combine(reason, "\n", action);
+        ToolTip.SetTip(UpdateNoticeDetails, hint);
+        AutomationProperties.SetHelpText(UpdateNoticeDetails, hint);
+    }
+
+    private void ExplainAutomaticUpdateFailure(UpdateRelease release, string reason)
+    {
+        foreach (var window in _workspace.Windows)
+            if (!window._closed && window._availableUpdate?.Version == release.Version)
+                window.SetUpdateHint(reason);
     }
 
     private void DismissUpdateNotice()
@@ -593,9 +607,11 @@ public partial class MainWindow
 
     private async Task HandleUpdateAsync(UpdateRelease release, bool automatic)
     {
-        if (_workspace.UpdateHandling || automatic &&
-            _workspace.Windows.Any(window => !window._closed && window.UpdateRestartBlocker(automatic) is not null))
+        if (_workspace.UpdateHandling) return;
+        if (automatic && _workspace.Windows.Where(window => !window._closed)
+            .Select(window => window.UpdateRestartBlocker(automatic)).FirstOrDefault(reason => reason is not null) is { } blocker)
         {
+            ExplainAutomaticUpdateFailure(release, blocker);
             return;
         }
 
@@ -624,9 +640,8 @@ public partial class MainWindow
                     ? stageUpdate(release, ExecutablePath, _lifetime.Token)
                     : UpdateService.StageAsync(release, ExecutablePath, _lifetime.Token, UseUpdateMirror));
             }
-            catch (Exception error) when (IsUpdateConnectionError(error))
+            catch (Exception error) when (!automatic && IsUpdateConnectionError(error))
             {
-                if (automatic) return;
                 await _closeAttempt;
                 await ShowUpdateConnectionErrorAsync(error, downloading);
                 return;
@@ -636,6 +651,20 @@ public partial class MainWindow
                 if (automatic && (_closed || _closing || !AutomaticUpdateChecksEnabled)) return;
                 await RestartForUpdateAsync(() => UpdateService.ApplyStagedAsync(stage, ExecutablePath, _lifetime.Token), automatic);
             }
+        }
+        catch (Exception error) when (automatic && (IsUserError(error) || IsUpdateConnectionError(error)))
+        {
+            // Do not surface exception messages containing local paths or signed download URLs.
+            var detail = error switch
+            {
+                _ when IsUpdateTlsError(error) => SecureConnectionMessage,
+                HttpRequestException { StatusCode: { } status } => $"HTTP {(int)status}",
+                HttpRequestException request => request.HttpRequestError.ToString(),
+                System.ComponentModel.Win32Exception native => $"Win32 {native.NativeErrorCode}",
+                _ => $"{error.GetType().Name} (0x{error.HResult:X8})"
+            };
+            ExplainAutomaticUpdateFailure(release, Ui.Format($"Не удалось установить обновление: {detail}"));
+            if (!IsUpdateConnectionError(error)) throw;
         }
         finally
         {

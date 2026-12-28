@@ -61,6 +61,12 @@ public partial class MainWindow
         _archivingClosedDrafts = true;
         try
         {
+            // Never prune a locked profile using the default retention period.
+            if (!_workspace.SettingsReady)
+            {
+                try { await ReadCommittedSettingsAsync(_lifetime.Token); }
+                catch (Exception error) when (IsUserError(error)) { return; }
+            }
             await _workspace.WorkspaceSwitchGate.WaitAsync(_lifetime.Token);
             try
             {

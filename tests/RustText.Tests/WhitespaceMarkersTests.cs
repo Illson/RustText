@@ -206,15 +206,16 @@ public sealed class WhitespaceMarkersTests
     });
 
     [Theory]
+    [InlineData(2, 105000)] // Each row alone exceeds the strong cache budget.
     [InlineData(9)]
     [InlineData(10)]
     [InlineData(11)]
     [InlineData(24)]
     [InlineData(25)]
     [InlineData(26)]
-    public Task ScrollingManyBidiRowsDoesNotRebuildTheWholeCache(int count) => HeadlessTests.RunAsync(_ =>
+    public Task ScrollingManyBidiRowsDoesNotRebuildTheWholeCache(int count, int repetitions = 4096) => HeadlessTests.RunAsync(_ =>
     {
-        var text = "abc " + string.Concat(Enumerable.Repeat("אבג 123 ", 4096)) + "xyz";
+        var text = "abc " + string.Concat(Enumerable.Repeat("אבג 123 ", repetitions)) + "xyz";
         var box = new TextBox { Text = text };
         box.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.All);
         var layouts = Enumerable.Range(0, count).Select(_ => new TextLayout(text, new Typeface("Consolas"), 14, Brushes.Black)).ToArray();

@@ -27,7 +27,12 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
 internal sealed record LegacyFileStamp(long Length, DateTime LastWriteUtc, DateTime? CreatedUtc);
 internal sealed record DraftArchiveEntry(string Id, SessionTab Tab, long ClosedAtMs, long Bytes, string Sha256, string DisplayName, long ArchivedAtMs);
 internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries);
-internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? ClosedTabs = null, int Active = 0, double WindowWidth = 1100, double WindowHeight = 760, bool Maximized = false, bool Wrap = false, double FontSize = FocusTheme.EditorFontSize, WorkspaceLayout? Layout = null, long? ActiveGroupId = null, Dictionary<long, long?>? DetachedDrafts = null);
+internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? ClosedTabs = null, int Active = 0, double WindowWidth = 1100, double WindowHeight = 760, bool Maximized = false, bool Wrap = false, double FontSize = FocusTheme.EditorFontSize, WorkspaceLayout? Layout = null, long? ActiveGroupId = null, Dictionary<long, long?>? DetachedDrafts = null)
+{
+    // Older writers reserved IDs before attempting the copy. Never treat those IDs as receipts.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClosedDraftMappingsConfirmed { get; init; }
+}
 public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit = 100, int VersionFileLimitBytes = 5 * 1024 * 1024, long VersionTotalLimitBytes = 100L * 1024 * 1024)
 {
     internal const int MinimumTabRows = 1;
@@ -62,6 +67,7 @@ public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit
     public int ArchivedDraftRetentionDays { get; init; } = 30;
     public bool ShowArchivedDrafts { get; init; } = true;
     public bool ShowToolbar { get; init; }
+    public bool CollectStatistics { get; init; }
     public bool ShowWhitespace { get; init; }
     public bool WhitespaceOnlyInSelection { get; init; }
     public bool? WordWrap { get; init; }
@@ -107,6 +113,7 @@ internal sealed record SearchHistoryEntry(string? Path, string Pattern, bool IsR
 [JsonSerializable(typeof(DraftArchiveIndex))]
 [JsonSerializable(typeof(LogTabState))]
 [JsonSerializable(typeof(UserSettings))]
+[JsonSerializable(typeof(UsageTotals))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(List<SearchHistoryEntry>))]
 [JsonSerializable(typeof(List<RecentFileEntry>))]

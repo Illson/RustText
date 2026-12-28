@@ -88,6 +88,34 @@ public sealed class LogUiTests
     });
 
     [Fact]
+    public Task ClearingTheLastLevelUpdatesTheDisplayedLineNumber() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "levels.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("[INF] info", 9).Append("[ERR] ten"));
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<LogView>().Any());
+            var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await log.InitialPageLoad;
+            await InvokeTask(log, "ShowLevelFilterAsync");
+            var panel = (LogLevelFilterPanel)Field(log, "_levelFilter");
+            var status = window.FindControl<TextBlock>("FormatText")!;
+            panel.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => log.TextPosition?.Line == 10 && status.Text!.Contains("Строка 10"));
+            panel.SetLevels(0);
+            Assert.Empty(log.VisibleLogText.Text!);
+            Assert.DoesNotContain("Строка 10", status.Text);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Fact]
     public Task FilteredSelectionCountsOnlyVisibleRowsAndRestoresSourcePosition() => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "selection.log");

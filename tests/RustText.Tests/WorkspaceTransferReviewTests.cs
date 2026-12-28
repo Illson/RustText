@@ -539,6 +539,396 @@ public sealed class WorkspaceTransferReviewTests
         }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(true, true)]
+    [InlineData(true, true, true)]
+    public Task RepeatedHandoffKeepsTheEditedPrimaryRevision(bool closeAgain, bool restart = false,
+        bool editSource = false) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var primary = await OpenAsync();
+        MainWindow? owner = null, child = null;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "owner");
+            owner = await DetachAsync(primary);
+            Invoke(owner, "NewTab", "old");
+            var key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            child = await DetachAsync(owner);
+            await CallAsync(primary, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            await CloseAsync(child);
+            var history = (List<SessionTab>)Field(primary, "_closedTabs");
+            await CallAsync(primary, "RestoreClosedAsync", Assert.Single(history, tab => tab.SearchDraftId == key));
+            var editor = Read<TextEditor>(ActiveTab(primary), "Editor");
+            Assert.Equal("old", editor.Text);
+            editor.Document.Text = "new";
+            if (closeAgain) await CallAsync(primary, "CloseTabAsync", ActiveTab(primary));
+            await CallAsync(primary, "SaveSessionAsync");
+            if (restart)
+            {
+                // Recreate startup from the checkpoints before normal shutdown can reconcile them.
+                if (editSource)
+                {
+                    var original = (List<SessionTab>)Field(owner, "_closedTabs");
+                    await CallAsync(owner, "RestoreClosedAsync", Assert.Single(original, tab => tab.SearchDraftId == key));
+                    Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = "independent";
+                    await CallAsync(owner, "CloseTabAsync", ActiveTab(owner));
+                    await CallAsync(owner, "SaveSessionAsync");
+                }
+                var snapshot = Path.Combine(profile, "snapshot");
+                foreach (var path in Directory.GetFiles(profile, "*", SearchOption.AllDirectories))
+                {
+                    var copy = Path.Combine(snapshot, Path.GetRelativePath(profile, path));
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.Copy(path, copy);
+                }
+                await CloseAsync(owner);
+                await CloseAsync(primary);
+                Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot);
+                storage = StorageService.OpenDefault();
+                primary = await OpenAsync();
+                owner = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+                await HeadlessTests.WaitForAsync(() => (bool)Field(owner, "_restoreFinished"));
+                await CallAsync(primary, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            }
+            await CloseAsync(owner);
+            await CloseAsync(primary);
+            var state = (await storage.LoadSessionAsync())!;
+            var revisions = new List<string?>();
+            foreach (var saved in state.Tabs.Concat(state.ClosedTabs ?? []).Where(tab => tab.SearchDraftId == key))
+                revisions.Add(await storage.LoadDraftAsync(saved));
+            Assert.Equal(editSource ? new[] { "independent", "new" } : new[] { "new" }, revisions.Order());
+        }
+        finally
+        {
+            if (child is { IsVisible: true }) await CloseAsync(child);
+            if (owner is { IsVisible: true }) await CloseAsync(owner);
+            if (primary.IsVisible) await CloseAsync(primary);
+            Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile);
+        }
+    });
+
+    [Fact]
+    public Task MatchingLocalIdAndContentDoNotMergeDifferentFiles() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        var a = Path.Combine(profile, "a.txt");
+        var b = Path.Combine(profile, "b.txt");
+        await File.WriteAllTextAsync(a, "source A");
+        await File.WriteAllTextAsync(b, "source B");
+        var older = await storage.SaveClosedDraftAsync(new SessionTab(2, a, TextEncodingKind.Utf8)
+            { SearchDraftId = Guid.NewGuid() }, "same edit");
+        await storage.SaveSessionAsync(new([], [older]));
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var primary = await OpenAsync();
+        MainWindow? detached = null;
+        try
+        {
+            await CallAsync(primary, "OpenPathAsync", b, false, null);
+            var tab = ActiveTab(primary);
+            Assert.Equal(older.Id, Read<long>(tab, "Id"));
+            Read<TextEditor>(tab, "Editor").Document.Text = "same edit";
+            Invoke(primary, "NewTab", "stay");
+            detached = await DetachAsync(primary, tab);
+            await CloseAsync(detached);
+            await CloseAsync(primary);
+            var state = (await storage.LoadSessionAsync())!;
+            foreach (var path in new[] { a, b })
+                Assert.Equal("same edit", await storage.LoadDraftAsync(Assert.Single(state.ClosedTabs!, item => item.Path == path)));
+        }
+        finally
+        {
+            if (detached is { IsVisible: true }) await CloseAsync(detached);
+            if (primary.IsVisible) await CloseAsync(primary);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LastTabDetachedAgainKeepsItsCheckpointDiscoverable(bool switchOwner) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var other = await new WorkspaceCatalogStore(profile).CreateAsync("other");
+        var primary = await OpenAsync();
+        MainWindow? owner = null, child = null;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "old");
+            owner = await DetachAsync(primary);
+            if (switchOwner) Invoke(owner, "NewTab", "second");
+            child = await DetachAsync(owner);
+            if (switchOwner)
+            {
+                await CallAsync(owner, "SwitchWorkspaceAsync", other.Id);
+                Assert.Equal(other.Id, Field(owner, "_workspaceId"));
+                await CloseAsync(owner);
+            }
+            await HeadlessTests.WaitForAsync(() => !owner.IsVisible);
+            Read<TextEditor>(ActiveTab(child), "Editor").Document.Text = "new";
+            await CallAsync(child, "SaveSessionAsync");
+            var catalog = new WorkspaceCatalogStore(profile);
+            var id = (string)Field(owner, "_windowId");
+            var workspace = (await catalog.LoadAsync()).WindowAssignments[id];
+            Assert.Equal(WorkspaceCatalogStore.DefaultWorkspaceId, workspace);
+            var store = StorageService.OpenWorkspace(profile, workspace, id);
+            Assert.Equal("new", await store.LoadDraftAsync(Assert.Single((await store.LoadSessionAsync())!.Tabs)));
+            await CloseAsync(child);
+            Assert.DoesNotContain(id, (await catalog.LoadAsync()).WindowAssignments.Keys);
+        }
+        finally
+        {
+            if (child is { IsVisible: true }) await CloseAsync(child);
+            if (owner is { IsVisible: true }) await CloseAsync(owner);
+            await CloseAsync(primary);
+        }
+    });
+
+    private static async Task<MainWindow> DetachAsync(MainWindow source, object? tab = null)
+    {
+        await CallAsync(source, "OpenTabWindow", tab ?? ActiveTab(source), null);
+        var window = Assert.IsType<MainWindow>(source.FindOtherWindow());
+        await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished"));
+        return window;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(true, true)]
+    public Task FileDetachedWhileRecentWriteIsPendingRetriesOnlyFailedWrites(bool fail, bool reopenAndForget = false) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        var path = Path.Combine(profile, "retry.txt");
+        await File.WriteAllTextAsync(path, "needle");
+        var saved = new SessionTab(42, path, TextEncodingKind.Utf8, Stamp: await DocumentFiles.GetStampAsync(path));
+        await storage.SaveSessionAsync(new([], [saved]));
+        var primary = await OpenAsync();
+        MainWindow? detached = null;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            var recent = Path.Combine(storage.RootDirectory, "recent-files.json");
+            await File.WriteAllTextAsync(recent, "[]");
+            var gate = (SemaphoreSlim)Field(Field(primary, "_storage"), "_recentGate");
+            using (fail ? File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                var history = (List<SessionTab>)Field(primary, "_closedTabs");
+                await gate.WaitAsync();
+                Task restore;
+                try
+                {
+                    restore = CallAsync(primary, "RestoreClosedAsync", Assert.Single(history));
+                    await HeadlessTests.WaitForAsync(() => history.Count == 0);
+                    Assert.False(restore.IsCompleted);
+                    detached = await DetachAsync(primary);
+                }
+                finally { gate.Release(); }
+                await restore;
+            }
+            if (reopenAndForget)
+            {
+                Assert.Empty(await storage.GetRecentFilesAsync());
+                await CallAsync(primary, "OpenPathAsync", path, false, null);
+            }
+            if (!fail || reopenAndForget)
+            {
+                Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+                await CallAsync(primary, "ShowHomeAsync");
+                await CallAsync(primary, "ForgetRecentFileAsync", path);
+            }
+            Assert.Empty(await storage.GetRecentFilesAsync());
+            await CallAsync(detached, "ShowHomeAsync");
+            if (fail && !reopenAndForget) Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+            else Assert.Empty(await storage.GetRecentFilesAsync());
+        }
+        finally
+        {
+            if (detached is { IsVisible: true }) await CloseAsync(detached);
+            await CloseAsync(primary);
+        }
+    });
+
+    [Fact]
+    public Task HomeInDetachedWindowOutlivesTheOriginalRecentWrite() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        var path = Path.Combine(profile, "moved.txt");
+        await File.WriteAllTextAsync(path, "edited");
+        var saved = new SessionTab(42, path, TextEncodingKind.Utf8, Stamp: await DocumentFiles.GetStampAsync(path));
+        await storage.SaveSessionAsync(new([], [saved]));
+        var primary = await OpenAsync();
+        MainWindow? detached = null;
+        try
+        {
+            var gate = (SemaphoreSlim)Field(Field(primary, "_storage"), "_recentGate");
+            var closeGate = Read<SemaphoreSlim>(Field(primary, "_workspace"), "CloseGate");
+            var history = (List<SessionTab>)Field(primary, "_closedTabs");
+            Task restore, home;
+            await gate.WaitAsync();
+            try
+            {
+                restore = CallAsync(primary, "RestoreClosedAsync", Assert.Single(history));
+                await HeadlessTests.WaitForAsync(() => history.Count == 0);
+                Assert.False(restore.IsCompleted);
+                await closeGate.WaitAsync();
+                try
+                {
+                    detached = await DetachAsync(primary);
+                    home = CallAsync(detached, "ShowHomeAsync");
+                    Assert.False(home.IsCompleted);
+                }
+                finally { closeGate.Release(); }
+                await HeadlessTests.WaitForAsync(() => !primary.IsVisible);
+            }
+            finally { gate.Release(); }
+            try { await restore; }
+            catch (OperationCanceledException) when (!primary.IsVisible) { }
+            await home;
+            Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+        }
+        finally
+        {
+            if (detached is { IsVisible: true }) await CloseAsync(detached);
+            if (primary.IsVisible) await CloseAsync(primary);
+        }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task CrashRestoresDetachedDraft(bool loseLatest, bool closeOwnerFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        await storage.SaveSessionAsync(new SessionState([]));
+        var other = await new WorkspaceCatalogStore(profile).CreateAsync("other");
+        var primary = await OpenAsync();
+        MainWindow? owner = null, child = null;
+        var snapshot = Path.Combine(profile, "snapshot");
+        Guid key;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "owner");
+            owner = await DetachAsync(primary);
+            Invoke(owner, "NewTab", "borrowed");
+            key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            child = await DetachAsync(owner);
+            if (loseLatest)
+            {
+                await CloseAsync(child);
+                var sent = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
+                Assert.Equal("borrowed", await storage.LoadDraftAsync(sent));
+                Assert.True(File.Exists(Path.Combine(storage.RootDirectory, "session", "previous.json")));
+            }
+            else
+            {
+                await CallAsync(owner, "SwitchWorkspaceAsync", other.Id);
+                Assert.Equal(other.Id, Field(owner, "_workspaceId"));
+                Invoke(owner, "NewTab", "new workspace");
+                await CallAsync(owner, "SaveSessionAsync");
+                Read<TextEditor>(ActiveTab(child), "Editor").Document.Text = "updated";
+                await CallAsync(child, "SaveSessionAsync");
+            }
+            var latest = Path.Combine(storage.RootDirectory, "session", "latest.json");
+            foreach (var path in Directory.GetFiles(profile, "*", SearchOption.AllDirectories))
+            {
+                if (loseLatest && path == latest) continue;
+                var copy = Path.Combine(snapshot, Path.GetRelativePath(profile, path));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(path, copy);
+            }
+        }
+        finally
+        {
+            if (child is { IsVisible: true }) await CloseAsync(child);
+            if (owner is { IsVisible: true }) await CloseAsync(owner);
+            await CloseAsync(primary);
+        }
+
+        Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot);
+        try
+        {
+            primary = await OpenAsync();
+            try
+            {
+                var restored = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+                await HeadlessTests.WaitForAsync(() => (bool)Field(restored, "_restoreFinished"));
+                if (!loseLatest)
+                {
+                    var tab = Assert.Single(Tabs(restored), item => Read<Guid>(item, "SearchDraftId") == key);
+                    Invoke(restored, "Select", tab);
+                    await HeadlessTests.WaitForAsync(() => Read<TextEditor?>(tab, "Editor") is not null);
+                    Assert.Equal("updated", Read<TextEditor>(tab, "Editor").Text);
+                    var current = Assert.IsType<MainWindow>(restored.FindOtherWindow());
+                    await HeadlessTests.WaitForAsync(() => (bool)Field(current, "_restoreFinished"));
+                    Assert.Equal(other.Id, Field(current, "_workspaceId"));
+                    Assert.Equal("new workspace", Read<TextEditor>(ActiveTab(current), "Editor").Text);
+                    if (closeOwnerFirst) await CloseAsync(current);
+                }
+            }
+            finally
+            {
+                while (primary.FindOtherWindow() is { } window) await CloseAsync(window);
+                await CloseAsync(primary);
+            }
+            storage = StorageService.OpenDefault();
+            var saved = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
+            Assert.Equal(loseLatest ? "borrowed" : "updated", await storage.LoadDraftAsync(saved));
+        }
+        finally { Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ClosingBorrowerReassignsOwnerToRemainingWorkspace(bool assignedFirst) => HeadlessTests.RunAsync(async profile =>
+    {
+        var catalog = new WorkspaceCatalogStore(profile);
+        var other = await catalog.CreateAsync("other");
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var primary = await OpenAsync();
+        MainWindow? owner = null, first = null, second = null;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "owner");
+            owner = await DetachAsync(primary);
+            Invoke(owner, "NewTab", "first");
+            first = await DetachAsync(owner);
+            await CallAsync(owner, "SwitchWorkspaceAsync", other.Id);
+            Invoke(owner, "NewTab", "other owner");
+            Invoke(owner, "NewTab", "second");
+            second = await DetachAsync(owner);
+            var id = (string)Field(owner, "_windowId");
+            await CloseAsync(owner);
+            var selected = (await catalog.LoadAsync()).WindowAssignments[id];
+            var closeSecond = (selected == other.Id) == assignedFirst;
+            await CloseAsync(closeSecond ? second : first);
+            var remaining = closeSecond ? first : second;
+            Read<TextEditor>(ActiveTab(remaining), "Editor").Document.Text = "survivor";
+            await CallAsync(remaining, "SaveSessionAsync");
+            var assigned = (await catalog.LoadAsync()).WindowAssignments[id];
+            Assert.Equal(Field(remaining, "_workspaceId"), assigned);
+            var store = StorageService.OpenWorkspace(profile, assigned, id);
+            Assert.Equal("survivor", await store.LoadDraftAsync(Assert.Single((await store.LoadSessionAsync())!.Tabs)));
+        }
+        finally
+        {
+            if (second is { IsVisible: true }) await CloseAsync(second);
+            if (first is { IsVisible: true }) await CloseAsync(first);
+            if (owner is { IsVisible: true }) await CloseAsync(owner);
+            await CloseAsync(primary);
+        }
+    });
+
     private static async Task<MainWindow> OpenAsync(params string[] paths)
     {
         var window = new MainWindow(paths);

@@ -286,9 +286,10 @@ internal sealed partial class LogView
         RefreshButtons();
         if (reset)
         {
-            _filteredLogText.Text = string.Empty;
+            // Clearing the text synchronously publishes the current source line.
             _filteredSourceLineNumbers = [];
             _filteredPage = null;
+            _filteredLogText.Text = string.Empty;
             _filterVersion = null;
             _lineGutterText.Text = string.Empty;
             RefreshLineCount();

@@ -205,7 +205,7 @@
                                     </Canvas>
                                 </Panel>
                                 <ContentPresenter Content="{TemplateBinding HeaderActions}"
-                                                  VerticalAlignment="Top" Margin="4,3,0,3" />
+                                                  VerticalAlignment="Top" Margin="4,0,0,0" />
                             </local:TabHeaderLayout>
                         </Border>
                         <Panel Grid.Row="1" ClipToBounds="True" Background="{x:Static local:FocusTheme.Editor}">
@@ -438,6 +438,14 @@
             <Setter Property="MinHeight" Value="25" />
             <Setter Property="Padding" Value="3,0" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="WrapPanel.tab-actions:not(.compact-tab-actions)">
+            <Setter Property="Margin" Value="0,3" />
+        </Style>
+        <Style Selector="WrapPanel.compact-tab-actions > Button.focus-icon">
+            <Setter Property="MinWidth" Value="18" />
+            <Setter Property="MinHeight" Value="18" />
+            <Setter Property="Padding" Value="0" />
         </Style>
         <Style Selector="ToggleButton.workspace-swatch, Button.workspace-swatch">
             <Setter Property="Background" Value="Transparent" />

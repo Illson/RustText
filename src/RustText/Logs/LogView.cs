@@ -1080,17 +1080,20 @@ internal sealed partial class LogView : UserControl, IDisposable
             _searchBox.Focus();
             await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
         };
-        _moreButton.Click += async (_, _) => await SearchAsync(true);
+        _moreButton.Click += async (_, _) => await SearchCoreAsync(true, jumpToFirst: false, submitted: true);
         _searchHistorySeries.Observe(_searchBox);
-        _searchBox.PropertyChanged += (_, e) =>
+        void QueryChanged()
         {
-            if (e.Property != TextBox.TextProperty) return;
             if (_searchPanel.IsVisible) SearchNavigationRequested?.Invoke();
             ScheduleSearch();
+        }
+        _searchBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty) QueryChanged();
         };
-        _regexBox.IsCheckedChanged += (_, _) => ScheduleSearch();
-        _caseBox.IsCheckedChanged += (_, _) => ScheduleSearch();
-        _wholeWordBox.IsCheckedChanged += (_, _) => ScheduleSearch();
+        _regexBox.IsCheckedChanged += (_, _) => QueryChanged();
+        _caseBox.IsCheckedChanged += (_, _) => QueryChanged();
+        _wholeWordBox.IsCheckedChanged += (_, _) => QueryChanged();
         _searchDebounce.Tick += async (_, _) =>
         {
             if (_busy) return;

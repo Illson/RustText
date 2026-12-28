@@ -57,6 +57,9 @@ internal sealed class StorageService
     internal static StorageService OpenForTesting(string profileBaseDirectory) =>
         new(profileBaseDirectory, hasProfileOverride: false);
 
+    private UsageStatistics? _statistics;
+    internal UsageStatistics Statistics => _statistics ??= new(_root);
+
     private DraftArchiveService? _draftArchive;
     public DraftArchiveService DraftArchive => _draftArchive ??= new(_root);
     public IReadOnlyList<DraftArchiveEntry> ArchivedHistory => _draftArchive?.HistoryEntries ?? [];

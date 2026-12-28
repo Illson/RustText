@@ -5955,6 +5955,35 @@ public sealed class WorkspaceTests
         return (tab, new WeakReference(document));
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(30, false)]
+    public Task IdlePruningWaitsForStoredRetentionAfterLockedStartup(int days, bool keep) => HeadlessTests.RunAsync(async _ =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { ArchivedDraftRetentionDays = days });
+        var draft = await storage.SaveClosedDraftAsync(new(42, null, TextEncodingKind.Utf8), "old draft");
+        var entry = await storage.DraftArchive.ArchiveAsync(draft, storage.GetDraftPath(draft)!);
+        var root = Path.Combine(storage.RootDirectory, "drafts-archive");
+        var zip = Path.Combine(root, entry.Id + ".zip");
+        var old = entry with { ArchivedAtMs = DateTimeOffset.UtcNow.AddDays(-45).ToUnixTimeMilliseconds() };
+        await File.WriteAllTextAsync(Path.Combine(root, "index.json"), System.Text.Json.JsonSerializer.Serialize(
+            new DraftArchiveIndex([old]), new System.Text.Json.JsonSerializerOptions
+            { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower }));
+        using var guard = File.Open(Path.Combine(storage.RootDirectory, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await CallAsync(window, "HandleIdleUnloadTimerTickAsync");
+            Assert.True(File.Exists(zip));
+            guard.Dispose();
+            await CallAsync(window, "HandleIdleUnloadTimerTickAsync");
+            Assert.Equal(keep, File.Exists(zip));
+            Assert.Equal(keep, (await storage.DraftArchive.GetEntriesAsync()).Any(item => item.Id == entry.Id));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task ClosedDraftsPastTheConfiguredAgeArchiveWhileOpenDraftsStayLive() => HeadlessTests.RunAsync(async profile =>
     {

@@ -415,8 +415,18 @@ public partial class MainWindow
 
     private async Task ForgetRecentFileAsync(string path)
     {
-        _recent = await _storage.RemoveRecentAsync(path, _lifetime.Token);
+        await RemoveRecentAndCancelRetriesAsync(path, _lifetime.Token);
         RefreshHistoryMenus();
+    }
+
+    private async Task RemoveRecentAndCancelRetriesAsync(string path, CancellationToken token)
+    {
+        // Invalidate before queuing the removal. Any write already queued on the
+        // storage gate runs first; opening Home cannot enqueue a stale retry behind it.
+        foreach (var tab in _workspace.Windows.SelectMany(window => window.LoadedWorkspaceTabs()))
+            if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
+                tab.PendingRecent = null;
+        _recent = await _storage.RemoveRecentAsync(path, token);
     }
 
     private async Task ForgetClosedTabAsync(SessionTab saved)

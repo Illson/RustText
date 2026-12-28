@@ -98,6 +98,7 @@ public partial class MainWindow
                 Command(Ui.Text("Выбрать папку…"), () => Run(() => RecycleFromPickerAsync(folder: true)))),
             Command(Ui.Text("Поиск процессов"), ShowProcessFinder),
             Command(Ui.Text("Прокси-чекер…"), ShowProxyChecker),
+            Command(Ui.Text("Статистика…"), () => Run(ShowStatisticsAsync)),
             new Separator(),
             MenuGroup(Ui.Text("Обновления"),
                 Command(Ui.Combine($"RustText {CurrentUpdateVersion}  ·  ", Ui.Text("Настройки…")),
@@ -706,12 +707,20 @@ public partial class MainWindow
         dialog.Show(this);
     }
 
+    private async Task<UserSettings> ReadCommittedSettingsAsync(CancellationToken token)
+    {
+        await _workspace.SettingsGate.WaitAsync(token);
+        try { return await ReadSettingsUnderGateAsync(token); }
+        finally { _workspace.SettingsGate.Release(); }
+    }
+
     private async Task<UserSettings> ReadSettingsUnderGateAsync(CancellationToken token)
     {
         if (!_workspace.SettingsReady)
         {
             _workspace.Settings = await _storage.LoadSettingsAsync(token);
             _workspace.SettingsReady = true;
+            ApplyWorkspaceTheme();
         }
         return Settings;
     }

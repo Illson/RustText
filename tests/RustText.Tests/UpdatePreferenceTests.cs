@@ -47,6 +47,55 @@ public sealed class UpdatePreferenceTests
     });
 
     [Fact]
+    public Task BackgroundUpdateFailureExplainsTheProblemWithoutOpeningDialogsOrLeakingDetails() =>
+        HeadlessTests.RunAsync(async _ =>
+        {
+            var release = new RustText.Demo.Platform.UpdateRelease("2.8.28", "v2.8.28",
+                new Uri("https://github.com/Illson/RustText/releases/tag/v2.8.28"),
+                new Uri("https://github.com/Illson/RustText/releases/download/v2.8.28/RustText.NET-win-x64.zip"),
+                null, 123, new string('A', 64));
+            Exception failure = new HttpRequestException("private URL", null, System.Net.HttpStatusCode.Forbidden);
+            var window = new MainWindow([]) { StageUpdate = (_, _, _) => throw failure };
+            window.Show();
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished")!);
+                var details = window.FindControl<Button>("UpdateNoticeDetails")!;
+                void Present() => typeof(MainWindow).GetMethod("PresentUpdate", Private)!.Invoke(window, [release]);
+                Task Install() => (Task)typeof(MainWindow).GetMethod("HandleUpdateAsync", Private)!.Invoke(window, [release, true])!;
+                Present();
+                await Install();
+                var hint = Assert.IsType<string>(ToolTip.GetTip(details));
+                Assert.Contains("HTTP 403", hint);
+                Assert.DoesNotContain("private URL", hint);
+                Assert.Empty(window.OwnedWindows);
+                Present();
+                Assert.DoesNotContain("HTTP 403", Assert.IsType<string>(ToolTip.GetTip(details)));
+                failure = new UnauthorizedAccessException("private path");
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(Install);
+                hint = Assert.IsType<string>(ToolTip.GetTip(details));
+                Assert.Contains("0x80070005", hint);
+                Assert.DoesNotContain("private path", hint);
+                Assert.True(window.IsEnabled && details.IsEnabled);
+                Assert.Empty(window.OwnedWindows);
+                var dialog = new Window();
+                try
+                {
+                    dialog.Show(window);
+                    await Install();
+                    Assert.Contains(Ui.Text("Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением."),
+                        Assert.IsType<string>(ToolTip.GetTip(details)));
+                }
+                finally { dialog.Close(); }
+            }
+            finally
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            }
+        });
+
+    [Fact]
     public Task StartupPreservesConfirmedOptOut() => HeadlessTests.RunAsync(async profile =>
     {
         if (!OperatingSystem.IsWindows()) return;

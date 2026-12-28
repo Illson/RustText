@@ -204,7 +204,7 @@ public partial class MainWindow
             }
 
             if (sourcePath is not null)
-                await TryCleanupAsync(async () => { _recent = await _storage.RemoveRecentAsync(sourcePath, token); });
+                await TryCleanupAsync(() => RemoveRecentAndCancelRetriesAsync(sourcePath, token));
         }
         finally { _workspace.SaveGate.Release(); }
 

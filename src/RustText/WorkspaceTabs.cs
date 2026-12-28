@@ -30,6 +30,7 @@ internal sealed class WorkspaceTabs : TabControl
 
     public ScrollViewer? HeaderViewport { get; private set; }
     public Border? HeaderBar { get; private set; }
+    public event Action? HeaderHeightChanged;
 
     public int MaxTabRows
     {
@@ -57,7 +58,9 @@ internal sealed class WorkspaceTabs : TabControl
         CancelDraftTransfer();
         _visibleHeaderLayout = null;
         HeaderViewport = e.NameScope.Find<ScrollViewer>("TabHeaderScroll");
+        if (HeaderBar is not null) HeaderBar.SizeChanged -= OnHeaderSizeChanged;
         HeaderBar = e.NameScope.Find<Border>("TabBar");
+        if (HeaderBar is not null) HeaderBar.SizeChanged += OnHeaderSizeChanged;
         _overlay = e.NameScope.Find<Panel>("TabOverlay");
         _dropMarker = e.NameScope.Find<Border>("TabDropMarker");
         _headerLayout = e.NameScope.Find<TabHeaderLayout>("TabHeaderLayout");
@@ -70,6 +73,11 @@ internal sealed class WorkspaceTabs : TabControl
             viewport.LayoutUpdated += OnHeaderLayoutUpdated;
         }
         QueueSelectedHeaderReveal();
+    }
+
+    private void OnHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged) HeaderHeightChanged?.Invoke();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

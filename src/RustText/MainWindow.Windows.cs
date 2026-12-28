@@ -41,6 +41,7 @@ public partial class MainWindow
         public Dictionary<(string WorkspaceId, string WindowId), StorageService> SessionStores { get; } = [];
         public HashSet<(string WorkspaceId, string WindowId)> SharedSessionAliases { get; } = [];
         public Dictionary<StorageService, DetachedDraftRecovery> DetachedDrafts { get; } = [];
+        public HashSet<string> ClosingAssignments { get; } = [];
         public HashSet<long> ClosedTabOperations { get; } = [];
         public Dictionary<string, Dictionary<long, SavedLiveDraft>> LiveDrafts { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, int?> LastCheckpoints { get; } = new(StringComparer.Ordinal);
@@ -103,6 +104,18 @@ public partial class MainWindow
     private sealed record DetachedDraftRecovery(StorageService PrimaryStorage)
     {
         public Dictionary<long, long?> DestinationIds { get; } = [];
+        public Dictionary<long, SessionTab> Transferred { get; } = [];
+
+        // A closed draft's destination acknowledges this exact revision, not future edits.
+        public Dictionary<long, long?> CheckpointDestinations(List<SessionTab> history)
+        {
+            var result = DestinationIds.OrderBy(pair => pair.Key).ToDictionary();
+            foreach (var tab in history)
+                if (result.GetValueOrDefault(tab.Id) is not null
+                    && (!Transferred.TryGetValue(tab.Id, out var sent) || !SameRevision(tab, sent)))
+                    result[tab.Id] = null;
+            return result;
+        }
     }
 
     private WorkspaceViewState CaptureWorkspaceView() => new(_tabs, _root, _active, _home,
@@ -126,6 +139,57 @@ public partial class MainWindow
     private bool SharesSessionWith(MainWindow window) =>
         ReferenceEquals(SessionStorage, window.SessionStorage)
         || string.Equals(SessionStorage.RootDirectory, window.SessionStorage.RootDirectory, StringComparison.OrdinalIgnoreCase);
+
+    private string[] BorrowedWorkspaces(string ownerId, string? activeId)
+    {
+        // A tab detached a second time still saves to the first window's directory.
+        // Never register the alias as an independent checkpoint.
+        return _workspace.SessionStores
+            .Where(pair => pair.Key.WindowId == ownerId && pair.Key.WorkspaceId != activeId
+                && !_workspace.SharedSessionAliases.Contains(pair.Key))
+            .SelectMany(pair => SessionViews(pair.Value, this)
+                .Where(view => view.Owner._windowId != ownerId)
+                .Select(view => (pair.Key.WorkspaceId, Active: ReferenceEquals(view.Owner.SessionStorage, pair.Value))))
+            .Where(view => view.Active || activeId is null)
+            .OrderByDescending(view => view.Active)
+            .Select(view => view.WorkspaceId).Distinct().ToArray();
+    }
+
+    private async Task PreserveBorrowedWindowAssignmentAsync()
+    {
+        if (_workspace.Catalog is not { } catalog) return;
+        // Re-evaluate the original owner as each borrower leaves, even after the
+        // owner has closed. Commit the new pointer before the closing window goes away.
+        foreach (var (ownerId, assigned) in catalog.WindowAssignments)
+        {
+            if (ownerId == WorkspaceCatalogStore.PrimaryWindowId) continue;
+            var active = _workspace.Windows.FirstOrDefault(window => window != this && !window._closed
+                && window._windowId == ownerId)?._workspaceId;
+            var remaining = BorrowedWorkspaces(ownerId, active);
+            if (active is null && remaining.Length == 0) continue;
+            var selected = active ?? remaining[0];
+            var additional = active is null ? remaining[1..] : remaining;
+            if (selected == assigned && additional.SequenceEqual(catalog.BorrowedWorkspaces?.GetValueOrDefault(ownerId) ?? []))
+                continue;
+            await _workspace.CatalogStore.SetWindowWorkspaceAsync(ownerId, selected, _lifetime.Token, additional);
+            _workspace.Catalog = await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
+        }
+    }
+
+    private async Task ReleaseWindowAssignmentsAsync()
+    {
+        // A detached view borrows the owner's checkpoint, not its own window ID.
+        // Keep the owner discoverable on disk until the last borrower has closed.
+        _workspace.ClosingAssignments.Add(_windowId);
+        foreach (var id in _workspace.ClosingAssignments.ToArray())
+        {
+            if (_workspace.SessionStores.Any(pair => pair.Key.WindowId == id
+                && !_workspace.SharedSessionAliases.Contains(pair.Key) && SessionViews(pair.Value, null).Any()))
+                continue;
+            _workspace.Catalog = await _workspace.CatalogStore.RemoveWindowAsync(id);
+            _workspace.ClosingAssignments.Remove(id);
+        }
+    }
 
     private bool HasRestorableWindowAssignment() =>
         _workspace.Catalog?.WindowAssignments.GetValueOrDefault(_windowId) is { } assignedWorkspace
@@ -151,6 +215,29 @@ public partial class MainWindow
             RecordDetachedDraft(id, (storage, primary), destinationId);
             _workspace.NextId = Math.Max(_workspace.NextId, Math.Max(id, destinationId ?? 0));
         }
+        if (!state.ClosedDraftMappingsConfirmed) return;
+        var recovery = _workspace.DetachedDrafts[storage];
+        foreach (var tab in state.ClosedTabs ?? [])
+            if (drafts.GetValueOrDefault(tab.Id) is not null)
+                recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null });
+    }
+
+    private void RestoreBorrowedWorkspaceOwner()
+    {
+        if (!_workspace.SharedSessionAliases.Contains((_workspaceId, _windowId))) return;
+        var storage = SessionStorage;
+        var owner = _workspace.Windows.FirstOrDefault(window => !window._closed && window != this
+            && !_workspace.SharedSessionAliases.Contains((_workspaceId, window._windowId))
+            && _workspace.SessionStores.GetValueOrDefault((_workspaceId, window._windowId)) == storage);
+        if (owner is null || owner._workspaceId == _workspaceId || owner._workspaceViews.ContainsKey(_workspaceId)) return;
+
+        // The restored borrower mounted all tabs. Keep the owner's parked view empty
+        // but attached to the same history so either close order hands off drafts once.
+        var group = owner.MakeGroup();
+        owner._workspaceViews.Add(_workspaceId, CaptureWorkspaceViewForPersistence() with
+        {
+            Tabs = [], Root = group, Active = group, Home = true
+        });
     }
 
     private async Task RestoreAssignedWorkspaceWindowsAsync()
@@ -166,6 +253,16 @@ public partial class MainWindow
             };
             App.TrackWindow(window);
             window.Show();
+            foreach (var id in _workspace.Catalog.BorrowedWorkspaces?.GetValueOrDefault(assignment.Key) ?? [])
+            {
+                var storage = _workspace.GetStorage(id, assignment.Key);
+                var alias = "window:" + Guid.NewGuid().ToString("N");
+                _workspace.ShareSession(id, alias, storage);
+                var detached = new MainWindow([], _workspace, id, alias) { _recent = _recent };
+                detached.Closed += (_, _) => _workspace.ReleaseSharedSession(id, alias, storage);
+                App.TrackWindow(detached);
+                detached.Show();
+            }
         }
     }
 

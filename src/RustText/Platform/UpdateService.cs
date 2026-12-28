@@ -1236,7 +1236,7 @@ public static partial class UpdateService
                 var hadOriginal = File.Exists(destination);
                 if (hadOriginal)
                 {
-                    File.Replace(source, destination, backup);
+                    ReplaceBundleFile(source, destination, backup);
                 }
                 else
                 {
@@ -1264,6 +1264,26 @@ public static partial class UpdateService
             }
 
             throw new IOException($"The .NET update failed. The previous bundle was restored. {updateError.Message}", updateError);
+        }
+    }
+
+    private static void ReplaceBundleFile(string source, string destination, string backup)
+    {
+        // A scanner may still hold the executable after the parent exits. Wait only in the
+        // helper, and never retry a partial replacement or overwrite an existing backup.
+        const int sharingViolation = unchecked((int)0x80070020);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Replace(source, destination, backup);
+                return;
+            }
+            catch (IOException error) when (OperatingSystem.IsWindows() && error.HResult == sharingViolation
+                && attempt < 20 && File.Exists(source) && File.Exists(destination) && !Path.Exists(backup))
+            {
+                Thread.Sleep(100);
+            }
         }
     }
 

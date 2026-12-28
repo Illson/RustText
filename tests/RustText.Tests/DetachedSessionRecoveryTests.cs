@@ -46,6 +46,34 @@ public sealed class DetachedSessionRecoveryTests
     });
 
     [Fact]
+    public Task LegacyDestinationReservationIsNotProofOfSuccessfulHandoff() => HeadlessTests.RunAsync(async profile =>
+    {
+        var catalog = new WorkspaceCatalogStore(profile);
+        var workspace = await catalog.CreateAsync("Legacy");
+        var id = "window:" + Guid.NewGuid().ToString("N");
+        await catalog.SetWindowWorkspaceAsync(id, workspace.Id);
+        var source = StorageService.OpenWorkspace(profile, workspace.Id, id);
+        var draft = await source.SaveClosedDraftAsync(new SessionTab(12, null, TextEncodingKind.Utf8)
+            { SearchDraftId = Guid.NewGuid() }, "not yet copied");
+        await source.SaveSessionAsync(new SessionState([], [draft], DetachedDrafts: new() { [12] = 15 }));
+        var primary = await OpenWindowAsync();
+        var second = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(second, "_restoreFinished"));
+            await CloseAsync(second);
+            var target = StorageService.OpenWorkspace(profile, workspace.Id, WorkspaceCatalogStore.PrimaryWindowId);
+            var state = Assert.IsType<SessionState>(await target.LoadSessionAsync());
+            Assert.Equal("not yet copied", await target.LoadDraftAsync(Assert.Single(state.ClosedTabs!)));
+        }
+        finally
+        {
+            if (second.IsVisible) await CloseAsync(second);
+            if (primary.IsVisible) await CloseAsync(primary);
+        }
+    });
+
+    [Fact]
     public Task ClosingARestoredWindowRecoversOldDraftsFromItsActiveAndParkedWorkspaces() =>
         HeadlessTests.RunAsync(async profile =>
         {
@@ -290,7 +318,8 @@ public sealed class DetachedSessionRecoveryTests
             await CloseAsync(source);
             var sourceWindowId = (string)Field(source, "_windowId");
             var assignmentsAfterSourceClose = await new WorkspaceCatalogStore(profile).LoadAsync();
-            Assert.DoesNotContain(sourceWindowId, assignmentsAfterSourceClose.WindowAssignments.Keys);
+            // The surviving alias still needs the source checkpoint until the updater commits.
+            Assert.Equal(workspaceId, assignmentsAfterSourceClose.WindowAssignments[sourceWindowId]);
 
             if (failFirst)
             {

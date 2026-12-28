@@ -25,6 +25,8 @@ The built-in workspace appears as **Default · RustText** in English. Names you 
 
 To move a tab and its unsaved edits, right-click the tab and choose **Workspaces → Move to “…”**. The current workspace stays open.
 
+**Tools → Statistics…** lets you count characters typed, copied and pasted, and see how many files you opened by type. Collection is off by default. Only totals are stored locally, without text, file names or paths. You can stop collecting or reset the totals in the same dialog.
+
 ![RustText in the Vice City theme, with a folded JSON object, syntax highlighting, and a minimap](docs/images/editor.png)
 
 Choose **Theme → Astra** for blue accents or click the planet button next to **Astra** for the gold Saturn theme. A few stars twinkle slowly above the tabs, with an occasional shooting star. The editor keeps a solid background.

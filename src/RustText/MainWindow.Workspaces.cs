@@ -261,6 +261,15 @@ public partial class MainWindow
         var targetStorage = enteringEmpty
             ? _workspace.GetStorage(WorkspaceCatalogStore.DefaultWorkspaceId, EmptyStartupWindowId)
             : _workspace.GetStorage(workspaceId, targetWindowId, _shareDefaultSession);
+        // After crash recovery a borrowed checkpoint may already be mounted in
+        // another window. Do not mount the same tabs and history twice.
+        if (cachedView is null && _workspace.Catalog.BorrowedWorkspaces?.GetValueOrDefault(targetWindowId)?.Contains(workspaceId) == true
+            && _workspace.Windows.FirstOrDefault(window => window != this && !window._closed
+                && ReferenceEquals(window.SessionStorage, targetStorage)) is { } restored)
+        {
+            restored.Activate();
+            return;
+        }
         var targetCacheKey = StorageCacheKey(targetStorage);
         var targetState = cachedView is null ? await targetStorage.LoadSessionAsync(_lifetime.Token) : null;
         if (cachedView is null && targetState is null && (targetStorage.HasSessionCheckpoint || targetStorage.CheckpointReadBlocked))
@@ -295,7 +304,8 @@ public partial class MainWindow
         await SaveWorkspaceSessionAsync(excludeWindow: null);
         if (!enteringEmpty)
         {
-            await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token);
+            await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token,
+                targetWindowId == WorkspaceCatalogStore.PrimaryWindowId ? null : BorrowedWorkspaces(targetWindowId, workspaceId));
             _workspace.Catalog = await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         }
         if (!_startEmpty || _tabs.Count > 0) _workspaceViews[sourceId] = CaptureWorkspaceViewForPersistence();

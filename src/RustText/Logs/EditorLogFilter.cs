@@ -66,6 +66,11 @@ internal sealed class EditorLogFilter : IDisposable
         Grid.SetColumnSpan(_controls, compact ? 1 : 2);
         _controls.Width = compact ? Math.Min(250, _host.Bounds.Width * 0.45) : double.NaN;
         _controls.MaxHeight = compact ? double.PositiveInfinity : Math.Max(0, _host.Bounds.Height - 48);
+        if (_minimapDock is not null)
+        {
+            var available = _host.Bounds.Width - (compact ? _controls.Width : 0);
+            _minimapDock.IsVisible = !IsFiltering && available >= 160;
+        }
     }
 
     internal LogLevelFilterPanel PanelControl => _panel;
@@ -104,7 +109,7 @@ internal sealed class EditorLogFilter : IDisposable
             CancelScan();
             _source.IsVisible = true;
             _source.IsReadOnly = _sourceWasReadOnly;
-            if (_minimapDock is not null) _minimapDock.IsVisible = true;
+            UpdateLayout();
             ReleaseProjection();
             SearchChromeSizeChanged?.Invoke();
             _searchContentChanged();
@@ -204,6 +209,7 @@ internal sealed class EditorLogFilter : IDisposable
         status.SizeChanged += (_, _) => SearchChromeSizeChanged?.Invoke();
         SelectionAutoScroll.Attach(projection.TextArea);
         EditorCaret.Attach(projection.TextArea);
+        MainWindow.TrackEditorStatistics(projection.TextArea);
         projection.TextArea.Caret.PositionChanged += (_, _) => TextPositionChanged?.Invoke();
         projection.TextArea.SelectionChanged += (_, _) => TextPositionChanged?.Invoke();
         var logLevels = new LogLevelColorizer { Enabled = true };
