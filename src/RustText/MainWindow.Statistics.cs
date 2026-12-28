@@ -131,8 +131,14 @@ public partial class MainWindow
         if (tab.Path is not { } path || tab.IsTransient || EncryptedTabFile.HasExtension(path)) return;
         if (tab.Log is { } log)
         {
-            await log.InitialPageLoad;
-            if (log.CurrentOffset is null || !ReferenceEquals(tab.Log, log)) return;
+            // A second Recent command or a window transfer can replace the reader before its first page.
+            tab.PendingLogOpenCount = true;
+            try { await log.InitialPageLoad; }
+            finally
+            {
+                if (ReferenceEquals(tab.Log, log)) tab.PendingLogOpenCount = false;
+            }
+            if (!ReferenceEquals(tab.Log, log) || log.CurrentOffset is null) return;
         }
         else if (tab.Editor is null) return;
         if (!_closed && Settings.CollectStatistics && IsOpenTab(tab))

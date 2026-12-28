@@ -351,6 +351,194 @@ public sealed class UsageStatisticsTests
         Assert.Equal(3, loaded.Totals.LogFiles);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task BookmarkedLogCountsOnceAcrossRecentAndWindowTransfer(bool transfer, bool waitForPage) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var storage = StorageService.OpenDefault();
+            await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = true });
+            var other = Path.Combine(profile, "other.txt");
+            await File.WriteAllTextAsync(other, "keep source window open");
+            var path = Path.Combine(profile, "bookmarked.log");
+            const long offset = 160_000;
+            await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("before\r\n", 20_000))
+                + string.Concat(Enumerable.Repeat("[ERR] token\r\n", 30_000)));
+            using (var seed = new LogView(path))
+            {
+                await seed.InitialPageLoad;
+                var bookmark = seed.CaptureState() with { Offset = offset };
+                Assert.NotNull(bookmark.Identity);
+                Assert.NotNull(bookmark.Fingerprint);
+                await storage.AddRecentAsync(new RecentFileEntry(path, bookmark.Encoding, ViewAsLog: true,
+                    LogOffset: offset, Log: bookmark));
+            }
+
+            var window = new MainWindow([other]);
+            MainWindow? detached = null;
+            window.Show();
+            try
+            {
+                await ReadyAsync(window);
+                var recent = (MenuItem)typeof(MainWindow).GetField("_recentMenu", Private)!.GetValue(window)!;
+                MenuItem Entry() => Assert.Single(recent.Items.OfType<MenuItem>(), item =>
+                    item.Header is string title && title.StartsWith(Path.GetFileName(path), StringComparison.Ordinal));
+                var command = Entry();
+                command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+                var initial = Assert.IsType<LogView>(tab.GetType().GetProperty("Log")!.GetValue(tab));
+                if (waitForPage)
+                {
+                    await initial.InitialPageLoad;
+                    Assert.Equal(offset, initial.CurrentOffset);
+                    await HeadlessTests.WaitForAsync(() => !ReferenceEquals(command, Entry()));
+                }
+                else
+                {
+                    Assert.False(initial.InitialPageLoad.IsCompleted);
+                    Assert.Null(initial.CurrentOffset);
+                    // Snapshots may precede the page, but must not reset a verified bookmark.
+                    Assert.Equal(offset, initial.CaptureState().Offset);
+                    Assert.Equal(0, WindowStorage(window).Statistics.Totals.LogFiles);
+                }
+
+                if (transfer)
+                {
+                    await CallAsync(window, "OpenTabWindow", tab, null);
+                    detached = Assert.IsType<MainWindow>(window.FindOtherWindow());
+                    await ReadyAsync(detached);
+                }
+                else
+                {
+                    Entry().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Assert.Same(tab, typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window));
+                }
+                var owner = detached ?? window;
+                var log = Assert.Single(owner.GetVisualDescendants().OfType<LogView>());
+                Assert.NotSame(initial, log);
+                await log.InitialPageLoad;
+                await initial.InitialPageLoad;
+                await HeadlessTests.WaitForAsync(() => !ReferenceEquals(command, Entry()));
+                Assert.Equal(transfer ? 1 : 2, TabCount(window));
+                if (detached is not null) Assert.Equal(1, TabCount(detached));
+                await CallAsync(owner, "SaveSessionAsync");
+                var stats = new UsageStatistics(storage.RootDirectory);
+                Assert.True(await stats.FlushAsync(loadForDisplay: true));
+                Assert.Equal(1, stats.Totals.LogFiles);
+                Assert.Equal(1, stats.Totals.TextFiles);
+                Assert.Equal(offset, log.CurrentOffset);
+                Assert.False(log.EditsPagesByDefault);
+                Assert.StartsWith("[ERR] token", log.VisibleLogText.Text);
+                var saved = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
+                Assert.Equal(offset, saved.LogOffset);
+                Assert.Equal(offset, saved.Log?.Offset);
+            }
+            finally
+            {
+                if (detached is not null) await CloseAsync(detached);
+                await CloseAsync(window);
+            }
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ReplacingPendingLogRequiresCollectionAtBothOpenAndCompletion(bool initiallyEnabled) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "toggle.log");
+            await File.WriteAllTextAsync(path, "[ERR] toggle");
+            var settings = new UserSettings { CollectStatistics = initiallyEnabled };
+            var window = new MainWindow([], settings);
+            window.Show();
+            try
+            {
+                await ReadyAsync(window);
+                var entry = new RecentFileEntry(path, null, ViewAsLog: true, Log: new LogTabState());
+                var opening = CallAsync(window, "OpenRecentAsync", entry);
+                await CallAsync(window, "OpenRecentAsync", entry);
+                var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+                Assert.False(log.InitialPageLoad.IsCompleted);
+                var workspace = typeof(MainWindow).GetField("_workspace", Private)!.GetValue(window)!;
+                workspace.GetType().GetProperty("Settings")!.SetValue(workspace,
+                    settings with { CollectStatistics = !initiallyEnabled });
+                await log.InitialPageLoad;
+                await opening;
+                Assert.Equal(0, log.CurrentOffset);
+                Assert.Equal(0, WindowStorage(window).Statistics.Totals.LogFiles);
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    [Fact]
+    public Task FailedFirstPageDoesNotCountOrLeaveAPendingOpen() => HeadlessTests.RunAsync(async profile =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Path.Combine(profile, "locked.log");
+        await File.WriteAllTextAsync(path, new string('x', 32_768));
+        var window = new MainWindow([], new UserSettings { CollectStatistics = true });
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var entry = new RecentFileEntry(path, null, ViewAsLog: true,
+                Log: new LogTabState(AutoRefresh: false, IndexPaused: true));
+            using (var file = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                // Leave encoding detection and the two bookmark samples readable, but not the page.
+                file.Lock(4096, 1);
+                await CallAsync(window, "OpenRecentAsync", entry);
+                var failed = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+                await failed.InitialPageLoad;
+                Assert.Null(failed.CurrentOffset);
+                Assert.StartsWith(Ui.Text("Не удалось загрузить страницу."), failed.StatusText);
+                Assert.Equal(0, WindowStorage(window).Statistics.Totals.LogFiles);
+            }
+            await CallAsync(window, "OpenRecentAsync", entry);
+            var replacement = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await replacement.InitialPageLoad;
+            Assert.Equal(0, replacement.CurrentOffset);
+            Assert.Equal(0, WindowStorage(window).Statistics.Totals.LogFiles);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task AutomaticallyRestoredLogAndRecentReactivationDoNotCount() => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = true });
+        var path = Path.Combine(profile, "restored.log");
+        await File.WriteAllTextAsync(path, "[ERR] restored");
+        var state = new LogTabState();
+        await storage.SaveSessionAsync(new SessionState([new SessionTab(1, path, TextEncodingKind.Utf8, Log: state)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var restored = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await restored.InitialPageLoad;
+            Assert.Equal("[ERR] restored", restored.VisibleLogText.Text);
+            await CallAsync(window, "OpenRecentAsync", new RecentFileEntry(path, null, ViewAsLog: true, Log: state));
+            var active = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await active.InitialPageLoad;
+            Assert.NotSame(restored, active);
+            Assert.Equal(1, TabCount(window));
+            Assert.Equal(0, WindowStorage(window).Statistics.Totals.LogFiles);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private static StorageService WindowStorage(MainWindow window) =>
+        (StorageService)typeof(MainWindow).GetField("_storage", Private)!.GetValue(window)!;
+
+    private static int TabCount(MainWindow window) =>
+        ((System.Collections.IDictionary)typeof(MainWindow).GetField("_tabs", Private)!.GetValue(window)!).Count;
+
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static Task CallAsync(MainWindow window, string name, params object?[] args) =>
         (Task)typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, args)!;

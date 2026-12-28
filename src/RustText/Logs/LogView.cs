@@ -176,6 +176,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private LogFileIdentity? _bookmarkIdentity;
     private LogFingerprint? _bookmarkFingerprint;
     private long _hiddenOffset;
+    private readonly long _initialOffset;
     private LogSearchCursor? _searchCursor;
     private long _indexedTo;
     private long _indexedLineCount;
@@ -272,7 +273,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _logText.LayoutUpdated += OnLogTextLayoutUpdated;
         RefreshButtons();
 
-        InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
+        _initialOffset = Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset);
+        InitialPageLoad = LoadPageAsync(_initialOffset, saveHistory: false,
             position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
         if (_indexPaused && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
@@ -319,7 +321,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         return new LogTabState(
             _encodingOverride,
-            _page?.StartOffset ?? _hiddenOffset,
+            // Before the first page, snapshots and transfers use the validated bookmark, not a loaded-page signal.
+            _page?.StartOffset ?? (InitialPageLoad is { IsCompleted: false } ? _initialOffset : _hiddenOffset),
             _hiddenOffset,
             _wordWrap,
             FollowEnd,

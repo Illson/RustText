@@ -436,6 +436,7 @@ public partial class MainWindow
         tab.Log = null;
         tab.Recovery = null;
         tab.OpeningPage = false;
+        tab.PendingLogOpenCount = false;
         tab.LastWorked = DateTimeOffset.Now;
         var editor = new DocumentEditor
         {
@@ -938,6 +939,7 @@ public partial class MainWindow
         };
         tab.Item.Content = log;
         UpdateTab(tab);
+        if (tab.PendingLogOpenCount) Run(() => CountOpenedFileAsync(tab));
         if (replacedEditor) RefreshSearchAfterAttach(tab, replacedEditor: true);
         if (restoreFocus) QueueEditorFocus(tab, null);
     }
@@ -1927,6 +1929,7 @@ public partial class MainWindow
         public MarkdownPreview? MarkdownPreview { get; set; }
         public double? DeferredMarkdownOffset { get; set; }
         public PendingRecentWrite? PendingRecent { get; set; }
+        public bool PendingLogOpenCount { get; set; }
         public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter
