@@ -37,7 +37,8 @@ internal sealed partial class LogView
             {
                 var page = reader.ReadPage(row.StartOffset, 1, cancellationToken: token, endOffset: row.EndOffset);
                 if (page.Rows is not [var current] || current.StartOffset != row.StartOffset
-                    || current.EndOffset != row.EndOffset || current.Text != row.Text) return false;
+                    || current.EndOffset != row.EndOffset || current.StartsWithinLine != row.Continuation
+                    || current.Text != row.Text) return false;
             }
             return true;
         }

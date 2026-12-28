@@ -470,6 +470,8 @@ public sealed class WorkspaceTransferReviewTests
             await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id));
             Assert.Same(tab, Assert.Single(Tabs(window)));
             Assert.Contains("Error old", log.VisibleLogText.Text);
+            await File.WriteAllTextAsync(path, text.Replace("\nError old", " Error old") + "Info appended\n");
+            await Assert.ThrowsAsync<IOException>(() => CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id));
             await File.WriteAllTextAsync(path, text + "Info appended\n");
             await CallAsync(window, "MoveTabToWorkspaceAsync", tab, target.Id);
             Assert.Empty(Tabs(window));
