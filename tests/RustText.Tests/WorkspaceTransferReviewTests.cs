@@ -801,6 +801,90 @@ public sealed class WorkspaceTransferReviewTests
     });
 
     [Theory]
+    [InlineData(false, "confirm-old")]
+    [InlineData(true, "confirm-old")]
+    [InlineData(false, "cancel")]
+    [InlineData(false, "confirm-current")]
+    [InlineData(true, "restore-old")]
+    public Task HistoryActionAppliesOnlyToDisplayedRevision(bool named, string command) => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var workspace = named ? (await new WorkspaceCatalogStore(profile).CreateAsync("A")).Id : WorkspaceCatalogStore.DefaultWorkspaceId;
+        var primary = await OpenAsync();
+        Guid key;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "owner");
+            var owner = await DetachAsync(primary);
+            if (named)
+            {
+                await CallAsync(owner, "SwitchWorkspaceAsync", workspace);
+                Invoke(owner, "NewTab", "anchor");
+            }
+            Invoke(owner, "NewTab", "OLD");
+            key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            await CloseAsync(await DetachAsync(owner));
+            await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+            storage = Read<StorageService>(primary, "SessionStorage");
+            var old = History(primary);
+            Assert.Equal("OLD", await storage.LoadDraftAsync(old));
+            await CallAsync(owner, "RestoreClosedAsync", History(owner));
+            Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = "NEW";
+            var child = await DetachAsync(owner);
+            var before = command is "confirm-old" or "cancel";
+            Task? pending = null;
+            if (before) pending = await ShowConfirmationAsync(old, "OLD");
+            await CloseAsync(child);
+            var updated = History(primary);
+            Assert.Equal(old.Id, updated.Id);
+            Assert.Equal("NEW", await storage.LoadDraftAsync(updated));
+            if (command == "restore-old")
+            {
+                await CallAsync(primary, "RestoreClosedAsync", old);
+                Assert.DoesNotContain(Tabs(primary), tab => Read<Guid>(tab, "SearchDraftId") == key);
+            }
+            else
+            {
+                pending ??= await ShowConfirmationAsync(updated, "NEW");
+                var button = command == "cancel" ? "Отмена" : "Удалить";
+                Assert.Single(primary.OwnedWindows).GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, button))
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await pending;
+            }
+        }
+        finally
+        {
+            foreach (var dialog in primary.OwnedWindows.ToArray()) dialog.Close();
+            while (primary.FindOtherWindow() is { } window) await CloseAsync(window);
+            await CloseAsync(primary);
+        }
+        primary = await OpenAsync();
+        try
+        {
+            await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+            storage = Read<StorageService>(primary, "SessionStorage");
+            if (command == "confirm-current") Assert.DoesNotContain((List<SessionTab>)Field(primary, "_closedTabs"), t => t.SearchDraftId == key);
+            else Assert.Equal("NEW", await storage.LoadDraftAsync(History(primary)));
+            Assert.DoesNotContain(await storage.DraftArchive.GetEntriesAsync(), e => e.Tab.SearchDraftId == key);
+        }
+        finally { await CloseAsync(primary); }
+
+        SessionTab History(MainWindow window) => Assert.Single((List<SessionTab>)Field(window, "_closedTabs"), t => t.SearchDraftId == key);
+
+        async Task<Task> ShowConfirmationAsync(SessionTab item, string title)
+        {
+            var deleting = CallAsync(primary, "ForgetClosedTabAsync", item);
+            await HeadlessTests.WaitForAsync(() => primary.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(primary.OwnedWindows);
+            dialog.UpdateLayout();
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), b => b.Text?.Contains(title, StringComparison.Ordinal) == true);
+            return deleting;
+        }
+    });
+
+    [Theory]
     [InlineData("first", false, true)]
     [InlineData("first", true, false)]
     [InlineData("first", true, true)]

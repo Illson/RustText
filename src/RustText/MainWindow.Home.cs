@@ -431,18 +431,19 @@ public partial class MainWindow
 
     private async Task ForgetClosedTabAsync(SessionTab saved)
     {
-        if (!_closedTabs.Any(item => item.Id == saved.Id) || !_workspace.ClosedTabOperations.Add(saved.Id)) return;
+        var storage = SessionStorage;
+        if (!_closedTabs.Any(item => SameHistoryEntry(item, saved)) || !_workspace.ClosedTabOperations.Add(saved.Id)) return;
         try
         {
             if (saved.DraftRef is not null && !await ConfirmForgetDraftAsync(ClosedTabDisplayName(saved))) return;
-            if (_closed || _closing) return;
+            if (_closed || _closing || !ReferenceEquals(storage, SessionStorage)) return;
 
             try
             {
-                await SaveWorkspaceSessionAsync(excludeWindow: null, forgetClosedTab: saved);
+                if (!await SaveWorkspaceSessionAsync(excludeWindow: null, forgetClosedTab: saved)) return;
                 var stillPresent = saved.DraftRef is { } reference && !reference.StartsWith("legacy/", StringComparison.Ordinal)
-                    && File.Exists(SessionStorage.GetDraftPath(saved));
-                if (stillPresent) _workspace.SetLastCheckpoint(WorkspaceCacheKey, null);
+                    && File.Exists(storage.GetDraftPath(saved));
+                if (stillPresent) _workspace.SetLastCheckpoint(StorageCacheKey(storage), null);
                 SetStatus(stillPresent ? Ui.Text("Запись удалена. Файл черновика пока остаётся в профиле.") : Ui.Text("Запись удалена."));
             }
             finally { RefreshHistoryMenus(); }

@@ -145,7 +145,8 @@ public partial class MainWindow
             try
             {
                 if (await storage.LoadSessionAsync(token) is not { } checkpoint) return;
-                var remaining = history.Where(tab => tab.Id != archived?.Id).ToList();
+                if (archived is not null && !history.Any(tab => SameHistoryEntry(tab, archived))) return;
+                var remaining = history.Where(tab => archived is null || !SameHistoryEntry(tab, archived)).ToList();
                 var updated = await storage.SaveSessionWithDraftReadersAsync(checkpoint with { ClosedTabs = remaining }, null, token,
                     preserveAllClosedTabs: PreserveEmptyHistory(storage));
                 history.Clear();

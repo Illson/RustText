@@ -637,17 +637,25 @@ public partial class MainWindow
         left.SearchDraftId is not null && left.SearchDraftId == right.SearchDraftId
         && left.Path == right.Path && left.DraftSha256 is not null && left.DraftSha256 == right.DraftSha256;
 
-    private async Task SaveWorkspaceSessionAsync(MainWindow? excludeWindow, SessionTab? forgetClosedTab = null)
+    // A handoff can reuse a closed tab's number while a menu or confirmation is open.
+    // Checkpoint rotation, on the other hand, can relocate unchanged draft bytes.
+    private static bool SameHistoryEntry(SessionTab current, SessionTab displayed) =>
+        current.Id == displayed.Id && current.SearchDraftId == displayed.SearchDraftId && current.Path == displayed.Path
+        && current.ClosedAtMs == displayed.ClosedAtMs && current.DraftSha256 == displayed.DraftSha256
+        && (displayed.DraftSha256 is not null || current.DraftRef == displayed.DraftRef);
+
+    private async Task<bool> SaveWorkspaceSessionAsync(MainWindow? excludeWindow, SessionTab? forgetClosedTab = null)
     {
         var activeStorage = SessionStorage;
         var activeTabs = _tabs;
         if (forgetClosedTab is null && !_restoreFinished && !_closing)
-            return;
+            return false;
 
         await _workspace.SaveGate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(activeStorage, SessionStorage) || !ReferenceEquals(activeTabs, _tabs)) return;
+            if (!ReferenceEquals(activeStorage, SessionStorage) || !ReferenceEquals(activeTabs, _tabs)) return false;
+            if (forgetClosedTab is not null && !_closedTabs.Any(tab => SameHistoryEntry(tab, forgetClosedTab))) return false;
             var stores = _workspaceViews.Values.Prepend(CaptureWorkspaceView()).ToLookup(view => view.Storage);
             foreach (var ownViews in stores)
             {
@@ -666,12 +674,14 @@ public partial class MainWindow
                 var empty = isActive && _startEmpty && _tabs.Count == 0;
                 if (empty && forgetClosedTab is null && _closedTabs.SequenceEqual(_emptyHistoryBaseline)) continue;
                 var views = SessionViews(storage, isActive ? excludeWindow : null).ToList();
+                if (views.Count == 0 && isActive && forgetClosedTab is not null) return false;
                 if (views.Count == 0) continue;
                 var force = _closing && (isActive || _archivedClosingStores.Contains(storage));
                 var saved = await SaveSessionViewsAsync(storage, views, isActive ? forgetClosedTab : null, force);
                 if (empty && saved is { Tabs.Count: 0, ClosedTabs: { } history })
                     _emptyHistoryBaseline = [.. history];
             }
+            return true;
         }
         finally { _workspace.SaveGate.Release(); }
     }
@@ -713,7 +723,7 @@ public partial class MainWindow
         var history = _workspace.GetClosedTabs(storage);
         var preserveHistory = owner.PreserveEmptyHistory(storage);
         var historyToSave = recovered is null ? history : recovered.Concat(history).DistinctBy(tab => tab.Id);
-        var capturedHistory = historyToSave.Where(tab => tab.Id != forget?.Id).ToList();
+        var capturedHistory = historyToSave.Where(tab => forget is null || !SameHistoryEntry(tab, forget)).ToList();
         if (!preserveHistory) StorageService.TrimClosedBookmarks(capturedHistory, draftReaders);
         var detachedDrafts = _workspace.DetachedDrafts.TryGetValue(storage, out var tracked)
             ? tracked.CheckpointDestinations(capturedHistory) : null;
@@ -771,7 +781,7 @@ public partial class MainWindow
         }
         if (forget is not null)
         {
-            history.RemoveAll(tab => tab.Id == forget.Id);
+            history.RemoveAll(tab => SameHistoryEntry(tab, forget));
             _workspace.SetLastCheckpoint(cacheKey, null);
             await storage.RemoveHistoryFromPreviousCheckpointAsync(forget.Id,
                 forget.DraftRef is not null && committed.Tabs.All(tab => tab.Id != forget.Id), _lifetime.Token);
@@ -1174,7 +1184,7 @@ public partial class MainWindow
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
             || _workspace.Windows.Any(window => window._archivedClosingStores.Contains(SessionStorage))
-            || !_closedTabs.Any(tab => tab.Id == saved.Id)
+            || !_closedTabs.Any(tab => SameHistoryEntry(tab, saved))
             || !_workspace.ClosedTabOperations.Add(saved.Id))
         {
             return;
@@ -1303,7 +1313,7 @@ public partial class MainWindow
 
     private void RemoveClosedEntry(SessionTab saved)
     {
-        _closedTabs.RemoveAll(item => item.Id == saved.Id);
+        _closedTabs.RemoveAll(item => SameHistoryEntry(item, saved));
         RefreshHistoryMenus();
     }
 
