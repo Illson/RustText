@@ -33,6 +33,7 @@ public partial class MainWindow
     private TextBlock _searchStatus = null!;
     private ListBox _searchResults = null!;
     private SearchResultsPanel _searchPanel = null!;
+    private (Button Command, IPointer Pointer)? _searchHeightHold;
     private HashSet<long>? _unlistedResultTabs;
     private CancellationTokenSource? _searchCancellation;
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
@@ -123,8 +124,7 @@ public partial class MainWindow
         PanelHost.Child = _searchPanel;
         // A click in an already focused field can move the caret without changing the query.
         PanelHost.AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
-        AddHandler(PointerReleasedEvent, (_, _) => ReleaseSearchHeight(), RoutingStrategies.Bubble, handledEventsToo: true);
-        PointerCaptureLost += (_, _) => ReleaseSearchHeight();
+        AddHandler(PointerReleasedEvent, (_, e) => ReleaseSearchHeight(e.Pointer), RoutingStrategies.Bubble, handledEventsToo: true);
         Deactivated += (_, _) => ReleaseSearchHeight();
         SizeChanged += (_, _) => _searchPanel.UpdateHeight();
         ToolbarHost.SizeChanged += (_, _) => _searchPanel.UpdateHeight();
@@ -307,14 +307,30 @@ public partial class MainWindow
             ? selected with { Options = options } : null;
     }
 
-    private void ReleaseSearchHeight()
+    private RowDefinition SearchRow => ((Grid)PanelHost.Parent!).RowDefinitions[Grid.GetRow(PanelHost)];
+
+    private void HoldSearchHeight(Button command, IPointer pointer)
     {
-        if (!double.IsNaN(PanelHost.Height)) PanelHost.Height = double.NaN;
+        // Activation can clear hits or hide the entire panel. Reserve its grid row
+        // so neither change moves the pressed command before the click completes.
+        ReleaseSearchHeight();
+        _searchHeightHold = (command, pointer);
+        SearchRow.Height = new GridLength(SearchRow.ActualHeight);
+        command.PointerCaptureLost += SearchCommandCaptureLost;
+    }
+
+    private void SearchCommandCaptureLost(object? sender, PointerCaptureLostEventArgs e) => ReleaseSearchHeight(e.Pointer);
+
+    private void ReleaseSearchHeight(IPointer? pointer = null)
+    {
+        if (_searchHeightHold is not { } hold || pointer is not null && pointer != hold.Pointer) return;
+        _searchHeightHold = null;
+        hold.Command.PointerCaptureLost -= SearchCommandCaptureLost;
+        SearchRow.Height = GridLength.Auto;
     }
 
     private void CloseSearchPanel()
     {
-        ReleaseSearchHeight();
         _searchHistorySeries.Reset();
         _editorNavigation?.Cancel();
         // F3 still works after Esc, but a closed search must not pin the whole document.

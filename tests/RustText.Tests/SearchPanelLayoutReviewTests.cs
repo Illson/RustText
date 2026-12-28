@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using RustText.Demo.Logs;
+using RustText.Demo.Platform;
 using Xunit;
 
 namespace RustText.Tests;
@@ -429,6 +430,8 @@ public sealed class SearchPanelLayoutReviewTests
         await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, close)) is Visual hit && (hit == close || close.IsVisualAncestorOf(hit)));
         var point = Center(window, close);
         var results = Field<ListBox>(window, "_searchResults");
+        var host = window.FindControl<Border>("PanelHost")!;
+        var hostHeight = host.Bounds.Height;
         var before = results.Bounds.Height;
         window.MouseDown(point, MouseButton.Left);
         window.UpdateLayout();
@@ -439,7 +442,7 @@ public sealed class SearchPanelLayoutReviewTests
         Assert.Equal(point.Y, pressed.Y, 3);
         Assert.False(input.IsEffectivelyVisible);
         Assert.True(results.IsEffectivelyVisible && results.Bounds.Height < before);
-        Assert.True(double.IsNaN(window.FindControl<Border>("PanelHost")!.Height));
+        Assert.True(host.Bounds.Height < hostHeight);
     });
 
     [Theory]
@@ -558,6 +561,72 @@ public sealed class SearchPanelLayoutReviewTests
             void Zoom()
             {
                 for (var i = 0; i < zoom; i++) Call(window, "ResizeText", 1d);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(600, false)]
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    public Task ToolActivationKeepsPressedCommandInPlaceUntilRelease(int height, bool loseCapture) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "other.txt");
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("row", 80));
+        var window = new MainWindow([path]) { Width = 650, Height = 600 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tab = Tabs(window).Single();
+            Call(window, "ShowProxyChecker");
+            Split(window, Orientation.Vertical);
+            window.UpdateLayout();
+            var checker = Assert.Single(window.GetVisualDescendants().OfType<ProxyCheckerView>());
+            var start = Assert.Single(checker.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Проверить"));
+            var list = Assert.Single(checker.GetVisualDescendants().OfType<ListBox>());
+            Assert.Single(checker.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>()).Text = "invalid"; // No port: rejected before probing.
+            Call(window, "Select", tab);
+            Press(window, Key.H);
+            Field<TextBox>(window, "_searchInput").Text = "row";
+            var results = Field<ListBox>(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 80 && results.Bounds.Height > 0);
+            window.Height = height;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+            window.UpdateLayout();
+            start.BringIntoView();
+            window.UpdateLayout();
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, start)) is Visual hit && (hit == start || start.IsVisualAncestorOf(hit)));
+            var point = Center(window, start);
+            var before = checker.Bounds.Height;
+            IPointer? pointer = null;
+            start.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            var clicks = 0;
+            start.Click += (_, _) => clicks++;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.UpdateLayout();
+            var pressed = Center(window, start);
+            Assert.False(results.IsEffectivelyVisible);
+            Assert.True(start.IsFocused);
+            if (loseCapture)
+            {
+                Assert.True(pointer!.Captured is Visual captured && (captured == start || start.IsVisualAncestorOf(captured)));
+                pointer.Capture(checker);
+                window.UpdateLayout();
+                Assert.True(checker.Bounds.Height > before);
+            }
+            window.MouseUp(point, MouseButton.Left);
+            window.UpdateLayout();
+            Assert.Equal(loseCapture ? 0 : 1, clicks);
+            Assert.Equal(point, pressed);
+            Assert.True(checker.Bounds.Height > before);
+            if (!loseCapture)
+            {
+                await HeadlessTests.WaitForAsync(() => list.ItemCount == 1);
+                Assert.Equal(ProxyCheckStatus.Invalid, Assert.IsType<ProxyCheckResult>(list.Items[0]).Status);
             }
         }
         finally { await CloseAsync(window); }
