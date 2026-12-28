@@ -885,6 +885,79 @@ public sealed class WorkspaceTransferReviewTests
     });
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task ArchivedRevisionReplacesHistoryOnlyAfterVerifiedCopy(bool named, bool blockZip) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings
+        {
+            WorkspaceStartupMode = WorkspaceStartupMode.Empty, ArchiveClosedDraftAfterMinutes = 1, ShowArchivedDrafts = true
+        });
+        var space = named ? (await new WorkspaceCatalogStore(profile).CreateAsync("A")).Id : WorkspaceCatalogStore.DefaultWorkspaceId;
+        var primary = await OpenAsync();
+        Guid key;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            // Empty anchors exclude unrelated live transfers before the ZIP commit.
+            Invoke(primary, "NewTab", "");
+            var owner = await DetachAsync(primary);
+            if (named) await CallAsync(owner, "SwitchWorkspaceAsync", space);
+            Invoke(owner, "NewTab", "");
+            Invoke(owner, "NewTab", "OLD");
+            key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            await CloseAsync(await DetachAsync(owner));
+            await CallAsync(primary, "SwitchWorkspaceAsync", space);
+            var target = Read<StorageService>(primary, "SessionStorage");
+            var source = Read<StorageService>(owner, "SessionStorage");
+            var history = (List<SessionTab>)Field(owner, "_closedTabs");
+            await CallAsync(owner, "RestoreClosedAsync", Assert.Single(history, t => t.SearchDraftId == key));
+            Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = "NEW";
+            await CallAsync(owner, "CloseTabAsync", ActiveTab(owner));
+            var index = history.FindIndex(t => t.SearchDraftId == key);
+            history[index] = history[index] with { ClosedAtMs = DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds() };
+            await CallAsync(owner, "HandleIdleUnloadTimerTickAsync");
+            var entry = Assert.Single(await source.DraftArchive.GetEntriesAsync(), e => e.Tab.SearchDraftId == key);
+            var blocked = blockZip ? Path.Combine(source.RootDirectory, "drafts-archive", entry.Id + ".zip")
+                : Path.Combine(target.RootDirectory, "session", "session.lock");
+            using (File.Open(blocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                owner.Close();
+                await HeadlessTests.WaitForAsync(() => !owner.IsVisible || owner.FindControl<TextBlock>("StatusText")?.Text?
+                    .StartsWith("Не удалось записать сессию.", StringComparison.Ordinal) == true);
+                Assert.True(owner.IsVisible);
+                Assert.Equal("OLD", await target.LoadDraftAsync(Assert.Single((await target.LoadSessionAsync())!.ClosedTabs!, t => t.SearchDraftId == key)));
+                Assert.Equal(!blockZip, (await target.DraftArchive.GetEntriesAsync()).Any(e => e.Id == entry.Id));
+            }
+            owner.Close();
+            await HeadlessTests.WaitForAsync(() => !owner.IsVisible);
+            Assert.DoesNotContain((List<SessionTab>)Field(primary, "_closedTabs"), t => t.SearchDraftId == key);
+        }
+        finally
+        {
+            while (primary.FindOtherWindow() is { } window)
+            {
+                window.Close();
+                await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+            }
+            await CloseAsync(primary);
+        }
+        primary = await OpenAsync();
+        try
+        {
+            await CallAsync(primary, "SwitchWorkspaceAsync", space);
+            var target = Read<StorageService>(primary, "SessionStorage");
+            Assert.DoesNotContain((List<SessionTab>)Field(primary, "_closedTabs"), t => t.SearchDraftId == key);
+            var entry = Assert.Single(await target.DraftArchive.GetEntriesAsync(), e => e.Tab.SearchDraftId == key);
+            await CallAsync(primary, "RestoreArchivedDraftAsync", target, entry);
+            Assert.Equal("NEW", Read<TextEditor>(ActiveTab(primary), "Editor").Text);
+        }
+        finally { await CloseAsync(primary); }
+    });
+
+    [Theory]
     [InlineData("first", false, true)]
     [InlineData("first", true, false)]
     [InlineData("first", true, true)]
@@ -906,6 +979,14 @@ public sealed class WorkspaceTransferReviewTests
     [InlineData("first", true, true, true, true)]
     [InlineData("retry", false, true)]
     [InlineData("retry-independent", false, true)]
+    [InlineData("edit-source", false, true)]
+    [InlineData("edit-source", false, true, true)]
+    [InlineData("edit-source", false, false, true, true)]
+    [InlineData("retry", false, true, true)]
+    [InlineData("retry-independent", false, true, true)]
+    [InlineData("replace", true, true, true)]
+    [InlineData("replace", false, true, true)]
+    [InlineData("edit-fallback", true, true, true)]
     public Task HandoffReceiptsSurviveOnlyCommittedRevisions(string action, bool loseLatest, bool saveOther,
         bool archive = false, bool archiveBeforeSnapshot = false) =>
         HeadlessTests.RunAsync(async profile =>
@@ -916,6 +997,8 @@ public sealed class WorkspaceTransferReviewTests
             WorkspaceStartupMode = WorkspaceStartupMode.Empty, ArchiveClosedDraftAfterMinutes = 1, ShowArchivedDrafts = true
         });
         var retry = action is "retry" or "retry-independent";
+        var sourceEdited = retry || action is "edit-source" or "replace" or "edit-fallback";
+        var sourceText = sourceEdited ? "second-revision" : "borrowed";
         var primary = await OpenAsync();
         MainWindow? owner = null, child = null;
         var snapshot = Path.Combine(profile, "handoff");
@@ -939,11 +1022,16 @@ public sealed class WorkspaceTransferReviewTests
                 await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
                 await EditPrimaryAsync();
             }
-            if (retry || action is "replace" or "edit-fallback")
+            if (sourceEdited)
             {
                 await CallAsync(owner, "RestoreClosedAsync", History(owner));
-                Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = "second-revision";
-                child = await DetachAsync(owner);
+                Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = sourceText;
+                if (action == "edit-source")
+                {
+                    await CallAsync(owner, "CloseTabAsync", ActiveTab(owner));
+                    await CallAsync(owner, "SaveSessionAsync");
+                }
+                else child = await DetachAsync(owner);
                 if (retry)
                 {
                     using var locked = File.Open(Path.Combine(session, "session.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -952,9 +1040,9 @@ public sealed class WorkspaceTransferReviewTests
                         .StartsWith("Не удалось записать сессию.", StringComparison.Ordinal) == true);
                     Assert.True(child.IsVisible);
                 }
-                else await CloseAsync(child);
+                else if (action != "edit-source") await CloseAsync(child);
                 var latest = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
-                var expected = action switch { "retry" => "borrowed", "retry-independent" => "primary-edit", _ => "second-revision" };
+                var expected = action switch { "retry" or "edit-source" => "borrowed", "retry-independent" => "primary-edit", _ => "second-revision" };
                 Assert.Equal(expected, await storage.LoadDraftAsync(latest));
             }
             if (action == "edit-primary")
@@ -978,9 +1066,9 @@ public sealed class WorkspaceTransferReviewTests
             }
             var source = StorageService.OpenWorkspace(profile, workspace, (string)Field(owner, "_windowId"));
             var saved = (await source.LoadSessionAsync())!;
-            if (!retry) Assert.True(saved.ClosedDraftMappingsConfirmed);
+            if (!retry && action != "edit-source") Assert.True(saved.ClosedDraftMappingsConfirmed);
             var original = Assert.Single(saved.ClosedTabs!, tab => tab.SearchDraftId == key);
-            if (retry)
+            if (retry || action == "edit-source")
             {
                 Assert.Null(saved.DetachedDrafts![original.Id]);
                 var previous = saved.DestinationHandoffs![original.Id];
@@ -988,7 +1076,7 @@ public sealed class WorkspaceTransferReviewTests
                 Assert.Equal(sent.DraftSha256, previous.SentSha256);
                 Assert.NotEqual(original.DraftSha256, previous.SentSha256);
             }
-            Assert.Equal(retry || action is "replace" or "edit-fallback" ? "second-revision" : "borrowed", await source.LoadDraftAsync(original));
+            Assert.Equal(sourceText, await source.LoadDraftAsync(original));
             if (archiveBeforeSnapshot) await ArchiveSourceAsync(owner);
             foreach (var file in Directory.GetFiles(profile, "*", SearchOption.AllDirectories))
             {
@@ -1047,19 +1135,21 @@ public sealed class WorkspaceTransferReviewTests
                 await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
                 var matching = ((List<SessionTab>)Field(primary, "_closedTabs")).Where(tab => tab.SearchDraftId == key);
                 var texts = await Task.WhenAll(matching.Select(tab => storage.LoadDraftAsync(tab)));
+                var copyArchive = archive && (retry || action == "edit-source" || loseLatest && action is "first" or "replace" or "edit-fallback");
                 string[] expected = action switch
                 {
                     "delete" => [],
                     "edit-primary" => ["primary-edit"],
+                    "edit-fallback" or "retry-independent" when copyArchive => ["primary-edit"],
+                    _ when copyArchive => [],
                     "edit-fallback" or "retry-independent" => ["primary-edit", "second-revision"],
-                    "replace" or "retry" => ["second-revision"],
-                    "first" when archive && loseLatest => [],
+                    "replace" or "retry" or "edit-source" => ["second-revision"],
                     _ => ["borrowed"]
                 };
                 Assert.Equal(expected, texts.Order());
                 var archives = (await storage.DraftArchive.GetEntriesAsync()).Where(entry => entry.Tab.SearchDraftId == key);
-                if (archive && action == "first" && loseLatest)
-                    Assert.Equal("borrowed", await storage.DraftArchive.ReadPreviewAsync(Assert.Single(archives), default));
+                if (copyArchive)
+                    Assert.Equal(sourceText, await storage.DraftArchive.ReadPreviewAsync(Assert.Single(archives), default));
                 else Assert.Empty(archives);
             }
             finally { await CloseAsync(primary); }
@@ -1076,7 +1166,7 @@ public sealed class WorkspaceTransferReviewTests
             await CallAsync(window, "HandleIdleUnloadTimerTickAsync");
             Assert.DoesNotContain(history, tab => tab.SearchDraftId == key);
             var zip = Read<StorageService>(window, "SessionStorage").DraftArchive;
-            Assert.Equal("borrowed", await zip.ReadPreviewAsync(Assert.Single(await zip.GetEntriesAsync(), e => e.Tab.SearchDraftId == key), default));
+            Assert.Equal(sourceText, await zip.ReadPreviewAsync(Assert.Single(await zip.GetEntriesAsync(), e => e.Tab.SearchDraftId == key), default));
         }
 
         async Task EditPrimaryAsync()

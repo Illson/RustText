@@ -514,19 +514,38 @@ public partial class MainWindow
                 if (complete is not null || pending.Count != savedIds.Count)
                 {
                     SessionState? destination = null;
+                    var primary = recovery.PrimaryStorage;
+                    var replaced = new HashSet<(long Id, Guid Document, string Hash)>();
                     foreach (var entry in await source.DraftArchive.GetEntriesAsync(token))
                     {
                         var id = entry.Tab.Id;
                         if (complete is null && (!pending.Contains(id) || savedIds.Contains(id))) continue;
-                        // Archiving at the source changes the container, not the revision.
-                        // Don't reintroduce a copy already edited or deleted by the recipient.
-                        if (recovery.Handoffs.TryGetValue(id, out var receipt) && receipt.DocumentId is not null
-                            && receipt.DocumentId == entry.Tab.SearchDraftId && receipt.SentSha256 == entry.Sha256)
+                        if (recovery.Handoffs.TryGetValue(id, out var receipt) && receipt.DocumentId is { } document
+                            && document == entry.Tab.SearchDraftId && receipt.DestinationId is { } mapped)
                         {
-                            destination ??= await LoadHandoffDestinationAsync(recovery.PrimaryStorage, token);
-                            if (destination.AcceptedHandoffs?.GetValueOrDefault(recovery.Branches[id]) >= receipt.Sequence) continue;
+                            destination ??= await LoadHandoffDestinationAsync(primary, token);
+                            // The archive may hold either a pending edit or the last sent
+                            // revision after a rollback. Only the exact predecessor is stale.
+                            var previousHash = receipt.SentSha256;
+                            if (entry.Sha256 == receipt.SentSha256)
+                            {
+                                if (destination.AcceptedHandoffs?.GetValueOrDefault(recovery.Branches[id]) >= receipt.Sequence) continue;
+                                previousHash = receipt.ReplacedSha256;
+                            }
+                            if (previousHash is not null) replaced.Add((mapped, document, previousHash));
                         }
-                        await source.DraftArchive.CopyEntryToAsync(entry, recovery.PrimaryStorage.DraftArchive, token);
+                        await source.DraftArchive.CopyEntryToAsync(entry, primary.DraftArchive, token);
+                    }
+                    // CopyEntryToAsync verifies and commits the ZIP first. A failed copy
+                    // must not remove anything; retrying the same archive is idempotent.
+                    if (replaced.Count > 0)
+                    {
+                        bool Superseded(SessionTab tab) => tab.Path is null && tab.SearchDraftId is { } document
+                            && tab.DraftSha256 is { } hash && replaced.Contains((tab.Id, document, hash));
+                        await primary.RemoveTabHistoryAsync(new HashSet<long>(), Superseded, token);
+                        _workspace.GetClosedTabs(primary).RemoveAll(Superseded);
+                        _workspace.SetLastCheckpoint(StorageCacheKey(primary), null);
+                        RefreshHistoryMenus();
                     }
                 }
 
