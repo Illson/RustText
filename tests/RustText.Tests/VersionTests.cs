@@ -1066,6 +1066,49 @@ public sealed class VersionTests
     });
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public Task VersionPolicyBeforeFirstSave(bool global, bool locked) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "policy.txt");
+        await File.WriteAllTextAsync(path, "before");
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { FileVersionsEnabled = !global, VersionExcludedPaths = global ? null : [path] });
+        MainWindow window;
+        using (locked ? File.Open(Path.Combine(storage.RootDirectory, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None) : null)
+            window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var item = Read<TabItem>(ActiveTab(window), "Item");
+            var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, item);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            var menu = Assert.IsType<ContextMenu>(item.ContextMenu);
+            var command = Assert.Single(menu.Items.OfType<MenuItem>(), i => Equals(i.Header, "Сохранять версии этого файла"));
+            Assert.False(command.IsChecked);
+            menu.Close();
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+            var dialog = Assert.Single(window.OwnedWindows);
+            dialog.UpdateLayout();
+            dialog.GetVisualDescendants().OfType<ListBoxItem>().Single(i => Equals(i.Content, "Файлы и версии")).IsSelected = true;
+            dialog.UpdateLayout();
+            var enabled = dialog.GetVisualDescendants().OfType<CheckBox>().Single(i => Equals(i.Content, "Сохранять версии файлов"));
+            Assert.Equal(!global, enabled.IsChecked);
+            Assert.Equal(!global, dialog.GetVisualDescendants().OfType<ListBox>().Any(list => list.Items.Contains(path)));
+            dialog.Close();
+            await show;
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task LockedStartupSettingsDoNotBypassVersionPolicy(bool global) => HeadlessTests.RunAsync(async profile =>

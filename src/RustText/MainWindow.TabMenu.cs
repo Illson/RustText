@@ -162,7 +162,7 @@ public partial class MainWindow
         var saveVersions = new MenuItem { Header = Ui.Text("Сохранять версии этого файла"), ToggleType = MenuItemToggleType.CheckBox };
         saveVersions.Click += (_, _) => Run(async () =>
         {
-            if (!IsOpenTab(tab) || tab.IsTransient || tab.Path is not { } path) return;
+            if (!_workspace.SettingsReady || !IsOpenTab(tab) || tab.IsTransient || tab.Path is not { } path) return;
             var enabled = saveVersions.IsChecked;
             try
             {
@@ -174,7 +174,7 @@ public partial class MainWindow
                     return current with { VersionExcludedPaths = exclusions.Count == 0 ? null : [.. exclusions] };
                 });
             }
-            finally { saveVersions.IsChecked = tab.Path is { } currentPath && Settings.SavesVersionsFor(currentPath); }
+            finally { RefreshVersionPolicy(); }
         });
         var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
@@ -190,8 +190,7 @@ public partial class MainWindow
             versions.IsVisible = tab.Path is not null && !tab.IsTransient;
             versions.IsEnabled = CanShowVersions(tab);
             saveVersions.IsVisible = versions.IsVisible;
-            saveVersions.IsEnabled = Settings.FileVersionsEnabled && !tab.Saving && !tab.Closing;
-            saveVersions.IsChecked = tab.Path is { } path && Settings.SavesVersionsFor(path);
+            RefreshVersionPolicy();
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
@@ -205,7 +204,21 @@ public partial class MainWindow
             saveCopy.IsVisible = tab.Recovery is not null;
             saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
         }
-        context.Opening += (_, _) => Refresh();
+        void RefreshVersionPolicy()
+        {
+            saveVersions.IsEnabled = _workspace.SettingsReady && Settings.FileVersionsEnabled && !tab.Saving && !tab.Closing;
+            saveVersions.IsChecked = _workspace.SettingsReady && tab.Path is { } path && Settings.SavesVersionsFor(path);
+        }
+        context.Opening += (_, _) =>
+        {
+            Refresh();
+            if (!_workspace.SettingsReady && saveVersions.IsVisible)
+                Run(async () =>
+                {
+                    await ReadCommittedSettingsAsync(_lifetime.Token);
+                    if (IsOpenTab(tab)) RefreshVersionPolicy();
+                });
+        };
         context.Opened += (_, _) => Refresh();
         Refresh();
     }

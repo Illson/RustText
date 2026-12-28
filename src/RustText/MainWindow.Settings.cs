@@ -16,6 +16,7 @@ public partial class MainWindow
 
     private async Task ShowSettingsPageAsync(bool openUpdates)
     {
+        if (!_workspace.SettingsReady) await ReadCommittedSettingsAsync(_lifetime.Token);
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         if (_workspace.SettingsDialog is { } existing)
         {
