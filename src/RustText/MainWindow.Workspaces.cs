@@ -304,8 +304,26 @@ public partial class MainWindow
         await SaveWorkspaceSessionAsync(excludeWindow: null);
         if (!enteringEmpty)
         {
-            await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token,
-                targetWindowId == WorkspaceCatalogStore.PrimaryWindowId ? null : BorrowedWorkspaces(targetWindowId, workspaceId));
+            // Returning from another workspace can reactivate an alias while the
+            // checkpoint owner is parked elsewhere. Never register the alias as a store.
+            var ownerId = _workspace.SharedSessionAliases.Contains((workspaceId, targetWindowId))
+                ? _workspace.SessionStores.First(pair => pair.Key.WorkspaceId == workspaceId
+                    && ReferenceEquals(pair.Value, targetStorage) && !_workspace.SharedSessionAliases.Contains(pair.Key)).Key.WindowId
+                : targetWindowId;
+            if (ownerId == targetWindowId)
+                await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token,
+                    targetWindowId == WorkspaceCatalogStore.PrimaryWindowId ? null : BorrowedWorkspaces(targetWindowId, workspaceId));
+            else
+            {
+                var active = _workspace.Windows.FirstOrDefault(w => !w._closed && w._windowId == ownerId)?._workspaceId;
+                var selected = active ?? workspaceId;
+                var borrowed = BorrowedWorkspaces(ownerId, active).Append(workspaceId).Where(id => id != selected).Distinct().ToArray();
+                // Keep an independent parked workspace discoverable if it still has documents.
+                var empty = _tabs.Count == 0 && _closedTabs.Count == 0 && _workspaceViews.Values.All(view =>
+                    ReferenceEquals(view.Storage, targetStorage) || view.Tabs.Count == 0 && view.ClosedTabs.Count == 0);
+                await _workspace.CatalogStore.SetWindowWorkspaceAsync(ownerId, selected, _lifetime.Token, borrowed,
+                    retireWindow: empty ? targetWindowId : null);
+            }
             _workspace.Catalog = await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         }
         if (!_startEmpty || _tabs.Count > 0) _workspaceViews[sourceId] = CaptureWorkspaceViewForPersistence();

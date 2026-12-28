@@ -803,11 +803,15 @@ public sealed class WorkspaceTransferReviewTests
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public Task CrashRestoresDetachedDraft(bool loseLatest, bool closeOwnerFirst) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public Task CrashRestoresDetachedDraft(bool loseLatest, bool closeOwnerFirst, bool intermediate = false) => HeadlessTests.RunAsync(async profile =>
     {
         var storage = StorageService.OpenDefault();
         await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
         await storage.SaveSessionAsync(new SessionState([]));
+        var third = await new WorkspaceCatalogStore(profile).CreateAsync("third");
         var other = await new WorkspaceCatalogStore(profile).CreateAsync("other");
         var primary = await OpenAsync();
         MainWindow? owner = null, child = null;
@@ -830,8 +834,15 @@ public sealed class WorkspaceTransferReviewTests
             }
             else
             {
+                if (intermediate)
+                {
+                    await CallAsync(child, "SwitchWorkspaceAsync", third.Id);
+                    Assert.Equal(third.Id, Field(child, "_workspaceId"));
+                }
                 await CallAsync(owner, "SwitchWorkspaceAsync", other.Id);
                 Assert.Equal(other.Id, Field(owner, "_workspaceId"));
+                if (intermediate)
+                    await CallAsync(child, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
                 Invoke(owner, "NewTab", "new workspace");
                 await CallAsync(owner, "SaveSessionAsync");
                 Read<TextEditor>(ActiveTab(child), "Editor").Document.Text = "updated";
@@ -861,6 +872,12 @@ public sealed class WorkspaceTransferReviewTests
             {
                 var restored = Assert.IsType<MainWindow>(primary.FindOtherWindow());
                 await HeadlessTests.WaitForAsync(() => (bool)Field(restored, "_restoreFinished"));
+                if (loseLatest && intermediate)
+                {
+                    await CallAsync(primary, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+                    Invoke(primary, "NewTab", "unrelated");
+                    await CallAsync(primary, "SaveSessionAsync");
+                }
                 if (!loseLatest)
                 {
                     var tab = Assert.Single(Tabs(restored), item => Read<Guid>(item, "SearchDraftId") == key);

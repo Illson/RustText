@@ -32,6 +32,11 @@ internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? Clo
     // Older writers reserved IDs before attempting the copy. Never treat those IDs as receipts.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ClosedDraftMappingsConfirmed { get; init; }
+    // Receipts issued before a rollback need evidence in the restored session.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid RecoveryBranch { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<long, Guid>? DestinationBranches { get; init; }
 }
 public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit = 100, int VersionFileLimitBytes = 5 * 1024 * 1024, long VersionTotalLimitBytes = 100L * 1024 * 1024)
 {

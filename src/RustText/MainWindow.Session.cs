@@ -496,9 +496,14 @@ public partial class MainWindow
                     {
                         var mappings = recovery.CheckpointDestinations(history);
                         if (history.Any(tab => mappings.GetValueOrDefault(tab.Id) is { } id
-                            && (!saved.ClosedDraftMappingsConfirmed || saved.DetachedDrafts?.GetValueOrDefault(tab.Id) != id)))
+                            && (!saved.ClosedDraftMappingsConfirmed || saved.DetachedDrafts?.GetValueOrDefault(tab.Id) != id
+                                || (saved.DestinationBranches?.GetValueOrDefault(tab.Id) ?? Guid.Empty) != recovery.Branches.GetValueOrDefault(tab.Id))))
                         {
-                            var updated = saved with { DetachedDrafts = mappings, ClosedDraftMappingsConfirmed = true };
+                            var updated = saved with
+                            {
+                                DetachedDrafts = mappings, ClosedDraftMappingsConfirmed = true,
+                                DestinationBranches = recovery.CheckpointBranches(mappings)
+                            };
                             await source.SaveSessionWithDraftReadersAsync(updated, null, token, preserveAllClosedTabs: true);
                         }
                     }
@@ -556,8 +561,8 @@ public partial class MainWindow
             // The acknowledgement can be newer than a restored backup. Replay only if
             // that backup has no trace of the document (including a newer revision).
             if (previous is not null && SameRevision(draft, previous)
-                && (primary.LoadedLatestCheckpoint || checkpoint.Tabs.Concat(existing)
-                    .Any(tab => tab.SearchDraftId == draft.SearchDraftId))) continue;
+                && (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == recovery.Branches.GetValueOrDefault(draft.Id)
+                    || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId))) continue;
             if (committedTabs[draft.Id].Any(tab => SameRevision(draft, tab))
                 || destination is { } mapped && committedTabs[mapped].Any(tab => SameRevision(draft, tab)))
                 continue;
@@ -572,10 +577,11 @@ public partial class MainWindow
         }
         if (recovered.Count == 0) return;
 
+        SessionState committed;
         if (liveHistory is not null)
         {
             // Include live tabs and their drafts so checkpoint pruning keeps any newly opened recovery files.
-            var committed = (await SaveSessionViewsAsync(primary, liveViews, forget: null, force: true, recovered, readers))!;
+            committed = (await SaveSessionViewsAsync(primary, liveViews, forget: null, force: true, recovered, readers))!;
             liveHistory.RemoveAll(tab => readers.ContainsKey(tab.Id));
             liveHistory.InsertRange(0, committed.ClosedTabs!.Where(tab => readers.ContainsKey(tab.Id)));
             if (!liveViews[0].Owner.PreserveEmptyHistory(primary)) StorageService.TrimClosedBookmarks(liveHistory);
@@ -585,13 +591,15 @@ public partial class MainWindow
         {
             // Only the closed history changes when the primary session is on disk.
             var updated = checkpoint with { ClosedTabs = [.. recovered, .. existing.Where(tab => !readers.ContainsKey(tab.Id))] };
-            await primary.SaveSessionWithDraftReadersAsync(updated, readers, token);
+            committed = await primary.SaveSessionWithDraftReadersAsync(updated, readers, token);
         }
         for (var i = 0; i < transferred.Count; i++)
         {
             var draft = transferred[i];
             recovery.DestinationIds[draft.Id] = recovered[i].Id;
             recovery.Transferred[draft.Id] = draft with { LineEndingMap = null };
+            if (committed.RecoveryBranch == Guid.Empty) recovery.Branches.Remove(draft.Id);
+            else recovery.Branches[draft.Id] = committed.RecoveryBranch;
         }
         _workspace.SetLastCheckpoint(cacheKey, null);
     }
@@ -685,7 +693,8 @@ public partial class MainWindow
             home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs, movingOut), home.Active.Id, detachedDrafts)
         {
             ClosedDraftMappingsConfirmed = detachedDrafts is not null
-                && capturedHistory.Any(tab => detachedDrafts.GetValueOrDefault(tab.Id) is not null)
+                && capturedHistory.Any(tab => detachedDrafts.GetValueOrDefault(tab.Id) is not null),
+            DestinationBranches = detachedDrafts is null ? null : tracked!.CheckpointBranches(detachedDrafts)
         };
         var cacheKey = StorageCacheKey(storage);
         var fingerprint = CheckpointFingerprint(session, tabs);
@@ -759,6 +768,7 @@ public partial class MainWindow
         hash.Add(state.FontSize);
         hash.Add(state.ClosedDraftMappingsConfirmed);
         foreach (var mapping in state.DetachedDrafts ?? []) hash.Add(mapping);
+        foreach (var branch in state.DestinationBranches ?? []) hash.Add(branch);
         AddLayout(state.Layout);
         for (var i = 0; i < tabs.Length; i++)
         {

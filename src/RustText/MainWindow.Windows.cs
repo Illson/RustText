@@ -105,6 +105,13 @@ public partial class MainWindow
     {
         public Dictionary<long, long?> DestinationIds { get; } = [];
         public Dictionary<long, SessionTab> Transferred { get; } = [];
+        public Dictionary<long, Guid> Branches { get; } = [];
+
+        public Dictionary<long, Guid>? CheckpointBranches(Dictionary<long, long?> mappings)
+        {
+            var branches = Branches.Where(pair => mappings.GetValueOrDefault(pair.Key) is not null).ToDictionary();
+            return branches.Count == 0 ? null : branches;
+        }
 
         // A closed draft's destination acknowledges this exact revision, not future edits.
         public Dictionary<long, long?> CheckpointDestinations(List<SessionTab> history)
@@ -218,8 +225,10 @@ public partial class MainWindow
         if (!state.ClosedDraftMappingsConfirmed) return;
         var recovery = _workspace.DetachedDrafts[storage];
         foreach (var tab in state.ClosedTabs ?? [])
-            if (drafts.GetValueOrDefault(tab.Id) is not null)
-                recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null });
+            if (drafts.GetValueOrDefault(tab.Id) is not null
+                && recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null })
+                && state.DestinationBranches?.TryGetValue(tab.Id, out var branch) == true)
+                recovery.Branches[tab.Id] = branch;
     }
 
     private void RestoreBorrowedWorkspaceOwner()

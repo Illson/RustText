@@ -296,7 +296,14 @@ internal sealed class StorageService
             foreach (var tab in closedTabs)
                 closed.Add(draftRefs.TryGetValue(tab.Id, out var draft) ? tab with { DraftRef = draft.Reference, DraftSha256 = draft.Hash }
                     : await PreserveDraftReferenceAsync(tab, fallbackDrafts.GetValueOrDefault(tab.Id), cancellationToken).ConfigureAwait(false));
-            var snapshot = state with { Tabs = tabs, ClosedTabs = closed };
+            // The first save after loading previous.json starts a new branch. Persist it
+            // across autosaves and restarts; a fresh latest.json alone proves no handoff.
+            var snapshot = state with
+            {
+                Tabs = tabs, ClosedTabs = closed,
+                RecoveryBranch = !_cachedSessionWasLatest && fallbackState is not null
+                    ? Guid.NewGuid() : fallbackState?.RecoveryBranch ?? Guid.Empty
+            };
             await using (var stream = new FileStream(Path.Combine(checkpoint, "manifest.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
                 await JsonSerializer.SerializeAsync(stream, snapshot, StorageJsonContext.Default.SessionState, cancellationToken).ConfigureAwait(false);

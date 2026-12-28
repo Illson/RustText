@@ -223,7 +223,7 @@ internal sealed class WorkspaceCatalogStore
     }
 
     public async Task SetWindowWorkspaceAsync(string windowId, string workspaceId, CancellationToken cancellationToken = default,
-        string[]? borrowedWorkspaces = null)
+        string[]? borrowedWorkspaces = null, string? retireWindow = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(windowId);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -238,6 +238,11 @@ internal sealed class WorkspaceCatalogStore
                 [windowId] = workspaceId
             };
             var borrowed = catalog.BorrowedWorkspaces ?? new(StringComparer.Ordinal);
+            if (retireWindow is not null && retireWindow != PrimaryWindowId && retireWindow != windowId)
+            {
+                assignments.Remove(retireWindow);
+                borrowed.Remove(retireWindow);
+            }
             if (borrowedWorkspaces is { Length: > 0 }) borrowed[windowId] = borrowedWorkspaces;
             else borrowed.Remove(windowId);
             var updated = catalog with
