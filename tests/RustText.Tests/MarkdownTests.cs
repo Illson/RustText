@@ -2077,6 +2077,123 @@ public sealed class MarkdownTests
         }
     });
 
+    [Theory]
+    [InlineData("click")]
+    [InlineData("focusedEditorClick")]
+    [InlineData("editorFocus")]
+    [InlineData("escape")]
+    [InlineData("escapeThenEdit")]
+    [InlineData("tab")]
+    [InlineData("focus")]
+    [InlineData("type")]
+    [InlineData("caret")]
+    [InlineData("automatic")]
+    [InlineData("keyboardPreview")]
+    [InlineData("untouched")]
+    public Task DeferredPreviewRespectsLaterWindowInput(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "notes.txt");
+        var path = Path.Combine(profile, "help.md");
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, "# Help" + LargeCodeBlock());
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, plain, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "Plain"));
+            window.Activate();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            Assert.True(editor.TextArea.Focus());
+            window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            window.KeyRelease(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            if (action is "type" or "focusedEditorClick") Assert.True(editor.TextArea.Focus());
+            var button = Mode(window)!;
+            var markdown = button.FindAncestorOfType<TabItem>()!;
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            void Press(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, "");
+                window.KeyRelease(key, RawInputModifiers.None, physical, "");
+            }
+
+            var replacement = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "Заменить на");
+            Control? target = action switch
+            {
+                "automatic" or "keyboardPreview" or "untouched" => null,
+                "tab" or "focus" => replacement,
+                "caret" => query,
+                _ => editor.TextArea
+            };
+            var expectedText = editor.Text;
+            var gate = LargeDocumentGate();
+            await gate.WaitAsync();
+            try
+            {
+                // Invoke without moving focus when the next input needs the current keyboard target.
+                if (action is "automatic" or "caret") window.KeyTextInput("Plain");
+                if (action is "type" or "caret" or "focusedEditorClick" or "tab" or "automatic")
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else if (action == "keyboardPreview")
+                {
+                    Assert.True(button.Focus(NavigationMethod.Tab));
+                    Press(Key.Space, PhysicalKey.Space);
+                }
+                else await ClickControlAsync(window, button);
+                Assert.False(Loaded());
+
+                if (action is "escape" or "escapeThenEdit")
+                {
+                    Press(Key.Escape, PhysicalKey.Escape);
+                    Assert.False(replacement.IsEffectivelyVisible);
+                }
+                if (action is "click" or "focusedEditorClick" or "escapeThenEdit") await ClickControlAsync(window, editor.TextArea);
+                if (action == "editorFocus") Assert.True(editor.TextArea.Focus(NavigationMethod.Tab));
+                if (action is "type" or "escapeThenEdit")
+                {
+                    expectedText = expectedText.Insert(editor.CaretOffset, "Ж");
+                    window.KeyTextInput("Ж");
+                    Assert.Equal(expectedText, editor.Text);
+                }
+                if (action == "caret")
+                {
+                    Assert.Equal(5, query.CaretIndex);
+                    Press(Key.Home, PhysicalKey.Home);
+                    Assert.Equal(0, query.CaretIndex);
+                }
+                if (action == "tab")
+                {
+                    for (var i = 0; i < 10 && !replacement.IsFocused; i++) Press(Key.Tab, PhysicalKey.Tab);
+                    Assert.True(replacement.IsFocused);
+                }
+                if (action == "focus") Assert.True(replacement.Focus());
+                if (action == "automatic") await HeadlessTests.WaitForAsync(() => editor.SelectedText == "Plain");
+                if (target is not null) Assert.Same(target, window.FocusManager.GetFocusedElement());
+                Assert.False(markdown.IsSelected);
+                Assert.False(Loaded());
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(target is null, markdown.IsSelected);
+            Assert.Equal(expectedText, editor.Text);
+            if (target is null) Assert.True(Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>()).IsKeyboardFocusWithin);
+            else
+            {
+                Assert.Equal(action is not ("escape" or "escapeThenEdit"), replacement.IsEffectivelyVisible);
+                Assert.Same(target, window.FocusManager.GetFocusedElement());
+            }
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
     private static string LargeCodeBlock() => "\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n";
 
     private static SemaphoreSlim LargeDocumentGate() => (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",

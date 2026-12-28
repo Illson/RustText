@@ -122,8 +122,7 @@ public partial class MainWindow
             () => ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112),
             () => AvailableSearchHeight(compact: true));
         PanelHost.Child = _searchPanel;
-        // A click in an already focused field can move the caret without changing the query.
-        PanelHost.AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
+        PanelHost.GotFocus += (_, _) => _navigationVersion++;
         AddHandler(PointerReleasedEvent, (_, e) => ReleaseSearchHeight(e.Pointer), RoutingStrategies.Bubble, handledEventsToo: true);
         Deactivated += (_, _) => ReleaseSearchHeight();
         SizeChanged += (_, _) => _searchPanel.UpdateHeight();
@@ -347,7 +346,7 @@ public partial class MainWindow
         RefreshSearchHighlights();
         if (ActiveTab?.Shell is { } shell) shell.FocusInput();
         else if (ActiveTab?.MarkdownPreview is { } preview) preview.Focus();
-        else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
+        else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.TextArea.Focus();
     }
 
     private void ClearWorkspaceSearchMatch()
