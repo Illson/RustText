@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Logs;
@@ -796,6 +797,150 @@ public sealed class WorkspaceTransferReviewTests
         {
             if (detached is { IsVisible: true }) await CloseAsync(detached);
             if (primary.IsVisible) await CloseAsync(primary);
+        }
+    });
+
+    [Theory]
+    [InlineData("first", false, true)]
+    [InlineData("first", true, false)]
+    [InlineData("first", true, true)]
+    [InlineData("replace", false, true)]
+    [InlineData("replace", true, false)]
+    [InlineData("replace", true, true)]
+    [InlineData("edit-fallback", true, true)]
+    [InlineData("edit-primary", true, true)]
+    [InlineData("delete", false, true)]
+    [InlineData("delete", true, false)]
+    [InlineData("delete", true, true)]
+    public Task HandoffReceiptsSurviveOnlyCommittedRevisions(string action, bool loseLatest, bool saveOther) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { WorkspaceStartupMode = WorkspaceStartupMode.Empty });
+        var primary = await OpenAsync();
+        MainWindow? owner = null, child = null;
+        var snapshot = Path.Combine(profile, "handoff");
+        var workspace = WorkspaceCatalogStore.DefaultWorkspaceId;
+        Guid key;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "owner");
+            owner = await DetachAsync(primary);
+            Invoke(owner, "NewTab", "borrowed");
+            key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            child = await DetachAsync(owner);
+            await CloseAsync(child);
+            var session = Path.Combine(storage.RootDirectory, "session");
+            Assert.False(File.Exists(Path.Combine(session, "previous.json")));
+            var sent = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
+            Assert.Equal("borrowed", await storage.LoadDraftAsync(sent));
+            if (action is "replace" or "edit-fallback")
+            {
+                await CallAsync(owner, "RestoreClosedAsync", History(owner));
+                Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = "second-revision";
+                child = await DetachAsync(owner);
+                await CloseAsync(child);
+                var latest = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
+                Assert.Equal("second-revision", await storage.LoadDraftAsync(latest));
+            }
+            if (action == "edit-primary")
+            {
+                await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+                await EditPrimaryAsync();
+                Invoke(primary, "NewTab", "later");
+                await CallAsync(primary, "SaveSessionAsync");
+            }
+            if (action == "delete")
+            {
+                await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+                var deleting = CallAsync(primary, "ForgetClosedTabAsync", History(primary));
+                await HeadlessTests.WaitForAsync(() => primary.OwnedWindows.Count == 1);
+                var dialog = Assert.Single(primary.OwnedWindows);
+                dialog.UpdateLayout();
+                dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Удалить"))
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await deleting;
+                Assert.DoesNotContain((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.SearchDraftId == key);
+            }
+            var source = StorageService.OpenWorkspace(profile, workspace, (string)Field(owner, "_windowId"));
+            var saved = (await source.LoadSessionAsync())!;
+            Assert.True(saved.ClosedDraftMappingsConfirmed);
+            var original = Assert.Single(saved.ClosedTabs!, tab => tab.SearchDraftId == key);
+            Assert.Equal(action is "replace" or "edit-fallback" ? "second-revision" : "borrowed", await source.LoadDraftAsync(original));
+            foreach (var file in Directory.GetFiles(profile, "*", SearchOption.AllDirectories))
+            {
+                if (loseLatest && file == Path.Combine(session, "latest.json")) continue;
+                var copy = Path.Combine(snapshot, Path.GetRelativePath(profile, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+        }
+        finally
+        {
+            if (child is { IsVisible: true }) await CloseAsync(child);
+            if (owner is { IsVisible: true }) await CloseAsync(owner);
+            await CloseAsync(primary);
+        }
+
+        Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot);
+        try
+        {
+            storage = StorageService.OpenDefault();
+            if (loseLatest)
+            {
+                var fallback = (await storage.LoadSessionAsync())?.ClosedTabs ?? [];
+                if (action is "replace" or "edit-fallback" or "edit-primary")
+                    Assert.Equal(action == "edit-primary" ? "primary-edit" : "borrowed",
+                        await storage.LoadDraftAsync(Assert.Single(fallback, tab => tab.SearchDraftId == key)));
+                else Assert.DoesNotContain(fallback, tab => tab.SearchDraftId == key);
+            }
+            primary = await OpenAsync();
+            try
+            {
+                var restored = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+                await HeadlessTests.WaitForAsync(() => (bool)Field(restored, "_restoreFinished"));
+                if (saveOther)
+                {
+                    await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+                    if (action == "edit-fallback") await EditPrimaryAsync();
+                    Invoke(primary, "NewTab", "unrelated");
+                    await CallAsync(primary, "SaveSessionAsync");
+                }
+            }
+            finally
+            {
+                while (primary.FindOtherWindow() is { } window) await CloseAsync(window);
+                await CloseAsync(primary);
+            }
+            primary = await OpenAsync();
+            try
+            {
+                await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+                var matching = ((List<SessionTab>)Field(primary, "_closedTabs")).Where(tab => tab.SearchDraftId == key);
+                var texts = await Task.WhenAll(matching.Select(tab => storage.LoadDraftAsync(tab)));
+                string[] expected = action switch
+                {
+                    "delete" => [],
+                    "edit-primary" => ["primary-edit"],
+                    "edit-fallback" => ["primary-edit", "second-revision"],
+                    "replace" => ["second-revision"],
+                    _ => ["borrowed"]
+                };
+                Assert.Equal(expected, texts.Order());
+            }
+            finally { await CloseAsync(primary); }
+        }
+        finally { Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile); }
+
+        SessionTab History(MainWindow window) => Assert.Single((List<SessionTab>)Field(window, "_closedTabs"), t => t.SearchDraftId == key);
+
+        async Task EditPrimaryAsync()
+        {
+            await CallAsync(primary, "RestoreClosedAsync", History(primary));
+            Read<TextEditor>(ActiveTab(primary), "Editor").Document.Text = "primary-edit";
+            await CallAsync(primary, "CloseTabAsync", ActiveTab(primary));
+            await CallAsync(primary, "SaveSessionAsync");
         }
     });
 

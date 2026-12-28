@@ -497,12 +497,14 @@ public partial class MainWindow
                         var mappings = recovery.CheckpointDestinations(history);
                         if (history.Any(tab => mappings.GetValueOrDefault(tab.Id) is { } id
                             && (!saved.ClosedDraftMappingsConfirmed || saved.DetachedDrafts?.GetValueOrDefault(tab.Id) != id
-                                || (saved.DestinationBranches?.GetValueOrDefault(tab.Id) ?? Guid.Empty) != recovery.Branches.GetValueOrDefault(tab.Id))))
+                                || (saved.DestinationBranches?.GetValueOrDefault(tab.Id) ?? Guid.Empty) != recovery.Branches.GetValueOrDefault(tab.Id)
+                                || saved.DestinationHandoffs?.GetValueOrDefault(tab.Id) != recovery.Handoffs.GetValueOrDefault(tab.Id))))
                         {
                             var updated = saved with
                             {
                                 DetachedDrafts = mappings, ClosedDraftMappingsConfirmed = true,
-                                DestinationBranches = recovery.CheckpointBranches(mappings)
+                                DestinationBranches = recovery.CheckpointBranches(mappings),
+                                DestinationHandoffs = recovery.CheckpointHandoffs(mappings)
                             };
                             await source.SaveSessionWithDraftReadersAsync(updated, null, token, preserveAllClosedTabs: true);
                         }
@@ -556,13 +558,22 @@ public partial class MainWindow
         {
             var destination = recovery.DestinationIds[draft.Id];
             recovery.Transferred.TryGetValue(draft.Id, out var previous);
-            // A surviving view can replay a closed source after the primary copy was
-            // reopened, edited and closed. Only replace our own unchanged copy.
-            // The acknowledgement can be newer than a restored backup. Replay only if
-            // that backup has no trace of the document (including a newer revision).
-            if (previous is not null && SameRevision(draft, previous)
-                && (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == recovery.Branches.GetValueOrDefault(draft.Id)
-                    || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId))) continue;
+            // A document ID is not a revision. The receiving checkpoint must include
+            // the handoff itself, even when a later edit or deletion removed the copy.
+            if (previous is not null && SameRevision(draft, previous))
+            {
+                var branch = recovery.Branches.GetValueOrDefault(draft.Id);
+                if (recovery.Handoffs.TryGetValue(draft.Id, out var receipt))
+                {
+                    if (checkpoint.AcceptedHandoffs?.GetValueOrDefault(branch) >= receipt.Sequence) continue;
+                    // The backup may contain the exact revision replaced by this handoff.
+                    // Never overwrite an independent edit or a reused local tab number.
+                    previous = previous with { DraftSha256 = receipt.ReplacedSha256 };
+                }
+                else if (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == branch
+                    || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId))
+                    continue; // Older manifests have no per-transfer sequence.
+            }
             if (committedTabs[draft.Id].Any(tab => SameRevision(draft, tab))
                 || destination is { } mapped && committedTabs[mapped].Any(tab => SameRevision(draft, tab)))
                 continue;
@@ -591,15 +602,16 @@ public partial class MainWindow
         {
             // Only the closed history changes when the primary session is on disk.
             var updated = checkpoint with { ClosedTabs = [.. recovered, .. existing.Where(tab => !readers.ContainsKey(tab.Id))] };
-            committed = await primary.SaveSessionWithDraftReadersAsync(updated, readers, token);
+            committed = await primary.SaveSessionWithDraftReadersAsync(updated, readers, token, acceptHandoff: true);
         }
         for (var i = 0; i < transferred.Count; i++)
         {
             var draft = transferred[i];
             recovery.DestinationIds[draft.Id] = recovered[i].Id;
             recovery.Transferred[draft.Id] = draft with { LineEndingMap = null };
-            if (committed.RecoveryBranch == Guid.Empty) recovery.Branches.Remove(draft.Id);
-            else recovery.Branches[draft.Id] = committed.RecoveryBranch;
+            recovery.Branches[draft.Id] = committed.RecoveryBranch;
+            recovery.Handoffs[draft.Id] = new DraftHandoff(committed.AcceptedHandoffs![committed.RecoveryBranch],
+                committedTabs[recovered[i].Id].FirstOrDefault()?.DraftSha256);
         }
         _workspace.SetLastCheckpoint(cacheKey, null);
     }
@@ -694,7 +706,8 @@ public partial class MainWindow
         {
             ClosedDraftMappingsConfirmed = detachedDrafts is not null
                 && capturedHistory.Any(tab => detachedDrafts.GetValueOrDefault(tab.Id) is not null),
-            DestinationBranches = detachedDrafts is null ? null : tracked!.CheckpointBranches(detachedDrafts)
+            DestinationBranches = detachedDrafts is null ? null : tracked!.CheckpointBranches(detachedDrafts),
+            DestinationHandoffs = detachedDrafts is null ? null : tracked!.CheckpointHandoffs(detachedDrafts)
         };
         var cacheKey = StorageCacheKey(storage);
         var fingerprint = CheckpointFingerprint(session, tabs);
@@ -722,7 +735,8 @@ public partial class MainWindow
 
         // The extra tab has no live control until the destination checkpoint is durable.
         if (movingIn is not null) session = AppendWorkspaceTab(session, movingIn);
-        var committed = await storage.SaveSessionWithDraftReadersAsync(session, readers, _lifetime.Token, preserveAllClosedTabs: preserveHistory);
+        var committed = await storage.SaveSessionWithDraftReadersAsync(session, readers, _lifetime.Token,
+            preserveAllClosedTabs: preserveHistory, acceptHandoff: recovered is not null);
         existing.Clear();
         for (var i = 0; i < tabs.Length; i++)
         {
@@ -769,6 +783,7 @@ public partial class MainWindow
         hash.Add(state.ClosedDraftMappingsConfirmed);
         foreach (var mapping in state.DetachedDrafts ?? []) hash.Add(mapping);
         foreach (var branch in state.DestinationBranches ?? []) hash.Add(branch);
+        foreach (var receipt in state.DestinationHandoffs ?? []) hash.Add(receipt);
         AddLayout(state.Layout);
         for (var i = 0; i < tabs.Length; i++)
         {

@@ -235,7 +235,8 @@ internal sealed class StorageService
         SessionState state,
         IReadOnlyDictionary<long, Func<TextReader>>? drafts,
         CancellationToken cancellationToken = default,
-        bool preserveAllClosedTabs = false)
+        bool preserveAllClosedTabs = false,
+        bool acceptHandoff = false)
     {
         ArgumentNullException.ThrowIfNull(state);
         using var writerLock = AcquireSessionLock();
@@ -296,13 +297,24 @@ internal sealed class StorageService
             foreach (var tab in closedTabs)
                 closed.Add(draftRefs.TryGetValue(tab.Id, out var draft) ? tab with { DraftRef = draft.Reference, DraftSha256 = draft.Hash }
                     : await PreserveDraftReferenceAsync(tab, fallbackDrafts.GetValueOrDefault(tab.Id), cancellationToken).ConfigureAwait(false));
-            // The first save after loading previous.json starts a new branch. Persist it
-            // across autosaves and restarts; a fresh latest.json alone proves no handoff.
+            // Only a handoff advances the receipt. Autosaves and explicit removals inherit
+            // the verified prefix, including after a rollback. A missing first pointer
+            // must not let an unrelated save recreate the original receipt.
+            var branch = !_cachedSessionWasLatest && fallbackState is not null
+                ? Guid.NewGuid() : fallbackState?.RecoveryBranch ?? Guid.Empty;
+            var accepted = fallbackState?.AcceptedHandoffs;
+            if (acceptHandoff)
+            {
+                if (branch == Guid.Empty) branch = Guid.NewGuid();
+                accepted = accepted is null ? [] : new(accepted);
+                accepted[branch] = checked(accepted.GetValueOrDefault(branch) + 1);
+            }
             var snapshot = state with
             {
                 Tabs = tabs, ClosedTabs = closed,
-                RecoveryBranch = !_cachedSessionWasLatest && fallbackState is not null
-                    ? Guid.NewGuid() : fallbackState?.RecoveryBranch ?? Guid.Empty
+                RecoveryBranch = branch, AcceptedHandoffs = accepted,
+                DestinationBranches = state.DetachedDrafts is null ? null : state.DestinationBranches,
+                DestinationHandoffs = state.DetachedDrafts is null ? null : state.DestinationHandoffs
             };
             await using (var stream = new FileStream(Path.Combine(checkpoint, "manifest.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
@@ -854,7 +866,9 @@ internal sealed class StorageService
                 ClosedTabs = closed,
                 Active = Math.Clamp(active, 0, Math.Max(0, tabs.Count - 1)),
                 Layout = ForgetLayoutTabs(state.Layout),
-                DetachedDrafts = detached
+                DetachedDrafts = detached,
+                DestinationBranches = state.DestinationBranches?.Where(pair => !tabIds.Contains(pair.Key)).ToDictionary(),
+                DestinationHandoffs = state.DestinationHandoffs?.Where(pair => !tabIds.Contains(pair.Key)).ToDictionary()
             };
             await WriteJsonAsync(manifest, cleaned, StorageJsonContext.Default.SessionState, token).ConfigureAwait(false);
             removedDrafts.AddRange(state.Tabs.Where(tab => tabIds.Contains(tab.Id) && tab.DraftSha256 is not null));

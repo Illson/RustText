@@ -106,6 +106,13 @@ public partial class MainWindow
         public Dictionary<long, long?> DestinationIds { get; } = [];
         public Dictionary<long, SessionTab> Transferred { get; } = [];
         public Dictionary<long, Guid> Branches { get; } = [];
+        public Dictionary<long, DraftHandoff> Handoffs { get; } = [];
+
+        public Dictionary<long, DraftHandoff>? CheckpointHandoffs(Dictionary<long, long?> mappings)
+        {
+            var receipts = Handoffs.Where(pair => mappings.GetValueOrDefault(pair.Key) is not null).ToDictionary();
+            return receipts.Count == 0 ? null : receipts;
+        }
 
         public Dictionary<long, Guid>? CheckpointBranches(Dictionary<long, long?> mappings)
         {
@@ -228,7 +235,11 @@ public partial class MainWindow
             if (drafts.GetValueOrDefault(tab.Id) is not null
                 && recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null })
                 && state.DestinationBranches?.TryGetValue(tab.Id, out var branch) == true)
+            {
                 recovery.Branches[tab.Id] = branch;
+                if (state.DestinationHandoffs?.GetValueOrDefault(tab.Id) is { Sequence: > 0 } receipt)
+                    recovery.Handoffs[tab.Id] = receipt;
+            }
     }
 
     private void RestoreBorrowedWorkspaceOwner()
