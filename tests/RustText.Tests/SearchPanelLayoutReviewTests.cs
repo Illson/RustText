@@ -403,6 +403,8 @@ public sealed class SearchPanelLayoutReviewTests
     [InlineData(500)]
     [InlineData(320, 850)]
     [InlineData(120, 850)]
+    [InlineData(120, 900)]
+    [InlineData(180, 850)]
     public Task LocalLogQueryStaysReadableBesideReplace(int width, int expanded = 600) => WithLogBesideReplaceAsync(width, async (window, log) =>
     {
         var input = Field<TextBox>(log, "_searchBox");
@@ -446,26 +448,53 @@ public sealed class SearchPanelLayoutReviewTests
     });
 
     [Theory]
-    [InlineData(120)]
-    [InlineData(180)]
-    [InlineData(320)]
-    [InlineData(500)]
-    public Task ZoomedLogKeepsOneLineBesideReplace(int width) => WithLogBesideReplaceAsync(width, async (window, log) =>
+    [InlineData(120, 880, 930, 1264, 1314)]
+    [InlineData(180, 830, 880, 1042, 1092)]
+    [InlineData(320, 768, 818, 922, 972)]
+    [InlineData(500, 768, 818, 864, 914)]
+    public Task ZoomedLogKeepsOneLineBesideReplace(int width, int sourceAt12, int sourceAt48,
+        int filteredAt12, int filteredAt48) => WithLogBesideReplaceAsync(width, async (window, log) =>
     {
+        await ResizeAsync(12, sourceAt12);
         for (var size = 13; size <= 48; size++)
         {
             Call(window, "ResizeText", 1d);
             CheckLine(size);
         }
-        foreach (var height in new[] { 600, 360 })
-        {
-            window.Height = height;
-            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
-            CheckLine(48);
-        }
+        await ResizeAsync(48, sourceAt48);
         Call(window, "ResizeText", -36d);
         CheckLine(12);
         Assert.Equal(6, log.VisibleLogText.Padding.Top);
+
+        log.OpenInlineLevelFilter();
+        Field<LogLevelFilterPanel>(log, "_levelFilter").SetLevels(LogLevel.Other);
+        await HeadlessTests.WaitForAsync(() => log.VisibleLogText.Text?.Contains("row") == true
+            && Field<StackPanel>(log, "_searchResultButtons").Children.Count > 0);
+        Assert.Same(Field<TextBox>(log, "_filteredLogText"), log.VisibleLogText);
+        await ResizeAsync(12, filteredAt12);
+        Call(window, "ResizeText", 36d);
+        await ResizeAsync(48, filteredAt48);
+
+        window.Height = filteredAt48;
+        await HeadlessTests.WaitForAsync(() => window.Bounds.Height == filteredAt48);
+        CheckLine(48);
+        var first = Assert.IsType<Button>(Field<StackPanel>(log, "_searchResultButtons").Children[0]);
+        log.VisibleLogText.ClearSelection();
+        await ClickButtonAsync(window, first);
+        await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "row");
+
+        async Task ResizeAsync(int size, int transition)
+        {
+            // Straddle the return of the log toolbars in both directions. The filter delays it.
+            var heights = new[] { 600, 850, 900, transition - 1, transition, transition + 1, 1500 }.Order().ToArray();
+            foreach (var height in heights.Concat(heights.Reverse().Skip(1)).Append(360))
+            {
+                window.Height = height;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+                CheckLine(size);
+                Assert.Equal(height >= transition, Field<Button>(log, "_openSearchButton").IsEffectivelyVisible);
+            }
+        }
 
         void CheckLine(int size)
         {
@@ -478,8 +507,12 @@ public sealed class SearchPanelLayoutReviewTests
             var hit = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
             var local = Field<StackPanel>(log, "_searchResultButtons");
             var localScroll = local.FindAncestorOfType<ScrollViewer>()!;
-            Assert.True(viewport.Width >= line.Width && line.Width > 0 && line.Height > 0 && viewport.Height >= line.Height,
-                $"Font {size}, log {log.Bounds}, text {text.Bounds}, viewport {viewport}, line {line.Width}×{line.Height}, local {localScroll.Viewport}, global {results.Bounds}");
+            var input = Field<TextBox>(log, "_searchBox");
+            var commands = input.FindAncestorOfType<ScrollViewer>()!;
+            Assert.True(commands.Viewport.Height >= input.Bounds.Height && input.Bounds.Height > 0,
+                $"Log {log.Bounds}, commands {commands.Viewport}, query {input.Bounds}");
+            Assert.True(text.Bounds.Y >= 0 && viewport.Width >= line.Width && line.Width > 0 && line.Height > 0 && viewport.Height >= line.Height,
+                $"Font {size}, window {window.Bounds}, log {log.Bounds}, text {text.Bounds}, viewport {viewport}, line {line.Width}×{line.Height}, commands {commands.Viewport}, local {localScroll.Viewport}, global {results.Bounds}");
             Assert.True(localScroll.Viewport.Height >= local.Children[0].Bounds.Height && local.Children[0].Bounds.Height > 0,
                 $"Font {size}, log {log.Bounds}, local {localScroll.Viewport}, hit {local.Children[0].Bounds}");
             Assert.True(Assert.Single(results.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Height >= hit.Bounds.Height && hit.Bounds.Height > 0);

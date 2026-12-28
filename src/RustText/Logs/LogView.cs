@@ -926,28 +926,50 @@ internal sealed partial class LogView : UserControl, IDisposable
         var searchInsets = _searchPanel.Padding.Bottom + _searchPanel.BorderThickness.Top;
         var sideBySide = false;
         var panel = new SearchResultsPanel(searchCommands, searchResults,
-            () => (sideBySide ? root.Bounds.Height : AvailableHeight() - textHeight
-                - root.RowDefinitions[0].ActualHeight - root.RowDefinitions[3].ActualHeight) - searchInsets,
+            () => (sideBySide ? root.Bounds.Height : StackedHeight() - textHeight) - searchInsets,
             () => Math.Clamp(root.Bounds.Height / 8, 32, 48));
         _searchPanel.Child = panel;
         _updateSearchLayout = UpdateSearchLayout;
         _logText.SizeChanged += (_, _) => UpdateTextInsets();
         _filteredLogText.SizeChanged += (_, _) => UpdateTextInsets();
-        footer.SizeChanged += (_, _) => panel.UpdateHeight();
+        footer.SizeChanged += (_, _) => UpdateSearchLayout();
         header.SizeChanged += (_, _) => UpdateSearchLayout();
         root.SizeChanged += (_, _) => UpdateSearchLayout();
-        _levelFilter.SizeChanged += (_, _) => UpdateSearchLayout();
-        _filterStatus.SizeChanged += (_, _) => UpdateSearchLayout();
+        _levelFilter.SizeChanged += FilterSizeChanged;
+        _filterStatus.SizeChanged += FilterSizeChanged;
         _filterStatus.PropertyChanged += VisibilityChanged;
         _levelFilter.PropertyChanged += VisibilityChanged;
         _searchPanel.PropertyChanged += VisibilityChanged;
         searchResults.PropertyChanged += VisibilityChanged;
         return root;
 
-        double FilterHeight() => (_levelFilter.IsVisible ? _levelFilter.Bounds.Height : 0)
-            + (_filterStatus.IsVisible ? _filterStatus.Bounds.Height : 0);
+        static double VisibleHeight(Control control) => control.IsVisible ? control.Bounds.Height : 0;
+
+        double FilterHeight() => VisibleHeight(_levelFilter) + VisibleHeight(_filterStatus);
 
         double AvailableHeight() => root.Bounds.Height - (_levelFilter.Parent == logViewport ? FilterHeight() : 0);
+
+        // On a visibility change the grid rows still have their old heights, and a
+        // returning toolbar of the same size won't raise another SizeChanged.
+        double StackedHeight() => AvailableHeight() - VisibleHeight(header) - VisibleHeight(footer);
+
+        void FilterSizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            // A wider command stack can unwrap the filter. Don't move it out while
+            // StackPanel.ArrangeOverride is still iterating its children.
+            if (_levelFilter.Parent == logViewport) UpdateSearchLayout();
+            else
+            {
+                root.LayoutUpdated -= FilterArranged;
+                root.LayoutUpdated += FilterArranged;
+            }
+        }
+
+        void FilterArranged(object? sender, EventArgs e)
+        {
+            root.LayoutUpdated -= FilterArranged;
+            UpdateSearchLayout();
+        }
 
         void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -1044,12 +1066,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                 : stackedCompact && _levelFilter.IsVisible && roomWithFilter < compactSearch + oneLine ? commandStack : null;
             MoveTo(_levelFilter, sharedCommands ?? (Panel)logViewport);
             MoveTo(_filterStatus, sharedCommands ?? (Panel)content);
-            var room = AvailableHeight();
+            // Wrapped commands can still exceed two rows after the toolbars return.
+            // Reserve a line and a hit against the space left by the actual toolbar rows.
             searchCommands.MaxHeight = sideBySide
                 ? Math.Max(0, root.Bounds.Height - searchInsets)
-                : stackedCompact ? Math.Max(minimumCommandHeight, room - oneLine - searchChrome) : double.PositiveInfinity;
+                : Math.Max(minimumCommandHeight, StackedHeight() - oneLine - searchChrome);
             footer.MaxHeight = !sideBySide && _searchPanel.IsVisible
-                ? Math.Max(minimumNavigation, room - header.Bounds.Height - textHeight - compactSearch)
+                ? Math.Max(minimumNavigation, AvailableHeight() - VisibleHeight(header) - textHeight - compactSearch)
                 : double.PositiveInfinity;
             panel.UpdateHeight();
         }
