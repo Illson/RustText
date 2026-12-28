@@ -31,7 +31,7 @@ internal sealed class DraftArchiveService
     public async Task<IReadOnlyList<DraftArchiveEntry>> GetEntriesAsync(CancellationToken token = default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
-        try { return _historyEntries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToArray(); }
+        try { return _historyEntries = (await ReadIndexAsync(token).ConfigureAwait(false)).Entries.ToArray(); }
         finally { _gate.Release(); }
     }
 
@@ -48,7 +48,8 @@ internal sealed class DraftArchiveService
         string? archivePath = null;
         try
         {
-            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToList();
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            var entries = index.Entries;
             var existing = entries.FirstOrDefault(candidate =>
                 candidate.Tab.Id == tab.Id
                 && candidate.ClosedAtMs == tab.ClosedAtMs
@@ -78,7 +79,7 @@ internal sealed class DraftArchiveService
                 && candidate.ClosedAtMs == entry.ClosedAtMs).ToArray();
             entries.RemoveAll(candidate => staleArchives.Any(stale => stale.Id == candidate.Id));
             entries.Insert(0, entry);
-            await WriteIndexAsync(entries, token).ConfigureAwait(false);
+            await WriteIndexAsync(index, token).ConfigureAwait(false);
             foreach (var stale in staleArchives) TryDelete(ArchivePath(stale.Id));
             return entry;
         }
@@ -94,7 +95,8 @@ internal sealed class DraftArchiveService
     public async Task CopyEntryToAsync(
         DraftArchiveEntry entry,
         DraftArchiveService destination,
-        CancellationToken token = default)
+        CancellationToken token = default,
+        bool handoff = false)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(destination);
@@ -103,7 +105,7 @@ internal sealed class DraftArchiveService
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var entries = await ReadIndexAsync(token).ConfigureAwait(false);
+            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).Entries;
             source = entries.FirstOrDefault(candidate => candidate.Id == entry.Id)
                 ?? throw new FileNotFoundException(Ui.Text("Архивный черновик уже удалён."));
             if (source.Bytes != entry.Bytes
@@ -126,29 +128,56 @@ internal sealed class DraftArchiveService
         {
             if (!await VerifyArchiveFileAsync(temporary!, source.Bytes, source.Sha256, token).ConfigureAwait(false))
                 throw new InvalidDataException(Ui.Text("Копия архивного черновика не прошла проверку."));
-            await destination.CommitCopiedEntryAsync(source, temporary!, token).ConfigureAwait(false);
+            var receipt = await destination.CommitCopiedEntryAsync(source, temporary!, handoff, token).ConfigureAwait(false);
+            if (receipt is not null && receipt != source.DeliveredTo)
+                await RecordDeliveryAsync(source, receipt, token).ConfigureAwait(false);
         }
         finally { TryDelete(temporary!); }
     }
 
-    private async Task CommitCopiedEntryAsync(
+    // Keep the receipt on the source ZIP, not a permanent list of deleted drafts
+    // in the destination. Never hold both archive gates at the same time.
+    private async Task RecordDeliveryAsync(DraftArchiveEntry source, ArchiveRevision receipt, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            var slot = index.Entries.FindIndex(entry => entry.Id == source.Id);
+            if (slot < 0 || !SameArchiveContent(index.Entries[slot], source)) return;
+            index.Entries[slot] = source with { DeliveredTo = receipt };
+            await WriteIndexAsync(index, token).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<ArchiveRevision?> CommitCopiedEntryAsync(
         DraftArchiveEntry copied,
         string stagedArchive,
+        bool handoff,
         CancellationToken token)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         var archivePath = ArchivePath(copied.Id);
         try
         {
-            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToList();
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            var entries = index.Entries;
             var existing = entries.FirstOrDefault(candidate => candidate.Id == copied.Id);
             if (existing is not null)
             {
                 if (!SameArchiveContent(existing, copied)
                     || !await IsValidArchiveAsync(existing, token).ConfigureAwait(false))
                     throw new InvalidDataException(Ui.Text("В целевом архиве уже есть другой черновик с таким идентификатором."));
-                return;
+                if (!handoff) return null;
+                return index.Revision ?? await WriteIndexAsync(index, token).ConfigureAwait(false);
             }
+
+            // An absent entry in a later revision of the receiving index has been
+            // restored, deleted or expired. A missing or older index proves nothing.
+            if (handoff && copied.DeliveredTo is { Sequence: > 0 } sent && index.Revision is { } current
+                && current.ArchiveId == sent.ArchiveId && current.Sequence > sent.Sequence)
+                return sent;
 
             if (File.Exists(archivePath))
             {
@@ -160,8 +189,9 @@ internal sealed class DraftArchiveService
                 File.Move(stagedArchive, archivePath);
             }
 
-            entries.Insert(0, copied);
-            await WriteIndexAsync(entries, token).ConfigureAwait(false);
+            entries.Insert(0, copied with { DeliveredTo = null });
+            var revision = await WriteIndexAsync(index, token).ConfigureAwait(false);
+            return handoff ? revision : null;
         }
         finally
         {
@@ -208,7 +238,7 @@ internal sealed class DraftArchiveService
         string? temporary = null;
         try
         {
-            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToList();
+            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).Entries;
             if (!entries.Any(candidate => candidate.Id == entry.Id))
                 throw new FileNotFoundException(Ui.Text("Черновик уже удалён из архива."));
 
@@ -250,14 +280,15 @@ internal sealed class DraftArchiveService
         var archivePath = ArchivePath(entry.Id);
         try
         {
-            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToList();
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            var entries = index.Entries;
             if (entries.RemoveAll(candidate => candidate.Id == entry.Id) == 0) return;
             if (File.Exists(archivePath))
             {
                 tombstone = archivePath + ".delete";
                 File.Move(archivePath, tombstone, overwrite: true);
             }
-            try { await WriteIndexAsync(entries, token).ConfigureAwait(false); }
+            try { await WriteIndexAsync(index, token).ConfigureAwait(false); }
             catch
             {
                 if (tombstone is not null && File.Exists(tombstone)) File.Move(tombstone, archivePath, overwrite: true);
@@ -278,7 +309,8 @@ internal sealed class DraftArchiveService
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).ToList();
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            var entries = index.Entries;
             var initialCount = entries.Count;
             var cutoff = DateTimeOffset.UtcNow.AddDays(-retentionDays).ToUnixTimeMilliseconds();
             var expired = entries.Where(entry => entry.ArchivedAtMs <= cutoff).ToArray();
@@ -304,7 +336,7 @@ internal sealed class DraftArchiveService
             }
             var removed = initialCount - entries.Count;
             if (removed == 0) return 0;
-            try { await WriteIndexAsync(entries, token).ConfigureAwait(false); }
+            try { await WriteIndexAsync(index, token).ConfigureAwait(false); }
             catch
             {
                 foreach (var (entry, path) in tombstones)
@@ -320,28 +352,32 @@ internal sealed class DraftArchiveService
         finally { _gate.Release(); }
     }
 
-    private async Task<List<DraftArchiveEntry>> ReadIndexAsync(CancellationToken token)
+    private async Task<DraftArchiveIndex> ReadIndexAsync(CancellationToken token)
     {
-        if (!File.Exists(_indexPath)) return [];
+        if (!File.Exists(_indexPath)) return new([]);
         try
         {
             await using var stream = File.OpenRead(_indexPath);
             var index = await JsonSerializer.DeserializeAsync(stream, StorageJsonContext.Default.DraftArchiveIndex, token)
                 .ConfigureAwait(false);
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (index?.Entries is not { } entries || entries.Any(entry => entry is null || entry.Tab is not { Path: null }
+            if (index?.Entries is not { } entries || !ValidRevision(index.Revision)
+                || entries.Any(entry => entry is null || entry.Tab is not { Path: null } || !ValidRevision(entry.DeliveredTo)
                 || !Guid.TryParseExact(entry.Id, "N", out _) || !ids.Add(entry.Id) || entry.Bytes < 0
                 || entry.Sha256 is not { Length: 64 } || !entry.Sha256.All(char.IsAsciiHexDigit)
                 || !ValidTimestamp(entry.ClosedAtMs) || !ValidTimestamp(entry.ArchivedAtMs)))
                 throw new InvalidDataException(Ui.Text("Индекс архива черновиков повреждён. Файлы архива не удалены."));
             RecoverDeleteTransactions(entries);
-            return entries;
+            return index;
         }
         catch (JsonException error)
         {
             throw new InvalidDataException(Ui.Text("Индекс архива черновиков повреждён. Файлы архива не удалены."), error);
         }
     }
+
+    private static bool ValidRevision(ArchiveRevision? revision) => revision is null
+        || revision.ArchiveId != Guid.Empty && revision.Sequence is > 0 and < long.MaxValue;
 
     private static bool ValidTimestamp(long value) =>
         value >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds() && value <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
@@ -367,21 +403,24 @@ internal sealed class DraftArchiveService
         }
     }
 
-    private async Task WriteIndexAsync(List<DraftArchiveEntry> entries, CancellationToken token)
+    private async Task<ArchiveRevision> WriteIndexAsync(DraftArchiveIndex index, CancellationToken token)
     {
+        var revision = index.Revision is { } previous && previous.Sequence < long.MaxValue - 1
+            ? previous with { Sequence = previous.Sequence + 1 } : new ArchiveRevision(Guid.NewGuid(), 1);
         var temporary = _indexPath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                await JsonSerializer.SerializeAsync(stream, new DraftArchiveIndex(entries),
+                await JsonSerializer.SerializeAsync(stream, index with { Revision = revision },
                     StorageJsonContext.Default.DraftArchiveIndex, token).ConfigureAwait(false);
                 await stream.FlushAsync(token).ConfigureAwait(false);
                 stream.Flush(true);
             }
             File.Move(temporary, _indexPath, overwrite: true);
-            _historyEntries = entries.ToArray();
+            _historyEntries = index.Entries.ToArray();
+            return revision;
         }
         finally { TryDelete(temporary); }
     }

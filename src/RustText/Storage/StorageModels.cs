@@ -25,8 +25,17 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
     public long? ClosedAtMs { get; init; }
 }
 internal sealed record LegacyFileStamp(long Length, DateTime LastWriteUtc, DateTime? CreatedUtc);
-internal sealed record DraftArchiveEntry(string Id, SessionTab Tab, long ClosedAtMs, long Bytes, string Sha256, string DisplayName, long ArchivedAtMs);
-internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries);
+internal sealed record ArchiveRevision(Guid ArchiveId, long Sequence);
+internal sealed record DraftArchiveEntry(string Id, SessionTab Tab, long ClosedAtMs, long Bytes, string Sha256, string DisplayName, long ArchivedAtMs)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArchiveRevision? DeliveredTo { get; init; }
+}
+internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArchiveRevision? Revision { get; init; }
+}
 // The receipt belongs to the last successful copy, not necessarily to the current source text.
 internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long? DestinationId = null,
     Guid? DocumentId = null, string? SentSha256 = null);

@@ -528,7 +528,7 @@ public partial class MainWindow
                             if (delivered) continue;
                             if (previousHash is not null) replaced.Add((mapped, document, previousHash));
                         }
-                        await source.DraftArchive.CopyEntryToAsync(entry, primary.DraftArchive, token);
+                        await source.DraftArchive.CopyEntryToAsync(entry, primary.DraftArchive, token, handoff: true);
                     }
                     // CopyEntryToAsync verifies and commits the ZIP first. A failed copy
                     // must not remove anything; retrying the same archive is idempotent.

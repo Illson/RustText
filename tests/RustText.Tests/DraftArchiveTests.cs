@@ -108,6 +108,35 @@ public sealed class DraftArchiveTests
     }
 
     [Fact]
+    public async Task HandoffReceiptAppliesOnlyToTheReceivingArchiveAndNotExplicitCopies()
+    {
+        using var directory = new TempDirectory();
+        var source = StorageService.OpenForTesting(Path.Combine(directory.Path, "source"));
+        var target = StorageService.OpenForTesting(Path.Combine(directory.Path, "target"));
+        var other = StorageService.OpenForTesting(Path.Combine(directory.Path, "other"));
+        var draft = await source.SaveClosedDraftAsync(new SessionTab(7, null, TextEncodingKind.Utf8), "only copy");
+        var entry = await source.DraftArchive.ArchiveAsync(draft, source.GetDraftPath(draft)!);
+        await source.DraftArchive.CopyEntryToAsync(entry, target.DraftArchive, handoff: true);
+        var sent = Assert.Single(await new DraftArchiveService(source.RootDirectory).GetEntriesAsync());
+        Assert.NotNull(sent.DeliveredTo);
+        Assert.Null(Assert.Single(await target.DraftArchive.GetEntriesAsync()).DeliveredTo);
+        await target.DraftArchive.RemoveAsync(entry);
+        await source.DraftArchive.CopyEntryToAsync(entry, new DraftArchiveService(target.RootDirectory), handoff: true);
+        Assert.Empty(await target.DraftArchive.GetEntriesAsync());
+
+        await source.DraftArchive.CopyEntryToAsync(sent, target.DraftArchive);
+        Assert.Equal(entry, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+        await target.DraftArchive.RemoveAsync(entry);
+        // A different index can have a higher sequence and still never have received this ZIP.
+        var unrelated = await other.SaveClosedDraftAsync(new SessionTab(7, null, TextEncodingKind.Utf8), "only copy");
+        var temporary = await other.DraftArchive.ArchiveAsync(unrelated, other.GetDraftPath(unrelated)!);
+        await other.DraftArchive.RemoveAsync(temporary);
+        await source.DraftArchive.CopyEntryToAsync(sent, other.DraftArchive, handoff: true);
+        Assert.Equal(entry, Assert.Single(await other.DraftArchive.GetEntriesAsync()));
+        Assert.Equal("only copy", await other.LoadDraftAsync(await other.DraftArchive.RestoreAsync(entry)));
+    }
+
+    [Fact]
     public async Task CorruptArchiveLeavesEntryAvailableAndExpiryHonorsUnlimitedRetention()
     {
         using var directory = new TempDirectory();
