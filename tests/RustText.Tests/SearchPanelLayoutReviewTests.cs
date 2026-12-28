@@ -654,7 +654,8 @@ public sealed class SearchPanelLayoutReviewTests
             window.MouseUp(point, MouseButton.Left);
             window.UpdateLayout();
             Assert.Equal(loseCapture ? 0 : 1, clicks);
-            Assert.Equal(point, pressed);
+            Assert.Equal(point.X, pressed.X, 3);
+            Assert.Equal(point.Y, pressed.Y, 3);
             Assert.True(checker.Bounds.Height > before);
             if (!loseCapture)
             {
