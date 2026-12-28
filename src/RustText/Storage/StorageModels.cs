@@ -27,7 +27,9 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
 internal sealed record LegacyFileStamp(long Length, DateTime LastWriteUtc, DateTime? CreatedUtc);
 internal sealed record DraftArchiveEntry(string Id, SessionTab Tab, long ClosedAtMs, long Bytes, string Sha256, string DisplayName, long ArchivedAtMs);
 internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries);
-internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256);
+// The receipt belongs to the last successful copy, not necessarily to the current source text.
+internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long? DestinationId = null,
+    Guid? DocumentId = null, string? SentSha256 = null);
 internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? ClosedTabs = null, int Active = 0, double WindowWidth = 1100, double WindowHeight = 760, bool Maximized = false, bool Wrap = false, double FontSize = FocusTheme.EditorFontSize, WorkspaceLayout? Layout = null, long? ActiveGroupId = null, Dictionary<long, long?>? DetachedDrafts = null)
 {
     // Older writers reserved IDs before attempting the copy. Never treat those IDs as receipts.

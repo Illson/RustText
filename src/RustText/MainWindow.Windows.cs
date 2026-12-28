@@ -108,15 +108,25 @@ public partial class MainWindow
         public Dictionary<long, Guid> Branches { get; } = [];
         public Dictionary<long, DraftHandoff> Handoffs { get; } = [];
 
-        public Dictionary<long, DraftHandoff>? CheckpointHandoffs(Dictionary<long, long?> mappings)
+        public Dictionary<long, DraftHandoff>? CheckpointHandoffs(Dictionary<long, long?> mappings,
+            IEnumerable<SessionTab> tabs)
         {
-            var receipts = Handoffs.Where(pair => mappings.GetValueOrDefault(pair.Key) is not null).ToDictionary();
+            // A null mapping means the new revision is pending. Keep the prior receipt so
+            // a retry after restart can replace only the exact copy it previously sent.
+            var receipts = Handoffs.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary();
+            // A Save As can keep the document ID. Never attribute a receipt from the
+            // original path to the new file, even if the bytes happen to match.
+            if (receipts.Count > 0)
+                foreach (var tab in tabs)
+                    if (Transferred.TryGetValue(tab.Id, out var sent)
+                        && (sent.Path != tab.Path || sent.SearchDraftId != tab.SearchDraftId))
+                        receipts.Remove(tab.Id);
             return receipts.Count == 0 ? null : receipts;
         }
 
         public Dictionary<long, Guid>? CheckpointBranches(Dictionary<long, long?> mappings)
         {
-            var branches = Branches.Where(pair => mappings.GetValueOrDefault(pair.Key) is not null).ToDictionary();
+            var branches = Branches.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary();
             return branches.Count == 0 ? null : branches;
         }
 
@@ -230,19 +240,36 @@ public partial class MainWindow
         if (ReferenceEquals(storage, primary)) return;
         foreach (var (id, destinationId) in drafts)
         {
-            RecordDetachedDraft(id, (storage, primary), destinationId);
-            _workspace.NextId = Math.Max(_workspace.NextId, Math.Max(id, destinationId ?? 0));
+            var receipt = state.DestinationHandoffs?.GetValueOrDefault(id);
+            var mapped = destinationId ?? receipt?.DestinationId;
+            RecordDetachedDraft(id, (storage, primary), mapped);
+            _workspace.NextId = Math.Max(_workspace.NextId, Math.Max(id, mapped ?? 0));
+            // The source may already be in the archive and absent from both tab lists.
+            if (receipt is { Sequence: > 0, DocumentId: not null, SentSha256: not null }
+                && state.DestinationBranches?.TryGetValue(id, out var branch) == true)
+            {
+                var tracking = _workspace.DetachedDrafts[storage];
+                tracking.Handoffs.TryAdd(id, receipt);
+                tracking.Branches.TryAdd(id, branch);
+            }
         }
-        if (!state.ClosedDraftMappingsConfirmed) return;
         var recovery = _workspace.DetachedDrafts[storage];
+        foreach (var tab in state.Tabs.Concat(state.ClosedTabs ?? []))
+            if (recovery.Handoffs.TryGetValue(tab.Id, out var sent) && sent.DocumentId == tab.SearchDraftId)
+                recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null, DraftSha256 = sent.SentSha256 });
+        if (!state.ClosedDraftMappingsConfirmed) return;
+        // Earlier manifests only associated a sequence with a confirmed closed tab.
         foreach (var tab in state.ClosedTabs ?? [])
-            if (drafts.GetValueOrDefault(tab.Id) is not null
+            if (drafts.GetValueOrDefault(tab.Id) is not null && !recovery.Handoffs.ContainsKey(tab.Id)
                 && recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null })
                 && state.DestinationBranches?.TryGetValue(tab.Id, out var branch) == true)
             {
                 recovery.Branches[tab.Id] = branch;
                 if (state.DestinationHandoffs?.GetValueOrDefault(tab.Id) is { Sequence: > 0 } receipt)
-                    recovery.Handoffs[tab.Id] = receipt;
+                    recovery.Handoffs[tab.Id] = receipt with
+                    {
+                        DestinationId = drafts[tab.Id], DocumentId = tab.SearchDraftId, SentSha256 = tab.DraftSha256
+                    };
             }
     }
 
