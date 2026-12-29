@@ -65,18 +65,18 @@ internal sealed class EditorLogFilter : IDisposable
         Grid.SetColumn(_controls, compact ? 2 : 0);
         Grid.SetColumnSpan(_controls, compact ? 1 : 2);
         _controls.Width = compact ? Math.Min(250, _host.Bounds.Width * 0.45) : double.NaN;
-        _controls.MaxHeight = compact ? double.PositiveInfinity : Math.Max(0, _host.Bounds.Height - 48);
         UpdateGutters();
-        if (_minimapDock is not null)
-        {
-            var available = _host.Bounds.Width - (compact ? _controls.Width : 0);
-            _minimapDock.IsVisible = !IsFiltering && available >= 160;
-        }
     }
 
     internal void UpdateGutters()
     {
-        var available = _host.Bounds.Width - (Grid.GetColumn(_controls) == 2 ? _controls.Width : 0);
+        // Zoom can change the line height without resizing the host. Reserve the
+        // same scrollbar allowance as the outer search panel for both editors.
+        var compact = Grid.GetColumn(_controls) == 2;
+        var textHeight = Math.Max(48, Math.Ceiling(VisibleEditor.TextArea.TextView.DefaultLineHeight) + 16);
+        _controls.MaxHeight = compact ? double.PositiveInfinity : Math.Max(0, _host.Bounds.Height - textHeight);
+        var available = _host.Bounds.Width - (compact ? _controls.Width : 0);
+        if (_minimapDock is not null) _minimapDock.IsVisible = !IsFiltering && available >= 160;
         var visible = available >= _source.FontSize * 4 + 32;
         foreach (var margin in _source.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>()) margin.IsVisible = visible;
         if (_lineNumberMargin is not null) _lineNumberMargin.IsVisible = visible;

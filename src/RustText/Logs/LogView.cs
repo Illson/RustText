@@ -133,6 +133,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     };
     private double _gutterWidth = 64;
     internal double TextLineHeight { get; private set; }
+    // Narrowing the text column can make the horizontal scrollbar appear.
+    private double LineSpace() => TextLineHeight + (!_wordWrap && this.FindResource("ScrollBarSize") is double size ? size : 0);
     private Action? _updateSearchLayout;
     private readonly ScrollViewer _lineGutterScrollViewer = new()
     {
@@ -315,6 +317,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             ScrollViewer.SetHorizontalScrollBarVisibility(_logText, horizontalScroll);
             ScrollViewer.SetHorizontalScrollBarVisibility(_filteredLogText, horizontalScroll);
             _wrapCheckBox.IsChecked = value;
+            _updateSearchLayout?.Invoke();
         }
     }
 
@@ -922,11 +925,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         Grid.SetRow(footer, 3);
         root.Children.Add(footer);
 
-        const double textHeight = 60;
+        double PreferredTextHeight() => Math.Max(60, LineSpace());
         var searchInsets = _searchPanel.Padding.Bottom + _searchPanel.BorderThickness.Top;
         var sideBySide = false;
         var panel = new SearchResultsPanel(searchCommands, searchResults,
-            () => (sideBySide ? root.Bounds.Height : StackedHeight() - textHeight) - searchInsets,
+            () => (sideBySide ? root.Bounds.Height : StackedHeight() - PreferredTextHeight()) - searchInsets,
             () => Math.Clamp(root.Bounds.Height / 8, 32, 48));
         _searchPanel.Child = panel;
         _updateSearchLayout = UpdateSearchLayout;
@@ -980,9 +983,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             // The stacked list can also leave only a single text line. Use the actual
             // row after layout, keeping the gutter and both projections aligned.
-            var vertical = Math.Clamp(Math.Floor((VisibleLogText.Bounds.Height - TextLineHeight) / 2), 0, 6);
+            var vertical = Math.Clamp(Math.Floor((VisibleLogText.Bounds.Height - LineSpace()) / 2), 0, 6);
             _logText.Padding = _filteredLogText.Padding = new Thickness(_minimap.IsVisible ? 8 : 1, vertical);
             gutter.Padding = new Thickness(5, vertical, 11, vertical);
+            UpdateScrollBarAutoHide();
         }
 
         void UpdateSearchLayout()
@@ -991,9 +995,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             // the log toolbars with search, leaving one text line and one hit visible.
             const double minimumNavigation = 32, commandRows = 58, minimumCommandHeight = 28;
             const double minimumResults = 48; // padding, grip and one hit
-            var oneLine = Math.Max(32, TextLineHeight);
+            var oneLine = Math.Max(32, LineSpace());
             var searchChrome = searchResults.IsVisible ? minimumResults : searchInsets;
-            var compactSearch = commandRows + searchChrome;
+            var searching = _searchPanel.IsVisible;
+            var compactSearch = searching ? commandRows + searchChrome : 0;
             var roomWithFilter = root.Bounds.Height - FilterHeight();
             // A global Replace panel can leave only one row of height in a stacked log pane.
             // Give the log, its commands and its hits separate columns rather than clipping a row.
@@ -1052,18 +1057,18 @@ internal sealed partial class LogView : UserControl, IDisposable
                 MoveTo(_wholeWordBox, wrapCommands ? narrowSearchCommands : options);
                 foreach (var action in searchActions) MoveTo(action, wrapCommands ? narrowSearchCommands : footerActions);
             }
-            var stackedCompact = !sideBySide && _searchPanel.IsVisible
+            var stackedCompact = !sideBySide && searching
                 && roomWithFilter < compactSearch + oneLine + 38 + minimumNavigation;
             header.IsVisible = !sideBySide && !stackedCompact;
-            footer.IsVisible = sideBySide ? !_searchPanel.IsVisible : !stackedCompact;
+            footer.IsVisible = !searching || header.IsVisible;
             SetCompactPageModeControls(modeControls, !header.IsVisible);
-            MoveTo(modeControls, header.IsVisible ? titleGroup : _searchPanel.IsVisible ? commandStack : footerContent,
-                header.IsVisible || _searchPanel.IsVisible ? 1 : 0);
+            var commands = searching ? commandStack : footerContent;
+            MoveTo(modeControls, header.IsVisible ? titleGroup : commands, header.IsVisible || searching ? 1 : 0);
 
             // Share the command scroller rather than letting the filter and its status
             // consume the last line of the source or filtered viewport.
-            var sharedCommands = sideBySide ? (_searchPanel.IsVisible ? commandStack : footerContent)
-                : stackedCompact && _levelFilter.IsVisible && roomWithFilter < compactSearch + oneLine ? commandStack : null;
+            var minimumStack = oneLine + VisibleHeight(header) + (searching ? compactSearch : minimumNavigation);
+            var sharedCommands = sideBySide || (_levelFilter.IsVisible && roomWithFilter < minimumStack) ? commands : null;
             MoveTo(_levelFilter, sharedCommands ?? (Panel)logViewport);
             MoveTo(_filterStatus, sharedCommands ?? (Panel)content);
             // Wrapped commands can still exceed two rows after the toolbars return.
@@ -1071,8 +1076,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             searchCommands.MaxHeight = sideBySide
                 ? Math.Max(0, root.Bounds.Height - searchInsets)
                 : Math.Max(minimumCommandHeight, StackedHeight() - oneLine - searchChrome);
-            footer.MaxHeight = !sideBySide && _searchPanel.IsVisible
-                ? Math.Max(minimumNavigation, AvailableHeight() - VisibleHeight(header) - textHeight - compactSearch)
+            footer.MaxHeight = !sideBySide
+                ? Math.Max(minimumNavigation, AvailableHeight() - VisibleHeight(header) - PreferredTextHeight() - compactSearch)
                 : double.PositiveInfinity;
             panel.UpdateHeight();
         }
@@ -3099,10 +3104,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         _logScrollViewer = scrollViewer;
         if (_logScrollViewer is not null)
         {
-            _logScrollViewer.AllowAutoHide = false;
+            UpdateScrollBarAutoHide();
             _logScrollViewer.ScrollChanged += OnLogScrollChanged;
             _lineGutterScrollViewer.Offset = new Vector(0, _logScrollViewer.Offset.Y);
         }
+    }
+
+    private void UpdateScrollBarAutoHide()
+    {
+        // In the shortest split only the line itself fits. Overlay the scrollbar
+        // like the filtered viewport until it can have its own row again.
+        if (_logScrollViewer is { } viewer)
+            viewer.AllowAutoHide = _pageEdit is null && !_wordWrap && _logText.Bounds.Height < LineSpace();
     }
 
     private void OnLogScrollChanged(object? sender, ScrollChangedEventArgs e)

@@ -69,8 +69,10 @@ public sealed class SearchPanelLayoutReviewTests
             for (var i = 0; i < zoom; i++) Call(window, "ResizeText", 1d);
             AssertLineAndResult("Projection");
             // Keep Replace active in the peer group: a mouse click would move focus and restart search.
+            if (zoom == 36) await ResizeWithReplaceAsync("Projection");
             filter.PanelControl.SetLevels(LogLevel.All);
             AssertLineAndResult("Source");
+            if (zoom == 36) await ResizeWithReplaceAsync("Source");
             filter.PanelControl.SetLevels(LogLevel.Error);
             await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
             if (zoom > 0)
@@ -90,6 +92,16 @@ public sealed class SearchPanelLayoutReviewTests
             await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 850);
             window.UpdateLayout();
             Assert.True(view.Bounds.Height >= view.DefaultLineHeight && filter.PanelControl.Bounds.Width >= view.Bounds.Width);
+
+            async Task ResizeWithReplaceAsync(string phase)
+            {
+                foreach (var height in new[] { 450, 600, 650, 850, 360 })
+                {
+                    window.Height = height;
+                    await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+                    AssertLineAndResult($"{phase} at {height}");
+                }
+            }
 
             void AssertLineAndResult(string phase)
             {
@@ -519,11 +531,102 @@ public sealed class SearchPanelLayoutReviewTests
         }
     });
 
-    private static Task WithLogBesideReplaceAsync(int width, Func<MainWindow, LogView, Task> check) => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(120, false, true)]
+    [InlineData(120, false, false)]
+    [InlineData(320, true, false)]
+    [InlineData(320, false, true)]
+    [InlineData(320, true, true)]
+    public Task ClosedLogSearchLeavesALineBesideReplace(int width, bool filtered, bool escapeFirst) =>
+        WithLocalSearchAsync(width, "row long enough to scroll", async (window, log, peer) =>
+        {
+            if (!escapeFirst) await OpenReplaceAsync(window, peer);
+            var input = Field<TextBox>(log, "_searchBox");
+            var filter = Field<LogLevelFilterPanel>(log, "_levelFilter");
+            if (filtered)
+            {
+                log.OpenInlineLevelFilter();
+                filter.SetLevels(LogLevel.Other);
+                await HeadlessTests.WaitForAsync(() => log.VisibleLogText.Text?.Contains("row") == true
+                    && Field<StackPanel>(log, "_searchResultButtons").Children.Count > 0);
+            }
+            await ResizeAsync(600);
+            Assert.True(input.IsEffectivelyVisible);
+            if (escapeFirst)
+            {
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+                window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+                CheckLine();
+                await OpenReplaceAsync(window, peer);
+            }
+            else
+            {
+                var close = input.FindAncestorOfType<ScrollViewer>()!.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetName(b) == "Закрыть поиск (Esc)");
+                close.BringIntoView();
+                await ClickButtonAsync(window, close);
+            }
+            CheckLine();
+            Call(window, "ResizeText", 36d);
+            foreach (var height in new[] { 600, 850, 1500, 360, 600 })
+            {
+                await ResizeAsync(height);
+                CheckLine();
+            }
+            log.WordWrap = false;
+            CheckLine();
+            await ResizeAsync(360);
+            CheckLine();
+            await ResizeAsync(600);
+            filter.SetLevels(LogLevel.All);
+            CheckLine();
+            var open = Field<Button>(log, "_openSearchButton");
+            open.BringIntoView();
+            await ClickButtonAsync(window, open);
+            Assert.True(input.IsFocused);
+
+            async Task ResizeAsync(int height)
+            {
+                window.Height = height;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+                window.UpdateLayout();
+            }
+
+            void CheckLine()
+            {
+                window.UpdateLayout();
+                Assert.False(input.IsEffectivelyVisible);
+                var box = log.VisibleLogText;
+                var viewport = Assert.Single(box.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+                var line = Assert.Single(box.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+                var content = Field<Grid>(log, "_contentViewport");
+                Assert.True(box.Bounds.Y >= 0 && content.Bounds.Height >= line.Height && viewport.Height >= line.Height
+                    && viewport.Width > 0 && line.Height > 0,
+                    $"Log {log.Bounds}, content {content.Bounds}, text {box.Bounds}, viewport {viewport}, line {line.Height}");
+            }
+        });
+
+    private static Task WithLogBesideReplaceAsync(int width, Func<MainWindow, LogView, Task> check) =>
+        WithLocalSearchAsync(width, "row", async (window, log, peer) =>
+        {
+            await OpenReplaceAsync(window, peer);
+            await check(window, log);
+        });
+
+    private static async Task OpenReplaceAsync(MainWindow window, object peer)
+    {
+        Call(window, "Select", peer);
+        Press(window, Key.H);
+        Field<TextBox>(window, "_searchInput").Text = "row";
+        await HeadlessTests.WaitForAsync(() => Field<ListBox>(window, "_searchResults").ItemCount == 80);
+        window.UpdateLayout();
+    }
+
+    private static Task WithLocalSearchAsync(int width, string row, Func<MainWindow, LogView, object, Task> check) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "local.log");
         var other = Path.Combine(profile, "other.txt");
-        foreach (var file in new[] { path, other }) await File.WriteAllLinesAsync(file, Enumerable.Repeat("row", 80));
+        foreach (var file in new[] { path, other }) await File.WriteAllLinesAsync(file, Enumerable.Repeat(row, 80));
         var window = new MainWindow([path, other]) { Width = 650, Height = 360 };
         window.Show();
         try
@@ -544,12 +647,7 @@ public sealed class SearchPanelLayoutReviewTests
             Assert.True(input.IsFocused);
             window.KeyTextInput("row");
             await HeadlessTests.WaitForAsync(() => Field<StackPanel>(log, "_searchResultButtons").Children.Count > 0);
-            Call(window, "Select", peer);
-            Press(window, Key.H);
-            Field<TextBox>(window, "_searchInput").Text = "row";
-            await HeadlessTests.WaitForAsync(() => Field<ListBox>(window, "_searchResults").ItemCount == 80);
-            window.UpdateLayout();
-            await check(window, log);
+            await check(window, log, peer);
         }
         finally { await CloseAsync(window); }
     });
