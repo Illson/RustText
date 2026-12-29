@@ -222,12 +222,23 @@ public sealed class WhitespaceMarkersTests
         try
         {
             var rows = layouts.Select(layout => new ObservedTextLine(Assert.Single(layout.TextLines))).ToArray();
+            object?[]? oversizedIndexes = null;
+            if (count == 2)
+            {
+                // Oversized indexes are weakly cached. Root each one as it is built: even
+                // warming the second row can collect the first. Draws still use the cache.
+                var getIndex = typeof(WhitespaceMarkers).GetMethod("GetBidiIndex", BindingFlags.NonPublic | BindingFlags.Static)!;
+                oversizedIndexes = rows.Select(row => getIndex.Invoke(null, [row, null])).ToArray();
+                var storage = getIndex.ReturnType.GetProperty("StorageBytes", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                Assert.All(oversizedIndexes, index => Assert.True((long)storage.GetValue(index)! > 2 * 1024 * 1024));
+            }
             Render(0);
             var initial = rows.Sum(row => row.Runs.Reads);
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 1; i <= 4; i++) Render(i * 30);
             var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            GC.KeepAlive(oversizedIndexes);
             var reads = rows.Sum(row => row.Runs.Reads) - initial;
             Console.WriteLine($"{count} rows: {reads} reads, {bytes} bytes, {timer.Elapsed.TotalMilliseconds:F2} ms");
             // At 26 rows the compressed indices exceed 2 MiB. Keep most of each pass warm.
