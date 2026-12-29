@@ -116,7 +116,20 @@ public partial class MainWindow
         public Dictionary<long, Guid> Branches { get; } = [];
         public Dictionary<long, DraftHandoff> Handoffs { get; } = [];
 
-        public Dictionary<long, DraftHandoff>? CheckpointHandoffs(Dictionary<long, long?> mappings,
+        public SessionState Checkpoint(SessionState session)
+        {
+            var history = session.ClosedTabs ?? [];
+            var mappings = CheckpointDestinations(history);
+            return session with
+            {
+                DetachedDrafts = mappings,
+                ClosedDraftMappingsConfirmed = history.Any(tab => mappings.GetValueOrDefault(tab.Id) is not null),
+                DestinationBranches = CheckpointBranches(mappings),
+                DestinationHandoffs = CheckpointHandoffs(mappings, session.Tabs.Concat(history))
+            };
+        }
+
+        private Dictionary<long, DraftHandoff>? CheckpointHandoffs(Dictionary<long, long?> mappings,
             IEnumerable<SessionTab> tabs)
         {
             // A null mapping means the new revision is pending. Keep the prior receipt so
@@ -132,14 +145,14 @@ public partial class MainWindow
             return receipts.Count == 0 ? null : receipts;
         }
 
-        public Dictionary<long, Guid>? CheckpointBranches(Dictionary<long, long?> mappings)
+        private Dictionary<long, Guid>? CheckpointBranches(Dictionary<long, long?> mappings)
         {
             var branches = Branches.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary();
             return branches.Count == 0 ? null : branches;
         }
 
         // A closed draft's destination acknowledges this exact revision, not future edits.
-        public Dictionary<long, long?> CheckpointDestinations(List<SessionTab> history)
+        private Dictionary<long, long?> CheckpointDestinations(List<SessionTab> history)
         {
             var result = DestinationIds.OrderBy(pair => pair.Key).ToDictionary();
             foreach (var tab in history)

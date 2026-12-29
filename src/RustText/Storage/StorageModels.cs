@@ -38,10 +38,18 @@ internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries)
     // ZIP ID -> receiving revision, only until the sender persists DeliveredTo.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, long>? PendingReceipts { get; init; }
+    // Imported ZIPs carry tab numbers from a different session.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HashSet<string>? ImportedIds { get; init; }
 }
 // The receipt belongs to the last successful copy, not necessarily to the current source text.
 internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long? DestinationId = null,
-    Guid? DocumentId = null, string? SentSha256 = null);
+    Guid? DocumentId = null, string? SentSha256 = null)
+{
+    // An index write can fail after acceptance. Never retry cleanup by hash alone.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReplacedArchiveId { get; init; }
+}
 internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? ClosedTabs = null, int Active = 0, double WindowWidth = 1100, double WindowHeight = 760, bool Maximized = false, bool Wrap = false, double FontSize = FocusTheme.EditorFontSize, WorkspaceLayout? Layout = null, long? ActiveGroupId = null, Dictionary<long, long?>? DetachedDrafts = null)
 {
     // Older writers reserved IDs before attempting the copy. Never treat those IDs as receipts.

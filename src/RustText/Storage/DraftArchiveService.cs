@@ -35,6 +35,17 @@ internal sealed class DraftArchiveService
         finally { _gate.Release(); }
     }
 
+    public async Task<IReadOnlyList<DraftArchiveEntry>> GetLocalEntriesAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            return index.Entries.Where(entry => index.ImportedIds?.Contains(entry.Id) != true).ToArray();
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<DraftArchiveEntry> ArchiveAsync(
         SessionTab tab,
         string draftPath,
@@ -50,10 +61,11 @@ internal sealed class DraftArchiveService
         {
             var index = await ReadIndexAsync(token).ConfigureAwait(false);
             var entries = index.Entries;
-            var existing = entries.FirstOrDefault(candidate =>
-                candidate.Tab.Id == tab.Id
+            bool SameLocalDraft(DraftArchiveEntry candidate) => index.ImportedIds?.Contains(candidate.Id) != true
+                && candidate.Tab.Id == tab.Id && candidate.Tab.SearchDraftId == tab.SearchDraftId
                 && candidate.ClosedAtMs == tab.ClosedAtMs
-                && (tab.DraftSha256 is null || candidate.Sha256.Equals(tab.DraftSha256, StringComparison.OrdinalIgnoreCase)));
+                && (tab.DraftSha256 is null || candidate.Sha256.Equals(tab.DraftSha256, StringComparison.OrdinalIgnoreCase));
+            var existing = entries.FirstOrDefault(SameLocalDraft);
             if (existing is not null && await IsValidArchiveAsync(existing, token).ConfigureAwait(false))
             {
                 var sourceHash = await HashFileAsync(draftPath, token).ConfigureAwait(false);
@@ -75,8 +87,7 @@ internal sealed class DraftArchiveService
                 throw new InvalidDataException(Ui.Text("Проверка сжатого архива не пройдена. Исходный текст сохранён."));
             File.Move(temporary, archivePath);
             temporary = null;
-            var staleArchives = entries.Where(candidate => candidate.Tab.Id == tab.Id
-                && candidate.ClosedAtMs == entry.ClosedAtMs).ToArray();
+            var staleArchives = entries.Where(SameLocalDraft).ToArray();
             entries.RemoveAll(candidate => staleArchives.Any(stale => stale.Id == candidate.Id));
             entries.Insert(0, entry);
             await WriteIndexAsync(index, token).ConfigureAwait(false);
@@ -210,6 +221,8 @@ internal sealed class DraftArchiveService
             }
 
             entries.Insert(0, copied with { DeliveredTo = null });
+            index = index with { ImportedIds = index.ImportedIds ?? [] };
+            index.ImportedIds.Add(copied.Id);
             var revision = await WriteIndexAsync(index, token, handoff ? copied.Id : null).ConfigureAwait(false);
             return handoff ? revision : null;
         }
@@ -293,7 +306,8 @@ internal sealed class DraftArchiveService
         }
     }
 
-    public async Task RemoveAsync(DraftArchiveEntry entry, CancellationToken token = default, bool requireDeletion = false)
+    public async Task RemoveAsync(DraftArchiveEntry entry, CancellationToken token = default, bool requireDeletion = false,
+        bool localOnly = false)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         string? tombstone = null;
@@ -302,7 +316,8 @@ internal sealed class DraftArchiveService
         {
             var index = await ReadIndexAsync(token).ConfigureAwait(false);
             var entries = index.Entries;
-            if (entries.RemoveAll(candidate => candidate.Id == entry.Id) == 0) return;
+            if (localOnly && index.ImportedIds?.Contains(entry.Id) == true) return;
+            if (entries.RemoveAll(candidate => candidate.Id == entry.Id && (!localOnly || SameArchiveContent(candidate, entry))) == 0) return;
             if (File.Exists(archivePath))
             {
                 tombstone = archivePath + ".delete";
@@ -430,6 +445,11 @@ internal sealed class DraftArchiveService
         var revision = index.Revision is { } previous && previous.Sequence < long.MaxValue - 1
             ? previous with { Sequence = previous.Sequence + 1 } : new ArchiveRevision(Guid.NewGuid(), 1);
         if (index.Revision?.ArchiveId != revision.ArchiveId) index = index with { PendingReceipts = null };
+        if (index.ImportedIds is { } imported)
+        {
+            imported.IntersectWith(index.Entries.Select(entry => entry.Id));
+            if (imported.Count == 0) index = index with { ImportedIds = null };
+        }
         if (receivedId is not null)
         {
             // Publish the receipt and ZIP entry in the same atomic index replacement.

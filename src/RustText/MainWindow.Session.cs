@@ -488,33 +488,15 @@ public partial class MainWindow
                     && (tab.Dirty || tab.Recovery is not null || tab.Deferred?.DraftRef is not null || tab.Path is null && tab.Editor is not null)
                     && !savedIds.Contains(tab.Id)))
                     throw new IOException(Ui.Text("Черновик вынесенной вкладки ещё не сохранён. Повторите закрытие окна."));
-                if (recoverableDrafts.Length > 0)
-                {
-                    await MergeDetachedDraftsAsync(source, recovery, recoverableDrafts, token);
-                    // A crash before the survivor's next autosave must not replay the old copy.
-                    if (otherViews && saved?.ClosedTabs is { } history)
-                    {
-                        var mappings = recovery.CheckpointDestinations(history);
-                        if (history.Any(tab => mappings.GetValueOrDefault(tab.Id) is { } id
-                            && (!saved.ClosedDraftMappingsConfirmed || saved.DetachedDrafts?.GetValueOrDefault(tab.Id) != id
-                                || (saved.DestinationBranches?.GetValueOrDefault(tab.Id) ?? Guid.Empty) != recovery.Branches.GetValueOrDefault(tab.Id)
-                                || saved.DestinationHandoffs?.GetValueOrDefault(tab.Id) != recovery.Handoffs.GetValueOrDefault(tab.Id))))
-                        {
-                            var updated = saved with
-                            {
-                                DetachedDrafts = mappings, ClosedDraftMappingsConfirmed = true,
-                                DestinationBranches = recovery.CheckpointBranches(mappings),
-                                DestinationHandoffs = recovery.CheckpointHandoffs(mappings, saved.Tabs.Concat(history))
-                            };
-                            await source.SaveSessionWithDraftReadersAsync(updated, null, token, preserveAllClosedTabs: true);
-                        }
-                    }
-                }
+                var primary = recovery.PrimaryStorage;
+                if (recovery.Handoffs.Values.Any(receipt => receipt.ReplacedArchiveId is not null))
+                    await RetryArchiveCleanupAsync(recovery, token);
+                if (saved is not null && recoverableDrafts.Length > 0)
+                    await MergeDetachedDraftsAsync(source, saved, recovery, recoverableDrafts, token);
 
                 if (complete is not null || pending.Count != savedIds.Count)
                 {
                     SessionState? destination = null;
-                    var primary = recovery.PrimaryStorage;
                     var replaced = new HashSet<(long Id, Guid Document, string Hash)>();
                     foreach (var entry in await source.DraftArchive.GetEntriesAsync(token))
                     {
@@ -539,6 +521,9 @@ public partial class MainWindow
                         await primary.RemoveTabHistoryAsync(new HashSet<long>(), Superseded, token);
                         _workspace.GetClosedTabs(primary).RemoveAll(Superseded);
                         _workspace.SetLastCheckpoint(StorageCacheKey(primary), null);
+                        foreach (var old in await primary.DraftArchive.GetLocalEntriesAsync(token))
+                            if (Superseded(old.Tab) && old.Sha256 == old.Tab.DraftSha256)
+                                await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
                         RefreshHistoryMenus();
                     }
                 }
@@ -569,7 +554,24 @@ public partial class MainWindow
             accepted ? receipt.SentSha256 : receipt.ReplacedSha256);
     }
 
-    private async Task MergeDetachedDraftsAsync(StorageService source, DetachedDraftRecovery recovery,
+    private async Task RetryArchiveCleanupAsync(DetachedDraftRecovery recovery, CancellationToken token)
+    {
+        // A later edit can replace the receipt. Finish cleanup first, but only if
+        // the destination still includes the commit that superseded this exact ZIP.
+        var primary = recovery.PrimaryStorage;
+        var destination = await LoadHandoffDestinationAsync(primary, token);
+        var local = (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToDictionary(entry => entry.Id);
+        foreach (var (id, receipt) in recovery.Handoffs)
+        {
+            if (receipt.ReplacedArchiveId is not { } archiveId || !local.TryGetValue(archiveId, out var old)
+                || receipt.DocumentId != old.Tab.SearchDraftId || receipt.ReplacedSha256 != old.Sha256
+                || !(destination.AcceptedHandoffs?.GetValueOrDefault(recovery.Branches[id]) >= receipt.Sequence)) continue;
+            await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
+            RefreshHistoryMenus();
+        }
+    }
+
+    private async Task MergeDetachedDraftsAsync(StorageService source, SessionState saved, DetachedDraftRecovery recovery,
         SessionTab[] drafts, CancellationToken token)
     {
         var primary = recovery.PrimaryStorage;
@@ -593,10 +595,13 @@ public partial class MainWindow
         var readers = new Dictionary<long, Func<TextReader>>();
         var recovered = new List<SessionTab>();
         var transferred = new List<SessionTab>();
+        ILookup<long, DraftArchiveEntry>? local = null;
+        var superseded = new Dictionary<long, DraftArchiveEntry>();
         var closedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var draft in drafts)
         {
             var destination = recovery.DestinationIds[draft.Id];
+            long? predecessorId = null;
             recovery.Transferred.TryGetValue(draft.Id, out var previous);
             // A document ID is not a revision. The receiving checkpoint must include
             // the handoff itself, even when a later edit or deletion removed the copy.
@@ -608,6 +613,7 @@ public partial class MainWindow
                     var (delivered, previousHash) = ResolveHandoff(checkpoint, branch, receipt, draft.DraftSha256);
                     if (delivered) continue;
                     previous = previous with { DraftSha256 = previousHash };
+                    predecessorId = receipt.DestinationId;
                 }
                 else if (SameRevision(draft, previous) && (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == branch
                     || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId)))
@@ -616,6 +622,12 @@ public partial class MainWindow
             if (committedTabs[draft.Id].Any(tab => SameRevision(draft, tab))
                 || destination is { } mapped && committedTabs[mapped].Any(tab => SameRevision(draft, tab)))
                 continue;
+            if (predecessorId is { } priorId && previous is { Path: null, DraftSha256: not null })
+            {
+                local ??= (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToLookup(entry => entry.Tab.Id);
+                if (local[priorId].FirstOrDefault(entry => entry.Sha256 == previous.DraftSha256 && SameRevision(previous, entry.Tab)) is { } old)
+                    superseded.Add(draft.Id, old);
+            }
             if (destination is not { } id || activeIds.Contains(id)
                 || committedTabs[id].Any(tab => previous is null || !SameRevision(previous, tab)))
                 id = NextId();
@@ -649,10 +661,18 @@ public partial class MainWindow
             recovery.DestinationIds[draft.Id] = recovered[i].Id;
             recovery.Transferred[draft.Id] = draft with { LineEndingMap = null };
             recovery.Branches[draft.Id] = committed.RecoveryBranch;
+            var old = superseded.GetValueOrDefault(draft.Id);
             recovery.Handoffs[draft.Id] = new DraftHandoff(committed.AcceptedHandoffs![committed.RecoveryBranch],
-                committedTabs[recovered[i].Id].FirstOrDefault()?.DraftSha256, recovered[i].Id, draft.SearchDraftId, draft.DraftSha256);
+                old?.Sha256 ?? committedTabs[recovered[i].Id].FirstOrDefault()?.DraftSha256, recovered[i].Id,
+                draft.SearchDraftId, draft.DraftSha256) { ReplacedArchiveId = old?.Id };
         }
         _workspace.SetLastCheckpoint(cacheKey, null);
+        // Closing even the last view can fail on a later ZIP or workspace. Persist
+        // receipts for the exact open and closed revisions before any further work.
+        await source.SaveSessionWithDraftReadersAsync(recovery.Checkpoint(saved), null, token, preserveAllClosedTabs: true);
+        foreach (var old in superseded.Values)
+            await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
+        if (superseded.Count > 0) RefreshHistoryMenus();
     }
 
     private static bool SameRevision(SessionTab left, SessionTab right) =>
@@ -747,17 +767,10 @@ public partial class MainWindow
         var historyToSave = recovered is null ? history : recovered.Concat(history).DistinctBy(tab => tab.Id);
         var capturedHistory = historyToSave.Where(tab => forget is null || !SameHistoryEntry(tab, forget)).ToList();
         if (!preserveHistory) StorageService.TrimClosedBookmarks(capturedHistory, draftReaders);
-        var detachedDrafts = _workspace.DetachedDrafts.TryGetValue(storage, out var tracked)
-            ? tracked.CheckpointDestinations(capturedHistory) : null;
         var session = new SessionState(state, capturedHistory, Math.Max(0, Array.IndexOf(tabs, selected)),
             double.IsFinite(home.Width) ? home.Width : 1080, double.IsFinite(home.Height) ? home.Height : 700,
-            home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs, movingOut), home.Active.Id, detachedDrafts)
-        {
-            ClosedDraftMappingsConfirmed = detachedDrafts is not null
-                && capturedHistory.Any(tab => detachedDrafts.GetValueOrDefault(tab.Id) is not null),
-            DestinationBranches = detachedDrafts is null ? null : tracked!.CheckpointBranches(detachedDrafts),
-            DestinationHandoffs = detachedDrafts is null ? null : tracked!.CheckpointHandoffs(detachedDrafts, state.Concat(capturedHistory))
-        };
+            home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs, movingOut), home.Active.Id);
+        if (_workspace.DetachedDrafts.TryGetValue(storage, out var tracked)) session = tracked.Checkpoint(session);
         var cacheKey = StorageCacheKey(storage);
         var fingerprint = CheckpointFingerprint(session, tabs);
         if (!force && forget is null && _workspace.GetLastCheckpoint(cacheKey) == fingerprint) return null;
