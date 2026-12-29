@@ -110,7 +110,7 @@ public partial class MainWindow
             _workspace.NextId = Math.Max(_workspace.NextId, checkpoint.Tabs.Concat(checkpoint.ClosedTabs ?? [])
                 .Select(saved => saved.Id).DefaultIfEmpty().Max());
             var original = CaptureTab(tab);
-            var incoming = original with { Id = NextId(), DraftRef = null, DraftSha256 = null };
+            var incoming = original with { Id = NextId(), LocalArchiveOriginId = null, DraftRef = null, DraftSha256 = null };
             var readers = new Dictionary<long, Func<TextReader>>();
             if (editor is not null && (tab.Dirty || tab.Path is null))
                 readers.Add(incoming.Id, editor.Document.CreateSnapshot().CreateReader);

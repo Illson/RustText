@@ -237,7 +237,11 @@ public partial class MainWindow
             try
             {
                 var (archived, local) = await storage.DraftArchive.RestoreWithOriginAsync(entry, _lifetime.Token);
-                restored = ArchiveHistoryTab(archived) with { Id = NextId() };
+                restored = ArchiveHistoryTab(archived) with
+                {
+                    Id = NextId(),
+                    LocalArchiveOriginId = local ? archived.LocalArchiveOriginId ?? archived.Id : null
+                };
                 _closedTabs.Insert(0, restored);
                 await RestoreClosedWhileHoldingWorkspaceSwitchGateAsync(restored);
                 if (_closedTabs.Any(tab => tab.Id == restored.Id)) return;

@@ -365,7 +365,8 @@ public partial class MainWindow
             TabColor = color,
             IsPinned = tab.IsPinned,
             UntitledName = tab.Path is null ? UntitledName(tab) : null,
-            SearchDraftId = tab.SearchDraftId
+            SearchDraftId = tab.SearchDraftId,
+            LocalArchiveOriginId = tab.LocalArchiveOriginId
         };
     }
 
@@ -526,7 +527,7 @@ public partial class MainWindow
                     if (replaced.Count > 0)
                     {
                         bool Superseded(SessionTab tab) => tab.Path is null && tab.SearchDraftId is { } document
-                            && tab.DraftSha256 is { } hash && replaced.Contains((tab.Id, document, hash));
+                            && tab.DraftSha256 is { } hash && replaced.Contains((tab.LocalArchiveOriginId ?? tab.Id, document, hash));
                         await primary.RemoveTabHistoryAsync(new HashSet<long>(), Superseded, token);
                         _workspace.GetClosedTabs(primary).RemoveAll(Superseded);
                         _workspace.SetLastCheckpoint(StorageCacheKey(primary), null);
@@ -626,6 +627,7 @@ public partial class MainWindow
         // Local tab numbers can coincide across independent checkpoints. A content hash
         // alone cannot tell two documents (or even two untitled notes) apart.
         var committedTabs = checkpoint.Tabs.Concat(existing).ToLookup(tab => tab.Id);
+        ILookup<long?, SessionTab>? restoredHistory = null;
         var readers = new Dictionary<long, Func<TextReader>>();
         var recovered = new List<SessionTab>();
         DraftDelivery? delivery = null;
@@ -667,7 +669,12 @@ public partial class MainWindow
             }
             if (predecessorId is { } priorId && previous is { Path: null, DraftSha256: not null })
             {
-                local ??= (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToLookup(entry => entry.Tab.Id);
+                // A local restore can move the predecessor more than once. Replace it
+                // under its current number only if the document and bytes still match.
+                restoredHistory ??= existing.Where(tab => tab.LocalArchiveOriginId.HasValue).ToLookup(tab => tab.LocalArchiveOriginId);
+                if (restoredHistory[priorId].FirstOrDefault(tab => SameRevision(previous, tab)) is { } restored)
+                    destination = restored.Id;
+                local ??= (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToLookup(entry => entry.Tab.LocalArchiveOriginId ?? entry.Tab.Id);
                 if (local[priorId].FirstOrDefault(entry => entry.Sha256 == previous.DraftSha256 && SameRevision(previous, entry.Tab)) is { } old)
                     superseded.Add(draft.Id, old);
             }
@@ -681,7 +688,7 @@ public partial class MainWindow
             var path = source.GetDraftPath(draft)!;
             readers.Add(id, () => new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false));
-            recovered.Add(draft with { Id = id, DraftRef = null, DraftSha256 = null, ClosedAtMs = closedAt });
+            recovered.Add(draft with { Id = id, LocalArchiveOriginId = null, DraftRef = null, DraftSha256 = null, ClosedAtMs = closedAt });
         }
         if (delivery is null) return checkpoint;
 
@@ -924,6 +931,7 @@ public partial class MainWindow
     private void SetDeferred(WorkTab tab, SessionTab saved)
     {
         if (saved.SearchDraftId is { } draftId) tab.SearchDraftId = draftId;
+        tab.LocalArchiveOriginId = saved.LocalArchiveOriginId;
         tab.CustomTitle = saved.CustomTitle;
         ApplyTabColor(tab, saved.TabColor is { } hex && Color.TryParse(hex, out var color) ? color : null);
         tab.IsPinned = saved.IsPinned;

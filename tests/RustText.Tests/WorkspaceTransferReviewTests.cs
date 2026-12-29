@@ -1251,6 +1251,121 @@ public sealed class WorkspaceTransferReviewTests
         }
     });
 
+    [Theory]
+    [InlineData("history")]
+    [InlineData("restore")]
+    [InlineData("twice")]
+    [InlineData("edit")]
+    [InlineData("import")]
+    [InlineData("rearchive")]
+    [InlineData("sender-zip")]
+    [InlineData("retry")]
+    public Task RestoredReceiverReplacesOnlyTheLocalPredecessor(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings
+        {
+            WorkspaceStartupMode = WorkspaceStartupMode.Empty, ArchiveClosedDraftAfterMinutes = 1
+        });
+        var snapshot = Path.Combine(profile, "receiver-retry");
+        var workspace = WorkspaceCatalogStore.DefaultWorkspaceId;
+        var primary = await OpenAsync();
+        Guid key;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "");
+            var owner = await DetachAsync(primary);
+            ((DispatcherTimer)Field(owner, "_checkpoint")).Stop();
+            ((DispatcherTimer)Field(primary, "_checkpoint")).Stop();
+            Invoke(owner, "NewTab", "OLD");
+            key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            await CloseAsync(await DetachAsync(owner));
+            await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+            var source = Read<StorageService>(owner, "SessionStorage");
+            var target = Read<StorageService>(primary, "SessionStorage");
+            var original = Entry(primary);
+            var receipt = (await source.LoadSessionAsync())!.DestinationHandoffs![Entry(owner).Id];
+            Assert.Equal(original.Id, receipt.DestinationId);
+            Assert.Equal(original.DraftSha256, receipt.SentSha256);
+            for (var i = 0; i < (action == "twice" ? 2 : 1); i++)
+            {
+                if (action == "history") await CallAsync(primary, "RestoreClosedAsync", original);
+                else
+                {
+                    if (action == "import")
+                    {
+                        await DeleteHistoryAsync(primary, original);
+                        var other = StorageService.OpenForTesting(Path.Combine(profile, "other"));
+                        var copy = await other.SaveClosedDraftAsync(original, "OLD");
+                        var zip = await other.DraftArchive.ArchiveAsync(copy, other.GetDraftPath(copy)!);
+                        await other.DraftArchive.CopyEntryToAsync(zip, target.DraftArchive);
+                    }
+                    else await ArchiveHistoryAsync(primary, key, "OLD");
+                    var entry = Assert.Single(await target.DraftArchive.GetEntriesAsync());
+                    await CallAsync(primary, "RestoreArchivedDraftAsync", target, entry);
+                    Assert.Empty(await target.DraftArchive.GetEntriesAsync());
+                }
+                var editor = Read<TextEditor>(ActiveTab(primary), "Editor");
+                Assert.Equal("OLD", editor.Text);
+                if (action == "edit") editor.Document.Text = "PEER";
+                await CallAsync(primary, "CloseTabAsync", ActiveTab(primary));
+                await CallAsync(primary, "SaveSessionAsync");
+                Assert.Equal(action != "history", Entry(primary).Id != original.Id);
+            }
+            if (action == "rearchive") await ArchiveHistoryAsync(primary, key, "OLD");
+            await CallAsync(owner, "RestoreClosedAsync", Entry(owner));
+            Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = "NEW";
+            await CallAsync(owner, "CloseTabAsync", ActiveTab(owner));
+            await CallAsync(owner, "SaveSessionAsync");
+            if (action == "sender-zip") await ArchiveHistoryAsync(owner, key, "NEW");
+            if (action == "retry")
+            {
+                using (File.Open(Path.Combine(target.RootDirectory, "session", "session.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    await FailCloseAsync(owner);
+                Assert.Equal("OLD", await target.LoadDraftAsync(Entry(primary)));
+                Assert.Equal("NEW", await source.LoadDraftAsync(Entry(owner)));
+            }
+            CopyProfile(profile, snapshot);
+        }
+        finally { await CloseAfterFailureAsync(primary); }
+
+        var cold = await RetryFromSnapshotAsync(profile, snapshot);
+        var state = (await cold.LoadSessionAsync())!;
+        Assert.DoesNotContain(state.Tabs, tab => tab.SearchDraftId == key);
+        var stored = await Task.WhenAll(state.ClosedTabs!.Where(tab => tab.SearchDraftId == key).Select(tab => cold.LoadDraftAsync(tab)));
+        var entries = await cold.DraftArchive.GetEntriesAsync();
+        if (action == "sender-zip")
+        {
+            Assert.Equal("NEW", await cold.DraftArchive.ReadPreviewAsync(Assert.Single(entries), default));
+            Assert.Empty(stored);
+            return;
+        }
+        Assert.Empty(entries);
+        string[] expected = action switch { "edit" => ["NEW", "PEER"], "import" => ["NEW", "OLD"], _ => ["NEW"] };
+        Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot);
+        try
+        {
+            primary = await OpenAsync();
+            try
+            {
+                await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+                var reopened = new List<string>();
+                while (History(primary).FirstOrDefault()?.SearchDraftId == key && reopened.Count <= expected.Length)
+                {
+                    await CallAsync(primary, "RestoreLastClosedAsync");
+                    reopened.Add(Read<TextEditor>(ActiveTab(primary), "Editor").Text);
+                }
+                Assert.Equal(stored, reopened);
+                Assert.Equal(expected, reopened);
+            }
+            finally { await CloseAsync(primary); }
+        }
+        finally { Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile); }
+
+        static List<SessionTab> History(MainWindow window) => (List<SessionTab>)Field(window, "_closedTabs");
+        SessionTab Entry(MainWindow window) => Assert.Single(History(window), tab => tab.SearchDraftId == key);
+    });
+
     private static async Task BlockDraftAcknowledgementAsync(MainWindow owner, StorageService source, StorageService target)
     {
         // Stop between the source checkpoint and the receiving commit, at the predecessor lookup.

@@ -19,6 +19,9 @@ internal sealed record SessionTab(long Id, string? Path, TextEncodingKind Encodi
     public string? UntitledName { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? SearchDraftId { get; init; }
+    // Local ZIP restoration allocates a new tab number. The sender still knows the first one.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LocalArchiveOriginId { get; init; }
     public bool? DraftLogMode { get; init; }
     public long? DraftOffset { get; init; }
     public bool? AutoRefresh { get; init; }

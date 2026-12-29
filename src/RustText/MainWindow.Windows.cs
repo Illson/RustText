@@ -481,6 +481,7 @@ public partial class MainWindow
 
         var detachedRecovery = destination.PrepareDetachedDraftRecovery();
         var saved = CaptureTab(tab);
+        if (!shared && saved.LocalArchiveOriginId.HasValue) saved = saved with { LocalArchiveOriginId = null };
         // Independent sessions may have assigned this ID to another live or closed draft.
         if (!shared && (destination._closedTabs.Any(item => item.Id == tab.Id)
             || SessionViews(destination.SessionStorage, null).Any(pair => pair.View.Tabs.ContainsKey(tab.Id))))

@@ -1898,6 +1898,7 @@ public partial class MainWindow
     {
         public long Id { get; } = id;
         public Guid SearchDraftId { get; set; } = Guid.NewGuid();
+        public long? LocalArchiveOriginId { get; set; }
         public Group Group { get; set; } = group;
         public TabItem Item { get; } = new();
         public ProxyCheckerView? ProxyChecker => Item.Content as ProxyCheckerView;
