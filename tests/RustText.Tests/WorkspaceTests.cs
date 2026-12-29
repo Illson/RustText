@@ -2746,16 +2746,21 @@ public sealed class WorkspaceTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public Task LocalLogSearchInAnotherGroupOwnsSelectionAndClose(bool keyboard, bool existingQuery) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(true, true, Key.F3)]
+    [InlineData(true, true, Key.F3, "left")]
+    [InlineData(true, true, Key.W)]
+    public Task LocalLogSearchInAnotherGroupOwnsSelectionAndClose(bool keyboard, bool existingQuery,
+        Key command = Key.Enter, string? globalQuery = null) => HeadlessTests.RunAsync(async profile =>
     {
         Ui.Initialize("ru");
         var path = Path.Combine(profile, "left.txt");
         var file = Path.Combine(profile, "right.log");
         await File.WriteAllTextAsync(path, "left");
-        await File.WriteAllTextAsync(file, "[ERR] token\r\n[INF] done");
+        await File.WriteAllTextAsync(file, "[ERR] token\r\n[INF] token");
         var window = await OpenWorkspaceAsync(path, file);
         try
         {
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
             var right = ActiveTab(window);
             var log = Read<LogView>(right, "Log");
             await log.InitialPageLoad;
@@ -2768,15 +2773,22 @@ public sealed class WorkspaceTests
             {
                 window.KeyTextInput("token");
                 await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "token");
+                Assert.StartsWith("[ERR]", log.VisibleLogText.Text);
             }
             var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
             ClickAtCenter(window, Read<TextEditor>(left, "Editor").TextArea.TextView);
             Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
             Assert.Same(left, ActiveTab(window));
+            if (globalQuery is not null)
+            {
+                window.KeyTextInput(globalQuery);
+                await HeadlessTests.WaitForAsync(() => ((ListBox)Field(window, "_searchResults")).ItemCount == 1);
+            }
             if (keyboard)
             {
                 for (var i = 0; i < 60 && !query.IsFocused; i++)
                     Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
+                Assert.Same(left, ActiveTab(window));
             }
             else ClickAtCenter(window, query);
             Assert.True(query.IsFocused);
@@ -2785,15 +2797,71 @@ public sealed class WorkspaceTests
                 window.KeyTextInput("token");
                 Assert.Same(right, ActiveTab(window));
             }
-            Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
-            await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "token");
-            Assert.True(query.IsFocused);
-            Assert.Same(right, ActiveTab(window));
-            var status = window.FindControl<TextBlock>("FormatText")!.Text!;
+            if (command != Key.W)
+            {
+                Press(window, command, RawInputModifiers.None, command == Key.F3 ? PhysicalKey.F3 : PhysicalKey.Enter);
+                Assert.True(query.IsFocused);
+                Assert.Same(right, ActiveTab(window));
+                await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "token"
+                    && (command != Key.F3 || log.VisibleLogText.Text!.StartsWith("[INF]", StringComparison.Ordinal)));
+                Assert.Contains("Выделено 5 симв., строк: 1", window.FindControl<TextBlock>("FormatText")!.Text);
+            }
             Press(window, Key.W, RawInputModifiers.Control, PhysicalKey.W);
             await HeadlessTests.WaitForAsync(() => Tabs(window).Count() == 1);
             Assert.Same(left, Assert.Single(Tabs(window)));
-            Assert.Contains("Выделено 5 симв., строк: 1", status);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Fact]
+    public Task RestoringMovedDraftFromLogSearchLeavesInputInTheRestoredGroup() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "left.txt");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "disk");
+        await File.WriteAllTextAsync(file, "log");
+        var target = await new WorkspaceCatalogStore(profile).CreateAsync("Target");
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
+            await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
+            Invoke(window, "NewTab", "stay");
+            var left = ActiveTab(window);
+            await CallAsync(window, "OpenPathAsync", file, true, TextEncodingKind.Utf8);
+            var right = ActiveTab(window);
+            var log = Read<LogView>(right, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            Invoke(window, "Select", left);
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Utf8);
+            await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+            await CallAsync(window, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Utf8);
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            editor.Document.Text = "draft";
+            editor.Select(5, 0);
+            await CallAsync(window, "MoveTabToWorkspaceAsync", ActiveTab(window), target.Id);
+            await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
+            var moved = Tabs(window).Single(tab => Equals(Property(tab, "Path"), path));
+            Assert.NotNull(Read<SessionTab>(moved, "Deferred").DraftRef);
+            Assert.NotSame(Property(right, "Group"), Property(moved, "Group"));
+            Invoke(window, "Select", right);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            Assert.True(log.IsVisualAncestorOf(query));
+
+            Press(window, Key.T, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.T);
+            await HeadlessTests.WaitForAsync(() => Property(moved, "Deferred") is null
+                && (int)Field(window, "_closedTabRestoreOperations") == 0);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Empty((List<SessionTab>)Field(window, "_closedTabs"));
+            Assert.Same(moved, ActiveTab(window));
+            window.KeyTextInput("!");
+            Assert.Equal("draft!", Read<TextEditor>(moved, "Editor").Text);
+            Assert.True(string.IsNullOrEmpty(query.Text));
+            Assert.Equal("disk", await File.ReadAllTextAsync(path));
         }
         finally { await CloseAsync(window); }
     });

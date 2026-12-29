@@ -133,13 +133,7 @@ public partial class MainWindow : Window
         // a newer version. Automatic search selections and queued focus are not input.
         AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
         AddHandler(TextInputEvent, (_, _) => RecordKeyboardInput(), RoutingStrategies.Tunnel);
-        AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
-                or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
-            if (e.Key == Key.Tab) _navigationVersion++;
-            else RecordKeyboardInput();
-        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, (_, e) =>
         {
             if (e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional) _navigationVersion++;
@@ -153,7 +147,6 @@ public partial class MainWindow : Window
             if (e.Delta != default) _navigationVersion++;
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         PointerCaptureLost += TabDragCaptureLost;
-        AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel);
         Closing += WindowClosing;
         ShowGroups();
     }
