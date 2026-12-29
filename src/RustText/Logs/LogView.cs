@@ -264,7 +264,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _refreshTimer = new DispatcherTimer { Interval = RefreshInterval };
         _refreshTimer.Tick += OnRefreshTimerTick;
 
-        _levelBands = new LogLevelBands(_logText) { IsHitTestVisible = false, ClipToBounds = true };
+        _levelBands = new LogLevelBands(_logText, SupportsLevels) { IsHitTestVisible = false, ClipToBounds = true };
         Content = BuildLayout();
         ScrollViewer.SetVerticalScrollBarVisibility(_logText, ScrollBarVisibility.Hidden);
         _logSelection = new(_logText, () => _logScrollViewer, ContinueSelectionScroll, () => _busy);
@@ -684,7 +684,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _closing.Dispose();
     }
 
-    internal bool CanFilterLevels => !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) && !HasPendingEdit;
+    private bool SupportsLevels => !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path));
+    internal bool CanFilterLevels => SupportsLevels && !HasPendingEdit;
 
     internal Task ShowLevelFilterAsync()
     {
@@ -3268,8 +3269,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_closed) return;
         var enabled = !_busy && !PageNavigationBlocked;
         UpdatePageModeControls();
-        _levelFilterButton.IsVisible = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path));
-        _levelBands.IsVisible = _levelFilterButton.IsVisible && _pageEdit is null && _levelFilterViewport?.IsVisible != true;
+        _levelFilterButton.IsVisible = SupportsLevels;
+        // The read-only text also uses this overlay for whitespace markers.
+        _levelBands.IsVisible = _pageEdit is null && _levelFilterViewport?.IsVisible != true;
         _levelFilterButton.IsEnabled = CanFilterLevels || _levelFilterOpen;
         _pauseButton.Content = _autoRefresh ? Ui.Text("Пауза") : Ui.Text("Продолжить");
         _liveLabel.Text = _isDraft ? "" : _consoleDisconnectMessage is not null ? Ui.Text("● Источник отключён")

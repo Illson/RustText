@@ -56,31 +56,35 @@ public sealed class LogUiTests
         finally { Ui.Initialize(original); }
     }
 
-    [Fact]
-    public Task LogWhitespaceMarkersTrackReverseSelectionWithoutChangingText() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LogWhitespaceMarkersTrackReverseSelectionWithoutChangingText(bool draft) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "whitespace.log");
-        const string text = "a b\tc d";
+        var text = draft ? "[ERR] b\tc d" : "a b\tc d";
         await File.WriteAllTextAsync(path, text);
-        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false));
+        var (window, log) = await ShowLogAsync(path, new LogTabState(AutoRefresh: false, EditPages: false), draft ? "draft.txt" : null);
         try
         {
             var box = (TextBox)Field(log, "_logText");
             var overlay = (LogLevelBands)Field(log, "_levelBands");
+            Assert.Equal(!draft, log.CanFilterLevels);
             int Marks()
             {
                 window.UpdateLayout();
+                if (!overlay.IsEffectivelyVisible) return 0;
                 var drawing = new DrawingGroup();
                 using (var context = drawing.Open()) overlay.Render(context);
                 return drawing.Children.Count;
             }
-            Assert.Equal(0, Marks());
+            Assert.Equal(0, Marks()); // No level tint for the draft, even with an error prefix.
             window.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.All);
             Assert.Equal(5, Marks()); // Two dots and the three strokes of the tab arrow.
             window.SetValue(WhitespaceMarkers.ModeProperty, WhitespaceMode.Selection);
             Assert.Equal(0, Marks());
-            box.SelectionStart = 4;
-            box.SelectionEnd = 1;
+            box.SelectionStart = text.IndexOf('c');
+            box.SelectionEnd = text.IndexOf(' ');
             Assert.Equal(4, Marks());
             Assert.Equal(text, box.Text);
         }
@@ -2922,9 +2926,9 @@ public sealed class LogUiTests
         finally { await CloseLogAsync(window, log); }
     });
 
-    private static async Task<(Window Window, LogView Log)> ShowLogAsync(string path, LogTabState? state)
+    private static async Task<(Window Window, LogView Log)> ShowLogAsync(string path, LogTabState? state, string? draftName = null)
     {
-        var log = new LogView(path, state: state);
+        var log = new LogView(path, state: state, draftName: draftName);
         var window = new Window { Width = 900, Height = 700, Content = log };
         window.Show();
         await HeadlessTests.WaitForAsync(() => Page(log) is not null);
