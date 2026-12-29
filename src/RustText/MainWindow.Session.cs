@@ -1307,19 +1307,19 @@ public partial class MainWindow
                 tab.OpensAsLog == opensAsLog && tab.Recovery is null && SamePath(tab.Path, path));
             if (existing is not null)
             {
-                if (existing.Loading)
+                if (existing.Loading && existing.Deferred is null)
                 {
                     Select(existing);
                     return;
                 }
 
-                if (!existing.Dirty && existing.Log?.HasPendingEdit != true && existing.Deferred?.DraftRef is null)
+                if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
+                    && existing.Deferred?.DraftRef is null)
                 {
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
                         SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
-                        await ActivateDeferredAsync(existing);
                     }
                     else if (isLog)
                     {
@@ -1331,13 +1331,21 @@ public partial class MainWindow
                     }
                 }
 
-                if (_tabs.ContainsKey(existing.Id))
+                if (!IsOpenTab(existing) || existing.Closing) return;
+                // Select starts the deferred read, including a moved draft. Wait for that
+                // same read without selecting the tab again if the user has moved on.
+                Select(existing);
+                await existing.WaitForLoadAsync();
+                if (existing.Log is { } log)
                 {
-                    Select(existing);
-                    focusEditor(existing);
-                    RemoveClosedEntry(saved, existing);
-                    await RememberReopenedFileAsync(existing);
+                    await log.InitialPageLoad;
+                    if (!ReferenceEquals(existing.Log, log) || log.CurrentOffset is null) return;
                 }
+                if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
+                    || !SamePath(existing.Path, path)) return;
+                focusEditor(existing);
+                RemoveClosedEntry(saved, existing);
+                await RememberReopenedFileAsync(existing);
                 return;
             }
         }
@@ -1400,8 +1408,11 @@ public partial class MainWindow
         if (reopened is { Deferred: null } && saved.Path is { } path && IsOpenTab(reopened)
             && SamePath(path, reopened.Path) && !_recent.Any(entry => SamePath(entry.Path, path)))
         {
-            // Index the source, not the recovery preview's UTF-8 draft and offsets.
-            var entry = reopened.Recovery is null ? CaptureRecent(reopened, path) : new RecentFileEntry(path, SavedReadEncoding(saved));
+            // A moved draft or a recovery preview can use a different decoder and offsets
+            // from the file matched by Home. Keep the original disk search reproducible.
+            var encoding = saved.Log is null ? SavedReadEncoding(saved) : SavedLogReadEncoding(saved);
+            var entry = reopened.Recovery is not null || reopened.Editor is not null && reopened.ReadEncoding != encoding
+                ? new RecentFileEntry(path, encoding) : CaptureRecent(reopened, path);
             reopened.PendingRecent = new PendingRecentWrite(entry);
         }
         _closedTabs.RemoveAll(item => SameHistoryEntry(item, saved));
