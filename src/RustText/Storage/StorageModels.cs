@@ -50,7 +50,7 @@ internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long?
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReplacedArchiveId { get; init; }
 }
-// Kept by the receiver only until the source checkpoints the corresponding receipts.
+// The receiver keeps the batch until both recoverable source checkpoints can identify it.
 internal sealed record IncomingDraft(string? Path, DraftHandoff Receipt);
 internal sealed record DraftDelivery(Guid Id, Guid Branch, Dictionary<long, IncomingDraft> Drafts);
 internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? ClosedTabs = null, int Active = 0, double WindowWidth = 1100, double WindowHeight = 760, bool Maximized = false, bool Wrap = false, double FontSize = FocusTheme.EditorFontSize, WorkspaceLayout? Layout = null, long? ActiveGroupId = null, Dictionary<long, long?>? DetachedDrafts = null)
@@ -70,6 +70,12 @@ internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? Clo
     public Dictionary<Guid, long>? AcceptedHandoffs { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Guid OutgoingHandoff { get; init; }
+    // The prepared checkpoint can become the fallback before its individual receipts are current.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DraftDelivery? ConfirmedOutgoing { get; init; }
+    // Local ZIP restoration changes a tab number, not its key in the outstanding batch.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<long, long>? OutgoingDraftIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<Guid, DraftDelivery>? PendingHandoffs { get; init; }
 }

@@ -572,8 +572,11 @@ public partial class MainWindow
             || delivery.Drafts.Values.Any(item => item?.Receipt is not { Sequence: > 0, DestinationId: not null } receipt
                 || !(destination.AcceptedHandoffs?.GetValueOrDefault(delivery.Branch) >= receipt.Sequence)))
             throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
-        foreach (var (id, item) in delivery.Drafts)
+        // A restored tab and a ZIP awaiting removal may still refer to the same batch row.
+        foreach (var id in recovery.DestinationIds.Keys.ToArray())
         {
+            var original = saved.OutgoingDraftIds?.GetValueOrDefault(id, id) ?? id;
+            if (!delivery.Drafts.TryGetValue(original, out var item)) continue;
             var receipt = item.Receipt;
             recovery.DestinationIds[id] = receipt.DestinationId;
             recovery.Branches[id] = delivery.Branch;
@@ -581,7 +584,8 @@ public partial class MainWindow
             recovery.Transferred[id] = new SessionTab(id, item.Path, default, DraftSha256: receipt.SentSha256)
                 { SearchDraftId = receipt.DocumentId };
         }
-        var committed = await source.SaveSessionWithDraftReadersAsync(recovery.Checkpoint(saved), null, token, preserveAllClosedTabs: true);
+        var committed = await source.SaveSessionWithDraftReadersAsync(recovery.Checkpoint(saved), null, token,
+            preserveAllClosedTabs: true, confirmation: delivery);
         await recovery.PrimaryStorage.ClearPendingHandoffAsync(delivery.Id, token);
         return committed;
     }
@@ -657,8 +661,9 @@ public partial class MainWindow
                 // Reserve once per actual batch, before the receiver can publish it.
                 // Keep the prior receipts intact in case this attempt never commits.
                 delivery = new DraftDelivery(Guid.NewGuid(), Guid.Empty, []);
-                var prepared = recovery.Checkpoint(saved) with { OutgoingHandoff = delivery.Id };
+                var prepared = recovery.Checkpoint(saved) with { OutgoingHandoff = delivery.Id, OutgoingDraftIds = null };
                 saved = await source.SaveSessionWithDraftReadersAsync(prepared, null, token, preserveAllClosedTabs: true);
+                recovery.OutgoingDraftIds.Clear();
             }
             if (predecessorId is { } priorId && previous is { Path: null, DraftSha256: not null })
             {
@@ -877,6 +882,7 @@ public partial class MainWindow
         foreach (var mapping in state.DetachedDrafts ?? []) hash.Add(mapping);
         foreach (var branch in state.DestinationBranches ?? []) hash.Add(branch);
         foreach (var receipt in state.DestinationHandoffs ?? []) hash.Add(receipt);
+        foreach (var original in state.OutgoingDraftIds ?? []) hash.Add(original);
         AddLayout(state.Layout);
         for (var i = 0; i < tabs.Length; i++)
         {

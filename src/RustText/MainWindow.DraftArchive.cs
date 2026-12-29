@@ -236,10 +236,13 @@ public partial class MainWindow
             SessionTab? restored = null;
             try
             {
-                restored = ArchiveHistoryTab(await storage.DraftArchive.RestoreAsync(entry, _lifetime.Token)) with { Id = NextId() };
+                var (archived, local) = await storage.DraftArchive.RestoreWithOriginAsync(entry, _lifetime.Token);
+                restored = ArchiveHistoryTab(archived) with { Id = NextId() };
                 _closedTabs.Insert(0, restored);
                 await RestoreClosedWhileHoldingWorkspaceSwitchGateAsync(restored);
                 if (_closedTabs.Any(tab => tab.Id == restored.Id)) return;
+                var recovery = local ? _workspace.DetachedDrafts.GetValueOrDefault(storage) : null;
+                var tracked = recovery?.RestoreLocalArchive(archived, restored.Id) == true;
                 await SaveSessionAsync();
                 if (!storage.HasCommittedDraft(restored.Id, entry.Sha256))
                 {
@@ -247,6 +250,7 @@ public partial class MainWindow
                     return;
                 }
                 await storage.DraftArchive.RemoveAsync(entry, _lifetime.Token);
+                if (tracked) recovery!.CompleteLocalRestore(archived.Id);
             }
             catch (Exception error) when (IsUserError(error))
             {

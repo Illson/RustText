@@ -946,6 +946,30 @@ public sealed class WorkspaceTransferReviewTests
     });
 
     [Fact]
+    public async Task AcknowledgementRetiresTheBatchFromBothReceiverCheckpoints()
+    {
+        using var folder = new TempDirectory();
+        var storage = StorageService.OpenForTesting(folder.Path);
+        var tab = new SessionTab(7, null, TextEncodingKind.Utf8) { SearchDraftId = Guid.NewGuid() };
+        var delivery = new DraftDelivery(Guid.NewGuid(), Guid.Empty, new()
+        {
+            [3] = new(null, new DraftHandoff(0, null, tab.Id, tab.SearchDraftId))
+        });
+        var readers = new Dictionary<long, Func<TextReader>> { [tab.Id] = () => new StringReader("accepted") };
+        var received = await storage.SaveSessionWithDraftReadersAsync(new SessionState([], [tab]), readers, delivery: delivery);
+        // A save between acceptance and acknowledgement copies the pending batch into both manifests.
+        var saved = await storage.SaveSessionAsync(received);
+        Assert.Contains(delivery.Id, saved.PendingHandoffs!.Keys);
+        await storage.ClearPendingHandoffAsync(delivery.Id, default);
+        Assert.Null((await storage.LoadSessionAsync())!.PendingHandoffs);
+        File.Delete(Path.Combine(storage.RootDirectory, "session", "latest.json"));
+        var fallback = (await StorageService.OpenForTesting(folder.Path).LoadSessionAsync())!;
+        Assert.Null(fallback.PendingHandoffs);
+        Assert.Equal(received.AcceptedHandoffs, fallback.AcceptedHandoffs);
+        Assert.Equal("accepted", await storage.LoadDraftAsync(Assert.Single(fallback.ClosedTabs!)));
+    }
+
+    [Fact]
     public async Task ChangedDraftStreamCannotCommitAReceiptForTheExpectedRevision()
     {
         using var folder = new TempDirectory();
@@ -1042,6 +1066,186 @@ public sealed class WorkspaceTransferReviewTests
         {
             await CallAsync(window, "RestoreClosedAsync", History(window, key));
             Read<TextEditor>(ActiveTab(window), "Editor").Document.Text = text;
+            await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+            await CallAsync(window, "SaveSessionAsync");
+        }
+    });
+
+    [Theory]
+    [InlineData("delete", false, false)]
+    [InlineData("delete", true, false)]
+    [InlineData("edit", false, true)]
+    [InlineData("edit", true, true)]
+    [InlineData("keep", true, true)]
+    [InlineData("rollback-target", true, true)]
+    public Task SenderFallbackRespectsTheReceivingCheckpoint(string action, bool rollbackSender, bool replace) =>
+        CheckSenderRecoveryAsync(action, rollbackSender, replace, archive: false, block: false);
+
+    [Theory]
+    [InlineData("replace", false, false)]
+    [InlineData("replace", true, false)]
+    [InlineData("independent", true, false)]
+    [InlineData("delete", false, true)]
+    [InlineData("delete", true, true)]
+    [InlineData("edit", false, true)]
+    [InlineData("edit", true, true)]
+    [InlineData("replace", true, true)]
+    [InlineData("rollback-target", true, false)]
+    [InlineData("copy", true, false)]
+    [InlineData("after-restart", true, true)]
+    [InlineData("locked-zip", true, true)]
+    public Task RestoredSenderKeepsTheTransferredRevision(string action, bool archive, bool block) =>
+        CheckSenderRecoveryAsync(action, rollbackSender: false, replace: true, archive, block);
+
+    private static Task CheckSenderRecoveryAsync(string action, bool rollbackSender, bool replace, bool archive, bool block) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings
+        {
+            WorkspaceStartupMode = WorkspaceStartupMode.Empty, ArchiveClosedDraftAfterMinutes = 1
+        });
+        var snapshot = Path.Combine(profile, "handoff-retry");
+        var workspace = WorkspaceCatalogStore.DefaultWorkspaceId;
+        var sent = replace ? "new" : "old";
+        var primary = await OpenAsync();
+        Guid key;
+        try
+        {
+            Invoke(primary, "NewTab", "stay");
+            Invoke(primary, "NewTab", "");
+            var owner = await DetachAsync(primary);
+            ((DispatcherTimer)Field(owner, "_checkpoint")).Stop();
+            ((DispatcherTimer)Field(primary, "_checkpoint")).Stop();
+            Invoke(owner, "NewTab", "old");
+            key = Read<Guid>(ActiveTab(owner), "SearchDraftId");
+            await CloseAsync(await DetachAsync(owner));
+            if (replace)
+            {
+                await CallAsync(owner, "RestoreClosedAsync", Entry(owner));
+                Read<TextEditor>(ActiveTab(owner), "Editor").Document.Text = sent;
+                if (block) await CallAsync(owner, "CloseTabAsync", ActiveTab(owner));
+                else await CloseAsync(await DetachAsync(owner));
+            }
+            await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+            var source = Read<StorageService>(owner, "SessionStorage");
+            var target = Read<StorageService>(primary, "SessionStorage");
+            if (block) await BlockDraftAcknowledgementAsync(owner, source, target);
+            var committed = (await source.LoadSessionAsync())!;
+            var original = Entry(owner);
+            Assert.NotEqual(Guid.Empty, committed.OutgoingHandoff);
+            Assert.Equal(!block, original.DraftSha256 == committed.DestinationHandoffs![original.Id].SentSha256);
+            Assert.Equal(block, (await target.LoadSessionAsync())!.PendingHandoffs?.ContainsKey(committed.OutgoingHandoff) == true);
+            Assert.Equal(sent, await target.LoadDraftAsync(Entry(primary)));
+            if (action is "delete" or "copy" or "after-restart" or "locked-zip") await DeleteHistoryAsync(primary, Entry(primary));
+            if (action is "edit" or "independent") await ReopenAsync(primary, "edited");
+            if (action == "copy")
+            {
+                // Even a ZIP with identical local number, document and bytes can be an explicit import.
+                var other = StorageService.OpenForTesting(Path.Combine(profile, "other"));
+                var duplicate = await other.SaveClosedDraftAsync(original, sent);
+                var copy = await other.DraftArchive.ArchiveAsync(duplicate, other.GetDraftPath(duplicate)!);
+                await other.DraftArchive.CopyEntryToAsync(copy, source.DraftArchive);
+                await ReopenAsync(owner, sent, viaArchive: true);
+                Assert.Equal(2, History(owner).Count(t => t.SearchDraftId == key));
+            }
+            else if (action != "after-restart" && (block || archive || action == "replace"))
+            {
+                await ReopenAsync(owner, action is "delete" or "edit" ? sent : "third", archive);
+                Assert.Equal(archive, original.Id != Entry(owner).Id);
+            }
+            static string Latest(StorageService storage) => Path.Combine(storage.RootDirectory, "session", "latest.json");
+            CopyProfile(profile, snapshot, rollbackSender ? Latest(source) : action == "rollback-target" ? Latest(target) : null);
+            if (rollbackSender)
+            {
+                var cold = StorageService.OpenWorkspace(snapshot, workspace, (string)Field(owner, "_windowId"));
+                var fallback = (await cold.LoadSessionAsync())!;
+                Assert.False(cold.LoadedLatestCheckpoint);
+                Assert.False(cold.CheckpointReadBlocked);
+                Assert.Equal(committed.OutgoingHandoff, fallback.OutgoingHandoff);
+                Assert.Equal(sent, await cold.LoadDraftAsync(Assert.Single(fallback.ClosedTabs!, t => t.SearchDraftId == key)));
+            }
+            if (action == "rollback-target")
+            {
+                var cold = StorageService.OpenWorkspace(snapshot, workspace, WorkspaceCatalogStore.PrimaryWindowId);
+                if (rollbackSender) File.Delete(Latest(cold));
+                var fallback = (await cold.LoadSessionAsync())!;
+                Assert.Equal("old", await cold.LoadDraftAsync(Assert.Single(fallback.ClosedTabs!, t => t.SearchDraftId == key)));
+            }
+        }
+        finally { await CloseAfterFailureAsync(primary); }
+
+        if (action == "after-restart")
+        {
+            Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot);
+            try
+            {
+                primary = await OpenAsync();
+                try
+                {
+                    var owner = Assert.IsType<MainWindow>(primary.FindOtherWindow());
+                    await HeadlessTests.WaitForAsync(() => (bool)Field(owner, "_restoreFinished"));
+                    await ReopenAsync(owner, sent, viaArchive: true);
+                    var next = Path.Combine(profile, "after-restore");
+                    CopyProfile(snapshot, next);
+                    snapshot = next;
+                }
+                finally { await CloseAfterFailureAsync(primary); }
+            }
+            finally { Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile); }
+        }
+        var restored = await RetryFromSnapshotAsync(profile, snapshot);
+        var state = (await restored.LoadSessionAsync())!;
+        Assert.Null(state.PendingHandoffs);
+        Assert.DoesNotContain(await restored.DraftArchive.GetEntriesAsync(), e => e.Tab.SearchDraftId == key);
+        var tabs = state.Tabs.Concat(state.ClosedTabs ?? []).Where(t => t.SearchDraftId == key);
+        var texts = await Task.WhenAll(tabs.Select(t => restored.LoadDraftAsync(t)));
+        string[] expected = action switch
+        {
+            "delete" or "after-restart" => [], "edit" => ["edited"], "independent" => ["edited", "third"],
+            "replace" or "locked-zip" => ["third"], "rollback-target" when archive => ["third"], _ => [sent]
+        };
+        Assert.Equal(expected, texts.Order());
+        Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", snapshot);
+        try
+        {
+            primary = await OpenAsync();
+            try
+            {
+                Assert.Null(primary.FindOtherWindow());
+                await CallAsync(primary, "SwitchWorkspaceAsync", workspace);
+                var reopened = new List<string>();
+                while (History(primary).FirstOrDefault()?.SearchDraftId == key && reopened.Count <= expected.Length)
+                {
+                    await CallAsync(primary, "RestoreLastClosedAsync");
+                    reopened.Add(Read<TextEditor>(ActiveTab(primary), "Editor").Text);
+                }
+                Assert.Equal(expected, reopened.Order());
+            }
+            finally { await CloseAsync(primary); }
+        }
+        finally { Environment.SetEnvironmentVariable("RUSTTEXT_PROFILE_DIR", profile); }
+
+        static List<SessionTab> History(MainWindow window) => (List<SessionTab>)Field(window, "_closedTabs");
+        SessionTab Entry(MainWindow window) => Assert.Single(History(window), t => t.SearchDraftId == key);
+
+        async Task ReopenAsync(MainWindow window, string text, bool viaArchive = false)
+        {
+            if (viaArchive)
+            {
+                if (action != "copy") await ArchiveHistoryAsync(window, key, sent);
+                var storage = Read<StorageService>(window, "SessionStorage");
+                var entry = Assert.Single(await storage.DraftArchive.GetEntriesAsync());
+                using var locked = action == "locked-zip"
+                    ? File.OpenRead(Path.Combine(storage.RootDirectory, "drafts-archive", entry.Id + ".zip")) : null;
+                await CallAsync(window, "RestoreArchivedDraftAsync", storage, entry);
+                if (locked is null) Assert.Empty(await storage.DraftArchive.GetEntriesAsync());
+                else Assert.Equal(entry.Id, Assert.Single(await storage.DraftArchive.GetEntriesAsync()).Id);
+            }
+            else await CallAsync(window, "RestoreClosedAsync", Entry(window));
+            Assert.Equal(key, Read<Guid>(ActiveTab(window), "SearchDraftId"));
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            Assert.Equal(sent, editor.Text);
+            if (text != sent) editor.Document.Text = text;
             await CallAsync(window, "CloseTabAsync", ActiveTab(window));
             await CallAsync(window, "SaveSessionAsync");
         }

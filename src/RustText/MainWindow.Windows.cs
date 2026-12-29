@@ -115,6 +115,39 @@ public partial class MainWindow
         public Dictionary<long, SessionTab> Transferred { get; } = [];
         public Dictionary<long, Guid> Branches { get; } = [];
         public Dictionary<long, DraftHandoff> Handoffs { get; } = [];
+        public Dictionary<long, long> OutgoingDraftIds { get; } = [];
+
+        public bool RestoreLocalArchive(SessionTab archived, long id)
+        {
+            var old = archived.Id;
+            if (archived.SearchDraftId is null || old == id || OutgoingDraftIds.ContainsValue(old)
+                || Handoffs.TryGetValue(old, out var prior) && prior.DocumentId != archived.SearchDraftId
+                || Transferred.TryGetValue(old, out var sent) && (sent.Path != archived.Path || sent.SearchDraftId != archived.SearchDraftId)
+                || !DestinationIds.TryGetValue(old, out var destination)) return false;
+
+            // Only a verified local ZIP continues the original transfer. Keep the last
+            // sent hash, not the archived bytes: the archive can contain a subsequent edit.
+            DestinationIds[id] = destination;
+            if (Branches.TryGetValue(old, out var branch)) Branches[id] = branch;
+            if (prior is not null)
+            {
+                Handoffs[id] = prior;
+                Transferred[id] = archived with { Id = id, DraftSha256 = prior.SentSha256, LineEndingMap = null };
+            }
+            else if (sent is not null) Transferred[id] = sent with { Id = id };
+            OutgoingDraftIds[id] = OutgoingDraftIds.Remove(old, out var original) ? original : old;
+            return true;
+        }
+
+        // The ZIP can still be present after a failed session save or index replacement.
+        // Until removal succeeds it needs its own receipt too, including across restart.
+        public void CompleteLocalRestore(long old)
+        {
+            DestinationIds.Remove(old);
+            Branches.Remove(old);
+            Handoffs.Remove(old);
+            Transferred.Remove(old);
+        }
 
         public SessionState Checkpoint(SessionState session)
         {
@@ -123,6 +156,7 @@ public partial class MainWindow
             return session with
             {
                 DetachedDrafts = mappings,
+                OutgoingDraftIds = OutgoingDraftIds.Count == 0 ? null : OutgoingDraftIds.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary(),
                 ClosedDraftMappingsConfirmed = history.Any(tab => mappings.GetValueOrDefault(tab.Id) is not null),
                 DestinationBranches = CheckpointBranches(mappings),
                 DestinationHandoffs = CheckpointHandoffs(mappings, session.Tabs.Concat(history))
@@ -267,19 +301,30 @@ public partial class MainWindow
         if (state.DetachedDrafts is not { Count: > 0 } drafts) return;
         var primary = _workspace.GetStorage(workspaceId, WorkspaceCatalogStore.PrimaryWindowId);
         if (ReferenceEquals(storage, primary)) return;
+        // A rolled-back sender still knows which revision the receiver committed. As for
+        // ordinary receipts, ResolveHandoff must check the receiver's restored prefix.
+        var batch = state.ConfirmedOutgoing is { } sentBatch && sentBatch.Id == state.OutgoingHandoff
+            && sentBatch.Id != Guid.Empty && sentBatch.Branch != Guid.Empty ? sentBatch : null;
         foreach (var (id, destinationId) in drafts)
         {
-            var receipt = state.DestinationHandoffs?.GetValueOrDefault(id);
-            var mapped = destinationId ?? receipt?.DestinationId;
+            var original = state.OutgoingDraftIds?.GetValueOrDefault(id, id) ?? id;
+            var item = batch?.Drafts?.GetValueOrDefault(original);
+            var receipt = item?.Receipt ?? state.DestinationHandoffs?.GetValueOrDefault(id);
+            var branch = item is not null ? batch!.Branch : state.DestinationBranches?.GetValueOrDefault(id);
+            var mapped = receipt?.DestinationId ?? destinationId;
             RecordDetachedDraft(id, (storage, primary), mapped);
+            if (original != id) _workspace.DetachedDrafts[storage].OutgoingDraftIds.TryAdd(id, original);
             _workspace.NextId = Math.Max(_workspace.NextId, Math.Max(id, mapped ?? 0));
             // The source may already be in the archive and absent from both tab lists.
             if (receipt is { Sequence: > 0, DocumentId: not null, SentSha256: not null }
-                && state.DestinationBranches?.TryGetValue(id, out var branch) == true)
+                && branch is { } verifiedBranch && verifiedBranch != Guid.Empty)
             {
                 var tracking = _workspace.DetachedDrafts[storage];
                 tracking.Handoffs.TryAdd(id, receipt);
-                tracking.Branches.TryAdd(id, branch);
+                tracking.Branches.TryAdd(id, verifiedBranch);
+                if (item is not null)
+                    tracking.Transferred.TryAdd(id, new SessionTab(id, item.Path, default, DraftSha256: receipt.SentSha256)
+                        { SearchDraftId = receipt.DocumentId });
             }
         }
         var recovery = _workspace.DetachedDrafts[storage];

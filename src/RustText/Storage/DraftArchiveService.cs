@@ -265,20 +265,23 @@ internal sealed class DraftArchiveService
         return await DocumentFiles.ReadPreviewAsync(input, TextEncodingKind.Utf8, token).ConfigureAwait(false);
     }
 
-    public async Task<SessionTab> RestoreAsync(DraftArchiveEntry entry, CancellationToken token = default)
+    public async Task<SessionTab> RestoreAsync(DraftArchiveEntry entry, CancellationToken token = default) =>
+        (await RestoreWithOriginAsync(entry, token).ConfigureAwait(false)).Tab;
+
+    public async Task<(SessionTab Tab, bool Local)> RestoreWithOriginAsync(DraftArchiveEntry entry, CancellationToken token)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;
         try
         {
-            var entries = (await ReadIndexAsync(token).ConfigureAwait(false)).Entries;
-            if (!entries.Any(candidate => candidate.Id == entry.Id))
-                throw new FileNotFoundException(Ui.Text("Черновик уже удалён из архива."));
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            var current = index.Entries.FirstOrDefault(candidate => candidate.Id == entry.Id)
+                ?? throw new FileNotFoundException(Ui.Text("Черновик уже удалён из архива."));
 
             var source = ArchivePath(entry.Id);
             temporary = Path.Combine(_draftDirectory, $"restore-{Guid.NewGuid():N}.tmp");
             var (bytes, hash) = await ExtractAndVerifyAsync(source, temporary, entry.Bytes, token).ConfigureAwait(false);
-            if (bytes != entry.Bytes || !hash.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (bytes != entry.Bytes || !hash.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase) || !SameArchiveContent(current, entry))
                 throw new InvalidDataException(Ui.Text("Архив повреждён или контрольная сумма не совпадает. Остальные черновики не затронуты."));
 
             var name = $"closed-{entry.Tab.Id}-{hash}.txt";
@@ -297,7 +300,7 @@ internal sealed class DraftArchiveService
                 DraftSha256 = hash,
                 ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
-            return tab;
+            return (tab, index.ImportedIds?.Contains(entry.Id) != true);
         }
         finally
         {
