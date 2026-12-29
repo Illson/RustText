@@ -2795,6 +2795,50 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task EditingLogPageKeepsInputInLocalSearchIfRefocusedWhileLoading(bool returnToSearch) => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        const string text = "one\r\ntwo";
+        var file = Path.Combine(profile, "local.log");
+        await File.WriteAllTextAsync(file, text);
+        var window = await OpenWorkspaceAsync(file);
+        var log = Read<LogView>(ActiveTab(window), "Log");
+        try
+        {
+            await log.InitialPageLoad;
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            Assert.True(log.IsVisualAncestorOf(query));
+            window.KeyTextInput("abc");
+            var edit = log.GetVisualDescendants().OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), "Открыть текущую страницу для правок"));
+            Assert.True(edit.Focus(NavigationMethod.Tab));
+            edit.Click += (_, _) =>
+            {
+                Assert.False(edit.IsEnabled);
+                Assert.Null(log.VisiblePageEditor);
+                if (!returnToSearch) return;
+                Assert.True(query.Focus());
+                query.CaretIndex = query.SelectionStart = query.SelectionEnd = 3;
+            };
+            Press(window, Key.Space, RawInputModifiers.None, PhysicalKey.Space);
+            await HeadlessTests.WaitForAsync(() => edit.IsEnabled && log.VisiblePageEditor is not null);
+            window.KeyTextInput("Ж");
+            Assert.Equal(returnToSearch ? text : "Ж" + text, log.VisiblePageEditor!.Text);
+            Assert.Equal(returnToSearch, query.IsFocused);
+            Assert.Equal(returnToSearch ? "abcЖ" : "abc", query.Text);
+            Assert.Equal(!returnToSearch, log.HasPendingEdit);
+            Assert.Equal(text, await File.ReadAllTextAsync(file));
+        }
+        finally
+        {
+            log.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
     [Fact]
     public Task TypingInSearchScrollsToTheFirstEditorMatchAndKeepsFocus() => HeadlessTests.RunAsync(async profile =>
     {

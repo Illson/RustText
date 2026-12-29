@@ -142,7 +142,8 @@ internal sealed partial class LogView
             var token = _closing.Token;
             var edit = await Task.Run(() => ReadPageEdit(page, reader, stamp, token), token);
             if (_closed || _windowCloseInputBlocked) return;
-            _searchPanel.IsVisible = false;
+            // Hiding a refocused search would clear its focus before the editor checks for a new target.
+            if (!_searchPanel.IsKeyboardFocusWithin) _searchPanel.IsVisible = false;
             BeginPageEdit(edit);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
