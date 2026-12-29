@@ -12,6 +12,18 @@ internal sealed class DocumentEditor : TextEditor
 {
     protected override Type StyleKeyOverride => typeof(TextEditor);
 
+    // After a font change TextView.DefaultLineHeight can still describe the previous
+    // size, especially for a hidden source editor. Reserve the new line before layout.
+    internal static double RequiredLineHeight(TextEditor editor)
+    {
+        var metrics = new Typeface(editor.FontFamily).GlyphTypeface.Metrics;
+        return Math.Ceiling(metrics.LineSpacing * editor.FontSize / metrics.DesignEmHeight * editor.Options.LineHeightFactor);
+    }
+
+    internal const double MinimumWidthWithMinimap = 160;
+    internal GroupedLineNumberMargin? NumberMargin { private get; set; }
+    internal static bool RoomForNumbers(double width, double fontSize) => width >= fontSize * 4 + 32;
+
     internal Action<bool>? SlowHighlighting { get; set; }
 
     internal ViewportScrollBar? InitialScrollBar { private get; set; }
@@ -26,6 +38,8 @@ internal sealed class DocumentEditor : TextEditor
             availableSize = availableSize.WithWidth(Math.Max(0, availableSize.Width - width));
         }
         InitialScrollBar = null;
+        // The grid has already deducted the actual minimap, scrollbar and any side filter.
+        if (NumberMargin is { } margin) margin.IsVisible = RoomForNumbers(availableSize.Width, FontSize);
         return base.MeasureOverride(availableSize);
     }
 

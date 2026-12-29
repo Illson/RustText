@@ -124,6 +124,19 @@ internal sealed class WorkspaceTabs : TabControl
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        // Measure the actions for this pass, not the last arranged height. Otherwise
+        // search can alternate between reserving a one-row and a two-row header.
+        if (HeaderActions is WrapPanel tools && tools.Classes.Contains("tab-actions"))
+        {
+            var compact = availableSize.Height < 160; // up to 95 DIP of header plus a 65 DIP editor line
+            tools.Classes.Set("compact-tab-actions", compact);
+            // Give up the tab strip's side insets before wrapping the five compact buttons.
+            if (HeaderBar is { } bar)
+            {
+                if (compact && availableSize.Width < 120) bar.Padding = new Thickness(0, 2, 0, 0);
+                else bar.ClearValue(Border.PaddingProperty);
+            }
+        }
         _headerLayout?.SetRowConstraints(availableSize.Height, MaxTabRows);
         return base.MeasureOverride(availableSize);
     }

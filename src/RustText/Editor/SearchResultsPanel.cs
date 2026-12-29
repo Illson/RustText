@@ -98,7 +98,9 @@ internal sealed class SearchResultsPanel : Grid
     public void SetSideBySide(bool sideBySide, bool balanceColumns)
     {
         // The command scroller also needs room for its vertical scrollbar.
-        ColumnDefinitions[0].Width = new GridLength(balanceColumns ? 1.25 : 2, GridUnitType.Star);
+        // Global Replace also has a footer with history and navigation commands.
+        var weight = _commandBudget is not null ? 4 : balanceColumns ? 1.25 : 2;
+        ColumnDefinitions[0].Width = new GridLength(weight, GridUnitType.Star);
         if (_sideBySide == sideBySide) return;
         _sideBySide = sideBySide;
         UpdateColumns();
@@ -123,9 +125,19 @@ internal sealed class SearchResultsPanel : Grid
         {
             const double commandRow = 26;
             var budget = _commandBudget();
+            // If even a single query row, grip and hit would clip text, share a row
+            // just as in the log viewer. Keep the global hit at its usable minimum.
+            const double minimumGrip = 3;
+            SetSideBySide(_results.IsVisible && budget < Minimum + minimumGrip + commandRow, balanceColumns: false);
+            if (_sideBySide)
+            {
+                _commands.MaxHeight = Math.Max(commandRow, budget);
+                _results.MaxHeight = Minimum;
+                return;
+            }
             var tight = budget < Minimum + HandleHeight + commandRow + 4;
             // Give up the grip's transparent insets before clipping the last text line.
-            _handle.Height = Math.Clamp(budget - Minimum - commandRow, 3, HandleHeight);
+            _handle.Height = Math.Clamp(budget - Minimum - commandRow, minimumGrip, HandleHeight);
             _header.Spacing = RowSpacing = _results.IsVisible && !tight ? 2 : 0;
             var reserved = _results.IsVisible ? Minimum + RowSpacing + _handle.Height + _header.Spacing : 0;
             _commands.MaxHeight = Math.Max(commandRow, budget - reserved);

@@ -457,7 +457,7 @@ public partial class MainWindow
             // Font changes remeasure the height tree for every line of the attached document.
             Document = document
         };
-        GroupedLineNumberMargin.ReplaceExisting(editor);
+        editor.NumberMargin = GroupedLineNumberMargin.ReplaceExisting(editor);
         // A restored selection is formatted before TextArea.Loaded.
         EditorSelection.Attach(editor.TextArea);
         SelectionAutoScroll.Attach(editor.TextArea);
@@ -573,6 +573,11 @@ public partial class MainWindow
         Grid.SetRow(minimapDock, 2);
         Grid.SetColumn(minimapDock, 1);
         grid.Children.Add(minimapDock);
+        grid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && editor.IsVisible && tab.EditorLogFilter is null)
+                minimapDock.IsVisible = e.NewSize.Width >= DocumentEditor.MinimumWidthWithMinimap;
+        };
         tab.Item.Content = grid;
         void UpdateDirtyState()
         {

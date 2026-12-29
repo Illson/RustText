@@ -23,6 +23,59 @@ public sealed class SearchPanelLayoutReviewTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
+    [InlineData(false, 12)]
+    [InlineData(false, 48)]
+    [InlineData(true, 48)]
+    public Task ClosingLevelFilterKeepsTextInNarrowEditor(bool replace, int fontSize) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "ordinary.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("Error hit", 160));
+        var window = new MainWindow([path]) { Width = 650, Height = 360 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var tab = Assert.Single(Tabs(window));
+            await Property<LogView>(tab, "Log").InitialPageLoad;
+            await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            Split(window, Orientation.Horizontal);
+            Call(window, "Select", tab);
+            SetColumnWidth(window, tab, 120);
+            Call(window, "ShowEditorLevelFilter", tab);
+            var filter = Property<EditorLogFilter>(tab, "EditorLogFilter");
+            filter.PanelControl.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 160);
+            Call(window, "ResizeText", fontSize - 12d);
+            window.UpdateLayout();
+            if (replace) Press(window, Key.H);
+            else
+            {
+                var close = Assert.Single(filter.PanelControl.GetVisualDescendants().OfType<Button>(),
+                    b => AutomationProperties.GetName(b) == "Сбросить и закрыть фильтр уровней");
+                close.BringIntoView();
+                await ClickButtonAsync(window, close);
+            }
+            Assert.Null(Property<EditorLogFilter?>(tab, "EditorLogFilter"));
+            var editor = Property<DocumentEditor>(tab, "Editor");
+            Assert.Equal(fontSize, editor.FontSize);
+            Assert.False(editor.IsReadOnly);
+            foreach (var width in new[] { 120, 159, 160, 161, 320, 120 })
+            {
+                SetColumnWidth(window, tab, width);
+                var view = editor.TextArea.TextView;
+                Assert.True(view.IsEffectivelyVisible && view.Bounds.Width > 0 && view.Bounds.Height > 0,
+                    $"Column {width}: empty viewport {view.Bounds}");
+                view.EnsureVisualLines();
+                var line = view.VisualLines[0].TextLines[0];
+                Assert.True(view.Bounds.Width >= line.Width && line.Width > 0 && view.Bounds.Height >= line.Height);
+                if (width == 320) Assert.True(Property<Control>(tab, "MinimapDock").IsEffectivelyVisible);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
     [InlineData(0)]
     [InlineData(120)]
     [InlineData(120, 6)]
@@ -31,17 +84,24 @@ public sealed class SearchPanelLayoutReviewTests
     [InlineData(120, 12)]
     [InlineData(180, 12)]
     [InlineData(120, 36)]
+    [InlineData(120, 36, true)]
+    [InlineData(120, 36, false, true)]
+    [InlineData(109, 36, true, true)]
+    [InlineData(117, 36, true, true)]
+    [InlineData(320, 36, true)]
     [InlineData(160)]
     [InlineData(180)]
     [InlineData(220)]
     [InlineData(240)]
-    public Task StackedFilterKeepsTextVisibleDuringReplaceInAnotherGroup(int width, int zoom = 0) => HeadlessTests.RunAsync(async profile =>
+    public Task StackedFilterKeepsTextVisibleDuringReplaceInAnotherGroup(int width, int zoom = 0,
+        bool settings = false, bool toolbar = false) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "ordinary.log");
         var other = Path.Combine(profile, "other.txt");
         var lines = Enumerable.Range(1, 80).Select(i => $"Error hit {i}").ToArray();
         await File.WriteAllLinesAsync(path, lines);
         await File.WriteAllLinesAsync(other, Enumerable.Repeat("plain hit", 80));
+        if (toolbar) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
         var window = new MainWindow([path, other]) { Width = 650, Height = 360 };
         window.Show();
         try
@@ -66,7 +126,22 @@ public sealed class SearchPanelLayoutReviewTests
             Field<TextBox>(window, "_searchInput").Text = "hit";
             var results = Field<ListBox>(window, "_searchResults");
             await HeadlessTests.WaitForAsync(() => results.ItemCount == 80 && results.Bounds.Height > 0);
-            for (var i = 0; i < zoom; i++) Call(window, "ResizeText", 1d);
+            if (settings)
+            {
+                var changing = (Task)Call(window, "ShowSettingsAsync")!;
+                await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(d => d.IsVisible));
+                var dialog = Assert.Single(window.OwnedWindows.OfType<Window>());
+                dialog.UpdateLayout();
+                T Setting<T>(string id) where T : Control => Assert.Single(dialog.GetVisualDescendants().OfType<T>(),
+                    c => AutomationProperties.GetAutomationId(c) == id);
+                Setting<TextBox>("SettingsFontSize").Text = (12 + zoom).ToString();
+                await ClickButtonAsync(dialog, Setting<Button>("SettingsSave"));
+                await changing;
+            }
+            else
+            {
+                for (var i = 0; i < zoom; i++) Call(window, "ResizeText", 1d);
+            }
             AssertLineAndResult("Projection");
             // Keep Replace active in the peer group: a mouse click would move focus and restart search.
             if (zoom == 36) await ResizeWithReplaceAsync("Projection");
@@ -459,6 +534,68 @@ public sealed class SearchPanelLayoutReviewTests
         Assert.True(host.Bounds.Height < hostHeight);
     });
 
+    [Fact]
+    public Task ResizingAcrossTabActionWrapSettlesWithOneEditorLine() =>
+        WithLocalSearchAsync(120, "row", async (window, log, peer) =>
+        {
+            var tab = Tabs(window).Single(t => Property<LogView?>(t, "Log") == log);
+            await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            var editor = Property<DocumentEditor>(tab, "Editor");
+            Call(window, "ResizeText", 36d);
+            await OpenReplaceAsync(window, peer);
+            var tabs = editor.FindAncestorOfType<WorkspaceTabs>()!;
+            var changes = 0;
+            tabs.SizeChanged += (_, _) => changes++;
+            foreach (var height in new[] { 850, 360, 550, 590, 600, 629, 630, 631, 600, 360 })
+            {
+                changes = 0;
+                window.Height = height;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+                window.UpdateLayout();
+                var view = editor.TextArea.TextView;
+                Assert.True(view.Bounds.Width > 0 && view.Bounds.Height > 0);
+                view.EnsureVisualLines();
+                var line = view.VisualLines[0].TextLines[0];
+                // A stale header can leave the layout cycling between two sizes.
+                Assert.True(view.Bounds.Height >= line.Height && changes < 10,
+                    $"Window {height}: {changes} resizes, viewport {view.Bounds}, line {line.Height}");
+            }
+        }, toolbar: true);
+
+    [Fact]
+    public Task ToolbarLeavesRoomForBothSearchesAtMaximumZoom() =>
+        WithLocalSearchAsync(120, "row", async (window, log, peer) =>
+        {
+            Call(window, "ResizeText", 36d);
+            await OpenReplaceAsync(window, peer);
+            var results = Field<ListBox>(window, "_searchResults");
+            var query = Field<TextBox>(window, "_searchInput");
+            var commands = query.FindAncestorOfType<ScrollViewer>()!;
+            var local = Field<StackPanel>(log, "_searchResultButtons");
+            var hit = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
+            foreach (var height in new[] { 360, 380, 420, 600, 360 })
+            {
+                window.Height = height;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+                window.UpdateLayout();
+                var box = log.VisibleLogText;
+                var viewport = Assert.Single(box.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+                var line = Assert.Single(box.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+                Assert.True(viewport.Height >= line.Height && line.Height > 0 && viewport.Width >= line.Width,
+                    $"Window {height}: viewport {viewport}, line {line.Width}×{line.Height}");
+                Assert.True(local.FindAncestorOfType<ScrollViewer>()!.Viewport.Height >= local.Children[0].Bounds.Height);
+                Assert.True(Assert.Single(results.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Height >= hit.Bounds.Height);
+                Assert.True(commands.Viewport.Height >= query.Bounds.Height && query.Bounds.Width > 0);
+            }
+            var toggle = Assert.Single(commands.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetName(b) == "Скрыть список результатов");
+            toggle.BringIntoView();
+            await ClickButtonAsync(window, toggle);
+            Assert.False(results.IsVisible);
+            await ClickButtonAsync(window, toggle);
+            Assert.True(results.IsVisible);
+        }, toolbar: true);
+
     [Theory]
     [InlineData(120, 880, 930, 1264, 1314)]
     [InlineData(180, 830, 880, 1042, 1092)]
@@ -622,8 +759,10 @@ public sealed class SearchPanelLayoutReviewTests
         window.UpdateLayout();
     }
 
-    private static Task WithLocalSearchAsync(int width, string row, Func<MainWindow, LogView, object, Task> check) => HeadlessTests.RunAsync(async profile =>
+    private static Task WithLocalSearchAsync(int width, string row, Func<MainWindow, LogView, object, Task> check,
+        bool toolbar = false) => HeadlessTests.RunAsync(async profile =>
     {
+        if (toolbar) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
         var path = Path.Combine(profile, "local.log");
         var other = Path.Combine(profile, "other.txt");
         foreach (var file in new[] { path, other }) await File.WriteAllLinesAsync(file, Enumerable.Repeat(row, 80));

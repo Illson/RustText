@@ -233,12 +233,6 @@ public partial class MainWindow : Window
         }
 
         ApplyTabHeaderSettings(group);
-        group.Tabs.SizeChanged += (_, e) =>
-        {
-            // Restore wrapped actions only when both rows, the tab strip (up to 95 DIP)
-            // and a zoomed editor line (65 DIP) fit without shrinking search again.
-            tools.Classes.Set("compact-tab-actions", e.NewSize.Height < 160);
-        };
         group.Tabs.HeaderHeightChanged += () =>
         {
             if (PanelHost.IsVisible) _searchPanel.UpdateHeight();

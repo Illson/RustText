@@ -109,7 +109,8 @@ public partial class MainWindow
         preview.Cancel();
         ((Grid)preview.Parent!).Children.Remove(preview);
         tab.MarkdownPreview = null;
-        tab.Editor!.IsVisible = tab.MinimapDock!.IsVisible = true;
+        tab.Editor!.IsVisible = true;
+        tab.MinimapDock!.IsVisible = ((Grid)tab.Editor.Parent!).Bounds.Width >= DocumentEditor.MinimumWidthWithMinimap;
         tab.Editor.IsReadOnly = false;
         var restoreSource = tab.RestoreMarkdownSourceScroll;
         tab.RestoreMarkdownSourceScroll = null;

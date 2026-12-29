@@ -519,7 +519,7 @@ public partial class MainWindow
             var tab = SelectedIn(group);
             var filter = tab?.EditorLogFilter;
             var editor = filter?.VisibleEditor ?? tab?.Editor;
-            var line = tab?.Log?.TextLineHeight ?? Math.Ceiling(editor?.TextArea.TextView.DefaultLineHeight ?? 17);
+            var line = tab?.Log?.TextLineHeight ?? (editor is null ? 17 : DocumentEditor.RequiredLineHeight(editor));
             var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
             var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
             if (compact) return header + Math.Max(30, line) + notices;

@@ -73,13 +73,11 @@ internal sealed class EditorLogFilter : IDisposable
         // Zoom can change the line height without resizing the host. Reserve the
         // same scrollbar allowance as the outer search panel for both editors.
         var compact = Grid.GetColumn(_controls) == 2;
-        var textHeight = Math.Max(48, Math.Ceiling(VisibleEditor.TextArea.TextView.DefaultLineHeight) + 16);
+        var textHeight = Math.Max(48, DocumentEditor.RequiredLineHeight(VisibleEditor) + 16);
         _controls.MaxHeight = compact ? double.PositiveInfinity : Math.Max(0, _host.Bounds.Height - textHeight);
         var available = _host.Bounds.Width - (compact ? _controls.Width : 0);
-        if (_minimapDock is not null) _minimapDock.IsVisible = !IsFiltering && available >= 160;
-        var visible = available >= _source.FontSize * 4 + 32;
-        foreach (var margin in _source.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>()) margin.IsVisible = visible;
-        if (_lineNumberMargin is not null) _lineNumberMargin.IsVisible = visible;
+        if (_minimapDock is not null) _minimapDock.IsVisible = !IsFiltering && available >= DocumentEditor.MinimumWidthWithMinimap;
+        if (_lineNumberMargin is not null) _lineNumberMargin.IsVisible = DocumentEditor.RoomForNumbers(available, _source.FontSize);
     }
 
     internal LogLevelFilterPanel PanelControl => _panel;
@@ -107,8 +105,7 @@ internal sealed class EditorLogFilter : IDisposable
         CancelScan();
         _source.IsReadOnly = _sourceWasReadOnly;
         _source.IsVisible = true;
-        if (_minimapDock is not null) _minimapDock.IsVisible = true;
-        foreach (var margin in _source.TextArea.LeftMargins.OfType<GroupedLineNumberMargin>()) margin.IsVisible = true;
+        if (_minimapDock is not null) _minimapDock.IsVisible = _host.Bounds.Width >= DocumentEditor.MinimumWidthWithMinimap;
         ReleaseProjection();
     }
 
