@@ -257,11 +257,10 @@ public partial class MainWindow : Window
                 }
             }
         };
-        group.View.AddHandler(GotFocusEvent, (_, e) =>
+        group.View.AddHandler(GotFocusEvent, (_, _) =>
         {
-            if (ReferenceEquals(group, _active) || e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional)
-                || SelectedIn(group) is not { } tab) return;
-            // Tabbing past group commands must not retarget the search or the next shortcut.
+            if (ReferenceEquals(group, _active) || SelectedIn(group) is not { } tab) return;
+            // Commands can return focus to the document via Focus(). Passing over buttons is not activation.
             if (ToolbarEditor(tab)?.IsKeyboardFocusWithin == true || tab.Log?.VisibleLogText.IsFocused == true
                 || tab.MarkdownPreview?.IsKeyboardFocusWithin == true)
                 ActivateTab(tab);

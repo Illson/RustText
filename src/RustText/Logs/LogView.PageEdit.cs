@@ -146,7 +146,9 @@ internal sealed partial class LogView
             BeginPageEdit(edit);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (!_closed && ReferenceEquals(_pageEdit, edit)) FocusPageEditor();
+                // Disabling Edit clears focus. Respect any new target chosen while the page was loading.
+                if (!_closed && ReferenceEquals(_pageEdit, edit) && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+                    && window.FocusManager?.GetFocusedElement() is null) FocusPageEditor();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
             SetStatus(PageEditHint);
         }

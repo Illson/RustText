@@ -2714,6 +2714,87 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ClosingSearchByKeyboardInNeighborLogTargetsThatDocumentForCtrlW(bool paged) => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "left.txt");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "left");
+        await File.WriteAllTextAsync(file, "one\ntwo");
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var left = ActiveTab(window);
+            await CallAsync(window, "OpenSinglePathAsync", file, !paged, null, paged);
+            var right = ActiveTab(window);
+            var log = Read<LogView>(right, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            window.UpdateLayout();
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+            var close = log.GetVisualDescendants().OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), "Закрыть поиск (Esc)"));
+            Assert.True(close.IsEffectivelyVisible);
+
+            ClickAtCenter(window, Read<TextEditor>(left, "Editor").TextArea.TextView);
+            Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+            var search = (TextBox)Field(window, "_searchInput");
+            Assert.True(search.IsFocused);
+            for (var i = 0; i < 50 && !close.IsFocused; i++)
+            {
+                Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
+                Assert.Same(left, ActiveTab(window));
+            }
+            Assert.True(close.IsFocused);
+            Press(window, Key.Space, RawInputModifiers.None, PhysicalKey.Space);
+            Assert.False(close.IsEffectivelyVisible);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.True(paged ? log.VisiblePageEditor!.TextArea.IsKeyboardFocusWithin : log.VisibleLogText.IsFocused);
+            Assert.Same(right, ActiveTab(window));
+            Press(window, Key.W, RawInputModifiers.Control, PhysicalKey.W);
+            await HeadlessTests.WaitForAsync(() => Tabs(window).Count() == 1);
+            Assert.Same(left, Assert.Single(Tabs(window)));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task EditingNeighborLogPageRespectsFocusMovedWhileLoading(bool returnToSearch) => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "left.txt");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "left");
+        await File.WriteAllTextAsync(file, "one\ntwo");
+        var window = await OpenWorkspaceAsync(path, file);
+        try
+        {
+            var right = ActiveTab(window);
+            var log = Read<LogView>(right, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
+            ClickAtCenter(window, Read<TextEditor>(left, "Editor").TextArea.TextView);
+            Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+            var search = (TextBox)Field(window, "_searchInput");
+            Assert.True(search.IsFocused);
+            var edit = log.GetVisualDescendants().OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), "Открыть текущую страницу для правок"));
+            Assert.True(edit.Focus(NavigationMethod.Tab));
+            Assert.Same(left, ActiveTab(window));
+            // Run after the command has started, before its queued focus request.
+            if (returnToSearch) edit.Click += (_, _) => Assert.True(search.Focus());
+            Press(window, Key.Space, RawInputModifiers.None, PhysicalKey.Space);
+            await HeadlessTests.WaitForAsync(() => edit.IsEnabled && log.VisiblePageEditor is not null);
+            Assert.True(returnToSearch ? search.IsFocused : log.VisiblePageEditor!.TextArea.IsKeyboardFocusWithin);
+            Assert.Same(returnToSearch ? left : right, ActiveTab(window));
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task TypingInSearchScrollsToTheFirstEditorMatchAndKeepsFocus() => HeadlessTests.RunAsync(async profile =>
     {
