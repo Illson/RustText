@@ -28,6 +28,9 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
     [InlineData(2049, 4096, true, 0)]
     [InlineData(2049, 4096, true, 1)]
     [InlineData(2048, 4096, false, 64)]
+    [InlineData(2049, 7950, true, 1)]
+    [InlineData(2049, 7951, true, 1)]
+    [InlineData(2049, 7951, false, 64)]
     public Task PasteAndRedoKeepTheCaretInTheViewport(int rows, int added, bool shortcut, int wrappedTail) => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();
@@ -53,8 +56,12 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             }
             Assert.True(await CaretVisibleAsync());
 
+            var originalWidth = view.Bounds.Width;
+            // Fill one row exactly before the line numbers grow from four to five digits.
+            var gutterCase = rows + added is 9999 or 10_000;
+            var tailWidth = gutterCase ? (int)(originalWidth / view.WideSpaceWidth) : 450;
             var insert = string.Concat(Enumerable.Repeat("mix Ж😀\n", added - wrappedTail))
-                + string.Concat(Enumerable.Repeat(new string('a', 450) + "\n", wrappedTail));
+                + string.Concat(Enumerable.Repeat(new string('a', tailWidth) + "\n", wrappedTail));
             var expected = text.Insert(start, insert);
             await window.Clipboard!.SetTextAsync(insert);
             if (shortcut)
@@ -65,6 +72,12 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             else editor.Paste();
             await HeadlessTests.WaitForAsync(() => editor.LineCount == rows + added);
             var pasted = await CaretVisibleAsync();
+            if (gutterCase)
+            {
+                var expanded = rows + added == 10_000;
+                Assert.Equal(expanded, view.Bounds.Width < originalWidth);
+                if (pasted) Assert.Equal(expanded ? 2 : 1, view.GetVisualLine(caret.Line - 1).TextLines.Count);
+            }
             Assert.Equal(expected, editor.Text);
             Assert.Equal(start + insert.Length, editor.CaretOffset);
 
@@ -94,7 +107,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
                 Assert.True(editor.TextArea.IsKeyboardFocusWithin);
                 Assert.Equal(viewer.Offset.Y, view.ScrollOffset.Y, 3);
                 output.WriteLine($"Caret {caret.Line}:{caret.Column}; visible {view.VisualLines[0].FirstDocumentLine.LineNumber}" +
-                    $"..{view.VisualLines[^1].LastDocumentLine.LineNumber}; offset={view.ScrollOffset}");
+                    $"..{view.VisualLines[^1].LastDocumentLine.LineNumber}; offset={view.ScrollOffset}; view={view.Bounds.Size}");
                 return view.VisualLines.Contains(view.GetVisualLine(caret.Line))
                     && new Rect(view.Bounds.Size).Contains(caret.CalculateCaretRectangle().Center - view.ScrollOffset);
             }

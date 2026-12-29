@@ -1,6 +1,10 @@
 --- a/Editing/Caret.cs
 +++ b/Editing/Caret.cs
-@@ -468,4 +468,5 @@
+@@ -465,7 +465,9 @@
+         public void BringCaretToView(double border)
+         {
++            _textView.PrepareCaretViewport(_textArea);
+             var caretRectangle = CalculateCaretRectangle();
              if (caretRectangle != default)
              {
 +                caretRectangle = _textView.MeasureCaretViewport(_position.Line, caretRectangle);

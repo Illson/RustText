@@ -1,10 +1,25 @@
 using System;
 using Avalonia;
+using AvaloniaEdit.Editing;
 
 namespace AvaloniaEdit.Rendering;
 
 public partial class TextView
 {
+    internal void PrepareCaretViewport(TextArea area)
+    {
+        if (_canHorizontallyScroll || _inMeasure || _scrollViewport.Height <= 0) return;
+
+        // A wider line-number margin can change both the caret's own wrap
+        // and the height of every row above it. Settle it before measuring either.
+        for (var i = 0; i < area.LeftMargins.Count; i++)
+        {
+            if (area.LeftMargins[i] is not LineNumberMargin { IsMeasureValid: false, IsVisible: true }) continue;
+            UpdateLayout();
+            break;
+        }
+    }
+
     internal Rect MeasureCaretViewport(int lineNumber, Rect caret)
     {
         if (_canHorizontallyScroll || _scrollViewport.Height <= 0 || !double.IsFinite(_scrollViewport.Height))
