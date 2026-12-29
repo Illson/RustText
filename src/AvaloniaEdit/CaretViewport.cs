@@ -6,12 +6,32 @@ namespace AvaloniaEdit.Rendering;
 
 public partial class TextView
 {
+    private Size GetExtentForScroll(Vector offset)
+    {
+        // The viewer clamps both offsets before the destination is laid out.
+        // Grow only from measured content, never from an arbitrary requested rect.
+        var extent = _scrollExtent;
+        if (offset.Y + _scrollViewport.Height > extent.Height && DocumentHeight > extent.Height)
+            extent = extent.WithHeight(DocumentHeight);
+
+        if (_canHorizontallyScroll && offset.X > 0 && offset.X + _scrollViewport.Width > extent.Width)
+        {
+            // Includes the line built by CalculateCaretRectangle outside the old viewport.
+            var width = extent.Width;
+            foreach (var visual in _allVisualLines)
+                foreach (var line in visual.TextLines)
+                    width = Math.Max(width, line.WidthIncludingTrailingWhitespace + AdditionalHorizontalScrollAmount);
+            extent = extent.WithWidth(width);
+        }
+        return extent;
+    }
+
     internal void PrepareCaretViewport(TextArea area)
     {
-        if (_canHorizontallyScroll || _inMeasure || _scrollViewport.Height <= 0) return;
+        if (_inMeasure || _scrollViewport.Height <= 0) return;
 
-        // A wider line-number margin can change both the caret's own wrap
-        // and the height of every row above it. Settle it before measuring either.
+        // A wider line-number margin moves the right edge even without wrapping.
+        // With wrapping it can also change the height of every row above the caret.
         for (var i = 0; i < area.LeftMargins.Count; i++)
         {
             if (area.LeftMargins[i] is not LineNumberMargin { IsMeasureValid: false, IsVisible: true }) continue;

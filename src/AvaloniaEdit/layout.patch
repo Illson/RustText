@@ -12,17 +12,12 @@
                  _textView.MakeVisible(caretRectangle);
 --- a/Rendering/TextView.cs
 +++ b/Rendering/TextView.cs
-@@ -1582,6 +1582,10 @@
+@@ -1582,6 +1582,5 @@
              if (!_scrollOffset.IsClose(newScrollOffset))
              {
 -                SetScrollOffset(newScrollOffset);
 -                OnScrollChange();
-+                // Edits can move the caret beyond the last measured extent. Publish
-+                // the height tree's growth or the viewer writes back a clamped offset.
-+                var extent = _scrollExtent;
-+                if (newScrollOffsetY + _scrollViewport.Height > extent.Height && DocumentHeight > extent.Height)
-+                    extent = extent.WithHeight(DocumentHeight);
-+                SetScrollData(_scrollViewport, extent, newScrollOffset);
++                SetScrollData(_scrollViewport, GetExtentForScroll(newScrollOffset), newScrollOffset);
                  InvalidateMeasure();
              }
 --- a/Editing/SelectionColorizer.cs
