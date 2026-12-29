@@ -1285,7 +1285,7 @@ public partial class MainWindow
             owner.UpdateTab(savedTab);
         }
         if (textIsCurrent) editor.Document.UndoStack.MarkAsOriginalFile();
-        var recentWarning = await RecordRecentAsync(tab);
+        var recentWarning = await RecordRecentAsync(tab, afterSave: true);
         var postSaveVersionWarning = await CaptureVersionAsync(path, format.Encoding, stamp);
         var versionWarning = preSaveVersionWarning ?? postSaveVersionWarning;
         var status = Ui.Format($"Сохранено · {path}");

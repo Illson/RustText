@@ -110,7 +110,9 @@ public partial class MainWindow
         {
             var pending = AllLoadedTabs().Where(tab => tab.PendingRecent is { Committed: false } write
                 && SamePath(write.Entry.Path, tab.Path)).Select(tab => tab.PendingRecent!.Entry);
-            return _recent.Concat(pending).DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);
+            // A restoration only fills a missing path.
+            return RecentWithPendingSaves().Concat(pending)
+                .DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);
         }
 
         void Rebuild()
@@ -433,9 +435,7 @@ public partial class MainWindow
     {
         // Invalidate before queuing the removal. Any write already queued on the
         // storage gate runs first; opening Home cannot enqueue a stale retry behind it.
-        foreach (var tab in AllLoadedTabs())
-            if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
-                tab.PendingRecent = null;
+        CancelRecentRetries(path);
         _recent = await _storage.RemoveRecentAsync(path, token);
     }
 

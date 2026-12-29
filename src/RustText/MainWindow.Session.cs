@@ -1409,7 +1409,8 @@ public partial class MainWindow
     {
         // Publish the replacement before refreshing other windows' open Home pages.
         if (reopened is { Deferred: null } && saved.Path is { } path && IsOpenTab(reopened)
-            && SamePath(path, reopened.Path) && !_recent.Any(entry => SamePath(entry.Path, path)))
+            && SamePath(path, reopened.Path) && !_workspace.PendingSaves.ContainsKey(path)
+            && !_recent.Any(entry => SamePath(entry.Path, path)))
         {
             // A live edit can use a different decoder from the disk hit. Never pair
             // its offsets with another encoding or index the recovery preview.
@@ -1427,14 +1428,22 @@ public partial class MainWindow
         RefreshHistoryMenus();
     }
 
-    private Task<string?> RecordRecentAsync(WorkTab tab)
+    private Task<string?> RecordRecentAsync(WorkTab tab, bool afterSave = false)
     {
         if (tab.Path is not { } path || tab.Recovery is not null)
         {
             return Task.FromResult<string?>(null);
         }
 
-        return WriteRecentAsync(CaptureRecent(tab, path));
+        var entry = CaptureRecent(tab, path);
+        if (!afterSave && !_workspace.PendingSaves.ContainsKey(path)) return WriteRecentAsync(entry);
+
+        // A saved file outlives its tab. Replace the old decoder and bookmark
+        // in every window before queuing the write, even if the tab closes next.
+        CancelRecentRetries(path);
+        var pending = new PendingRecentWrite(entry);
+        _workspace.PendingSaves[path] = pending;
+        return RetryRecentWriteAsync(pending, null);
     }
 
     private RecentFileEntry CaptureRecent(WorkTab tab, string path)
@@ -1455,6 +1464,14 @@ public partial class MainWindow
         public bool Committed { get; set; }
     }
 
+    private void CancelRecentRetries(string path)
+    {
+        _workspace.PendingSaves.Remove(path);
+        foreach (var tab in AllLoadedTabs())
+            if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
+                tab.PendingRecent = null;
+    }
+
     private async Task<string?> WriteRecentAsync(RecentFileEntry entry, PendingRecentWrite? pending = null)
     {
         try
@@ -1465,6 +1482,10 @@ public partial class MainWindow
         }
         catch (Exception error) when (IsUserError(error))
         {
+            // The file was saved even if updating the recent list failed. Rebuild
+            // existing menus and Home rows that captured the previous decoder.
+            if (pending is not null && ReferenceEquals(_workspace.PendingSaves.GetValueOrDefault(entry.Path), pending))
+                RefreshHistoryMenus();
             return FormatRecentUpdateError(error);
         }
         RefreshHistoryMenus();
@@ -1474,17 +1495,27 @@ public partial class MainWindow
     private async Task<string?> RetryPendingRecentAsync(IEnumerable<WorkTab> tabs)
     {
         string? warning = null;
+        foreach (var pending in _workspace.PendingSaves.Values.ToArray())
+            warning = await RetryRecentWriteAsync(pending, null) ?? warning;
         foreach (var tab in tabs.Where(tab => tab.PendingRecent is not null).ToArray())
             warning = await RetryRecentAsync(tab) ?? warning;
         return warning;
     }
 
-    private async Task<string?> RetryRecentAsync(WorkTab tab)
+    private Task<string?> RetryRecentAsync(WorkTab tab) => tab.PendingRecent is { } pending
+        ? RetryRecentWriteAsync(pending, tab) : Task.FromResult<string?>(null);
+
+    private async Task<string?> RetryRecentWriteAsync(PendingRecentWrite pending, WorkTab? tab)
     {
-        while (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, tab.Path)
-            && _workspace.Windows.Any(window => !window._closed && window.FindTabWorkspace(tab) is not null))
+        var path = pending.Entry.Path;
+        bool IsCurrent() => tab is null
+            ? ReferenceEquals(_workspace.PendingSaves.GetValueOrDefault(path), pending)
+            : ReferenceEquals(tab.PendingRecent, pending) && SamePath(path, tab.Path)
+                && _workspace.Windows.Any(window => !window._closed && window.FindTabWorkspace(tab) is not null);
+
+        while (IsCurrent())
         {
-            if (pending.Committed || _recent.Any(item => SamePath(pending.Entry.Path, item.Path)))
+            if (tab is not null && (pending.Committed || _recent.Any(item => SamePath(path, item.Path))))
             {
                 tab.PendingRecent = null;
                 return null;
@@ -1499,7 +1530,11 @@ public partial class MainWindow
             finally
             {
                 if (ReferenceEquals(pending.InFlight, write)) pending.InFlight = null;
-                if (pending.Committed && ReferenceEquals(tab.PendingRecent, pending)) tab.PendingRecent = null;
+                if (pending.Committed && IsCurrent())
+                {
+                    if (tab is null) _workspace.PendingSaves.Remove(path);
+                    else tab.PendingRecent = null;
+                }
             }
         }
         return null;
@@ -1542,6 +1577,10 @@ public partial class MainWindow
     private static TextEncodingKind? RecentReadEncoding(RecentFileEntry entry) =>
         entry.Log is { } bookmark ? bookmark.Encoding : entry.Encoding;
 
+    private IEnumerable<RecentFileEntry> RecentWithPendingSaves() => _workspace.PendingSaves.Count == 0 ? _recent
+        : _workspace.PendingSaves.Values.Where(write => !write.Committed).Select(write => write.Entry)
+            .Concat(_recent).DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);
+
     private void RefreshHistoryMenus()
     {
         foreach (var window in _workspace.Windows.ToArray())
@@ -1558,7 +1597,7 @@ public partial class MainWindow
         if (_recentMenu is { } recent)
         {
             recent.Items.Clear();
-            foreach (var item in _recent.Take(16))
+            foreach (var item in RecentWithPendingSaves().Take(16))
             {
                 var name = Path.GetFileName(item.Path);
                 recent.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,

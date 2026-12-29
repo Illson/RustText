@@ -38,6 +38,7 @@ public partial class MainWindow
         public bool SettingsReady { get; set; }
         public List<MainWindow> Windows { get; } = [];
         public Dictionary<string, List<SessionTab>> ClosedTabs { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, PendingRecentWrite> PendingSaves { get; } = new(FilePathIdentity.Comparer);
         public Dictionary<(string WorkspaceId, string WindowId), StorageService> SessionStores { get; } = [];
         public HashSet<(string WorkspaceId, string WindowId)> SharedSessionAliases { get; } = [];
         public Dictionary<StorageService, DetachedDraftRecovery> DetachedDrafts { get; } = [];

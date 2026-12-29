@@ -245,6 +245,112 @@ public sealed class HomeHistoryTests
     });
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public Task SavingRestoredDraftUpdatesHistoryDecoderEvenWhenRecentIsLocked(bool blockRestore, bool blockSave,
+        bool closeBeforeRetry = false)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        var recent = Path.Combine(storage.RootDirectory, "recent-files.json");
+        var path = Path.Combine(profile, "only-closed.txt");
+        var original = "на диске"u8.ToArray();
+        await File.WriteAllBytesAsync(path, original);
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Utf8);
+            await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
+            var tab = ActiveTab(window);
+            var editor = ActiveEditor(window)!;
+            editor.Document.Text = "новая правка";
+            await CallAsync(window, "ForgetRecentFileAsync", path);
+            using (blockRestore ? File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                await CallAsync(window, "RestoreLastClosedAsync");
+                Assert.Same(tab, ActiveTab(window));
+                Assert.Empty(Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs")));
+                await CallAsync(window, "ShowHomeAsync");
+                await FindDiskTextAsync(window, query: "на диске");
+                Assert.Equal(original, await File.ReadAllBytesAsync(path));
+                Assert.Equal(blockRestore ? 0 : 1, (await storage.GetRecentFilesAsync()).Count);
+            }
+            Invoke(window, "Select", tab);
+            using (blockSave ? File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                await CallAsync(window, "SaveAsync", false);
+                Assert.Equal(DocumentFiles.Encode("новая правка", TextEncodingKind.Windows1251, LineEndingKind.CrLf),
+                    await File.ReadAllBytesAsync(path));
+                if (closeBeforeRetry) await CallAsync(window, "CloseTabAsync", tab);
+                await CallAsync(window, "ShowHomeAsync");
+                await FindDiskTextAsync(window, query: "новая правка");
+                if (closeBeforeRetry)
+                {
+                    var fileMenu = OpenTopMenu(window, "_Файл");
+                    var list = Assert.IsType<MenuItem>(Field(window, "_recentMenu"));
+                    await OpenSubmenuAsync(list);
+                    var item = Assert.Single(list.Items.OfType<MenuItem>(), item => item.Header is string title
+                        && title.StartsWith("only-closed.txt", StringComparison.Ordinal));
+                    await HoverPreviewAsync(item, "новая правка");
+                    fileMenu.IsSubMenuOpen = false;
+                }
+            }
+            await CallAsync(window, "ShowHomeAsync");
+            await FindDiskTextAsync(window, query: "новая правка");
+            var entry = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(path, entry.Path);
+            Assert.Equal(TextEncodingKind.Windows1251, entry.Encoding);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PeerHomeCanRetryOrForgetSavedFileAfterTabCloses(bool forget) => HeadlessTests.RunAsync(async profile =>
+    {
+        var (storage, path, _, recent) = await SeedClosedDraftAsync(profile);
+        var window = await OpenWorkspaceAsync();
+        MainWindow? peer = null;
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "detach");
+            await CallAsync(window, "OpenTabWindow", ActiveTab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            await CallAsync(peer, "ShowHomeAsync");
+            using (File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                await CallAsync(window, "RestoreLastClosedAsync");
+                Assert.Equal("editor-v2", ActiveEditor(window)?.Text);
+                await CallAsync(window, "SaveAsync", false);
+                await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+                await FindDiskTextAsync(peer, query: "editor-v2");
+                Assert.Empty(await storage.GetRecentFilesAsync());
+            }
+            if (forget) await CallAsync(peer, "ForgetRecentFileAsync", path);
+            await CallAsync(peer, "ShowHomeAsync");
+            await CallAsync(window, "ShowHomeAsync");
+            var entries = await StorageService.OpenDefault().GetRecentFilesAsync();
+            if (forget) Assert.Empty(entries);
+            else Assert.Equal(path, Assert.Single(entries).Path);
+            Assert.Equal("editor-v2", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task FirstHomeAfterFailedRecentWriteFindsReopenedDraft(bool restart) => HeadlessTests.RunAsync(async profile =>
