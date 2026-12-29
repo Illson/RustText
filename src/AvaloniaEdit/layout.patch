@@ -69,6 +69,19 @@
 +                if (visual.VisualLine.TextLines[0] is AsciiLine) visual.InvalidateVisual();
                  var t = visual.RenderTransform as TranslateTransform;
                  if (t == null || t.X != pos.X || t.Y != pos.Y)
+@@ -1582,6 +1592,10 @@
+             if (!_scrollOffset.IsClose(newScrollOffset))
+             {
+-                SetScrollOffset(newScrollOffset);
+-                OnScrollChange();
++                // Edits can move the caret beyond the last measured extent. Publish
++                // the height tree's growth or the viewer writes back a clamped offset.
++                var extent = _scrollExtent;
++                if (newScrollOffsetY + _scrollViewport.Height > extent.Height && DocumentHeight > extent.Height)
++                    extent = extent.WithHeight(DocumentHeight);
++                SetScrollData(_scrollViewport, extent, newScrollOffset);
+                 InvalidateMeasure();
+             }
 --- a/Rendering/VisualLine.cs
 +++ b/Rendering/VisualLine.cs
 @@ -55,2 +55,5 @@

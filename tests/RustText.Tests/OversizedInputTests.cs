@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input.Platform;
+using Avalonia.Threading;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -20,6 +21,84 @@ namespace RustText.Tests;
 [Collection(HeadlessCollection.Name)]
 public sealed class OversizedInputTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(2048, 96, false)]
+    [InlineData(2048, 4096, false)]
+    [InlineData(2049, 4096, false)]
+    [InlineData(2049, 4096, true)]
+    public Task PasteAndRedoKeepTheCaretInTheViewport(int rows, int added, bool shortcut) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var text = string.Join('\n', Enumerable.Repeat(new string('x', 450), rows));
+            Invoke(window, "ShowGroups");
+            Invoke(window, "NewTab", text);
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(window), "Editor"));
+            editor.WordWrap = true;
+            var view = editor.TextArea.TextView;
+            var caret = editor.TextArea.Caret;
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.Focus());
+            window.UpdateLayout();
+            var viewer = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            var start = editor.Document.GetLineByNumber(1235).Offset + 141;
+            editor.CaretOffset = start;
+            // Measuring the first wrapped rows changes their estimated heights.
+            for (var pass = 0; pass < 3; pass++)
+            {
+                viewer.Offset = new Vector(0, view.GetVisualTopByDocumentLine(caret.Line) - 215);
+                window.UpdateLayout();
+            }
+            Assert.True(await CaretVisibleAsync());
+
+            var insert = string.Concat(Enumerable.Repeat("mix Ж😀\n", added));
+            var expected = text.Insert(start, insert);
+            await window.Clipboard!.SetTextAsync(insert);
+            if (shortcut)
+            {
+                window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+                window.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+            }
+            else editor.Paste();
+            await HeadlessTests.WaitForAsync(() => editor.LineCount == rows + added);
+            var pasted = await CaretVisibleAsync();
+            Assert.Equal(expected, editor.Text);
+            Assert.Equal(start + insert.Length, editor.CaretOffset);
+
+            Assert.True(editor.Undo());
+            var undone = await CaretVisibleAsync();
+            Assert.Equal(text, editor.Text);
+            Assert.Equal(start, editor.CaretOffset);
+            Assert.True(editor.Redo());
+            var redone = await CaretVisibleAsync();
+            Assert.Equal(expected, editor.Text);
+            Assert.Equal(start + insert.Length, editor.CaretOffset);
+            Assert.Equal(insert, await window.Clipboard!.TryGetTextAsync());
+            Assert.True(pasted && undone && redone, $"Caret visible: paste={pasted}, undo={undone}, redo={redone}");
+
+            // A scroll after the command but before the next layout must win.
+            Assert.True(editor.Undo());
+            Assert.True(await CaretVisibleAsync());
+            Assert.True(editor.Redo());
+            viewer.Offset = default;
+            Assert.False(await CaretVisibleAsync());
+            Assert.Equal(0, view.ScrollOffset.Y);
+
+            async Task<bool> CaretVisibleAsync()
+            {
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                view.EnsureVisualLines();
+                Assert.True(editor.TextArea.IsKeyboardFocusWithin);
+                Assert.Equal(viewer.Offset.Y, view.ScrollOffset.Y, 3);
+                output.WriteLine($"Caret {caret.Line}:{caret.Column}; visible {view.VisualLines[0].FirstDocumentLine.LineNumber}" +
+                    $"..{view.VisualLines[^1].LastDocumentLine.LineNumber}; offset={view.ScrollOffset}");
+                return view.VisualLines.Contains(view.GetVisualLine(caret.Line))
+                    && new Rect(view.Bounds.Size).Contains(caret.CalculateCaretRectangle().Center - view.ScrollOffset);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Theory]
     [InlineData(51_000, 8)]
     [InlineData(115_000, 80)]
