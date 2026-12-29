@@ -300,6 +300,10 @@ internal sealed partial class LogView : UserControl, IDisposable
     internal event Action? SearchLevelsChanged;
     internal event Action? SearchNavigationRequested;
 
+    // Page editing selects its owner only when the editor actually receives focus after loading.
+    internal bool HasLocalNavigationFocus =>
+        _openSearchButton.IsFocused || _searchPanel.IsKeyboardFocusWithin || _percentBox.IsFocused;
+
     public string Path => _path;
     public Task InitialPageLoad { get; }
     public bool EditsPagesByDefault { get; }

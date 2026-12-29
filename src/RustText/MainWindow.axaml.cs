@@ -132,11 +132,13 @@ public partial class MainWindow : Window
         // Record input before controls handle it: the preview command itself then reserves
         // a newer version. Automatic search selections and queued focus are not input.
         AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
-        AddHandler(TextInputEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, (_, _) => RecordKeyboardInput(), RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key is not (Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
-                or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)) _navigationVersion++;
+            if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
+                or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
+            if (e.Key == Key.Tab) _navigationVersion++;
+            else RecordKeyboardInput();
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, (_, e) =>
         {
@@ -154,6 +156,20 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel);
         Closing += WindowClosing;
         ShowGroups();
+    }
+
+    private void RecordKeyboardInput()
+    {
+        _navigationVersion++;
+        // Tab can cross several controls. Only actual input in a peer log's local controls
+        // selects its owner, before either the control or a window shortcut handles the key.
+        if (_home || _root.Axis is null || _active.View.IsKeyboardFocusWithin) return;
+        foreach (var group in Groups())
+        {
+            if (!group.View.IsKeyboardFocusWithin || SelectedIn(group) is not { } tab) continue;
+            if (tab.Log?.HasLocalNavigationFocus == true) ActivateTab(tab);
+            break;
+        }
     }
 
     protected override async void OnOpened(EventArgs e)
