@@ -90,8 +90,13 @@ public partial class TextView
         }
         if (anchor != null)
         {
+            // A split can invalidate the first visible line even when its prefix
+            // still spans several screens. Never clip to a provisional height.
+            var anchorHeight = _heightTree.GetHeight(anchor);
+            if (clipped >= anchorHeight)
+                anchorHeight = GetOrConstructVisualLine(anchor).Height;
             var top = _heightTree.GetVisualPosition(anchor);
-            var inside = Math.Clamp(clipped, 0, Math.Max(0, _heightTree.GetHeight(anchor) - 1));
+            var inside = Math.Clamp(clipped, 0, Math.Max(0, anchorHeight - 1));
             var offset = new Vector(_scrollOffset.X, top + inside);
             // Publish a smaller offset before shrinking the extent. Otherwise the
             // viewer clamps its old offset to the new end and writes it back.

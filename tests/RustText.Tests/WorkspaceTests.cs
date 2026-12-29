@@ -6610,12 +6610,16 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
-    [Fact]
-    public Task TextMinimapKeepsTheEditedRowVisibleAcrossTheWrapEstimateLimit() => HeadlessTests.RunAsync(async profile =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TextMinimapKeepsTheEditedRowVisibleAcrossTheWrapEstimateLimit(bool tallRow) => HeadlessTests.RunAsync(async profile =>
     {
         const int lines = 2048;
         var path = Path.Combine(profile, "wrap-limit.txt");
-        var text = string.Join('\n', Enumerable.Repeat(new string('x', 450), lines));
+        var rows = Enumerable.Repeat(new string('x', 450), lines).ToArray();
+        if (tallRow) rows[lines / 2] = new string('x', 11_200);
+        var text = string.Join('\n', rows);
         await File.WriteAllTextAsync(path, text);
         var window = await OpenWorkspaceAsync(path);
         try
@@ -6624,13 +6628,19 @@ public sealed class WorkspaceTests
             var view = editor.TextArea.TextView;
             var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
             Assert.True(editor.WordWrap);
-            window.Width = 960;
+            var width = tallRow ? 1100 : 960;
+            window.Width = width;
             window.Height = 720;
-            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == 960 && window.Bounds.Height == 720);
-            await ClickAt(minimap);
-            await ClickAt(view);
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == width && window.Bounds.Height == 720);
+            await ClickAt(minimap, tallRow ? .5 : .6);
+            await ClickAt(view, tallRow ? .4 : .6);
             var line = editor.TextArea.Caret.Line;
-            Assert.InRange(line, 1100, 1300);
+            if (tallRow)
+            {
+                Assert.Equal(lines / 2 + 1, line);
+                Assert.True(view.ScrollOffset.Y - view.GetVisualTopByDocumentLine(line) > view.DefaultLineHeight);
+            }
+            else Assert.InRange(line, 1100, 1300);
             Assert.NotNull(view.GetVisualLine(line));
 
             editor.TextArea.PerformTextInput("\n");
@@ -6649,9 +6659,9 @@ public sealed class WorkspaceTests
             bool CaretInView() => view.GetVisualLine(editor.TextArea.Caret.Line) != null
                 && new Rect(view.Bounds.Size).Contains(editor.TextArea.Caret.CalculateCaretRectangle().Center - view.ScrollOffset);
 
-            async Task ClickAt(Control control)
+            async Task ClickAt(Control control, double fraction)
             {
-                var point = control.TranslatePoint(new Point(18, control.Bounds.Height * .6), window)!.Value;
+                var point = control.TranslatePoint(new Point(34, control.Bounds.Height * fraction), window)!.Value;
                 await HeadlessTests.WaitForAsync(() => window.InputHitTest(point) is Visual target
                     && (target == control || control.IsVisualAncestorOf(target)));
                 window.MouseMove(point);
