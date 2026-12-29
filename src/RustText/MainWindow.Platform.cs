@@ -680,7 +680,7 @@ public partial class MainWindow
     private string? UpdateRestartBlocker(bool automatic)
     {
         if (!_restoreFinished || _closing || _workspaceSwitchPending || _closedTabRestoreOperations > 0 || OwnedWindows.Count != 0
-            || _tabs.Values.Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
+            || LoadedWorkspaceTabs().Any(tab => tab.Saving || tab.Loading || tab.Closing || tab.Log?.HasPendingEdit == true))
             return Ui.Text("Завершите операции во всех окнах и сохраните или отмените правки страницы перед обновлением.");
 
         if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
@@ -700,6 +700,7 @@ public partial class MainWindow
             throw new IOException(Ui.Text("Дождитесь завершения закрытия окна."));
 
         var switchGateHeld = false;
+        MainWindow? blockedWindow = null;
         MainWindow[] windows = [];
         try
         {
@@ -712,17 +713,15 @@ public partial class MainWindow
             {
                 if (window.UpdateRestartBlocker(automatic) is { } blocker)
                 {
-                    if (!automatic) window.Activate();
+                    if (!automatic) blockedWindow = window;
                     throw new IOException(blocker);
                 }
             }
 
             foreach (var window in windows)
             {
-                window._closing = true;
+                window.SetClosing(true);
                 window.IsEnabled = false;
-                window.CancelTabDrag();
-                window._checkpoint.Stop();
             }
 
             try
@@ -741,9 +740,8 @@ public partial class MainWindow
             {
                 foreach (var window in windows)
                 {
-                    window._closing = false;
+                    window.SetClosing(false);
                     window.IsEnabled = true;
-                    window._checkpoint.Start();
                 }
                 throw;
             }
@@ -761,6 +759,14 @@ public partial class MainWindow
         {
             if (switchGateHeld) _workspace.WorkspaceSwitchGate.Release();
             _workspace.CloseGate.Release();
+            // Revealing the page uses the normal workspace switch and must reacquire its gate.
+            if (blockedWindow is { } owner)
+            {
+                owner.Activate();
+                if (owner._restoreFinished && !owner._closing && !owner._workspaceSwitchPending && owner.OwnedWindows.Count == 0
+                    && owner.LoadedWorkspaceTabs().FirstOrDefault(tab => tab.Log?.HasPendingEdit == true) is { } pending)
+                    await owner.GuardAsync(() => owner.SelectPendingPageAsync(pending));
+            }
         }
     }
 }

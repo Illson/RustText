@@ -709,6 +709,35 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SetClosing(bool closing)
+    {
+        _closing = closing;
+        // A clipboard read may finish on a detached page, even when the window is disabled.
+        foreach (var tab in LoadedWorkspaceTabs())
+            tab.Log?.SetWindowCloseInputBlocked(closing);
+        if (closing)
+        {
+            CancelTabDrag();
+            _checkpoint.Stop();
+        }
+        else _checkpoint.Start();
+    }
+
+    private async Task SelectPendingPageAsync(WorkTab tab)
+    {
+        if (!IsOpenTab(tab))
+        {
+            // Use the owning view (including the empty startup workspace), not a window-local tab number.
+            var workspace = _workspaceViews.FirstOrDefault(pair =>
+                ReferenceEquals(pair.Value.Tabs.GetValueOrDefault(tab.Id), tab)).Key;
+            if (workspace is null) return;
+            await SwitchWorkspaceWithGateAsync(workspace);
+            if (!IsOpenTab(tab)) return;
+        }
+        Select(tab);
+        QueueTabFocus(tab, FocusManager?.GetFocusedElement(), () => tab.Log?.VisiblePageEditor?.TextArea);
+    }
+
     private async void WindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_closed)
@@ -719,7 +748,7 @@ public partial class MainWindow : Window
         if (_validatingStartupSession)
         {
             if (_windowId != WorkspaceCatalogStore.PrimaryWindowId && HasRestorableWindowAssignment()
-                || _tabs.Values.Any(tab => !tab.CheckingSession && (tab.Dirty || tab.Saving || tab.Log?.HasPendingEdit == true)))
+                || LoadedWorkspaceTabs().Any(tab => !tab.CheckingSession && (tab.Dirty || tab.Saving || tab.Log?.HasPendingEdit == true)))
             {
                 _closeAfterStartupValidation = true;
                 e.Cancel = true;
@@ -737,14 +766,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_tabs.Values.Any(tab => tab.Closing))
+        if (LoadedWorkspaceTabs().Any(tab => tab.Closing))
         {
             SetStatus(Ui.Text("Дождитесь сохранения закрываемой вкладки."));
             return;
         }
-        if (_tabs.Values.FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
+        if (LoadedWorkspaceTabs().FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
         {
-            Select(pending);
+            if (IsOpenTab(pending)) Select(pending);
             SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
             return;
         }
@@ -757,11 +786,7 @@ public partial class MainWindow : Window
         // A page prompt or a failed session save can still leave this window open.
         var closeAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _closeAttempt = closeAttempt.Task;
-        _closing = true;
-        foreach (var tab in _tabs.Values)
-            tab.Log?.SetWindowCloseInputBlocked(true);
-        CancelTabDrag();
-        _checkpoint.Stop();
+        SetClosing(true);
         var closeGateHeld = false;
         var switchGateHeld = false;
         var sessionSaved = false;
@@ -771,16 +796,16 @@ public partial class MainWindow : Window
         {
             _themeMenu.IsSubMenuOpen = false;
             await _glassMenuSave;
-            foreach (var tab in _tabs.Values.Where(tab => tab.Log?.HasPendingEdit == true).ToArray())
+            foreach (var tab in LoadedWorkspaceTabs().Where(tab => tab.Log?.HasPendingEdit == true).ToArray())
             {
-                if (!await ResolvePendingPageAsync(tab))
+                if (!IsOpenTab(tab))
                 {
-                    foreach (var openTab in _tabs.Values)
-                        openTab.Log?.SetWindowCloseInputBlocked(false);
-                    _closing = false;
-                    _checkpoint.Start();
+                    // A change of workspace needs a fresh close decision in the owning context.
+                    await SelectPendingPageAsync(tab);
+                    if (IsOpenTab(tab)) SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
                     return;
                 }
+                if (!await ResolvePendingPageAsync(tab)) return;
             }
             await _workspace.CloseGate.WaitAsync();
             closeGateHeld = true;
@@ -817,16 +842,13 @@ public partial class MainWindow : Window
             RestoreClosingSessionHistory(priorHistory);
 
             SetStatus(Ui.Format($"Не удалось записать сессию. {error.Message}"));
-            foreach (var tab in _tabs.Values)
-                tab.Log?.SetWindowCloseInputBlocked(false);
-            _closing = false;
-            _checkpoint.Start();
         }
         finally
         {
             foreach (var (editor, wasEnabled) in closingEditors) editor.IsEnabled = wasEnabled;
             if (switchGateHeld) _workspace.WorkspaceSwitchGate.Release();
             if (closeGateHeld) _workspace.CloseGate.Release();
+            if (!_closed) SetClosing(false);
             closeAttempt.SetResult();
         }
     }

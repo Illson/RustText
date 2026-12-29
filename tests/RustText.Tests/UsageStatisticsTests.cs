@@ -127,7 +127,7 @@ public sealed class UsageStatisticsTests
         finally { await CloseAsync(window); }
     });
 
-    private sealed class PendingClipboardText : IAsyncDataTransfer, IAsyncDataTransferItem
+    internal sealed class PendingClipboardText : IAsyncDataTransfer, IAsyncDataTransferItem
     {
         public TaskCompletionSource<object?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Requested { get; private set; }

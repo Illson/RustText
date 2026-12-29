@@ -188,9 +188,12 @@ public partial class MainWindow
         await dialog.ShowDialog(this);
     }
 
-    private async Task SwitchWorkspaceAsync(string workspaceId)
+    private Task SwitchWorkspaceAsync(string workspaceId) =>
+        _closing ? Task.CompletedTask : SwitchWorkspaceWithGateAsync(workspaceId);
+
+    private async Task SwitchWorkspaceWithGateAsync(string workspaceId)
     {
-        if (_workspaceSwitchPending || _closing || _closed) return;
+        if (_workspaceSwitchPending || _closed) return;
         _workspaceSwitchPending = true;
         (TextEditor Editor, bool WasEnabled)[] editorStates = [];
         var gateHeld = false;
@@ -207,7 +210,7 @@ public partial class MainWindow
         }
         finally
         {
-            if (!_closing && !_closed)
+            if (!_closed)
                 foreach (var (editor, wasEnabled) in editorStates) editor.IsEnabled = wasEnabled;
             _workspaceSwitchPending = false;
             if (gateHeld) _workspace.WorkspaceSwitchGate.Release();
