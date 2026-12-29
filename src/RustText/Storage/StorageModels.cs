@@ -49,6 +49,9 @@ internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries)
 internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long? DestinationId = null,
     Guid? DocumentId = null, string? SentSha256 = null)
 {
+    // The replaced revision can have a different local ZIP origin from the newly issued tab number.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ReplacedOriginId { get; init; }
     // An index write can fail after acceptance. Never retry cleanup by hash alone.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReplacedArchiveId { get; init; }

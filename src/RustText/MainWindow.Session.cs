@@ -513,12 +513,12 @@ public partial class MainWindow
                         var id = entry.Tab.Id;
                         if (complete is null && (!pending.Contains(id) || savedIds.Contains(id))) continue;
                         if (recovery.Handoffs.TryGetValue(id, out var receipt) && receipt.DocumentId is { } document
-                            && document == entry.Tab.SearchDraftId && receipt.DestinationId is { } mapped)
+                            && document == entry.Tab.SearchDraftId && receipt.DestinationId.HasValue)
                         {
                             destination ??= await LoadHandoffDestinationAsync(primary, token);
-                            var (delivered, previousHash) = ResolveHandoff(destination, recovery.Branches[id], receipt, entry.Sha256);
+                            var (delivered, origin, previousHash) = ResolveHandoff(destination, recovery.Branches[id], receipt, entry.Sha256);
                             if (delivered) continue;
-                            if (previousHash is not null) replaced.Add((mapped, document, previousHash));
+                            if (origin is { } priorId && previousHash is not null) replaced.Add((priorId, document, previousHash));
                         }
                         await source.DraftArchive.CopyEntryToAsync(entry, primary.DraftArchive, token, handoff: true);
                     }
@@ -554,14 +554,15 @@ public partial class MainWindow
         return checkpoint ?? new SessionState([]);
     }
 
-    private static (bool Delivered, string? PreviousHash) ResolveHandoff(SessionState destination, Guid branch,
+    private static (bool Delivered, long? OriginId, string? PreviousHash) ResolveHandoff(SessionState destination, Guid branch,
         DraftHandoff receipt, string? sourceHash)
     {
         // The destination may have rolled back even if the source has since changed
-        // again. Its accepted prefix determines which revision we can replace.
+        // again. Select the local origin and hash from the same side of the receipt.
         var accepted = destination.AcceptedHandoffs?.GetValueOrDefault(branch) >= receipt.Sequence;
-        return (accepted && sourceHash is not null && sourceHash == receipt.SentSha256,
-            accepted ? receipt.SentSha256 : receipt.ReplacedSha256);
+        return accepted
+            ? (sourceHash is not null && sourceHash == receipt.SentSha256, receipt.DestinationId, receipt.SentSha256)
+            : (false, receipt.ReplacedOriginId ?? receipt.DestinationId, receipt.ReplacedSha256);
     }
 
     private static async Task<SessionState> ConfirmDraftDeliveryAsync(StorageService source, SessionState saved,
@@ -646,10 +647,10 @@ public partial class MainWindow
                 var branch = recovery.Branches.GetValueOrDefault(draft.Id);
                 if (recovery.Handoffs.TryGetValue(draft.Id, out var receipt))
                 {
-                    var (delivered, previousHash) = ResolveHandoff(checkpoint, branch, receipt, draft.DraftSha256);
+                    var (delivered, origin, previousHash) = ResolveHandoff(checkpoint, branch, receipt, draft.DraftSha256);
                     if (delivered) continue;
                     previous = previous with { DraftSha256 = previousHash };
-                    predecessorId = receipt.DestinationId;
+                    predecessorId = origin;
                 }
                 else if (SameRevision(draft, previous) && (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == branch
                     || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId)))
@@ -682,9 +683,14 @@ public partial class MainWindow
                 || committedTabs[id].Any(tab => previous is null || !SameRevision(previous, tab)))
                 id = NextId();
             var archive = superseded.GetValueOrDefault(draft.Id);
-            delivery.Drafts.Add(draft.Id, new(draft.Path, new DraftHandoff(0,
-                archive?.Sha256 ?? committedTabs[id].FirstOrDefault()?.DraftSha256, id,
-                draft.SearchDraftId, draft.DraftSha256) { ReplacedArchiveId = archive?.Id }));
+            var replaced = archive?.Tab ?? committedTabs[id].FirstOrDefault();
+            var replacedOrigin = replaced?.LocalArchiveOriginId ?? replaced?.Id;
+            delivery.Drafts.Add(draft.Id, new(draft.Path, new DraftHandoff(0, replaced?.DraftSha256, id,
+                draft.SearchDraftId, draft.DraftSha256)
+            {
+                ReplacedOriginId = replacedOrigin == id ? null : replacedOrigin,
+                ReplacedArchiveId = archive?.Id
+            }));
             var path = source.GetDraftPath(draft)!;
             readers.Add(id, () => new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false));
