@@ -236,7 +236,7 @@ internal sealed class StorageService
         IReadOnlyDictionary<long, Func<TextReader>>? drafts,
         CancellationToken cancellationToken = default,
         bool preserveAllClosedTabs = false,
-        bool acceptHandoff = false)
+        DraftDelivery? delivery = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         using var writerLock = AcquireSessionLock();
@@ -303,16 +303,39 @@ internal sealed class StorageService
             var branch = !_cachedSessionWasLatest && fallbackState is not null
                 ? Guid.NewGuid() : fallbackState?.RecoveryBranch ?? Guid.Empty;
             var accepted = fallbackState?.AcceptedHandoffs;
-            if (acceptHandoff)
+            var pending = fallbackState?.PendingHandoffs;
+            if (delivery is not null)
             {
                 if (branch == Guid.Empty) branch = Guid.NewGuid();
                 accepted = accepted is null ? [] : new(accepted);
-                accepted[branch] = checked(accepted.GetValueOrDefault(branch) + 1);
+                var sequence = checked(accepted.GetValueOrDefault(branch) + 1);
+                accepted[branch] = sequence;
+                var received = closed.ToLookup(tab => tab.Id);
+                var confirmed = new Dictionary<long, IncomingDraft>();
+                foreach (var (sourceId, item) in delivery.Drafts)
+                {
+                    var receipt = item.Receipt;
+                    if (receipt.DestinationId is not { } id || !draftRefs.TryGetValue(id, out var draft)
+                        || receipt.SentSha256 is { } hash && !hash.Equals(draft.Hash, StringComparison.OrdinalIgnoreCase)
+                        || !received[id].Any(tab => tab.SearchDraftId == receipt.DocumentId && tab.Path == item.Path))
+                        throw new InvalidDataException(Ui.Text("Черновик изменился во время создания резервной копии."));
+                    confirmed.Add(sourceId, item with
+                    {
+                        Receipt = receipt with { Sequence = sequence, SentSha256 = draft.Hash }
+                    });
+                }
+                pending = pending is null ? [] : new(pending);
+                pending.Add(delivery.Id, delivery with { Branch = branch, Drafts = confirmed });
             }
+            // Autosaves keep the sender's batch ID until the next transfer. Explicit
+            // workspace copies omit detached tracking and must not inherit the ID.
+            var outgoing = state.OutgoingHandoff != Guid.Empty ? state.OutgoingHandoff
+                : fallbackState?.OutgoingHandoff ?? Guid.Empty;
             var snapshot = state with
             {
                 Tabs = tabs, ClosedTabs = closed,
                 RecoveryBranch = branch, AcceptedHandoffs = accepted,
+                PendingHandoffs = pending, OutgoingHandoff = state.DetachedDrafts is null ? Guid.Empty : outgoing,
                 DestinationBranches = state.DetachedDrafts is null ? null : state.DestinationBranches,
                 DestinationHandoffs = state.DetachedDrafts is null ? null : state.DestinationHandoffs
             };
@@ -362,6 +385,25 @@ internal sealed class StorageService
             if (!committed) try { Directory.Delete(checkpoint, recursive: true); } catch { }
             throw;
         }
+    }
+
+    // Dropping a temporary receipt must not rotate away the pre-transfer fallback.
+    internal async Task ClearPendingHandoffAsync(Guid id, CancellationToken token)
+    {
+        using var writerLock = AcquireSessionLock();
+        if (_cachedSession is not { PendingHandoffs: { } receipts } state || !receipts.ContainsKey(id)
+            || !CachedFilesAreUnchanged())
+            throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
+        var pointer = Path.Combine(_checkpoints, _cachedSessionWasLatest ? "latest.json" : "previous.json");
+        var manifest = await FindCheckpointManifestAsync(pointer, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException(Ui.Text("Не удалось найти контрольную точку для очистки истории."));
+        EnsureNoReparsePoints(manifest, Path.GetFullPath(_checkpoints));
+        var original = await ReadSessionManifestAsync(manifest, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException(Ui.Text("Не удалось прочитать контрольную точку для очистки истории."));
+        var remaining = receipts.Where(pair => pair.Key != id).ToDictionary();
+        var cleared = original with { PendingHandoffs = remaining.Count == 0 ? null : remaining };
+        await WriteJsonAsync(manifest, cleared, StorageJsonContext.Default.SessionState, token).ConfigureAwait(false);
+        CacheSession(state with { PendingHandoffs = cleared.PendingHandoffs }, _cachedSessionWasLatest);
     }
 
     internal static int TrimClosedBookmarks(List<SessionTab> tabs, IReadOnlyDictionary<long, Func<TextReader>>? drafts = null)

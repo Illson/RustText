@@ -489,14 +489,23 @@ public partial class MainWindow
                     && !savedIds.Contains(tab.Id)))
                     throw new IOException(Ui.Text("Черновик вынесенной вкладки ещё не сохранён. Повторите закрытие окна."));
                 var primary = recovery.PrimaryStorage;
+                SessionState? destination = null;
+                if (saved is not null && saved.OutgoingHandoff != Guid.Empty)
+                {
+                    destination = await LoadHandoffDestinationAsync(primary, token);
+                    if (destination.PendingHandoffs?.GetValueOrDefault(saved.OutgoingHandoff) is { } accepted)
+                        saved = await ConfirmDraftDeliveryAsync(source, saved, recovery, destination, accepted, token);
+                }
                 if (recovery.Handoffs.Values.Any(receipt => receipt.ReplacedArchiveId is not null))
-                    await RetryArchiveCleanupAsync(recovery, token);
+                    await RetryArchiveCleanupAsync(recovery, destination ??= await LoadHandoffDestinationAsync(primary, token), token);
                 if (saved is not null && recoverableDrafts.Length > 0)
-                    await MergeDetachedDraftsAsync(source, saved, recovery, recoverableDrafts, token);
+                {
+                    destination = await MergeDetachedDraftsAsync(source, saved, recovery, recoverableDrafts,
+                        destination ?? await LoadHandoffDestinationAsync(primary, token), token);
+                }
 
                 if (complete is not null || pending.Count != savedIds.Count)
                 {
-                    SessionState? destination = null;
                     var replaced = new HashSet<(long Id, Guid Document, string Hash)>();
                     foreach (var entry in await source.DraftArchive.GetEntriesAsync(token))
                     {
@@ -554,12 +563,34 @@ public partial class MainWindow
             accepted ? receipt.SentSha256 : receipt.ReplacedSha256);
     }
 
-    private async Task RetryArchiveCleanupAsync(DetachedDraftRecovery recovery, CancellationToken token)
+    private static async Task<SessionState> ConfirmDraftDeliveryAsync(StorageService source, SessionState saved,
+        DetachedDraftRecovery recovery, SessionState destination, DraftDelivery delivery, CancellationToken token)
+    {
+        // A later destination edit, deletion or unrelated delivery can hide every
+        // copied tab. Only the matching batch in the verified branch proves receipt.
+        if (delivery.Id != saved.OutgoingHandoff || delivery.Branch == Guid.Empty || delivery.Drafts is not { Count: > 0 }
+            || delivery.Drafts.Values.Any(item => item?.Receipt is not { Sequence: > 0, DestinationId: not null } receipt
+                || !(destination.AcceptedHandoffs?.GetValueOrDefault(delivery.Branch) >= receipt.Sequence)))
+            throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
+        foreach (var (id, item) in delivery.Drafts)
+        {
+            var receipt = item.Receipt;
+            recovery.DestinationIds[id] = receipt.DestinationId;
+            recovery.Branches[id] = delivery.Branch;
+            recovery.Handoffs[id] = receipt;
+            recovery.Transferred[id] = new SessionTab(id, item.Path, default, DraftSha256: receipt.SentSha256)
+                { SearchDraftId = receipt.DocumentId };
+        }
+        var committed = await source.SaveSessionWithDraftReadersAsync(recovery.Checkpoint(saved), null, token, preserveAllClosedTabs: true);
+        await recovery.PrimaryStorage.ClearPendingHandoffAsync(delivery.Id, token);
+        return committed;
+    }
+
+    private async Task RetryArchiveCleanupAsync(DetachedDraftRecovery recovery, SessionState destination, CancellationToken token)
     {
         // A later edit can replace the receipt. Finish cleanup first, but only if
         // the destination still includes the commit that superseded this exact ZIP.
         var primary = recovery.PrimaryStorage;
-        var destination = await LoadHandoffDestinationAsync(primary, token);
         var local = (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToDictionary(entry => entry.Id);
         foreach (var (id, receipt) in recovery.Handoffs)
         {
@@ -571,14 +602,13 @@ public partial class MainWindow
         }
     }
 
-    private async Task MergeDetachedDraftsAsync(StorageService source, SessionState saved, DetachedDraftRecovery recovery,
-        SessionTab[] drafts, CancellationToken token)
+    private async Task<SessionState> MergeDetachedDraftsAsync(StorageService source, SessionState saved, DetachedDraftRecovery recovery,
+        SessionTab[] drafts, SessionState checkpoint, CancellationToken token)
     {
         var primary = recovery.PrimaryStorage;
         var cacheKey = StorageCacheKey(primary);
         if (_workspace.UnavailableSessions.Contains(cacheKey) && SessionViews(primary, null).Any())
             throw new InvalidDataException(Ui.Text("Основное окно не восстановило сеанс. Закройте его перед повторным закрытием этого окна."));
-        var checkpoint = await LoadHandoffDestinationAsync(primary, token);
 
         var liveViews = SessionViews(primary, null).ToList();
         if (liveViews.Count > 0 && (_workspace.UnavailableSessions.Contains(cacheKey)
@@ -594,7 +624,7 @@ public partial class MainWindow
         var committedTabs = checkpoint.Tabs.Concat(existing).ToLookup(tab => tab.Id);
         var readers = new Dictionary<long, Func<TextReader>>();
         var recovered = new List<SessionTab>();
-        var transferred = new List<SessionTab>();
+        DraftDelivery? delivery = null;
         ILookup<long, DraftArchiveEntry>? local = null;
         var superseded = new Dictionary<long, DraftArchiveEntry>();
         var closedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -622,6 +652,14 @@ public partial class MainWindow
             if (committedTabs[draft.Id].Any(tab => SameRevision(draft, tab))
                 || destination is { } mapped && committedTabs[mapped].Any(tab => SameRevision(draft, tab)))
                 continue;
+            if (delivery is null)
+            {
+                // Reserve once per actual batch, before the receiver can publish it.
+                // Keep the prior receipts intact in case this attempt never commits.
+                delivery = new DraftDelivery(Guid.NewGuid(), Guid.Empty, []);
+                var prepared = recovery.Checkpoint(saved) with { OutgoingHandoff = delivery.Id };
+                saved = await source.SaveSessionWithDraftReadersAsync(prepared, null, token, preserveAllClosedTabs: true);
+            }
             if (predecessorId is { } priorId && previous is { Path: null, DraftSha256: not null })
             {
                 local ??= (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToLookup(entry => entry.Tab.Id);
@@ -631,19 +669,22 @@ public partial class MainWindow
             if (destination is not { } id || activeIds.Contains(id)
                 || committedTabs[id].Any(tab => previous is null || !SameRevision(previous, tab)))
                 id = NextId();
-            transferred.Add(draft);
+            var archive = superseded.GetValueOrDefault(draft.Id);
+            delivery.Drafts.Add(draft.Id, new(draft.Path, new DraftHandoff(0,
+                archive?.Sha256 ?? committedTabs[id].FirstOrDefault()?.DraftSha256, id,
+                draft.SearchDraftId, draft.DraftSha256) { ReplacedArchiveId = archive?.Id }));
             var path = source.GetDraftPath(draft)!;
             readers.Add(id, () => new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false));
             recovered.Add(draft with { Id = id, DraftRef = null, DraftSha256 = null, ClosedAtMs = closedAt });
         }
-        if (recovered.Count == 0) return;
+        if (delivery is null) return checkpoint;
 
         SessionState committed;
         if (liveHistory is not null)
         {
             // Include live tabs and their drafts so checkpoint pruning keeps any newly opened recovery files.
-            committed = (await SaveSessionViewsAsync(primary, liveViews, forget: null, force: true, recovered, readers))!;
+            committed = (await SaveSessionViewsAsync(primary, liveViews, forget: null, force: true, recovered, readers, delivery))!;
             liveHistory.RemoveAll(tab => readers.ContainsKey(tab.Id));
             liveHistory.InsertRange(0, committed.ClosedTabs!.Where(tab => readers.ContainsKey(tab.Id)));
             if (!liveViews[0].Owner.PreserveEmptyHistory(primary)) StorageService.TrimClosedBookmarks(liveHistory);
@@ -653,26 +694,16 @@ public partial class MainWindow
         {
             // Only the closed history changes when the primary session is on disk.
             var updated = checkpoint with { ClosedTabs = [.. recovered, .. existing.Where(tab => !readers.ContainsKey(tab.Id))] };
-            committed = await primary.SaveSessionWithDraftReadersAsync(updated, readers, token, acceptHandoff: true);
-        }
-        for (var i = 0; i < transferred.Count; i++)
-        {
-            var draft = transferred[i];
-            recovery.DestinationIds[draft.Id] = recovered[i].Id;
-            recovery.Transferred[draft.Id] = draft with { LineEndingMap = null };
-            recovery.Branches[draft.Id] = committed.RecoveryBranch;
-            var old = superseded.GetValueOrDefault(draft.Id);
-            recovery.Handoffs[draft.Id] = new DraftHandoff(committed.AcceptedHandoffs![committed.RecoveryBranch],
-                old?.Sha256 ?? committedTabs[recovered[i].Id].FirstOrDefault()?.DraftSha256, recovered[i].Id,
-                draft.SearchDraftId, draft.DraftSha256) { ReplacedArchiveId = old?.Id };
+            committed = await primary.SaveSessionWithDraftReadersAsync(updated, readers, token, delivery: delivery);
         }
         _workspace.SetLastCheckpoint(cacheKey, null);
         // Closing even the last view can fail on a later ZIP or workspace. Persist
         // receipts for the exact open and closed revisions before any further work.
-        await source.SaveSessionWithDraftReadersAsync(recovery.Checkpoint(saved), null, token, preserveAllClosedTabs: true);
+        await ConfirmDraftDeliveryAsync(source, saved, recovery, committed, committed.PendingHandoffs![delivery.Id], token);
         foreach (var old in superseded.Values)
             await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
         if (superseded.Count > 0) RefreshHistoryMenus();
+        return committed;
     }
 
     private static bool SameRevision(SessionTab left, SessionTab right) =>
@@ -748,7 +779,7 @@ public partial class MainWindow
     private async Task<SessionState?> SaveSessionViewsAsync(StorageService storage,
         List<(MainWindow Owner, WorkspaceViewState View)> views, SessionTab? forget, bool force,
         IReadOnlyList<SessionTab>? recovered = null, IReadOnlyDictionary<long, Func<TextReader>>? draftReaders = null,
-        WorkTab? movingOut = null, SessionTab? movingIn = null)
+        DraftDelivery? delivery = null, WorkTab? movingOut = null, SessionTab? movingIn = null)
     {
         var (owner, home) = views[0];
         var entries = views.SelectMany(pair =>
@@ -798,7 +829,7 @@ public partial class MainWindow
         // The extra tab has no live control until the destination checkpoint is durable.
         if (movingIn is not null) session = AppendWorkspaceTab(session, movingIn);
         var committed = await storage.SaveSessionWithDraftReadersAsync(session, readers, _lifetime.Token,
-            preserveAllClosedTabs: preserveHistory, acceptHandoff: recovered is not null);
+            preserveAllClosedTabs: preserveHistory, delivery: delivery);
         existing.Clear();
         for (var i = 0; i < tabs.Length; i++)
         {

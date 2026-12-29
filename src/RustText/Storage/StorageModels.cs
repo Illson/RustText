@@ -50,6 +50,9 @@ internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long?
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReplacedArchiveId { get; init; }
 }
+// Kept by the receiver only until the source checkpoints the corresponding receipts.
+internal sealed record IncomingDraft(string? Path, DraftHandoff Receipt);
+internal sealed record DraftDelivery(Guid Id, Guid Branch, Dictionary<long, IncomingDraft> Drafts);
 internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? ClosedTabs = null, int Active = 0, double WindowWidth = 1100, double WindowHeight = 760, bool Maximized = false, bool Wrap = false, double FontSize = FocusTheme.EditorFontSize, WorkspaceLayout? Layout = null, long? ActiveGroupId = null, Dictionary<long, long?>? DetachedDrafts = null)
 {
     // Older writers reserved IDs before attempting the copy. Never treat those IDs as receipts.
@@ -65,6 +68,10 @@ internal sealed record SessionState(List<SessionTab> Tabs, List<SessionTab>? Clo
     // One high-water mark per recovery branch, not one retained ID per deleted document.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<Guid, long>? AcceptedHandoffs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid OutgoingHandoff { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid, DraftDelivery>? PendingHandoffs { get; init; }
 }
 public sealed record UserSettings(int UntitledTabLimit = 10, int RecentFileLimit = 100, int VersionFileLimitBytes = 5 * 1024 * 1024, long VersionTotalLimitBytes = 100L * 1024 * 1024)
 {
