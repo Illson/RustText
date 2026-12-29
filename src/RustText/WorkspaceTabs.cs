@@ -133,7 +133,7 @@ internal sealed class WorkspaceTabs : TabControl
             // Give up the tab strip's side insets before wrapping the five compact buttons.
             if (HeaderBar is { } bar)
             {
-                if (compact && availableSize.Width < 120) bar.Padding = new Thickness(0, 2, 0, 0);
+                if (compact) bar.Padding = new Thickness(availableSize.Width < 120 ? 0 : 8, 0);
                 else bar.ClearValue(Border.PaddingProperty);
             }
         }

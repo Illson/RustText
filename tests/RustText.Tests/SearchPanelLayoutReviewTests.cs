@@ -830,10 +830,90 @@ public sealed class SearchPanelLayoutReviewTests
         }, toolbar: true);
 
     [Theory]
+    [InlineData("monospace", 120)]
+    [InlineData("jetbrains_mono", 120)]
+    [InlineData("jetbrains_mono", 180)]
+    [InlineData("jetbrains_mono", 120, true)]
+    public Task OpenLevelFilterKeepsTypedGlyphAndCaretAfterReturningToSource(string font, int width, bool zoomFirst = false) =>
+        WithLocalSearchAtSizeAsync(width, "Error row word", async (window, log, peer) =>
+        {
+            var tab = Tabs(window).Single(t => Property<LogView?>(t, "Log") == log);
+            Assert.True(log.CloseSearch());
+            if (zoomFirst)
+            {
+                Call(window, "Select", peer);
+                Call(window, "SplitGroup", Property<object>(peer, "Group"), Orientation.Horizontal);
+                SetColumnWidth(window, peer, 180);
+                Call(window, "Select", tab);
+                SetColumnWidth(window, tab, width);
+            }
+            await (Task)Call(window, "ToggleLogModeAsync", tab)!;
+            var editor = Property<DocumentEditor>(tab, "Editor");
+            var original = editor.Text;
+            var spacing = editor.Options.LineHeightFactor;
+            Call(window, "ShowEditorLevelFilter", tab);
+            var filter = Property<EditorLogFilter>(tab, "EditorLogFilter");
+            filter.PanelControl.SetLevels(LogLevel.Error);
+            await HeadlessTests.WaitForAsync(() => filter.SourceLines?.Count == 80);
+            filter.PanelControl.SetLevels(LogLevel.All);
+            if (!zoomFirst) Call(window, "ResizeText", 36d);
+            Assert.True(editor.WordWrap);
+            Assert.Equal(48, editor.FontSize);
+            window.UpdateLayout();
+            Assert.Equal(width, editor.FindAncestorOfType<WorkspaceTabs>()!.Bounds.Width);
+            editor.TextArea.Focus();
+            Press(window, Key.F);
+            Assert.True(Field<TextBox>(window, "_searchInput").IsFocused);
+            window.KeyTextInput("row");
+            var results = Field<ListBox>(window, "_searchResults");
+            await HeadlessTests.WaitForAsync(() => results.ItemCount == 80);
+            editor.TextArea.Focus();
+            editor.Select(0, 0);
+            editor.CaretOffset = 0;
+            editor.TextArea.Caret.BringCaretToView();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var view = editor.TextArea.TextView;
+            Assert.Equal(default, view.ScrollOffset);
+            try
+            {
+                window.KeyTextInput("Ж");
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                await HeadlessTests.WaitForAsync(() => results.ItemCount == 80);
+                window.UpdateLayout();
+                Assert.StartsWith("ЖError", editor.Text);
+                Assert.Equal(1, editor.CaretOffset);
+                Assert.True(editor.TextArea.IsFocused && filter.PanelControl.IsEffectivelyVisible);
+                view.EnsureVisualLines();
+                var line = view.VisualLines[0].TextLines[0];
+                var cell = line.GetDistanceFromCharacterHit(new(0, 1));
+                var caret = editor.TextArea.Caret.CalculateCaretRectangle().Translate(-view.ScrollOffset);
+                Assert.True(view.ScrollOffset == default && cell > 0 && view.Bounds.Width >= 2 * cell
+                    && view.Bounds.Height >= Math.Max(line.Height, view.DefaultLineHeight)
+                    && new Rect(view.Bounds.Size).Contains(caret),
+                    $"Viewport {view.Bounds}, cell {cell}×{line.Height}, spacing {view.DefaultLineHeight}, caret {caret}, offset {view.ScrollOffset}");
+                Assert.Equal(1, view.VisualLines[0].FirstDocumentLine.LineNumber);
+                await ClickControlAsync(window, Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0)));
+                await HeadlessTests.WaitForAsync(() => editor.SelectedText == "row");
+            }
+            finally { editor.Undo(); }
+            Assert.Equal(original, editor.Text);
+            window.Height = 850;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 850);
+            window.UpdateLayout();
+            Assert.Equal(spacing, editor.Options.LineHeightFactor);
+        }, toolbar: true, font: font, wrap: true, fontSize: zoomFirst ? 48 : null);
+
+    [Theory]
     [InlineData("monospace", 120, false)]
     [InlineData("jetbrains_mono", 120, true)]
     [InlineData("jetbrains_mono", 180, false)]
-    public Task CompactPageKeepsTypedGlyphAndBothSearches(string font, int width, bool replaceFirst) =>
+    [InlineData("jetbrains_mono", 120, true, true)]
+    [InlineData("jetbrains_mono", 120, false, true)]
+    [InlineData("jetbrains_mono", 120, true, false, 1)]
+    [InlineData("jetbrains_mono", 120, false, true, 1)]
+    [InlineData("monospace", 120, false, true, 2)]
+    public Task CompactPageKeepsTypedGlyphAndBothSearches(string font, int width, bool replaceFirst,
+        bool splitPeer = false, int scrollingHeaders = 0) =>
         WithLocalSearchAsync(320, "row word\tsecond", async (window, log, peer) =>
         {
             var tab = Tabs(window).Single(t => Property<LogView?>(t, "Log") == log);
@@ -848,6 +928,24 @@ public sealed class SearchPanelLayoutReviewTests
             await ClickButtonAsync(window, Field<Button>(log, "_editPageButton"));
             await HeadlessTests.WaitForAsync(() => log.VisiblePageEditor is not null && !Field<bool>(log, "_busy"));
             var editor = log.VisiblePageEditor!;
+            if (scrollingHeaders > 0)
+            {
+                Call(window, "NewTab", "");
+                Call(window, "Select", tab);
+            }
+            if (splitPeer)
+            {
+                Call(window, "Select", peer);
+                Call(window, "SplitGroup", Property<object>(peer, "Group"), Orientation.Horizontal);
+                Call(window, "Select", peer);
+                if (scrollingHeaders == 2)
+                {
+                    Call(window, "NewTab", "");
+                    Call(window, "Select", peer);
+                }
+                SetColumnWidth(window, peer, 180);
+                if (!replaceFirst) Call(window, "Select", tab);
+            }
             if (replaceFirst)
             {
                 await OpenReplaceAsync(window, peer);
@@ -865,20 +963,48 @@ public sealed class SearchPanelLayoutReviewTests
             SetColumnWidth(window, tab, width);
             Call(window, "ResizeText", 36d);
             Assert.True(log.WordWrap);
-            foreach (var height in new[] { 360, 400, 360 })
+            var peerEditor = Property<DocumentEditor>(peer, "Editor");
+            var heights = splitPeer ? new[] { 360, 361, 383, 384, 385, 400, 385, 384, 383, 361, 360 } : [360, 400, 360];
+            foreach (var height in heights)
             {
                 await ResizeAsync(height);
+                AssertBothSearches($"Window {height}");
+            }
+
+            void AssertBothSearches(string phase)
+            {
                 Assert.Equal(width, log.Bounds.Width);
+                if (scrollingHeaders > 0) Assert.True(log.FindAncestorOfType<WorkspaceTabs>()!.HeaderViewport!.ScrollBarMaximum.X > 0);
+                if (scrollingHeaders == 2) Assert.True(peerEditor.FindAncestorOfType<WorkspaceTabs>()!.HeaderViewport!.ScrollBarMaximum.X > 0);
                 AssertPageLine(window, log);
                 var query = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
                 Assert.True(Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Width >= query.Width);
                 var hit = Assert.IsType<ListBoxItem>(global.ContainerFromIndex(0));
                 Assert.True(Assert.Single(global.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Height >= hit.Bounds.Height);
                 Assert.True(local.FindAncestorOfType<ScrollViewer>()!.Viewport.Height >= local.Children[0].Bounds.Height);
-                var other = Property<DocumentEditor>(peer, "Editor").TextArea.TextView;
+                var other = peerEditor.TextArea.TextView;
                 other.EnsureVisualLines();
-                Assert.True(other.Bounds.Height >= other.VisualLines[0].TextLines[0].Height);
+                Assert.True(other.Bounds.Height >= Math.Max(other.VisualLines[0].TextLines[0].Height, other.DefaultLineHeight),
+                    $"{phase}: peer {other.Bounds}, line {other.VisualLines[0].TextLines[0].Height}, spacing {other.DefaultLineHeight}");
             }
+
+            if (scrollingHeaders > 0 && splitPeer)
+            {
+                var splitter = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
+                    s => s.ResizeDirection == GridResizeDirection.Rows);
+                foreach (var delta in new[] { 50, -50 })
+                {
+                    await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, splitter)) is Visual hit
+                        && (hit == splitter || splitter.IsVisualAncestorOf(hit)));
+                    var before = splitter.Bounds.Y;
+                    Drag(window, splitter, delta);
+                    AssertBothSearches($"Drag {delta}");
+                    Assert.True((splitter.Bounds.Y - before) * delta > 0, $"Drag {delta}: {before} → {splitter.Bounds.Y}");
+                }
+            }
+            peerEditor.TextArea.ClearSelection();
+            await ClickControlAsync(window, Assert.IsType<ListBoxItem>(global.ContainerFromIndex(0)));
+            await HeadlessTests.WaitForAsync(() => peerEditor.SelectedText == "row");
             var commands = Field<TextBox>(window, "_searchInput").FindAncestorOfType<ScrollViewer>()!;
             var toggle = Assert.Single(commands.GetVisualDescendants().OfType<Button>(),
                 b => AutomationProperties.GetName(b) == "Скрыть список результатов");
@@ -929,6 +1055,7 @@ public sealed class SearchPanelLayoutReviewTests
                 AssertPageLine(window, log);
                 Assert.Equal(1, view.VisualLines[0].FirstDocumentLine.LineNumber);
                 Assert.Equal(default, view.ScrollOffset);
+                Assert.True(new Rect(view.Bounds.Size).Contains(editor.TextArea.Caret.CalculateCaretRectangle()));
                 Call(window, "CloseSearchPanel");
                 window.UpdateLayout();
                 AssertPageLine(window, log);
@@ -1026,10 +1153,14 @@ public sealed class SearchPanelLayoutReviewTests
     }
 
     private static Task WithLocalSearchAsync(int width, string row, Func<MainWindow, LogView, object, Task> check,
-        bool toolbar = false, string font = "default", bool? wrap = null) => HeadlessTests.RunAsync(async profile =>
+        bool toolbar = false, string font = "default", bool? wrap = null) =>
+        WithLocalSearchAtSizeAsync(width, row, check, toolbar, font, wrap, null);
+
+    private static Task WithLocalSearchAtSizeAsync(int width, string row, Func<MainWindow, LogView, object, Task> check,
+        bool toolbar, string font, bool? wrap, double? fontSize) => HeadlessTests.RunAsync(async profile =>
     {
         if (toolbar) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings
-            { ShowToolbar = true, EditorFont = font, WordWrap = wrap });
+            { ShowToolbar = true, EditorFont = font, WordWrap = wrap, FontSize = fontSize });
         var path = Path.Combine(profile, "local.log");
         var other = Path.Combine(profile, "other.txt");
         foreach (var file in new[] { path, other }) await File.WriteAllLinesAsync(file, Enumerable.Repeat(row, 80));
@@ -1181,14 +1312,16 @@ public sealed class SearchPanelLayoutReviewTests
         window.UpdateLayout();
     }
 
-    private static async Task ClickButtonAsync(Window window, Button button)
+    private static Task ClickButtonAsync(Window window, Button button) => ClickControlAsync(window, button);
+
+    private static async Task ClickControlAsync(Window window, ContentControl control)
     {
         window.UpdateLayout();
-        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled, $"Unavailable: {button.Content}");
+        Assert.True(control.IsEffectivelyVisible && control.IsEffectivelyEnabled, $"Unavailable: {control.Content}");
         // Layout can update before the headless renderer publishes the new hit-test geometry.
-        await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, button)) is Visual target
-            && (target == button || button.IsVisualAncestorOf(target)));
-        var point = Center(window, button);
+        await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, control)) is Visual target
+            && (target == control || control.IsVisualAncestorOf(target)));
+        var point = Center(window, control);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
     }

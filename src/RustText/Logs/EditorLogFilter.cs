@@ -203,7 +203,7 @@ internal sealed class EditorLogFilter : IDisposable
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(8, 2)
         };
-        var projection = new TextEditor
+        var projection = new DocumentEditor
         {
             FontFamily = _source.FontFamily, FontSize = _source.FontSize,
             Background = FocusTheme.Editor, Foreground = FocusTheme.Text, LineNumbersForeground = FocusTheme.Gutter,

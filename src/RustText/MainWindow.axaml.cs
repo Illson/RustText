@@ -235,7 +235,13 @@ public partial class MainWindow : Window
         ApplyTabHeaderSettings(group);
         group.Tabs.HeaderHeightChanged += () =>
         {
-            if (PanelHost.IsVisible) _searchPanel.UpdateHeight();
+            if (!PanelHost.IsVisible) return;
+            _searchPanel.UpdateHeight();
+            // A wrapped tab strip can compact during arrange without changing
+            // the search panel's height. Refresh row limits before the next drag.
+            if (_searchPanel.AtMinimumHeight)
+                foreach (var split in group.Tabs.GetVisualAncestors().OfType<VerticalSearchSplit>())
+                    split.InvalidateMeasure();
         };
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);

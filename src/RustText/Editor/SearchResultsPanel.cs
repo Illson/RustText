@@ -10,6 +10,7 @@ namespace RustText.Demo.Editor;
 internal sealed class SearchResultsPanel : Grid
 {
     private const double Minimum = 32;
+    internal const double MinimumCommandHeight = 26;
     private const double HandleHeight = 7;
     private readonly Control _results;
     private readonly Control _commands;
@@ -126,7 +127,7 @@ internal sealed class SearchResultsPanel : Grid
         // When the list already shows a single hit, scroll commands instead of clipping the editor.
         if (_commandBudget is not null)
         {
-            const double commandRow = 26;
+            const double commandRow = MinimumCommandHeight;
             var budget = _commandBudget();
             // If even a single query row, grip and hit would clip text, share a row
             // just as in the log viewer. Keep the global hit at its usable minimum.

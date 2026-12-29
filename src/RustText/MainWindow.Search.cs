@@ -118,10 +118,33 @@ public partial class MainWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        var panelPadding = PanelHost.Padding;
+        var toolbarPadding = ToolbarHost.Padding;
         _searchPanel = new SearchResultsPanel(commands, _searchResults, () => AvailableSearchHeight(compact: false),
             () => ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112),
-            () => AvailableSearchHeight(compact: true));
+            CommandBudget);
         PanelHost.Child = _searchPanel;
+        PanelHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) _searchPanel.UpdateHeight();
+        };
+
+        double CommandBudget()
+        {
+            // Once commands and hits share their last row, reclaim outer insets for
+            // text. Decide against the normal padding so changing it cannot feed back.
+            var budget = AvailableSearchHeight(compact: true) + PanelHost.Padding.Bottom - panelPadding.Bottom;
+            if (ToolbarHost.IsVisible)
+                budget += ToolbarHost.Padding.Top + ToolbarHost.Padding.Bottom - toolbarPadding.Top - toolbarPadding.Bottom;
+            if (_searchHeightHold is null)
+            {
+                var tight = PanelHost.IsVisible && budget < SearchResultsPanel.MinimumCommandHeight;
+                PanelHost.Padding = tight ? new Thickness(panelPadding.Left, 0, panelPadding.Right, 0) : panelPadding;
+                ToolbarHost.Padding = tight ? new Thickness(toolbarPadding.Left, 0, toolbarPadding.Right, 0) : toolbarPadding;
+            }
+            return budget;
+        }
+
         PanelHost.GotFocus += (_, _) => _navigationVersion++;
         AddHandler(PointerReleasedEvent, (_, e) => ReleaseSearchHeight(e.Pointer), RoutingStrategies.Bubble, handledEventsToo: true);
         Deactivated += (_, _) => ReleaseSearchHeight();
@@ -326,6 +349,7 @@ public partial class MainWindow
         _searchHeightHold = null;
         hold.Command.PointerCaptureLost -= SearchCommandCaptureLost;
         SearchRow.Height = GridLength.Auto;
+        _searchPanel.UpdateHeight();
     }
 
     private void CloseSearchPanel()
@@ -521,7 +545,7 @@ public partial class MainWindow
         var filter = tab?.EditorLogFilter;
         var editor = filter?.VisibleEditor ?? tab?.Editor;
         var line = tab?.Log is { } log ? (minimumSpacing ? log.MinimumLineHeight : log.TextLineHeight)
-            : editor is null ? 17 : DocumentEditor.RequiredLineHeight(editor);
+            : editor is null ? 17 : DocumentEditor.RequiredLineHeight(editor, minimumSpacing);
         var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
         var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
         if (compact) return header + Math.Max(30, line) + notices;
@@ -538,9 +562,17 @@ public partial class MainWindow
             var tight = window.PanelHost.IsVisible && window._searchPanel.AtMinimumHeight;
             var first = tight ? MinimumHeight(group.First!) : 0;
             var second = tight ? MinimumHeight(group.Second!) : 0;
-            var fits = first + second + RowDefinitions[1].Height.Value <= availableSize.Height;
-            RowDefinitions[0].MinHeight = fits ? first : 0;
-            RowDefinitions[2].MinHeight = fits ? second : 0;
+            var available = Math.Max(0, availableSize.Height - RowDefinitions[1].Height.Value);
+            if (first + second > available)
+            {
+                // A drag can expand one header before the rows are constrained.
+                // Protect the side that fits in its half and let the taller header
+                // compact again. Never lock the splitter if neither side can fit.
+                if (first > available / 2) first = 0;
+                if (second > available / 2) second = 0;
+            }
+            RowDefinitions[0].MinHeight = first;
+            RowDefinitions[2].MinHeight = second;
             return base.MeasureOverride(availableSize);
         }
 
