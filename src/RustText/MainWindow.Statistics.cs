@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using AvaloniaEdit.Editing;
 using RustText.Demo.Logs;
 
@@ -154,7 +155,7 @@ public partial class MainWindow
             window._storage.Statistics.Copied(Math.Abs(text.SelectionEnd - text.SelectionStart));
     }
 
-    internal static Func<UsageStatistics?> TrackEditorStatistics(TextArea area)
+    internal static Func<Action<int>?> TrackEditorStatistics(TextArea area)
     {
         area.TextEntering += (_, e) =>
         {
@@ -163,11 +164,29 @@ public partial class MainWindow
                 Collector()?.Typed(text.Length);
         };
         area.TextCopied += (_, e) => Collector()?.Copied(e.Text.Length);
-        return Collector;
+        return CapturePasteCounter;
 
         UsageStatistics? Collector() => TopLevel.GetTopLevel(area) is MainWindow window
             && window.Settings.CollectStatistics && window.ActiveTab is { IsTransient: false } tab
             && ReferenceEquals(ToolbarEditor(tab)?.TextArea, area)
                 ? window._storage.Statistics : null;
+
+        Action<int>? CapturePasteCounter()
+        {
+            if (TopLevel.GetTopLevel(area) is not MainWindow window || window._closed || !window.Settings.CollectStatistics) return null;
+
+            // A queued paste can finish with the original page detached from the visual tree.
+            var log = area.FindAncestorOfType<LogView>();
+            bool OwnsEditor(WorkTab tab) => log is null
+                ? ReferenceEquals(tab.Editor?.TextArea, area) : ReferenceEquals(tab.Log, log);
+            var owner = window._tabs.Values.FirstOrDefault(OwnsEditor);
+            if (owner is null || owner.IsTransient) return null;
+            return length =>
+            {
+                if (!window._closed && window.Settings.CollectStatistics && !owner.IsTransient
+                    && window.FindTabWorkspace(owner) is not null && OwnsEditor(owner))
+                    window._storage.Statistics.Pasted(length);
+            };
+        }
     }
 }

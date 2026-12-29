@@ -143,6 +143,84 @@ public sealed class UsageStatisticsTests
     }
 
     [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    public Task AcceptedPagePasteUsesOriginalOwnerAfterSwitchingTabs(
+        bool shortcut, bool hideWorkspace, bool keepCollecting) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "page.txt");
+        var other = Path.Combine(profile, "other.txt");
+        await File.WriteAllTextAsync(path, "start");
+        await File.WriteAllTextAsync(other, "untouched");
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { CollectStatistics = true });
+        var next = hideWorkspace ? await new WorkspaceCatalogStore(profile).CreateAsync("Other") : null;
+        var window = new MainWindow([other]);
+        var transfer = new PendingClipboardText();
+        TextEditor? editor = null;
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var storage = WindowStorage(window);
+            var neighbor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            await CallAsync(window, "OpenSinglePathAsync", path, false, null, true);
+            var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await log.InitialPageLoad;
+            await HeadlessTests.WaitForAsync(() => log.VisiblePageEditor is { } page && TopLevel.GetTopLevel(page) == window);
+            editor = log.VisiblePageEditor!;
+            editor.TextArea.Focus();
+            editor.Select(0, 0);
+            var pasted = 0;
+            editor.TextArea.TextPasted += (_, _) => pasted++;
+            await window.Clipboard!.SetDataAsync(transfer);
+            Assert.False(transfer.Requested);
+            if (shortcut) window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+            else editor.Paste();
+            await HeadlessTests.WaitForAsync(() => transfer.Requested);
+
+            await CallAsync(window, "OpenPathAsync", other, false, null);
+            Assert.Same(neighbor, Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()));
+            if (next is not null)
+            {
+                await CallAsync(window, "SwitchWorkspaceAsync", next.Id);
+                Assert.Equal(next.Id, typeof(MainWindow).GetField("_workspaceId", Private)!.GetValue(window));
+            }
+            if (!keepCollecting)
+                await CallAsync(window, "SaveWorkspaceSettingsAsync",
+                    (Func<UserSettings, UserSettings>)(settings => settings with { CollectStatistics = false }));
+            Assert.Equal(keepCollecting, (await storage.LoadSettingsAsync()).CollectStatistics);
+            Assert.Equal("start", editor.Text);
+            Assert.Equal(0, pasted);
+            transfer.Result.SetResult("Ж🚀");
+            await HeadlessTests.WaitForAsync(() => pasted > 0);
+            Assert.Equal("Ж🚀start", editor.Text);
+            Assert.True(editor.CanUndo);
+            Assert.Equal("untouched", neighbor.Text);
+            if (next is not null) await CallAsync(window, "SwitchWorkspaceAsync", WorkspaceCatalogStore.DefaultWorkspaceId);
+            Assert.Same(neighbor, Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()));
+            await CallAsync(window, "OpenSinglePathAsync", path, false, null, true);
+            Assert.Same(editor, Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()));
+            editor.Undo();
+            Assert.Equal("start", editor.Text);
+            Assert.Equal(1, pasted);
+            await CallAsync(window, "SaveSessionAsync");
+            var cold = new UsageStatistics(storage.RootDirectory);
+            Assert.True(await cold.FlushAsync(loadForDisplay: true));
+            Assert.Equal(storage.Statistics.Totals, cold.Totals);
+            Assert.Equal(0, cold.Totals.TypedCharacters);
+            Assert.Equal(keepCollecting ? 3 : 0, cold.Totals.PastedCharacters);
+        }
+        finally
+        {
+            transfer.Result.TrySetResult(null);
+            if (editor?.CanUndo == true) editor.Undo();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]

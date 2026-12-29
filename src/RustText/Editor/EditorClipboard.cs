@@ -11,7 +11,7 @@ namespace RustText.Demo.Editor;
 internal static class EditorClipboard
 {
     internal static Action BindPaste(TextEditor editor, Func<bool> canPaste, Func<string, bool> tryInsert,
-        Action<Func<Task>> run, Func<UsageStatistics?> collector)
+        Action<Func<Task>> run, Func<Action<int>?> capturePasteCounter)
     {
         var queue = new SemaphoreSlim(1);
         var binding = new RoutedCommandBinding(ApplicationCommands.Paste,
@@ -38,15 +38,14 @@ internal static class EditorClipboard
         {
             if (!CanPaste() || TopLevel.GetTopLevel(editor)?.Clipboard is not { } clipboard) return;
             var document = editor.Document;
-            var statistics = collector();
+            var countPaste = capturePasteCounter();
             await queue.WaitAsync();
             try
             {
                 var text = await clipboard.TryGetTextAsync();
                 if (string.IsNullOrEmpty(text) || !ReferenceEquals(document, editor.Document) || !CanPaste() || !tryInsert(text)) return;
 
-                // Consent and the active editor can change while the clipboard read is pending.
-                if (statistics is not null && ReferenceEquals(statistics, collector())) statistics.Pasted(text.Length);
+                countPaste?.Invoke(text.Length);
                 editor.TextArea.OnTextPasted(new TextEventArgs(text));
             }
             finally { queue.Release(); }
