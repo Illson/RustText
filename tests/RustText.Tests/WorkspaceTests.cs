@@ -6536,6 +6536,80 @@ public sealed class WorkspaceTests
         }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TextMinimapPaintsOffscreenRowsBeforeScrolling(bool wrap) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 155;
+        var path = Path.Combine(profile, "wrapped-rows.txt");
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { WordWrap = wrap });
+        var text = string.Join('\n', Enumerable.Range(0, lines).Select(i => new string('x', 860 + i % 60)));
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            var view = editor.TextArea.TextView;
+            Assert.Equal(wrap, editor.WordWrap);
+            editor.Options.AllowScrollBelowDocument = false;
+            window.Width = 960;
+            window.Height = 720;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == 960 && window.Bounds.Height == 720
+                && view.IsMeasureValid && view.VisualLinesValid && minimap.Bounds.Height > 480);
+            Assert.Equal(0, scroll.Offset.Y);
+            Assert.True(view.VisualLines.Count < lines);
+            var first = LastInk();
+            var expected = wrap ? (int)minimap.Bounds.Height - 3 : 3 + lines * 2;
+            for (var page = 0; page < 6; page++)
+            {
+                scroll.Offset = new Vector(0, scroll.Offset.Y + scroll.Viewport.Height * .9);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+            }
+            Assert.True(scroll.Offset.Y > 0);
+            var later = LastInk();
+            Assert.True(Math.Abs(first - expected) <= 3 && Math.Abs(later - expected) <= 3,
+                $"Last ink before scrolling: {first}, after: {later}, expected near {expected}.");
+            if (wrap)
+            {
+                var middle = minimap.TranslatePoint(new Point(20, minimap.Bounds.Height / 2), window)!.Value;
+                await HeadlessTests.WaitForAsync(() => window.InputHitTest(middle) == minimap);
+                window.MouseMove(middle);
+                window.MouseDown(middle, MouseButton.Left);
+                window.MouseUp(middle, MouseButton.Left);
+                await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > scroll.ScrollBarMaximum.Y * .4);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var center = view.GetDocumentLineByVisualTop(view.ScrollOffset.Y + view.Bounds.Height / 2);
+                Assert.InRange(center.LineNumber, 72, 84);
+                Assert.Equal(0, editor.CaretOffset);
+            }
+            Assert.Equal(text, await File.ReadAllTextAsync(path));
+
+            int LastInk()
+            {
+                var size = new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height);
+                using var bitmap = new RenderTargetBitmap(size);
+                using var pixels = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                using var frame = pixels.Lock();
+                bitmap.Render(minimap);
+                bitmap.CopyPixels(frame);
+                for (var y = size.Height - 1; y >= 0; y--)
+                {
+                    var row = frame.Address + y * frame.RowBytes;
+                    if (Marshal.ReadInt32(row, 5 * 4) != Marshal.ReadInt32(row, 70 * 4)) return y;
+                }
+                return -1;
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task TextMinimapKeepsTheViewportOutlineOnTheWrappedPreview() => HeadlessTests.RunAsync(async profile =>
     {

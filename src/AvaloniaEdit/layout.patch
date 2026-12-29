@@ -20,42 +20,53 @@
 -    public class TextView : Control, ITextEditorComponent, ILogicalScrollable
 +    public partial class TextView : Control, ITextEditorComponent, ILogicalScrollable
      {
-@@ -175,3 +175,4 @@
+@@ -151,3 +151,4 @@
+             _document = newValue;
++            ResetWrapEstimates();
+             ClearScrollData();
+             ClearVisualLines();
+@@ -175,3 +176,5 @@
          {
++            InvalidateWrapEstimates(e);
 +            ReleaseParagraph();
              Redraw(e.Offset, e.RemovalLength);
          }
-@@ -722,2 +723,3 @@
+@@ -722,2 +725,3 @@
              _visibleVisualLines = null;
 +            if (_paragraph?.Owner == visualLine) ReleaseParagraph();
              visualLine.Dispose();
-@@ -879,4 +881,4 @@
+@@ -879,4 +883,4 @@
              if (!_canHorizontallyScroll && !availableSize.Width.IsClose(_lastAvailableSize.Width))
              {
 -                ClearVisualLines();
 +                RewrapLines();
              }
-@@ -911,3 +913,4 @@
+@@ -907,3 +911,4 @@
+                 {
++                    EstimateWrappedHeights(availableSize.Width);
+                     maxWidth = CreateAndMeasureVisualLines(availableSize);
+                 }
+@@ -911,3 +916,4 @@
                  {
                      _inMeasure = false;
 +                    if (_paragraph?.Owner.IsDisposed == true) ReleaseParagraph();
                  }
-@@ -1082,3 +1085,4 @@
+@@ -1082,3 +1088,4 @@
              visualLine.RunTransformers(textSource, lineTransformersArray);
 +            var runs = PrepareParagraph(textSource, availableSize.Width, out var cells);
 
              // now construct textLines:
-@@ -1090,3 +1094,3 @@
+@@ -1090,3 +1097,3 @@
              {
 -                var textLine = _formatter.FormatLine(
 +                var textLine = cells != null ? new AsciiLine(cells, textOffset) : _formatter.FormatLine(
                      textSource,
-@@ -1095,3 +1099,3 @@
+@@ -1095,3 +1102,3 @@
                      paragraphProperties,
 -                    lastLineBreak
 +                    lastLineBreak, runs
                  );
-@@ -1193,3 +1197,8 @@
+@@ -1193,3 +1200,8 @@
                  {
 +                    if (visualLine.TextLines[0] is AsciiLine)
 +                    {
@@ -64,7 +75,7 @@
 +                    }
                      var offset = 0;
                      foreach (var textLine in visualLine.TextLines)
-@@ -1327,3 +1336,4 @@
+@@ -1327,3 +1339,4 @@
              {
 +                if (visual.VisualLine.TextLines[0] is AsciiLine) visual.InvalidateVisual();
                  var t = visual.RenderTransform as TranslateTransform;

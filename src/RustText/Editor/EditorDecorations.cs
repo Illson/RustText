@@ -47,6 +47,8 @@ internal sealed class DocumentMinimap : Control, IDisposable
     public DocumentMinimap(TextEditor editor)
     {
         _editor = editor;
+        // A short list of long records can fill the whole map even before scrolling.
+        _editor.TextArea.TextView.WrapEstimateLineLimit = MaxRows * 4;
         // Search results belong to the document even while its tab is hidden.
         _editor.TextChanged += OnTextChanged;
         Width = PreviewColumns + Padding * 2;
