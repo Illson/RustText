@@ -1,4 +1,5 @@
 using System;
+using Avalonia;
 using AvaloniaEdit.Document;
 
 namespace AvaloniaEdit.Rendering;
@@ -55,30 +56,47 @@ public partial class TextView
     {
         if (WrapEstimateLineLimit == 0 || width <= 0) return;
         var height = DefaultLineHeight;
-        if (_document.LineCount > WrapEstimateLineLimit)
+        var overLimit = _document.LineCount > WrapEstimateLineLimit;
+        var columns = _canHorizontallyScroll || overLimit ? 0 : Math.Max(1, (int)(width / WideSpaceWidth));
+        var reflow = _wrapEstimate != (columns, height);
+        var edit = _wrapEdit;
+        _wrapEdit = null;
+        if ((!reflow && edit == null) || (columns == 0 && _wrapEstimate.Columns == 0)) return;
+
+        // The same pixel offset can point thousands of lines away after a reflow.
+        // Keep the first visible line and its clipped top, not the old absolute Y.
+        var anchor = _scrollOffset.Y > 0 ? _heightTree.GetLineByVisualPosition(_scrollOffset.Y) : null;
+        var clipped = anchor == null ? 0 : _scrollOffset.Y - _heightTree.GetVisualPosition(anchor);
+        if (overLimit)
         {
             if (_previousWrapLines != null)
                 foreach (var old in _previousWrapLines)
                     if (!old.IsDeleted && _heightTree.GetHeight(old) != height && GetVisualLine(old.LineNumber) == null)
                         _heightTree.SetHeight(old, height);
             ResetWrapEstimates();
-            return;
         }
-        _previousWrapLines = null;
-        var columns = _canHorizontallyScroll ? 0 : Math.Max(1, (int)(width / WideSpaceWidth));
-        var reflow = _wrapEstimate != (columns, height);
-        var edit = _wrapEdit;
-        _wrapEdit = null;
-        if ((!reflow && edit == null) || (columns == 0 && _wrapEstimate.Columns == 0)) return;
-        _wrapEstimate = (columns, height);
-
-        var first = reflow ? 0 : edit.Value.Start;
-        var end = reflow ? _document.TextLength : edit.Value.End;
-        for (var line = _document.GetLineByOffset(first); line != null && line.Offset <= end; line = line.NextLine)
+        else
         {
-            var rows = columns == 0 || line.Length == 0 ? 1 : 1 + (line.Length - 1) / columns;
-            if (_heightTree.GetHeight(line) != rows * height && GetVisualLine(line.LineNumber) == null)
-                _heightTree.SetHeight(line, rows * height);
+            _previousWrapLines = null;
+            _wrapEstimate = (columns, height);
+            var first = reflow ? 0 : edit.Value.Start;
+            var end = reflow ? _document.TextLength : edit.Value.End;
+            for (var line = _document.GetLineByOffset(first); line != null && line.Offset <= end; line = line.NextLine)
+            {
+                var rows = columns == 0 || line.Length == 0 ? 1 : 1 + (line.Length - 1) / columns;
+                if (_heightTree.GetHeight(line) != rows * height && GetVisualLine(line.LineNumber) == null)
+                    _heightTree.SetHeight(line, rows * height);
+            }
+        }
+        if (anchor != null)
+        {
+            var top = _heightTree.GetVisualPosition(anchor);
+            var inside = Math.Clamp(clipped, 0, Math.Max(0, _heightTree.GetHeight(anchor) - 1));
+            var offset = new Vector(_scrollOffset.X, top + inside);
+            // Publish a smaller offset before shrinking the extent. Otherwise the
+            // viewer clamps its old offset to the new end and writes it back.
+            if (offset.Y < _scrollOffset.Y) SetScrollData(_scrollViewport, _scrollExtent, offset);
+            else SetScrollOffset(offset);
         }
     }
 }
