@@ -2,6 +2,10 @@ namespace RustText.Demo.Logs;
 
 internal sealed partial class LogView
 {
+    internal static bool BookmarkWasReplaced(FileStream file, LogFileIdentity previous, LogFileIdentity? recent) =>
+        ReadFileIdentity(file.SafeFileHandle) is { } current && !IdentityEquals(previous, current)
+        && (recent is null || IdentityEquals(recent, current));
+
     private static bool PageStillMatches(LogDataReader reader, LogPage? visible, CancellationToken token)
     {
         if (visible is not { Rows.Count: > 0 }) return true;

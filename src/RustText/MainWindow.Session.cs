@@ -320,22 +320,28 @@ public partial class MainWindow
     }
 
     private SessionTab CaptureTab(WorkTab tab, bool includeEndings = true)
+        => ForCurrentFile(tab, CaptureView(tab, includeEndings));
+
+    private SessionTab ForCurrentFile(WorkTab tab, SessionTab saved)
     {
-        var saved = CaptureView(tab, includeEndings);
         // A paused view keeps displaying its own snapshot. A clean tab, however,
         // will read the replacement file when restored, not that old snapshot.
         if (tab.NewerDisk is not { } disk || !SamePath(saved.Path, disk.Path) || tab.Dirty
-            || tab.Recovery is not null || saved.DraftRef is not null || tab.Log?.HasPendingEdit == true
-            || ClosedReadEncoding(saved) == disk.Encoding) return saved;
+            || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
+        return WithDiskEncoding(saved, disk.Encoding);
+    }
 
+    private static SessionTab WithDiskEncoding(SessionTab saved, TextEncodingKind? encoding)
+    {
+        if (saved.DraftRef is not null || ClosedReadEncoding(saved) == encoding) return saved;
         return saved with
         {
-            Encoding = disk.Encoding ?? saved.Encoding, DiskEncoding = disk.Encoding,
-            AutoDetectEncoding = disk.Encoding is null,
+            Encoding = encoding ?? saved.Encoding, DiskEncoding = encoding,
+            AutoDetectEncoding = encoding is null,
             LogOffset = saved.LogOffset is null ? null : 0,
             Log = saved.Log is { } log ? log with
             {
-                Encoding = disk.Encoding, Offset = 0, HiddenOffset = 0, Identity = null, Size = 0, Fingerprint = null
+                Encoding = encoding, Offset = 0, HiddenOffset = 0, Identity = null, Size = 0, Fingerprint = null
             } : null
         };
     }
@@ -1027,6 +1033,8 @@ public partial class MainWindow
             saved = await storage.ResolveCurrentDraftAsync(saved, token);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return;
+            // A moved tab can be activated before its first destination checkpoint.
+            saved = tab.NewerDisk is not null ? ForCurrentFile(tab, saved) : ResolveReplacedFile(saved);
             if (ReferenceEquals(tab.Deferred, previousDeferred))
             {
                 tab.Deferred = saved;
@@ -1126,6 +1134,25 @@ public partial class MainWindow
             tab.Loading = false;
             tab.LoadCancellation = null;
         }
+    }
+
+    // An unloaded workspace did not participate in the save. A later opening
+    // with another decoder is not a replacement: require a changed file too.
+    private SessionTab ResolveReplacedFile(SessionTab saved)
+    {
+        if (saved.Path is not { } path || saved.DraftRef is not null
+            || saved.Log?.Identity is null && saved.Stamp is null) return saved;
+        var recent = _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
+            ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        if (recent is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved)
+            || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs)) return saved;
+        using var file = DocumentFiles.OpenForRead(path);
+        var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
+        if (recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds()) return saved;
+        var replaced = saved.Log?.Identity is { } id
+            ? LogView.BookmarkWasReplaced(file, id, recent.Log?.Identity)
+            : saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
+        return replaced ? WithDiskEncoding(saved, RecentReadEncoding(recent)) : saved;
     }
 
     private void RestoreSavedLog(WorkTab tab, string path, SessionTab saved)
@@ -1297,12 +1324,14 @@ public partial class MainWindow
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
             || _workspace.Windows.Any(window => window._archivedClosingStores.Contains(SessionStorage))
-            || !_closedTabs.Any(tab => SameHistoryEntry(tab, saved))
+            || _closedTabs.Find(tab => SameHistoryEntry(tab, saved)) is not { } current
             || !_workspace.ClosedTabOperations.Add(saved.Id))
         {
             return;
         }
 
+        // An open menu may still hold the bookmark from before a peer saved.
+        saved = current;
         _closedTabRestoreOperations++;
         try
         {
@@ -1340,6 +1369,7 @@ public partial class MainWindow
                 if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
                     && existing.Deferred?.DraftRef is null)
                 {
+                    saved = ResolveReplacedFile(saved);
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
@@ -1467,7 +1497,18 @@ public partial class MainWindow
         // in every window before queuing the write, even if the tab closes next.
         tab.NewerDisk = null;
         var entry = CaptureRecent(tab, path);
-        CancelRecentRetries(path, tab, RecentReadEncoding(entry));
+        var encoding = RecentReadEncoding(entry);
+        CancelRecentRetries(path, tab, encoding);
+        foreach (var history in _workspace.ClosedTabs.Values)
+        {
+            for (var i = 0; i < history.Count; i++)
+            {
+                var closed = history[i];
+                if (!SamePath(closed.Path, path)) continue;
+                var updated = WithDiskEncoding(closed, encoding);
+                if (!ReferenceEquals(updated, closed)) history[i] = updated;
+            }
+        }
         var pending = new PendingRecentWrite(entry);
         _workspace.PendingSaves[path] = pending;
         return RetryRecentWriteAsync(pending, null);

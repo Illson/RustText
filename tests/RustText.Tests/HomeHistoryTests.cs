@@ -558,13 +558,95 @@ public sealed class HomeHistoryTests
             Assert.Null(entry.Log);
             Assert.Equal(DocumentFiles.Encode("новая правка", TextEncodingKind.Windows1251, LineEndingKind.CrLf),
                 await File.ReadAllBytesAsync(path));
-            if (closeAfterSave)
+            await CallAsync(peer, "RestoreLastClosedAsync");
+            var reopened = Assert.IsType<LogView>(Property(ActiveTab(peer), "Log"));
+            await reopened.InitialPageLoad;
+            Assert.Equal("новая правка", reopened.VisibleLogText.Text);
+            await CallAsync(peer, "CloseTabAsync", ActiveTab(peer));
+            await FindDiskTextAsync(window, query: "новая правка");
+            var closed = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(TextEncodingKind.Windows1251, closed.Log?.Encoding);
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, false)]
+    public Task MovedLogReadsNewEncodingWithoutWaitingForCheckpoint(bool pageWriter, bool checkpoint, bool loadLater = false, bool save = true)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "only-closed.txt");
+        await File.WriteAllTextAsync(path, "source");
+        var target = await new WorkspaceCatalogStore(profile).CreateAsync("Target");
+        var window = await OpenWorkspaceAsync();
+        MainWindow? peer = null;
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", ActiveTab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            if (!loadLater)
             {
-                await CallAsync(peer, "RestoreLastClosedAsync");
-                var reopened = Assert.IsType<LogView>(Property(ActiveTab(peer), "Log"));
-                await reopened.InitialPageLoad;
-                Assert.Equal("новая правка", reopened.VisibleLogText.Text);
+                await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
+                Invoke(window, "NewTab", "receiver");
             }
+            await CallAsync(peer, "OpenPathAsync", path, true, TextEncodingKind.Utf8);
+            await Assert.IsType<LogView>(Property(ActiveTab(peer), "Log")).InitialPageLoad;
+            await CallAsync(peer, "MoveTabToWorkspaceAsync", ActiveTab(peer), target.Id);
+            object MovedTab() => Assert.IsAssignableFrom<System.Collections.IDictionary>(Field(window, "_tabs"))
+                .Values.Cast<object>().Single(tab => Equals(Property(tab, "Path"), path));
+            if (!loadLater)
+            {
+                Assert.NotSame(MovedTab(), ActiveTab(window));
+                Assert.Equal(TextEncodingKind.Utf8, Assert.IsType<SessionTab>(Property(MovedTab(), "Deferred")).Log?.Encoding);
+            }
+            else
+            {
+                var store = StorageService.OpenWorkspace(profile, target.Id, WorkspaceCatalogStore.PrimaryWindowId);
+                Assert.Equal(TextEncodingKind.Utf8, Assert.Single((await store.LoadSessionAsync())!.Tabs).Log?.Encoding);
+            }
+
+            await CallAsync(peer, "OpenSinglePathAsync", path, false, TextEncodingKind.Windows1251, pageWriter);
+            var log = Property(ActiveTab(peer), "Log") as LogView;
+            if (pageWriter) await Assert.IsType<LogView>(log).InitialPageLoad;
+            var editor = pageWriter ? log!.VisiblePageEditor! : ActiveEditor(peer)!;
+            Assert.Equal("source", editor.Text);
+            var expected = save ? "сохранено" : "source";
+            if (save)
+            {
+                editor.Document.Text = expected;
+                await CallAsync(peer, "SaveAsync", false);
+            }
+            if (checkpoint) await CallAsync(window, "SaveSessionAsync");
+            await CallAsync(peer, "ShowHomeAsync");
+            await FindDiskTextAsync(peer, query: expected);
+            Assert.Equal(TextEncodingKind.Windows1251, Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync()).Encoding);
+            if (loadLater) await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
+            var moved = MovedTab();
+            Invoke(window, "Select", moved);
+            await HeadlessTests.WaitForAsync(() => Property(moved, "Deferred") is null);
+            var current = Assert.IsType<LogView>(Property(moved, "Log"));
+            await current.InitialPageLoad;
+            Assert.Equal(expected, current.VisibleLogText.Text);
+            await CallAsync(window, "CloseTabAsync", moved);
+            await FindDiskTextAsync(peer, query: expected);
+            var entry = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(save ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8, entry.Log?.Encoding);
+            Assert.Equal(DocumentFiles.Encode(expected, TextEncodingKind.Windows1251, LineEndingKind.CrLf),
+                await File.ReadAllBytesAsync(path));
         }
         finally
         {
