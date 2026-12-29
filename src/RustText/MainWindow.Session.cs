@@ -373,6 +373,9 @@ public partial class MainWindow
     private async Task SaveSessionAsync()
     {
         await SaveWorkspaceSessionAsync(excludeWindow: null);
+        // Retry before releasing the live tabs on close or restart. A failed history write
+        // must not prevent the session and its drafts from being saved.
+        if (_closing) await RetryPendingRecentAsync(LoadedWorkspaceTabs());
         await _storage.Statistics.FlushAsync();
     }
 
@@ -1448,9 +1451,18 @@ public partial class MainWindow
         return null;
     }
 
+    private async Task<string?> RetryPendingRecentAsync(IEnumerable<WorkTab> tabs)
+    {
+        string? warning = null;
+        foreach (var tab in tabs.Where(tab => tab.PendingRecent is not null).ToArray())
+            warning = await RetryRecentAsync(tab) ?? warning;
+        return warning;
+    }
+
     private async Task<string?> RetryRecentAsync(WorkTab tab)
     {
-        while (tab.PendingRecent is { } pending && IsOpenTab(tab) && SamePath(pending.Entry.Path, tab.Path))
+        while (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, tab.Path)
+            && _workspace.Windows.Any(window => !window._closed && window.FindTabWorkspace(tab) is not null))
         {
             if (pending.Committed || _recent.Any(item => SamePath(pending.Entry.Path, item.Path)))
             {

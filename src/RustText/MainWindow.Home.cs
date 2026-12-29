@@ -17,6 +17,9 @@ public partial class MainWindow
     internal static string FormatRecentReadError(Exception error) =>
         Ui.Format($"Не удалось прочитать список недавних файлов. {Ui.TranslateLabel(error.Message)}");
 
+    private IEnumerable<WorkTab> AllLoadedTabs() =>
+        _workspace.Windows.Where(window => !window._closed).SelectMany(window => window.LoadedWorkspaceTabs());
+
     private async Task ShowHomeAsync()
     {
         _home = true;
@@ -24,9 +27,7 @@ public partial class MainWindow
         WorkspaceHost.Background = FocusTheme.Editor;
         SetCaption(null);
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
-        string? recentWarning = null;
-        foreach (var tab in _tabs.Values.Where(tab => tab.PendingRecent is not null).ToArray())
-            recentWarning = await RetryRecentAsync(tab) ?? recentWarning;
+        var recentWarning = await RetryPendingRecentAsync(AllLoadedTabs());
         try { _recent = await _storage.GetRecentFilesAsync(_lifetime.Token); }
         catch (Exception error) when (IsUserError(error))
         {
@@ -103,12 +104,21 @@ public partial class MainWindow
         SetStatus(_workspaceLoadWarning ?? recentWarning ?? Ui.Text("История файлов"));
         FormatText.Text = "";
 
+        // Keep failed writes searchable without treating them as committed or suppressing a later retry.
+        IEnumerable<RecentFileEntry> RecentFiles()
+        {
+            if (recentWarning is null) return _recent;
+            var pending = AllLoadedTabs().Where(tab => tab.PendingRecent is { Committed: false } write
+                && SamePath(write.Entry.Path, tab.Path)).Select(tab => tab.PendingRecent!.Entry);
+            return _recent.Concat(pending).DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);
+        }
+
         void Rebuild()
         {
             timedRows.Clear();
             // Match the search order: prefer recent files, then the newest closed entry for each path.
             var remaining = contentMatches is null ? null : new HashSet<string>(contentMatches, contentMatches.Comparer);
-            var recentFiles = _recent.Where(item => MatchesFile(item.Path, item.Path)
+            var recentFiles = RecentFiles().Where(item => MatchesFile(item.Path, item.Path)
                 && (remaining?.Remove(item.Path) ?? true)).ToArray();
             var closedFiles = _closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item))
                 && (remaining?.Remove(path) ?? true)).ToArray();
@@ -156,7 +166,7 @@ public partial class MainWindow
         {
             if (content.Text is not { Length: > 0 } query) return;
             contentSearch?.Cancel();
-            var paths = _recent.Where(item => MatchesFile(item.Path, item.Path))
+            var paths = RecentFiles().Where(item => MatchesFile(item.Path, item.Path))
                 .Select(item => (item.Path, Encoding: RecentReadEncoding(item)))
                 .Concat(_closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item)))
                     .Select(item => (Path: item.Path!, Encoding: item.Log is null ? SavedReadEncoding(item) : SavedLogReadEncoding(item))))
@@ -423,7 +433,7 @@ public partial class MainWindow
     {
         // Invalidate before queuing the removal. Any write already queued on the
         // storage gate runs first; opening Home cannot enqueue a stale retry behind it.
-        foreach (var tab in _workspace.Windows.SelectMany(window => window.LoadedWorkspaceTabs()))
+        foreach (var tab in AllLoadedTabs())
             if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
                 tab.PendingRecent = null;
         _recent = await _storage.RemoveRecentAsync(path, token);
