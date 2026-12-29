@@ -318,6 +318,123 @@ public sealed class UsageStatisticsTests
     });
 
     [Theory]
+    [InlineData("direct", false, true)]
+    [InlineData("recent", false, true)]
+    [InlineData("closed", false, true)]
+    [InlineData("direct", true, false)]
+    [InlineData("closed", true, false)]
+    [InlineData("direct", true, true)]
+    public Task EditorRequiresCollectionAtBothOpenAndCompletion(string command, bool before, bool after) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var storage = StorageService.OpenDefault();
+            await storage.SaveSettingsAsync(new UserSettings { CollectStatistics = before });
+            var keep = Path.Combine(profile, "keep.txt");
+            var other = Path.Combine(profile, "peer.txt");
+            var path = Path.Combine(profile, "pending.xml");
+            await File.WriteAllTextAsync(keep, "keep");
+            await File.WriteAllTextAsync(other, "peer");
+            var content = string.Concat(Enumerable.Repeat(new string('x', 127) + "\n", 8192));
+            await File.WriteAllTextAsync(path, content);
+            var entry = new RecentFileEntry(path, null);
+            if (command == "recent") await storage.AddRecentAsync(entry);
+            if (command == "closed")
+                await storage.SaveSessionAsync(new SessionState([], [new SessionTab(123, path, TextEncodingKind.Utf8)]));
+            var window = new MainWindow([keep, other]);
+            MainWindow? peer = null;
+            window.Show();
+            try
+            {
+                await ReadyAsync(window);
+                var active = typeof(MainWindow).GetProperty("ActiveTab", Private)!;
+                await CallAsync(window, "OpenTabWindow", active.GetValue(window), null);
+                peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+                await ReadyAsync(peer);
+                var dialog = await OpenStatisticsAsync(peer);
+                var toggle = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
+                Assert.Equal(before, toggle.IsChecked);
+                var gate = (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
+                    BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+                Task opening;
+                await gate.WaitAsync();
+                try
+                {
+                    opening = command switch
+                    {
+                        "closed" => CallAsync(window, "RestoreLastClosedAsync"),
+                        "recent" => CallAsync(window, "OpenRecentAsync", entry),
+                        _ => CallAsync(window, "OpenPathAsync", path, false, null)
+                    };
+                    var tab = active.GetValue(window)!;
+                    Assert.Equal(path, tab.GetType().GetProperty("Path")!.GetValue(tab));
+                    toggle.IsChecked = after;
+                    await HeadlessTests.WaitForAsync(() => toggle.IsEnabled);
+                    Assert.Equal(after, (await storage.LoadSettingsAsync()).CollectStatistics);
+                    dialog.Close();
+                    Assert.False(opening.IsCompleted);
+                    Assert.Equal(0, WindowStorage(window).Statistics.Totals.XmlFiles);
+                }
+                finally { gate.Release(); }
+                await opening;
+                Assert.Equal(content, Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()).Text);
+                await CallAsync(window, "SaveSessionAsync");
+                var cold = new UsageStatistics(storage.RootDirectory);
+                Assert.True(await cold.FlushAsync(loadForDisplay: true));
+                var expected = before && after ? 1L : 0L;
+                Assert.Equal((expected, expected), (WindowStorage(window).Statistics.Totals.XmlFiles, cold.Totals.XmlFiles));
+            }
+            finally
+            {
+                if (peer is not null) await CloseAsync(peer);
+                await CloseAsync(window);
+            }
+        });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public Task EnablingCollectionDuringModeChoiceDoesNotCountTheOpenCommand(bool asLog, bool batch) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "large.txt");
+            using (var file = File.Create(path)) file.SetLength(100L * 1024 * 1024 + 1);
+            var other = Path.Combine(profile, "other.xml");
+            await File.WriteAllTextAsync(other, "<other/>");
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                await ReadyAsync(window);
+                var opening = batch ? CallAsync(window, "OpenPathsAsync", new[] { path, other }, false, null)
+                    : CallAsync(window, "OpenPathAsync", path, false, null);
+                var choice = Assert.Single(window.OwnedWindows);
+                // Only the prompt needs a large file. Keep the actual page and index tiny.
+                await File.WriteAllTextAsync(path, "sample");
+                await CallAsync(window, "SaveWorkspaceSettingsAsync",
+                    (Func<UserSettings, UserSettings>)(settings => settings with { CollectStatistics = true }));
+                Assert.False(opening.IsCompleted);
+                choice.Close(asLog);
+                await opening;
+                if (batch)
+                {
+                    Assert.Equal("<other/>", Assert.Single(window.GetVisualDescendants().OfType<TextEditor>()).Text);
+                    await CallAsync(window, "OpenPathAsync", path, asLog, null);
+                }
+                var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+                Assert.Equal(!asLog, log.EditsPagesByDefault);
+                await log.InitialPageLoad;
+                Assert.Equal(0, log.CurrentOffset);
+                var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
+                await HeadlessTests.WaitForAsync(() => !(bool)tab.GetType().GetProperty("PendingLogOpenCount")!.GetValue(tab)!);
+                var totals = WindowStorage(window).Statistics.Totals;
+                Assert.Equal((0L, 0L), (totals.TextFiles, totals.XmlFiles));
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]

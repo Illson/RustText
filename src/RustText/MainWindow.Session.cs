@@ -1282,6 +1282,7 @@ public partial class MainWindow
             return;
         }
 
+        var collectAtStart = Settings.CollectStatistics;
         var tab = AddTab(saved.Id);
         SetDeferred(tab, saved);
         try
@@ -1294,7 +1295,7 @@ public partial class MainWindow
             RemoveTab(tab);
             throw;
         }
-        if (saved.DraftRef is null && saved.Path is not null && tab.Deferred is null && Settings.CollectStatistics)
+        if (collectAtStart && saved.DraftRef is null && saved.Path is not null && tab.Deferred is null)
             Run(() => CountOpenedFileAsync(tab));
         await RememberReopenedFileAsync(tab, saved);
     }

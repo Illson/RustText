@@ -87,6 +87,8 @@ public partial class MainWindow
 
     private async Task OpenPathsAsync(IEnumerable<string> paths, bool? asLog = null, TextEncodingKind? encoding = null)
     {
+        // Mode detection or a prompt for the first file can suspend the whole command.
+        var collectAtStart = Settings.CollectStatistics;
         var pending = new List<OpenRequest>();
         WorkTab? last = null;
         foreach (var path in paths)
@@ -106,7 +108,8 @@ public partial class MainWindow
             focusEditor(last);
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         foreach (var request in pending)
-            await GuardAsync(() => LoadOpenRequestAsync(request, encoding, ReferenceEquals(request.Tab, last) ? focusEditor : null));
+            await GuardAsync(() => LoadOpenRequestAsync(request, encoding, collectAtStart,
+                ReferenceEquals(request.Tab, last) ? focusEditor : null));
     }
 
     private Task<WorkTab?> OpenPathAsync(string path, bool asLog = false, TextEncodingKind? encoding = null) =>
@@ -118,10 +121,11 @@ public partial class MainWindow
     private async Task<WorkTab?> OpenSinglePathCoreAsync(string path, bool asLog, TextEncodingKind? encoding, bool editPages,
         Action<WorkTab>? initializeEditor, LogTabState? initialLog = null)
     {
+        var collectAtStart = Settings.CollectStatistics;
         if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
         var focusEditor = CaptureEditorFocusRequest();
         Select(request.Tab);
-        await LoadOpenRequestAsync(request, encoding, tab =>
+        await LoadOpenRequestAsync(request, encoding, collectAtStart, tab =>
         {
             initializeEditor?.Invoke(tab);
             focusEditor(tab);
@@ -218,8 +222,8 @@ public partial class MainWindow
         return useLog;
     }
 
-    private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, Action<WorkTab>? onEditorReady,
-        LogTabState? initialLog = null)
+    private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, bool collectAtStart,
+        Action<WorkTab>? onEditorReady, LogTabState? initialLog = null)
     {
         var tab = request.Tab;
         if (_closed || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)) return;
@@ -263,7 +267,7 @@ public partial class MainWindow
             tab.PendingFileOpenMode = null;
             tab.Loading = false;
         }
-        if (Settings.CollectStatistics) Run(() => CountOpenedFileAsync(tab));
+        if (collectAtStart) Run(() => CountOpenedFileAsync(tab));
         if (await RecordRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
