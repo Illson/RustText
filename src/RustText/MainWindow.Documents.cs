@@ -1545,9 +1545,11 @@ public partial class MainWindow
 
     private void Select(WorkTab tab)
     {
-        // The previous group stays visible. A popup would otherwise restore focus to its document.
-        var previousFocus = !ReferenceEquals(_active, tab.Group) && ActiveTab is { } previous && HasDocumentFocus(previous)
-            ? FocusManager?.GetFocusedElement() : null;
+        // A visible peer can retain focus even if Tab reached its search without activating it.
+        var focused = FocusManager?.GetFocusedElement();
+        var moveFocus = !tab.Group.View.IsKeyboardFocusWithin &&
+            ((ActiveTab is { } previous && HasDocumentFocus(previous))
+             || (focused as Visual)?.FindAncestorOfType<LogView>()?.HasLocalNavigationFocus == true);
         if (_home)
         {
             ShowGroups();
@@ -1556,8 +1558,8 @@ public partial class MainWindow
         _active = tab.Group;
         tab.Group.Tabs.SelectedItem = tab.Item;
         ActivateTab(tab);
-        if (previousFocus is not null)
-            QueueTabFocus(tab, previousFocus, () => tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText);
+        if (moveFocus && focused is not null)
+            QueueTabFocus(tab, focused, () => tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText);
     }
 
     private Action<WorkTab> CaptureEditorFocusRequest()

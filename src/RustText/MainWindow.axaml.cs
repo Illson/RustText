@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private Group _root;
     private Group _active;
     private long _navigationVersion;
+    private bool _keyboardNavigationPending;
     private bool _home;
     private bool _closing;
     private Task _closeAttempt = Task.CompletedTask;
@@ -136,7 +137,8 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, (_, e) =>
         {
-            if (e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional) _navigationVersion++;
+            _keyboardNavigationPending = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+            if (_keyboardNavigationPending) _navigationVersion++;
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, TabDragMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, TabDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -156,7 +158,7 @@ public partial class MainWindow : Window
         _navigationVersion++;
         // Tab can cross several controls. Only actual input in a peer log's local controls
         // selects its owner, before either the control or a window shortcut handles the key.
-        if (_home || _root.Axis is null || _active.View.IsKeyboardFocusWithin) return;
+        if (!_keyboardNavigationPending || _home || _root.Axis is null || _active.View.IsKeyboardFocusWithin) return;
         foreach (var group in Groups())
         {
             if (!group.View.IsKeyboardFocusWithin || SelectedIn(group) is not { } tab) continue;
@@ -681,6 +683,8 @@ public partial class MainWindow : Window
 
     private void ActivateTab(WorkTab tab)
     {
+        // A newer selection wins even while the old group's field still has focus.
+        _keyboardNavigationPending = false;
         _navigationVersion++;
         if (_home)
         {

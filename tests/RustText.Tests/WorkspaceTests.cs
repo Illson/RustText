@@ -2714,6 +2714,68 @@ public sealed class WorkspaceTests
         finally { await CloseAsync(window); }
     });
 
+    [Theory]
+    [InlineData(Key.H)]
+    [InlineData(Key.W)]
+    [InlineData(Key.None)]
+    [InlineData(Key.None, true)]
+    [InlineData(Key.W, true)]
+    public Task ExplicitSelectionAfterLogSearchOwnsTheNextInput(Key command, bool tabBack = false) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "left.txt");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "left");
+        await File.WriteAllTextAsync(file, "token");
+        var window = await OpenWorkspaceAsync(path, file);
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
+            var right = ActiveTab(window);
+            var log = Read<LogView>(right, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            window.UpdateLayout();
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("token");
+            await HeadlessTests.WaitForAsync(() => log.VisibleLogText.SelectedText == "token");
+            Assert.True(query.IsFocused);
+
+            var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
+            if (tabBack)
+            {
+                ClickAtCenter(window, Read<TextEditor>(left, "Editor").TextArea.TextView);
+                Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+                for (var i = 0; i < 60 && !query.IsFocused; i++)
+                    Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
+                Assert.True(query.IsFocused);
+                Assert.Same(left, ActiveTab(window));
+            }
+            var editor = Read<TextEditor>(left, "Editor");
+            editor.Select(2, 0);
+            Assert.Equal(2, editor.CaretOffset);
+            Invoke(window, "Select", left);
+            Assert.Same(left, ActiveTab(window));
+            if (command == Key.W)
+            {
+                Press(window, Key.W, RawInputModifiers.Control, PhysicalKey.W);
+                await HeadlessTests.WaitForAsync(() => Tabs(window).Count() == 1);
+                Assert.Same(right, Assert.Single(Tabs(window)));
+                return;
+            }
+            if (command == Key.H) Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Same(left, ActiveTab(window));
+            var global = (TextBox)Field(window, "_searchInput");
+            Assert.True(command == Key.H ? global.IsFocused : editor.TextArea.IsFocused);
+            window.KeyTextInput("!");
+            Assert.Equal("token", query.Text);
+            Assert.Equal(command == Key.H ? "left" : "le!ft", editor.Text);
+            if (command == Key.H) Assert.Equal("!", global.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task ExecutingNeighborLogCommandActivatesItsGroupButTabbingDoesNot() => HeadlessTests.RunAsync(async profile =>
     {
