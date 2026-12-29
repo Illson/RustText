@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -69,6 +70,69 @@ public sealed class UsageStatisticsTests
         Assert.All(totals.EnumerateObject(), field => Assert.Equal(JsonValueKind.Number, field.Value.ValueKind));
         Assert.DoesNotContain("customer-id", totals.GetRawText());
         Assert.Equal(1, totals.GetProperty("other_files").GetInt64());
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task KeyboardNavigationToAnotherGroupTracksItsSelectionAndInput(bool filteredLog) => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "left.txt");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "left");
+        string[] errors = ["[ERR] one\t1", "[ERR] two\t2", "[ERR] end\t3"];
+        if (filteredLog) await File.WriteAllLinesAsync(file, ["[INF] skip", .. errors]);
+        var window = new MainWindow(filteredLog ? [path, file] : [path], new UserSettings { CollectStatistics = true });
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var log = window.GetVisualDescendants().OfType<LogView>().SingleOrDefault();
+            if (log is not null) await log.InitialPageLoad;
+            var split = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), "Разделить слева и справа"));
+            split.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            var expected = filteredLog ? string.Join(Environment.NewLine, errors) : "m n";
+            if (log is not null)
+            {
+                log.OpenInlineLevelFilter();
+                log.GetVisualDescendants().OfType<LogLevelFilterPanel>().Single().SetLevels(LogLevel.Error);
+                await HeadlessTests.WaitForAsync(() => log.VisibleLogText.Text == expected);
+            }
+            var left = window.GetVisualDescendants().OfType<DocumentEditor>().Single(e => e.Text == "left");
+            var header = window.GetVisualDescendants().OfType<TabItem>().Single(t => AutomationProperties.GetName(t) == "left.txt");
+            var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, header);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            await HeadlessTests.WaitForAsync(() => left.TextArea.IsKeyboardFocusWithin);
+            window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            window.UpdateLayout();
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            var editor = window.GetVisualDescendants().OfType<DocumentEditor>().SingleOrDefault(e => e != left);
+            Control target = log is null ? editor!.TextArea : log.VisibleLogText;
+            for (var i = 0; i < 50 && !target.IsKeyboardFocusWithin; i++)
+                window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
+            Assert.True(target.IsKeyboardFocusWithin);
+            Assert.True(search.IsEffectivelyVisible);
+            if (editor is not null)
+            {
+                window.KeyTextInput(expected);
+                editor.SelectAll();
+                editor.Copy();
+            }
+            else
+            {
+                log!.VisibleLogText.SelectAll();
+                log.VisibleLogText.Copy();
+            }
+            Assert.Equal(expected, await window.Clipboard!.TryGetTextAsync());
+            Assert.Equal("left", left.Text);
+            var totals = WindowStorage(window).Statistics.Totals;
+            Assert.Equal((filteredLog ? 0L : 3L, (long)expected.Length, 1L), (totals.TypedCharacters, totals.CopiedCharacters, totals.Copies));
+            Assert.Contains($"Выделено {expected.Length} симв., строк: {(filteredLog ? 3 : 1)}", window.FindControl<TextBlock>("FormatText")!.Text);
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Theory]
