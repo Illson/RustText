@@ -507,24 +507,49 @@ public partial class MainWindow
             Orientation.Vertical => 5 + Math.Max(ReservedHeight(group.First!) / group.Ratio,
                 ReservedHeight(group.Second!) / (1 - group.Ratio)),
             Orientation.Horizontal => Math.Max(ReservedHeight(group.First!), ReservedHeight(group.Second!)),
-            _ when compact => EditorHeight(group),
+            _ when compact => EditorHeight(group, compact: true),
             _ when group.Tabs.SelectedItem is TabItem { Content: ProxyCheckerView } => 148, // commands, headers and one row
             _ when group.Tabs.SelectedItem is TabItem { Content: ShellTab } => 152, // command input
             _ when group.Tabs.SelectedItem is TabItem { Content: LogView } => 230, // header and navigation
-            _ => EditorHeight(group),
+            _ => EditorHeight(group, compact: false),
         };
+    }
 
-        double EditorHeight(Group group)
+    private double EditorHeight(Group group, bool compact, bool minimumSpacing = false)
+    {
+        var tab = SelectedIn(group);
+        var filter = tab?.EditorLogFilter;
+        var editor = filter?.VisibleEditor ?? tab?.Editor;
+        var line = tab?.Log is { } log ? (minimumSpacing ? log.MinimumLineHeight : log.TextLineHeight)
+            : editor is null ? 17 : DocumentEditor.RequiredLineHeight(editor);
+        var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
+        var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
+        if (compact) return header + Math.Max(30, line) + notices;
+        return Math.Max(80, header + line + 16) + notices + (filter?.SearchChromeHeight ?? 0);
+    }
+
+    // Once search reaches one row, unequal tab headers can leave the taller group
+    // short of a line even though the other group has space to spare. Constrain the
+    // actual star rows without changing the saved split ratio or overflowing the grid.
+    private sealed class VerticalSearchSplit(MainWindow window, Group group) : Grid
+    {
+        protected override Size MeasureOverride(Size availableSize)
         {
-            var tab = SelectedIn(group);
-            var filter = tab?.EditorLogFilter;
-            var editor = filter?.VisibleEditor ?? tab?.Editor;
-            var line = tab?.Log?.TextLineHeight ?? (editor is null ? 17 : DocumentEditor.RequiredLineHeight(editor));
-            var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
-            var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
-            if (compact) return header + Math.Max(30, line) + notices;
-            return Math.Max(80, header + line + 16) + notices + (filter?.SearchChromeHeight ?? 0);
+            var tight = window.PanelHost.IsVisible && window._searchPanel.AtMinimumHeight;
+            var first = tight ? MinimumHeight(group.First!) : 0;
+            var second = tight ? MinimumHeight(group.Second!) : 0;
+            var fits = first + second + RowDefinitions[1].Height.Value <= availableSize.Height;
+            RowDefinitions[0].MinHeight = fits ? first : 0;
+            RowDefinitions[2].MinHeight = fits ? second : 0;
+            return base.MeasureOverride(availableSize);
         }
+
+        private double MinimumHeight(Group node) => node.Axis switch
+        {
+            Orientation.Vertical => 5 + MinimumHeight(node.First!) + MinimumHeight(node.Second!),
+            Orientation.Horizontal => Math.Max(MinimumHeight(node.First!), MinimumHeight(node.Second!)),
+            _ => window.EditorHeight(node, compact: true, minimumSpacing: true),
+        };
     }
 
     private void RefreshSearchForActiveTab()

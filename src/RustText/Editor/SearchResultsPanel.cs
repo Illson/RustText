@@ -95,11 +95,12 @@ internal sealed class SearchResultsPanel : Grid
     private double Maximum => Math.Max(Minimum, _availableHeight() - _header.Bounds.Height - RowSpacing);
 
     // At very small pane heights, a command row and a result can share the same row.
-    public void SetSideBySide(bool sideBySide, bool balanceColumns)
+    public void SetSideBySide(bool sideBySide, bool balanceColumns, double minimumCommandWidth = 0)
     {
         // The command scroller also needs room for its vertical scrollbar.
         // Global Replace also has a footer with history and navigation commands.
         var weight = _commandBudget is not null ? 4 : balanceColumns ? 1.25 : 2;
+        ColumnDefinitions[0].MinWidth = minimumCommandWidth;
         ColumnDefinitions[0].Width = new GridLength(weight, GridUnitType.Star);
         if (_sideBySide == sideBySide) return;
         _sideBySide = sideBySide;
@@ -117,6 +118,8 @@ internal sealed class SearchResultsPanel : Grid
         RowSpacing = _results.IsVisible && !_sideBySide ? 2 : 0;
     }
 
+    internal bool AtMinimumHeight => _commands.MaxHeight < Minimum;
+
     // Keep the user's choice while a smaller window temporarily limits the list.
     public void UpdateHeight()
     {
@@ -132,7 +135,9 @@ internal sealed class SearchResultsPanel : Grid
             if (_sideBySide)
             {
                 _commands.MaxHeight = Math.Max(commandRow, budget);
-                _results.MaxHeight = Minimum;
+                // A single hit also fits in a command row. Use the extra list padding
+                // only when the workspace has room for it.
+                _results.MaxHeight = Math.Clamp(budget, commandRow, Minimum);
                 return;
             }
             var tight = budget < Minimum + HandleHeight + commandRow + 4;

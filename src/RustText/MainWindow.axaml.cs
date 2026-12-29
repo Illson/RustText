@@ -571,7 +571,7 @@ public partial class MainWindow : Window
         var first = BuildGroupView(group.First);
         var second = BuildGroupView(group.Second);
         var horizontal = group.Axis == Orientation.Horizontal;
-        var split = new Grid();
+        var split = horizontal ? new Grid() : new VerticalSearchSplit(this, group);
         _splitGrids.Add(split);
         var splitter = new GridSplitter
         {

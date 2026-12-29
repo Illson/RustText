@@ -1391,7 +1391,7 @@ public sealed class SettingsSidebarTests
             ClickToolbar(window, FindControl<Button>(window, "ToolbarSplitBelow"));
             var below = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
                 splitter => splitter.ResizeDirection == GridResizeDirection.Rows);
-            Assert.Equal(2, Grid.GetColumn(Assert.IsType<Grid>(below.Parent)));
+            Assert.Equal(2, Grid.GetColumn(Assert.IsAssignableFrom<Grid>(below.Parent)));
             AssertTabSplitButtons(window, visible: false);
 
             await CallAsync(window, "ShowHomeAsync");
@@ -1439,7 +1439,7 @@ public sealed class SettingsSidebarTests
                 Assert.Equal(3, splitters.Length);
                 foreach (var splitter in splitters)
                 {
-                    var split = Assert.IsType<Grid>(splitter.Parent);
+                    var split = Assert.IsAssignableFrom<Grid>(splitter.Parent);
                     var first = split.Children[0].Bounds;
                     var second = split.Children[2].Bounds;
                     var divider = splitter.Bounds;

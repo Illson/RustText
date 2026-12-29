@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -828,6 +829,126 @@ public sealed class SearchPanelLayoutReviewTests
             await TypeAndCancelAsync(window, log);
         }, toolbar: true);
 
+    [Theory]
+    [InlineData("monospace", 120, false)]
+    [InlineData("jetbrains_mono", 120, true)]
+    [InlineData("jetbrains_mono", 180, false)]
+    public Task CompactPageKeepsTypedGlyphAndBothSearches(string font, int width, bool replaceFirst) =>
+        WithLocalSearchAsync(320, "row word\tsecond", async (window, log, peer) =>
+        {
+            var tab = Tabs(window).Single(t => Property<LogView?>(t, "Log") == log);
+            var path = Property<string>(tab, "Path");
+            var original = await File.ReadAllTextAsync(path);
+            var local = Field<StackPanel>(log, "_searchResultButtons");
+            var global = Field<ListBox>(window, "_searchResults");
+            var input = Field<TextBox>(log, "_searchBox");
+            Assert.True(log.CloseSearch());
+            input.Text = "";
+            await ResizeAsync(900);
+            await ClickButtonAsync(window, Field<Button>(log, "_editPageButton"));
+            await HeadlessTests.WaitForAsync(() => log.VisiblePageEditor is not null && !Field<bool>(log, "_busy"));
+            var editor = log.VisiblePageEditor!;
+            if (replaceFirst)
+            {
+                await OpenReplaceAsync(window, peer);
+                var open = Field<Button>(log, "_openSearchButton");
+                open.BringIntoView();
+                await ClickButtonAsync(window, open);
+                Assert.True(input.IsFocused);
+                window.KeyTextInput("row");
+            }
+            else await SearchPageAsync(window, log);
+            await HeadlessTests.WaitForAsync(() => local.Children.Count > 0 && editor.SelectedText == "row");
+            if (replaceFirst) Call(window, "Select", peer);
+            else await OpenReplaceAsync(window, peer);
+            await HeadlessTests.WaitForAsync(() => global.ItemCount == 80);
+            SetColumnWidth(window, tab, width);
+            Call(window, "ResizeText", 36d);
+            Assert.True(log.WordWrap);
+            foreach (var height in new[] { 360, 400, 360 })
+            {
+                await ResizeAsync(height);
+                Assert.Equal(width, log.Bounds.Width);
+                AssertPageLine(window, log);
+                var query = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+                Assert.True(Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Width >= query.Width);
+                var hit = Assert.IsType<ListBoxItem>(global.ContainerFromIndex(0));
+                Assert.True(Assert.Single(global.GetVisualDescendants().OfType<ScrollViewer>()).Viewport.Height >= hit.Bounds.Height);
+                Assert.True(local.FindAncestorOfType<ScrollViewer>()!.Viewport.Height >= local.Children[0].Bounds.Height);
+                var other = Property<DocumentEditor>(peer, "Editor").TextArea.TextView;
+                other.EnsureVisualLines();
+                Assert.True(other.Bounds.Height >= other.VisualLines[0].TextLines[0].Height);
+            }
+            var commands = Field<TextBox>(window, "_searchInput").FindAncestorOfType<ScrollViewer>()!;
+            var toggle = Assert.Single(commands.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetName(b) == "Скрыть список результатов");
+            toggle.BringIntoView();
+            await ClickButtonAsync(window, toggle);
+            Assert.False(global.IsVisible);
+            await ClickButtonAsync(window, toggle);
+            Assert.True(global.IsVisible);
+            foreach (var column in new[] { 320, 126, width })
+            {
+                SetColumnWidth(window, tab, column);
+                AssertPageLine(window, log);
+            }
+            log.WordWrap = false;
+            AssertPageLine(window, log);
+            log.WordWrap = true;
+            window.UpdateLayout();
+            var first = Assert.IsType<Button>(local.Children[0]);
+            var label = Assert.IsType<TextBlock>(first.Content);
+            Assert.True(label.Bounds.Width > 0 && label.Bounds.Height > 0, $"Result {first.Bounds}, label {label.Bounds}");
+            editor.TextArea.ClearSelection();
+            await ClickButtonAsync(window, first);
+            await HeadlessTests.WaitForAsync(() => editor.SelectedText == "row");
+            if (replaceFirst)
+            {
+                var localCommands = input.FindAncestorOfType<ScrollViewer>()!;
+                var close = Assert.Single(localCommands.GetVisualDescendants().OfType<Button>(),
+                    b => AutomationProperties.GetName(b) == "Закрыть поиск (Esc)");
+                close.BringIntoView();
+                window.UpdateLayout();
+                Assert.True(close.Bounds.Width <= localCommands.Viewport.Width);
+                await ClickButtonAsync(window, close);
+                Assert.False(input.IsEffectivelyVisible);
+            }
+            var view = editor.TextArea.TextView;
+            editor.TextArea.Focus();
+            window.KeyPress(Key.Home, RawInputModifiers.Control, PhysicalKey.Home, "");
+            window.KeyRelease(Key.Home, RawInputModifiers.Control, PhysicalKey.Home, "");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(0, editor.CaretOffset);
+            Assert.Equal(default, view.ScrollOffset);
+            try
+            {
+                window.KeyTextInput("Ж");
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.StartsWith("Жrow", editor.Text);
+                Assert.Equal(1, editor.CaretOffset);
+                AssertPageLine(window, log);
+                Assert.Equal(1, view.VisualLines[0].FirstDocumentLine.LineNumber);
+                Assert.Equal(default, view.ScrollOffset);
+                Call(window, "CloseSearchPanel");
+                window.UpdateLayout();
+                AssertPageLine(window, log);
+                Assert.True(log.HasPendingEdit);
+                var save = Field<Button>(log, "_savePageButton");
+                save.BringIntoView();
+                await ClickButtonAsync(window, save);
+                await HeadlessTests.WaitForAsync(() => log.IsReadOnly && !log.HasPendingEdit);
+                Assert.Equal("Ж" + original, await File.ReadAllTextAsync(path));
+            }
+            finally { log.DiscardPageEdits(); }
+
+            async Task ResizeAsync(int height)
+            {
+                window.Height = height;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Height == height);
+                window.UpdateLayout();
+            }
+        }, toolbar: true, font: font, wrap: true);
+
     private static async Task SearchPageAsync(MainWindow window, LogView log)
     {
         var editor = log.VisiblePageEditor!;
@@ -905,9 +1026,10 @@ public sealed class SearchPanelLayoutReviewTests
     }
 
     private static Task WithLocalSearchAsync(int width, string row, Func<MainWindow, LogView, object, Task> check,
-        bool toolbar = false) => HeadlessTests.RunAsync(async profile =>
+        bool toolbar = false, string font = "default", bool? wrap = null) => HeadlessTests.RunAsync(async profile =>
     {
-        if (toolbar) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { ShowToolbar = true });
+        if (toolbar) await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings
+            { ShowToolbar = true, EditorFont = font, WordWrap = wrap });
         var path = Path.Combine(profile, "local.log");
         var other = Path.Combine(profile, "other.txt");
         foreach (var file in new[] { path, other }) await File.WriteAllLinesAsync(file, Enumerable.Repeat(row, 80));

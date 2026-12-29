@@ -136,6 +136,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private double _pageTextWidth;
     // Reserve normal spacing even when the current pane forced a tighter line.
     internal double TextLineHeight => Math.Ceiling(_logLineHeight * (_pageEditor is { IsVisible: true } ? _pageLineSpacing : 1));
+    internal double MinimumLineHeight => Math.Ceiling(_logLineHeight);
     // Narrowing the text column can make the horizontal scrollbar appear.
     private double ScrollBarSize => this.FindResource("ScrollBarSize") is double size ? size : 0;
     private double LineSpace() => TextLineHeight + (_wordWrap ? 0 : ScrollBarSize);
@@ -993,7 +994,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (_pageEditor is { } editor)
             {
                 editor.Options.LineHeightFactor = editor.Bounds.Height < TextLineHeight ? 1 : _pageLineSpacing;
-                editor.Padding = padding;
+                editor.Padding = editor.Bounds.Width < _pageTextWidth + 2 ? new Thickness(0, vertical) : padding;
                 // Hide the number margin and its separator together, without losing the page numbering.
                 var numbers = _minimap.IsVisible && DocumentEditor.RoomForNumbers(editor.Bounds.Width, editor.FontSize);
                 foreach (var margin in editor.TextArea.LeftMargins) margin.IsVisible = numbers;
@@ -1021,12 +1022,16 @@ internal sealed partial class LogView : UserControl, IDisposable
             // With a single wrapped cell the caret moves to the next row and scrolls the
             // typed character out of view. Keep two cells and slim both scrollbars so
             // the remaining columns can still show the query and a hit.
-            const double minimumSearchWidth = 57, insets = 2;
+            const double pageBar = 6, insets = 2;
             var cramped = useSideBySide && _pageEditor is { IsVisible: true }
                 && columnWidth < _pageTextWidth + ScrollBarSize + insets;
-            _verticalLogScrollbar.MaxWidth = cramped ? slimBar : double.PositiveInfinity;
+            // The command scroller needs its own bar in addition to the Close cell.
+            // A hit can share its column with an overlay bar and keep one em of text.
+            var commandWidth = closeSearch.MinWidth + slimBar;
+            var minimumSearchWidth = commandWidth + (searching && searchResults.IsVisible ? slimBar + _searchBox.FontSize : 0);
+            _verticalLogScrollbar.MaxWidth = cramped ? pageBar : double.PositiveInfinity;
             root.ColumnDefinitions[0].MinWidth = cramped
-                ? Math.Min(_pageTextWidth + slimBar + insets, Math.Max(0, root.Bounds.Width - minimumSearchWidth)) : 0;
+                ? Math.Min(_pageTextWidth + pageBar + insets, Math.Max(0, root.Bounds.Width - minimumSearchWidth)) : 0;
             if (cramped != _searchPanel.Resources.ContainsKey("ScrollBarSize"))
             {
                 if (cramped) _searchPanel.Resources["ScrollBarSize"] = slimBar;
@@ -1044,13 +1049,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                 Grid.SetColumn(footer, sideBySide ? 1 : 0);
                 _singleLineSearchHits = sideBySide;
                 foreach (var hit in _searchResultButtons.Children.OfType<Button>())
-                    if (hit.Content is TextBlock label) SetSearchHitLayout(label);
+                    SetSearchHitLayout(hit);
             }
             // In a narrow nested split the fixed gutter and minimap can take the entire text column.
             _lineGutterScrollViewer.Width = narrowColumns ? 0 : _gutterWidth;
             _minimap.IsVisible = !narrowColumns;
             UpdateTextInsets();
-            panel.SetSideBySide(sideBySide, balanceColumns: narrowColumns);
+            panel.SetSideBySide(sideBySide, balanceColumns: narrowColumns, minimumCommandWidth: cramped ? commandWidth : 0);
             // A taller pane can still be too narrow for a single row. Allow for the
             // command scroller and insets, moving the three options off the row first.
             var separateOptions = sideBySide || columnWidth < 360;
@@ -1714,8 +1719,12 @@ internal sealed partial class LogView : UserControl, IDisposable
     private static string SearchHitLabel(LogSearchHit hit) =>
         hit.LineNumber is { } line ? $"{LineNumbers.Format(line)} · {hit.Preview}" : hit.Preview;
 
-    private void SetSearchHitLayout(TextBlock label)
+    private void SetSearchHitLayout(Button hit)
     {
+        // In the narrow hit column the normal button insets can consume the whole preview.
+        if (_singleLineSearchHits) hit.Padding = new Thickness(1, 4);
+        else hit.ClearValue(PaddingProperty);
+        var label = (TextBlock)hit.Content!;
         label.TextWrapping = _singleLineSearchHits ? TextWrapping.NoWrap : TextWrapping.Wrap;
         label.TextTrimming = _singleLineSearchHits ? TextTrimming.CharacterEllipsis : TextTrimming.None;
     }
@@ -1786,7 +1795,6 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 _searchResults.Add(hit);
                 var label = new TextBlock { Text = SearchHitLabel(hit), FontSize = 12, Foreground = FocusTheme.Text };
-                SetSearchHitLayout(label);
                 var button = new Button
                 {
                     HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -1795,6 +1803,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 };
                 ToolTip.SetTip(button, label.Text);
                 SetButtonStyle(button, "focus-quiet");
+                SetSearchHitLayout(button);
                 button.Click += async (_, _) =>
                 {
                     if (!ReferenceEquals(_searchSnapshot, snapshot)) return;
