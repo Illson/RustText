@@ -3010,6 +3010,75 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(true, true, true)]
+    public Task SavingPageRespectsInputTargetChosenWhileHistoryIsBusy(bool startInSearch, bool typeInSearch, bool erase = false)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var file = Path.Combine(profile, "page.log");
+        await File.WriteAllTextAsync(file, "one");
+        var window = await OpenWorkspaceAsync();
+        LogView? log = null;
+        try
+        {
+            await CallAsync(window, "OpenSinglePathAsync", file, false, null, true);
+            log = Read<LogView>(ActiveTab(window), "Log");
+            await log.InitialPageLoad;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            Assert.True(log.IsVisualAncestorOf(query));
+            var editor = log.VisiblePageEditor!;
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            window.KeyTextInput("Ж");
+            Assert.Equal("Жone", editor.Text);
+            if (startInSearch) Assert.True(query.Focus());
+            var gate = (SemaphoreSlim)typeof(StorageService).GetField("_recentGate", Private)!.GetValue(Field(window, "_storage"))!;
+            var pending = Read<System.Collections.IDictionary>(Field(window, "_workspace"), "PendingSaves");
+            await gate.WaitAsync();
+            try
+            {
+                Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
+                await HeadlessTests.WaitForAsync(() => pending.Contains(file));
+                Assert.True(log.IsWritingPage);
+                Assert.Equal("Жone", await File.ReadAllTextAsync(file));
+                if (typeInSearch)
+                {
+                    Assert.True(query.Focus());
+                    window.KeyTextInput("a");
+                    Assert.Equal("a", query.Text);
+                    if (erase)
+                    {
+                        Press(window, Key.Back, RawInputModifiers.None, PhysicalKey.Backspace);
+                        Assert.Equal("", query.Text);
+                    }
+                }
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True(typeInSearch ? query.IsFocused : editor.TextArea.IsKeyboardFocusWithin,
+                $"Focus after save: {window.FocusManager.GetFocusedElement()}");
+            window.KeyTextInput("b");
+            Assert.Equal(typeInSearch, query.IsFocused);
+            Assert.Equal(erase ? "b" : typeInSearch ? "ab" : "", query.Text ?? "");
+            Assert.Equal(typeInSearch ? "Жone" : "Жbone", log.VisiblePageEditor!.Text);
+            Assert.Equal(!typeInSearch, log.HasPendingEdit);
+            Assert.Equal("Жone", await File.ReadAllTextAsync(file));
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task EditingLogPageKeepsInputInLocalSearchIfRefocusedWhileLoading(bool returnToSearch) => HeadlessTests.RunAsync(async profile =>

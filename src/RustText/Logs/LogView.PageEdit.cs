@@ -320,6 +320,10 @@ internal sealed partial class LogView
 
         var caret = editor.CaretOffset;
         var hadFocus = IsKeyboardFocusWithin;
+        // Ctrl+S from an idle local query normally returns to the page. A new
+        // query or a new focus target chosen during the save takes precedence.
+        var fromQuery = _searchBox.IsFocused;
+        var navigation = _searchNavigationRevision;
         using var write = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _pageWrite = write;
         editor.IsReadOnly = true;
@@ -386,8 +390,13 @@ internal sealed partial class LogView
 
         if (committedInPlace is { } page && !_closed)
         {
+            // Hiding the old editor clears its focus, but not the search box's.
+            var restoreEditor = editor.IsKeyboardFocusWithin;
             await EndPageEditAsync(EditsPagesByDefault ? page : null);
-            if (EditsPagesByDefault && hadFocus && IsKeyboardFocusWithin) FocusPageEditor();
+            if (EditsPagesByDefault && !_closed && editor.IsEffectivelyVisible
+                && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+                && (restoreEditor && window.FocusManager?.GetFocusedElement() is null
+                    || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
             var status = Ui.Text("Страница сохранена.");

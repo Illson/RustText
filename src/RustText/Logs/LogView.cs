@@ -299,6 +299,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     internal event Action? TextPositionChanged;
     internal event Action? SearchLevelsChanged;
     internal event Action? SearchNavigationRequested;
+    private long _searchNavigationRevision;
 
     // Page editing selects its owner only when the editor actually receives focus after loading.
     internal bool HasLocalNavigationFocus =>
@@ -1177,6 +1178,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _cancelTrimButton.Click += (_, _) => _trimCancellation?.Cancel();
         // A caret click, moving focus or invoking a command from the keyboard can
         // supersede deferred navigation without changing the search query.
+        SearchNavigationRequested += () => _searchNavigationRevision++;
         _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
         _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
         _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
