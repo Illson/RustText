@@ -508,12 +508,90 @@ public sealed class HomeHistoryTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public Task ClosingPausedPeerDoesNotReplaceNewerDiskHistory(bool blockSave, bool closeAfterSave, bool sameDecoder = false)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var storage = StorageService.OpenDefault();
+        var recent = Path.Combine(storage.RootDirectory, "recent-files.json");
+        var path = Path.Combine(profile, "only-closed.txt");
+        var oldEncoding = sameDecoder ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8;
+        await File.WriteAllBytesAsync(path, DocumentFiles.Encode("на диске", oldEncoding, LineEndingKind.CrLf));
+        var window = await OpenWorkspaceAsync();
+        MainWindow? peer = null;
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", ActiveTab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
+            ActiveEditor(window)!.Document.Text = "новая правка";
+            await CallAsync(peer, "OpenPathAsync", path, true, oldEncoding);
+            var old = ActiveTab(peer);
+            var log = Assert.IsType<LogView>(Property(old, "Log"));
+            await log.InitialPageLoad;
+            Invoke(peer, "SetTabAutoRefresh", old, false);
+            using (blockSave ? File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                if (!closeAfterSave) await CallAsync(peer, "CloseTabAsync", old);
+                await CallAsync(window, "SaveAsync", false);
+                await CallAsync(window, "ShowHomeAsync");
+                await FindDiskTextAsync(window, query: "новая правка");
+                if (closeAfterSave)
+                {
+                    Assert.Contains("на диске", log.VisibleLogText.Text);
+                    await CallAsync(peer, "CloseTabAsync", old);
+                    await FindDiskTextAsync(window, query: "новая правка");
+                }
+            }
+            await CallAsync(peer, "ShowHomeAsync");
+            await FindDiskTextAsync(peer, query: "новая правка");
+            var entry = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(TextEncodingKind.Windows1251, entry.Encoding);
+            Assert.Null(entry.Log);
+            Assert.Equal(DocumentFiles.Encode("новая правка", TextEncodingKind.Windows1251, LineEndingKind.CrLf),
+                await File.ReadAllBytesAsync(path));
+            if (closeAfterSave)
+            {
+                await CallAsync(peer, "RestoreLastClosedAsync");
+                var reopened = Assert.IsType<LogView>(Property(ActiveTab(peer), "Log"));
+                await reopened.InitialPageLoad;
+                Assert.Equal("новая правка", reopened.VisibleLogText.Text);
+            }
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false, null, TextEncodingKind.Windows1251)]
     [InlineData(true, null, TextEncodingKind.Windows1251)]
     [InlineData(false, TextEncodingKind.Utf8, TextEncodingKind.Windows1251)]
     [InlineData(true, TextEncodingKind.Utf8, TextEncodingKind.Windows1251)]
     [InlineData(true, TextEncodingKind.Windows1251, TextEncodingKind.Windows1251)]
     public Task ReopeningClosedPageKeepsDiskSearchAndPendingEdit(bool paged, TextEncodingKind? original, TextEncodingKind current)
+        => CheckRestoredPageAsync(paged, original, current, save: false, blockSave: false);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task SavingRestoredPageUpdatesDiskSearchAndBookmark(bool paged, bool blockSave)
+        => CheckRestoredPageAsync(paged, TextEncodingKind.Utf8, TextEncodingKind.Windows1251, save: true, blockSave);
+
+    private static Task CheckRestoredPageAsync(bool paged, TextEncodingKind? original, TextEncodingKind current,
+        bool save, bool blockSave)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "only-closed.txt");
@@ -562,6 +640,39 @@ public sealed class HomeHistoryTests
             Assert.True(log.HasPendingEdit);
             Assert.Equal(edited, page.Text);
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+            if (!save) return;
+
+            page.Select(0, page.Text.Length);
+            Assert.True(page.TextArea.Focus());
+            window.KeyTextInput("новая правка");
+            var recentPath = Path.Combine(StorageService.OpenDefault().RootDirectory, "recent-files.json");
+            var before = await File.ReadAllBytesAsync(recentPath);
+            using (DocumentFiles.AcquireSaveLock(path))
+            {
+                await CallAsync(window, "SaveAsync", false);
+                Assert.True(log.HasPendingEdit);
+                Assert.Equal("новая правка", page.Text);
+                Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+                Assert.Equal(before, await File.ReadAllBytesAsync(recentPath));
+            }
+            using (blockSave ? File.Open(recentPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                if (blockSave) Click(log.GetVisualDescendants().OfType<Button>().Single(button =>
+                    Equals(button.Content, "Сохранить страницу")));
+                else await CallAsync(window, "SaveAsync", false);
+                await HeadlessTests.WaitForAsync(() => !log.HasPendingEdit
+                    && (paged ? log.VisiblePageEditor?.Text : log.VisibleLogText.Text) == "новая правка");
+                Assert.Equal(DocumentFiles.Encode("новая правка", current, LineEndingKind.CrLf), await File.ReadAllBytesAsync(path));
+                await CallAsync(window, "ShowHomeAsync");
+                await FindDiskTextAsync(window, query: "новая правка");
+            }
+            await CallAsync(window, "ShowHomeAsync");
+            await FindDiskTextAsync(window, query: "новая правка");
+            var saved = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(current, saved.Encoding);
+            Assert.Equal(current, saved.Log?.Encoding);
+            Assert.Equal(paged, saved.Log?.EditPages);
+            Assert.Equal(new FileInfo(path).Length, saved.Log?.Size);
         }
         finally
         {

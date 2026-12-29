@@ -38,6 +38,7 @@ internal sealed partial class LogView
 
     internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
     internal Func<string, string, SavedPage, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
+    internal Func<Task<string?>>? RecordSavedPageAsync { get; init; }
     internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
         SaveProtectedPage { get; init; }
@@ -326,6 +327,7 @@ internal sealed partial class LogView
         SetStatus(Ui.Text("Сохранение страницы…"));
         var temporary = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_path)!, $".rusttext-page-{Guid.NewGuid():N}.pending");
         SavedPage? committedInPlace = null;
+        string? recentWarning = null;
         try
         {
             string? hash;
@@ -357,6 +359,9 @@ internal sealed partial class LogView
             {
                 committedInPlace = saved;
                 ResetFileHandle();
+                // Publish the new bookmark while the write still owns the tab. The
+                // toolbar, Ctrl+S and the close prompt all commit through this path.
+                if (!_closed && RecordSavedPageAsync is { } record) recentWarning = await record();
             }
         }
         catch (OperationCanceledException) when (write.IsCancellationRequested)
@@ -385,7 +390,8 @@ internal sealed partial class LogView
             if (EditsPagesByDefault && hadFocus && IsKeyboardFocusWithin) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
-            SetStatus(Ui.Text("Страница сохранена."));
+            var status = Ui.Text("Страница сохранена.");
+            SetStatus(recentWarning is null ? status : Ui.Combine(status, " ", Ui.TranslateLabel(recentWarning)));
         }
     }
 

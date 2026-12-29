@@ -493,6 +493,7 @@ public partial class MainWindow
         {
             copy.DeferredMarkdownOffset = tab.DeferredMarkdownOffset;
             copy.PendingRecent = tab.PendingRecent;
+            copy.NewerDisk = tab.NewerDisk;
             copy.PendingLogOpenCount = tab.PendingLogOpenCount;
             destination.SetDeferred(copy, saved);
             copy.JsonValidationRequested = tab.JsonValidationRequested;

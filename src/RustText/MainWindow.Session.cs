@@ -321,6 +321,27 @@ public partial class MainWindow
 
     private SessionTab CaptureTab(WorkTab tab, bool includeEndings = true)
     {
+        var saved = CaptureView(tab, includeEndings);
+        // A paused view keeps displaying its own snapshot. A clean tab, however,
+        // will read the replacement file when restored, not that old snapshot.
+        if (tab.NewerDisk is not { } disk || !SamePath(saved.Path, disk.Path) || tab.Dirty
+            || tab.Recovery is not null || saved.DraftRef is not null || tab.Log?.HasPendingEdit == true
+            || ClosedReadEncoding(saved) == disk.Encoding) return saved;
+
+        return saved with
+        {
+            Encoding = disk.Encoding ?? saved.Encoding, DiskEncoding = disk.Encoding,
+            AutoDetectEncoding = disk.Encoding is null,
+            LogOffset = saved.LogOffset is null ? null : 0,
+            Log = saved.Log is { } log ? log with
+            {
+                Encoding = disk.Encoding, Offset = 0, HiddenOffset = 0, Identity = null, Size = 0, Fingerprint = null
+            } : null
+        };
+    }
+
+    private SessionTab CaptureView(WorkTab tab, bool includeEndings)
+    {
         var color = TabColorHex(tab);
         if (tab.Deferred is { } pending)
         {
@@ -1435,12 +1456,18 @@ public partial class MainWindow
             return Task.FromResult<string?>(null);
         }
 
-        var entry = CaptureRecent(tab, path);
-        if (!afterSave && !_workspace.PendingSaves.ContainsKey(path)) return WriteRecentAsync(entry);
+        if (!afterSave)
+        {
+            if (_workspace.PendingSaves.TryGetValue(path, out var saved)) return RetryRecentWriteAsync(saved, null);
+            if (tab.NewerDisk is { } disk && SamePath(path, disk.Path)) return Task.FromResult<string?>(null);
+            return WriteRecentAsync(CaptureRecent(tab, path));
+        }
 
         // A saved file outlives its tab. Replace the old decoder and bookmark
         // in every window before queuing the write, even if the tab closes next.
-        CancelRecentRetries(path);
+        tab.NewerDisk = null;
+        var entry = CaptureRecent(tab, path);
+        CancelRecentRetries(path, tab, RecentReadEncoding(entry));
         var pending = new PendingRecentWrite(entry);
         _workspace.PendingSaves[path] = pending;
         return RetryRecentWriteAsync(pending, null);
@@ -1464,12 +1491,19 @@ public partial class MainWindow
         public bool Committed { get; set; }
     }
 
-    private void CancelRecentRetries(string path)
+    private void CancelRecentRetries(string path, WorkTab? writer = null, TextEncodingKind? encoding = null)
     {
         _workspace.PendingSaves.Remove(path);
         foreach (var tab in AllLoadedTabs())
+        {
             if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
                 tab.PendingRecent = null;
+            if (writer is null || !SamePath(tab.Path, path)) continue;
+            // Only views of the saved document share the new revision. Even a
+            // log with the same encoding can still have an obsolete bookmark.
+            tab.NewerDisk = ReferenceEquals(tab, writer) || writer.Editor is { } editor
+                && ReferenceEquals(editor.Document, tab.Editor?.Document) ? null : (path, encoding);
+        }
     }
 
     private async Task<string?> WriteRecentAsync(RecentFileEntry entry, PendingRecentWrite? pending = null)

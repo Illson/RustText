@@ -405,6 +405,7 @@ public partial class MainWindow
     private void AttachDiskSnapshot(WorkTab tab, TextDocument document, FileStamp stamp, EditorFileFormat format,
         TextEncodingKind? readEncoding)
     {
+        tab.NewerDisk = null;
         tab.Stamp = stamp;
         tab.DiskStatus = null;
         tab.DiskEncoding = format.Encoding;
@@ -889,7 +890,8 @@ public partial class MainWindow
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
             AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
             CanOfferProtectedPageSave = CanOfferProtectedSave,
-            SaveProtectedPage = ConfirmElevatedPageSaveAsync
+            SaveProtectedPage = ConfirmElevatedPageSaveAsync,
+            RecordSavedPageAsync = draftName is null && console is null ? () => RecordRecentAsync(tab, afterSave: true) : null
         };
         var replacedEditor = tab.Editor is not null;
         var restoreFocus = tab.Editor?.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
@@ -909,6 +911,7 @@ public partial class MainWindow
         if (_closing || tab.Closing) log.SetWindowCloseInputBlocked(true);
         if (draftName is null)
         {
+            tab.NewerDisk = null;
             tab.Encoding = log.DetectedEncoding;
             if (encoding is not null) tab.DiskEncoding = encoding;
         }
@@ -1949,6 +1952,7 @@ public partial class MainWindow
         public MarkdownPreview? MarkdownPreview { get; set; }
         public double? DeferredMarkdownOffset { get; set; }
         public PendingRecentWrite? PendingRecent { get; set; }
+        public (string Path, TextEncodingKind? Encoding)? NewerDisk { get; set; }
         public bool PendingLogOpenCount { get; set; }
         public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }
