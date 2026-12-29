@@ -35,6 +35,9 @@ internal sealed record DraftArchiveIndex(List<DraftArchiveEntry> Entries)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ArchiveRevision? Revision { get; init; }
+    // ZIP ID -> receiving revision, only until the sender persists DeliveredTo.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, long>? PendingReceipts { get; init; }
 }
 // The receipt belongs to the last successful copy, not necessarily to the current source text.
 internal sealed record DraftHandoff(long Sequence, string? ReplacedSha256, long? DestinationId = null,

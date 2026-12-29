@@ -885,15 +885,19 @@ public sealed class WorkspaceTransferReviewTests
     });
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false, "restore")]
-    [InlineData(false, false, "edit")]
-    [InlineData(true, false, "delete")]
-    [InlineData(false, false, "restart")]
-    public Task ArchivedRevisionReplacesHistoryOnlyAfterVerifiedCopy(bool named, bool blockZip, string? action = null) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(true, "zip")]
+    [InlineData(false, "zip")]
+    [InlineData(true, "session")]
+    [InlineData(false, "session")]
+    [InlineData(true, "session", "restore")]
+    [InlineData(false, "session", "edit")]
+    [InlineData(true, "session", "delete")]
+    [InlineData(false, "session", "restart")]
+    [InlineData(false, "receipt")]
+    [InlineData(false, "receipt", "delete")]
+    [InlineData(true, "receipt", "edit")]
+    [InlineData(false, "receipt", "restart")]
+    public Task ArchivedRevisionReplacesHistoryOnlyAfterVerifiedCopy(bool named, string blocked, string? action = null) => HeadlessTests.RunAsync(async profile =>
     {
         await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings
         {
@@ -925,16 +929,22 @@ public sealed class WorkspaceTransferReviewTests
             history[index] = history[index] with { ClosedAtMs = DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds() };
             await CallAsync(owner, "HandleIdleUnloadTimerTickAsync");
             var entry = Assert.Single(await source.DraftArchive.GetEntriesAsync(), e => e.Tab.SearchDraftId == key);
-            var blocked = blockZip ? Path.Combine(source.RootDirectory, "drafts-archive", entry.Id + ".zip")
-                : Path.Combine(target.RootDirectory, "session", "session.lock");
-            using (File.Open(blocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (blocked switch
+            {
+                "zip" => File.Open(Path.Combine(source.RootDirectory, "drafts-archive", entry.Id + ".zip"), FileMode.Open, FileAccess.ReadWrite, FileShare.None),
+                "session" => File.Open(Path.Combine(target.RootDirectory, "session", "session.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None),
+                "receipt" => File.Open(Path.Combine(source.RootDirectory, "drafts-archive", "index.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
+                _ => throw new ArgumentOutOfRangeException(nameof(blocked))
+            })
             {
                 owner.Close();
                 await HeadlessTests.WaitForAsync(() => !owner.IsVisible || owner.FindControl<TextBlock>("StatusText")?.Text?
                     .StartsWith("Не удалось записать сессию.", StringComparison.Ordinal) == true);
                 Assert.True(owner.IsVisible);
                 Assert.Equal("OLD", await target.LoadDraftAsync(Assert.Single((await target.LoadSessionAsync())!.ClosedTabs!, t => t.SearchDraftId == key)));
-                Assert.Equal(!blockZip, (await target.DraftArchive.GetEntriesAsync()).Any(e => e.Id == entry.Id));
+                Assert.Equal(blocked != "zip", (await target.DraftArchive.GetEntriesAsync()).Any(e => e.Id == entry.Id));
+                var original = Assert.Single(await source.DraftArchive.GetEntriesAsync(), e => e.Id == entry.Id);
+                Assert.Equal(blocked == "session", original.DeliveredTo is not null);
             }
             if (action is not null)
             {

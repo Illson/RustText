@@ -137,6 +137,42 @@ public sealed class DraftArchiveTests
     }
 
     [Fact]
+    public async Task OnlyCommittedHandoffsSurviveExpiryBeforeSourceAcknowledgement()
+    {
+        using var directory = new TempDirectory();
+        var source = StorageService.OpenForTesting(Path.Combine(directory.Path, "source"));
+        var target = StorageService.OpenForTesting(Path.Combine(directory.Path, "target"));
+        var sourceIndex = Path.Combine(source.RootDirectory, "drafts-archive", "index.json");
+        var targetIndex = Path.Combine(target.RootDirectory, "drafts-archive", "index.json");
+        var draft = await source.SaveClosedDraftAsync(new SessionTab(7, null, TextEncodingKind.Utf8), "only copy");
+        var entry = await source.DraftArchive.ArchiveAsync(draft, source.GetDraftPath(draft)!);
+        entry = entry with { ArchivedAtMs = DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds() };
+        await File.WriteAllBytesAsync(sourceIndex, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new DraftArchiveIndex([entry]), StorageJsonContext.Default.DraftArchiveIndex));
+        var other = await target.SaveClosedDraftAsync(new SessionTab(8, null, TextEncodingKind.Utf8), "unrelated");
+        var unrelated = await target.DraftArchive.ArchiveAsync(other, target.GetDraftPath(other)!);
+
+        Task SendAsync() => new DraftArchiveService(source.RootDirectory).CopyEntryToAsync(entry,
+            new DraftArchiveService(target.RootDirectory), handoff: true);
+        using (File.Open(targetIndex, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            Assert.True(await Record.ExceptionAsync(SendAsync) is IOException or UnauthorizedAccessException);
+        Assert.Equal(unrelated, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+        await target.DraftArchive.RemoveAsync(unrelated);
+        using (File.Open(sourceIndex, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            Assert.True(await Record.ExceptionAsync(SendAsync) is IOException or UnauthorizedAccessException);
+        Assert.Equal(entry, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+        Assert.Equal(1, await target.DraftArchive.PruneExpiredAsync(1));
+
+        await SendAsync();
+        await SendAsync();
+        Assert.Empty(await target.DraftArchive.GetEntriesAsync());
+        Assert.NotNull(Assert.Single(await source.DraftArchive.GetEntriesAsync()).DeliveredTo);
+        Assert.DoesNotContain(entry.Id, await File.ReadAllTextAsync(targetIndex));
+        await source.DraftArchive.CopyEntryToAsync(entry, target.DraftArchive);
+        Assert.Equal(entry, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+    }
+
+    [Fact]
     public async Task CorruptArchiveLeavesEntryAvailableAndExpiryHonorsUnlimitedRetention()
     {
         using var directory = new TempDirectory();

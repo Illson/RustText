@@ -129,14 +129,18 @@ internal sealed class DraftArchiveService
             if (!await VerifyArchiveFileAsync(temporary!, source.Bytes, source.Sha256, token).ConfigureAwait(false))
                 throw new InvalidDataException(Ui.Text("Копия архивного черновика не прошла проверку."));
             var receipt = await destination.CommitCopiedEntryAsync(source, temporary!, handoff, token).ConfigureAwait(false);
-            if (receipt is not null && receipt != source.DeliveredTo)
-                await RecordDeliveryAsync(source, receipt, token).ConfigureAwait(false);
+            if (receipt is not null)
+            {
+                if (receipt != source.DeliveredTo)
+                    await RecordDeliveryAsync(source, receipt, token).ConfigureAwait(false);
+                await destination.ClearReceiptAsync(source.Id, receipt, token).ConfigureAwait(false);
+            }
         }
         finally { TryDelete(temporary!); }
     }
 
-    // Keep the receipt on the source ZIP, not a permanent list of deleted drafts
-    // in the destination. Never hold both archive gates at the same time.
+    // The receiving index and the sender's acknowledgement are separate commits.
+    // Never hold both archive gates at the same time.
     private async Task RecordDeliveryAsync(DraftArchiveEntry source, ArchiveRevision receipt, CancellationToken token)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -147,6 +151,20 @@ internal sealed class DraftArchiveService
             if (slot < 0 || !SameArchiveContent(index.Entries[slot], source)) return;
             index.Entries[slot] = source with { DeliveredTo = receipt };
             await WriteIndexAsync(index, token).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task ClearReceiptAsync(string id, ArchiveRevision receipt, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var index = await ReadIndexAsync(token).ConfigureAwait(false);
+            if (index.Revision?.ArchiveId != receipt.ArchiveId || index.PendingReceipts is not { } pending
+                || pending.GetValueOrDefault(id) != receipt.Sequence) return;
+            pending.Remove(id);
+            await WriteIndexAsync(index with { PendingReceipts = pending.Count == 0 ? null : pending }, token).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }
@@ -164,20 +182,22 @@ internal sealed class DraftArchiveService
             var index = await ReadIndexAsync(token).ConfigureAwait(false);
             var entries = index.Entries;
             var existing = entries.FirstOrDefault(candidate => candidate.Id == copied.Id);
-            if (existing is not null)
-            {
-                if (!SameArchiveContent(existing, copied)
-                    || !await IsValidArchiveAsync(existing, token).ConfigureAwait(false))
-                    throw new InvalidDataException(Ui.Text("В целевом архиве уже есть другой черновик с таким идентификатором."));
-                if (!handoff) return null;
-                return index.Revision ?? await WriteIndexAsync(index, token).ConfigureAwait(false);
-            }
+            if (existing is not null && (!SameArchiveContent(existing, copied)
+                || !await IsValidArchiveAsync(existing, token).ConfigureAwait(false)))
+                throw new InvalidDataException(Ui.Text("В целевом архиве уже есть другой черновик с таким идентификатором."));
 
-            // An absent entry in a later revision of the receiving index has been
-            // restored, deleted or expired. A missing or older index proves nothing.
-            if (handoff && copied.DeliveredTo is { Sequence: > 0 } sent && index.Revision is { } current
-                && current.ArchiveId == sent.ArchiveId && current.Sequence > sent.Sequence)
-                return sent;
+            // A restore, deletion or expiry can consume the ZIP before the sender
+            // acknowledges it. Resume that exact commit, even after a restart.
+            if (handoff && index.Revision is { } current)
+            {
+                if (index.PendingReceipts?.TryGetValue(copied.Id, out var sequence) == true)
+                    return current with { Sequence = sequence };
+                if (copied.DeliveredTo is { } sent && sent.ArchiveId == current.ArchiveId
+                    && (current.Sequence > sent.Sequence || existing is not null && current.Sequence == sent.Sequence))
+                    return null;
+            }
+            if (existing is not null)
+                return handoff ? await WriteIndexAsync(index, token, copied.Id).ConfigureAwait(false) : null;
 
             if (File.Exists(archivePath))
             {
@@ -190,7 +210,7 @@ internal sealed class DraftArchiveService
             }
 
             entries.Insert(0, copied with { DeliveredTo = null });
-            var revision = await WriteIndexAsync(index, token).ConfigureAwait(false);
+            var revision = await WriteIndexAsync(index, token, handoff ? copied.Id : null).ConfigureAwait(false);
             return handoff ? revision : null;
         }
         finally
@@ -362,6 +382,8 @@ internal sealed class DraftArchiveService
                 .ConfigureAwait(false);
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (index?.Entries is not { } entries || !ValidRevision(index.Revision)
+                || index.PendingReceipts is { } pending && (index.Revision is null || pending.Any(pair =>
+                    !Guid.TryParseExact(pair.Key, "N", out _) || pair.Value <= 0 || pair.Value > index.Revision.Sequence))
                 || entries.Any(entry => entry is null || entry.Tab is not { Path: null } || !ValidRevision(entry.DeliveredTo)
                 || !Guid.TryParseExact(entry.Id, "N", out _) || !ids.Add(entry.Id) || entry.Bytes < 0
                 || entry.Sha256 is not { Length: 64 } || !entry.Sha256.All(char.IsAsciiHexDigit)
@@ -403,10 +425,18 @@ internal sealed class DraftArchiveService
         }
     }
 
-    private async Task<ArchiveRevision> WriteIndexAsync(DraftArchiveIndex index, CancellationToken token)
+    private async Task<ArchiveRevision> WriteIndexAsync(DraftArchiveIndex index, CancellationToken token, string? receivedId = null)
     {
         var revision = index.Revision is { } previous && previous.Sequence < long.MaxValue - 1
             ? previous with { Sequence = previous.Sequence + 1 } : new ArchiveRevision(Guid.NewGuid(), 1);
+        if (index.Revision?.ArchiveId != revision.ArchiveId) index = index with { PendingReceipts = null };
+        if (receivedId is not null)
+        {
+            // Publish the receipt and ZIP entry in the same atomic index replacement.
+            var pending = index.PendingReceipts ?? new();
+            pending[receivedId] = revision.Sequence;
+            index = index with { PendingReceipts = pending };
+        }
         var temporary = _indexPath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
