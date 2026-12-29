@@ -2471,6 +2471,92 @@ public sealed class MarkdownTests
     });
 
     [Theory]
+    [InlineData("repeat")]
+    [InlineData("searchThenRepeat")]
+    [InlineData("searchThenRepeatAfterLoad")]
+    [InlineData("repeatThenSearch")]
+    [InlineData("repeatThenSelectSource")]
+    [InlineData("selectThenRepeat")]
+    public Task RepeatedDeferredPreviewHonorsLastAction(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "notes.txt");
+        var path = Path.Combine(profile, "help.md");
+        var text = "# Help" + LargeCodeBlock();
+        await File.WriteAllTextAsync(plain, "Plain");
+        await File.WriteAllTextAsync(path, text);
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, plain, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>().Any(e => e.Text == "Plain"));
+            window.Activate();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.H, KeyModifiers = KeyModifiers.Control });
+            var search = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            var button = Mode(window)!;
+            var tab = button.FindAncestorOfType<TabItem>()!;
+            DocumentEditor? Editor() => (tab.Content as Grid)?.Children.OfType<DocumentEditor>().SingleOrDefault();
+            var clicks = 0;
+            button.Click += (_, _) => clicks++;
+            var gate = LargeDocumentGate();
+            await gate.WaitAsync();
+            try
+            {
+                if (action == "selectThenRepeat") tab.IsSelected = true;
+                await ClickControlAsync(window, button);
+                Assert.Equal(1, clicks);
+                var loading = Assert.IsType<StackPanel>(tab.Content);
+                if (action is "searchThenRepeat" or "searchThenRepeatAfterLoad")
+                {
+                    await ClickControlAsync(window, search);
+                    Assert.True(search.IsFocused);
+                }
+                if (action != "searchThenRepeatAfterLoad")
+                {
+                    Assert.True(button.IsEffectivelyEnabled);
+                    await ClickControlAsync(window, button);
+                    Assert.Equal(2, clicks);
+                }
+                if (action == "repeatThenSearch") await ClickControlAsync(window, search);
+                if (action == "repeatThenSelectSource") tab.IsSelected = true;
+                Assert.Same(loading, tab.Content);
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => Editor() is not null);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = Editor()!;
+            Assert.Equal(text, editor.Text);
+            if (action is "repeatThenSearch" or "searchThenRepeatAfterLoad")
+            {
+                Assert.False(tab.IsSelected);
+                Assert.True(editor.IsVisible);
+                Assert.True(search.IsFocused);
+                if (action == "repeatThenSearch") return;
+                await ClickControlAsync(window, Mode(window)!);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            }
+            Assert.True(tab.IsSelected);
+            if (action == "repeatThenSelectSource")
+            {
+                Assert.True(editor.IsEffectivelyVisible);
+                Assert.Empty(window.GetVisualDescendants().OfType<MarkdownPreview>());
+                return;
+            }
+            Assert.False(editor.IsVisible);
+            Assert.False(search.IsEffectivelyVisible);
+            Assert.True(Assert.Single(window.GetVisualDescendants().OfType<MarkdownPreview>()).IsKeyboardFocusWithin);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task LatestDeferredPreviewRequestWinsInEitherLoadOrder(bool olderLoadsFirst) => HeadlessTests.RunAsync(async profile =>

@@ -1981,7 +1981,25 @@ public partial class MainWindow
         public string? DiskStatus { get; set; }
         public bool Dirty { get; set; }
         public bool RestoredDirty { get; set; }
-        public bool Loading { get => field; set { field = value; RefreshHeaderMark(); } }
+        private TaskCompletionSource? _loadFinished;
+        public Task WaitForLoadAsync() => Loading
+            ? (_loadFinished ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task
+            : Task.CompletedTask;
+
+        public bool Loading
+        {
+            get => field;
+            set
+            {
+                field = value;
+                RefreshHeaderMark();
+                if (!value && _loadFinished is { } finished)
+                {
+                    _loadFinished = null;
+                    finished.SetResult();
+                }
+            }
+        }
         public bool CheckingSession { get => field; set { field = value; RefreshHeaderMark(); } }
         public bool OpeningPage { get => field; set { field = value; RefreshHeaderMark(); } }
         public bool Closing { get; set; }

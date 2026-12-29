@@ -48,15 +48,17 @@ public partial class MainWindow
 
     private async Task ToggleMarkdownAsync(WorkTab tab)
     {
-        if (!CanSwitch()) return;
+        if (!CanSwitch() || (tab.Loading && tab.Deferred is null)) return;
         // Reserve the navigation when clicked, not when the file finishes loading.
         var navigation = ++_navigationVersion;
         if (tab.Deferred is not null)
         {
-            await ActivateDeferredAsync(tab);
-            if (navigation != _navigationVersion || _home) return;
+            // Repeated clicks share the read, but only the latest request may switch modes.
+            if (tab.Loading) await tab.WaitForLoadAsync();
+            else await ActivateDeferredAsync(tab);
+            if (navigation != _navigationVersion || _home || tab.Deferred is not null) return;
         }
-        if (!CanSwitch() || tab.Editor is null) return;
+        if (!CanSwitch() || tab.Loading || tab.Editor is null) return;
         if (!ReferenceEquals(tab, ActiveTab)) Select(tab);
         if (tab.MarkdownPreview is null)
         {
@@ -68,7 +70,7 @@ public partial class MainWindow
         QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
 
         bool CanSwitch() => IsOpenTab(tab) && !_closing && !_closed && !_workspaceSwitchPending
-            && !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession && tab.MarkdownButton is not null;
+            && !tab.Closing && !tab.Saving && !tab.CheckingSession && tab.MarkdownButton is not null;
     }
 
     private void ShowMarkdownPreview(WorkTab tab, MarkdownPreview? preview = null, double? offset = null)
