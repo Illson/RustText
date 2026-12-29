@@ -104,10 +104,10 @@ public partial class MainWindow
         SetStatus(_workspaceLoadWarning ?? recentWarning ?? Ui.Text("История файлов"));
         FormatText.Text = "";
 
-        // Keep failed writes searchable without treating them as committed or suppressing a later retry.
+        // Another window can restore a file after this page opened. Read pending
+        // paths on every rebuild and search, independent of the initial warning.
         IEnumerable<RecentFileEntry> RecentFiles()
         {
-            if (recentWarning is null) return _recent;
             var pending = AllLoadedTabs().Where(tab => tab.PendingRecent is { Committed: false } write
                 && SamePath(write.Entry.Path, tab.Path)).Select(tab => tab.PendingRecent!.Entry);
             return _recent.Concat(pending).DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);

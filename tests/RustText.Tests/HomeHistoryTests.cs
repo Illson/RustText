@@ -217,6 +217,51 @@ public sealed class HomeHistoryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task ExistingHomeKeepsSearchResultWhenPeerRestoresDraft(bool blockWrite) => HeadlessTests.RunAsync(async profile =>
+    {
+        var (storage, path, original, recent) = await SeedClosedDraftAsync(profile);
+        var window = await OpenWorkspaceAsync();
+        MainWindow? peer = null;
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "detach");
+            await CallAsync(window, "OpenTabWindow", ActiveTab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            await CallAsync(window, "ShowHomeAsync");
+            await CallAsync(peer, "ShowHomeAsync");
+            await FindDiskTextAsync(window);
+            await FindDiskTextAsync(peer);
+            var search = Assert.Single(HomeButtons(window), b => Equals(b.Content, "Найти в файлах"));
+            using (blockWrite ? File.Open(recent, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                Click(FindButton(peer, "only-closed.txt"));
+                await HeadlessTests.WaitForAsync(() => ActiveEditor(peer)?.Text == "editor-v2"
+                    && (int)Field(peer, "_closedTabRestoreOperations")! == 0);
+            }
+            Assert.Equal(blockWrite ? 0 : 1, (await storage.GetRecentFilesAsync()).Count);
+            window.UpdateLayout();
+            var retained = HasButton(window, "only-closed.txt");
+            await FindDiskTextAsync(window);
+            Assert.True(retained);
+            Assert.Same(search, Assert.Single(HomeButtons(window), b => Equals(b.Content, "Найти в файлах")));
+            await CallAsync(window, "ShowHomeAsync");
+            await FindDiskTextAsync(window);
+            Assert.Equal(path, Assert.Single(await storage.GetRecentFilesAsync()).Path);
+            Assert.Equal("editor-v2", ActiveEditor(peer)?.Text);
+            Assert.Equal(original, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task PendingRecentIsSearchableWhileLockedButDoesNotOverrideRemoval(bool forget) => HeadlessTests.RunAsync(async profile =>
     {
         var (storage, path, original, recent) = await SeedClosedDraftAsync(profile);

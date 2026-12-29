@@ -1335,8 +1335,8 @@ public partial class MainWindow
                 {
                     Select(existing);
                     focusEditor(existing);
-                    RemoveClosedEntry(saved);
-                    await RememberReopenedFileAsync(existing, saved);
+                    RemoveClosedEntry(saved, existing);
+                    await RememberReopenedFileAsync(existing);
                 }
                 return;
             }
@@ -1355,7 +1355,7 @@ public partial class MainWindow
         try
         {
             await OpenDeferredTabAsync(tab);
-            RemoveClosedEntry(saved);
+            RemoveClosedEntry(saved, tab);
         }
         catch
         {
@@ -1364,18 +1364,11 @@ public partial class MainWindow
         }
         if (collectAtStart && saved.DraftRef is null && saved.Path is not null && tab.Deferred is null)
             Run(() => CountOpenedFileAsync(tab));
-        await RememberReopenedFileAsync(tab, saved);
+        await RememberReopenedFileAsync(tab);
     }
 
-    private async Task RememberReopenedFileAsync(WorkTab tab, SessionTab saved)
+    private async Task RememberReopenedFileAsync(WorkTab tab)
     {
-        // A restored file disappears from Closed, whether reopened from disk or from a draft.
-        if (saved.Path is not { } path || !IsOpenTab(tab) || !SamePath(path, tab.Path)
-            || tab.Deferred is not null || _recent.Any(entry => SamePath(entry.Path, path))) return;
-        // A recovery preview reads the UTF-8 draft. Index the source without its draft offsets or view mode.
-        var entry = tab.Recovery is null ? CaptureRecent(tab, path) : new RecentFileEntry(path, SavedReadEncoding(saved));
-        // The source and a detached copy share one write, including its acknowledgement.
-        tab.PendingRecent = new PendingRecentWrite(entry);
         if (await RetryRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
@@ -1401,8 +1394,16 @@ public partial class MainWindow
         ScheduleJsonValidation(tab);
     }
 
-    private void RemoveClosedEntry(SessionTab saved)
+    private void RemoveClosedEntry(SessionTab saved, WorkTab? reopened = null)
     {
+        // Publish the replacement before refreshing other windows' open Home pages.
+        if (reopened is { Deferred: null } && saved.Path is { } path && IsOpenTab(reopened)
+            && SamePath(path, reopened.Path) && !_recent.Any(entry => SamePath(entry.Path, path)))
+        {
+            // Index the source, not the recovery preview's UTF-8 draft and offsets.
+            var entry = reopened.Recovery is null ? CaptureRecent(reopened, path) : new RecentFileEntry(path, SavedReadEncoding(saved));
+            reopened.PendingRecent = new PendingRecentWrite(entry);
+        }
         _closedTabs.RemoveAll(item => SameHistoryEntry(item, saved));
         RefreshHistoryMenus();
     }
