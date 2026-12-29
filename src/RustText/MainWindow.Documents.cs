@@ -1539,8 +1539,15 @@ public partial class MainWindow
         }
     }
 
+    private static bool HasDocumentFocus(WorkTab tab) =>
+        ToolbarEditor(tab)?.IsKeyboardFocusWithin == true || tab.Log?.VisibleLogText.IsFocused == true
+        || tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
+
     private void Select(WorkTab tab)
     {
+        // The previous group stays visible. A popup would otherwise restore focus to its document.
+        var previousFocus = !ReferenceEquals(_active, tab.Group) && ActiveTab is { } previous && HasDocumentFocus(previous)
+            ? FocusManager?.GetFocusedElement() : null;
         if (_home)
         {
             ShowGroups();
@@ -1549,6 +1556,8 @@ public partial class MainWindow
         _active = tab.Group;
         tab.Group.Tabs.SelectedItem = tab.Item;
         ActivateTab(tab);
+        if (previousFocus is not null)
+            QueueTabFocus(tab, previousFocus, () => tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText);
     }
 
     private Action<WorkTab> CaptureEditorFocusRequest()

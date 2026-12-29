@@ -5487,6 +5487,38 @@ public sealed class WorkspaceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task SelectingAnotherGroupMovesDocumentFocusUnlessSearchTakesIt(bool search) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            Invoke(window, "NewTab", "left");
+            var left = ActiveTab(window);
+            var editor = Read<TextEditor>(left, "Editor");
+            Invoke(window, "NewTab", "right");
+            var other = Read<TextEditor>(ActiveTab(window), "Editor");
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            window.UpdateLayout();
+            Assert.True(other.TextArea.Focus());
+
+            Invoke(window, "Select", left);
+            if (search) Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var input = (TextBox)Field(window, "_searchInput");
+            Assert.Same(left, ActiveTab(window));
+            Assert.Equal(search, input.IsFocused);
+            Assert.Equal(!search, editor.TextArea.IsFocused);
+            window.KeyTextInput("!");
+            Assert.Equal("right", other.Text);
+            Assert.Equal(search ? "left" : "!left", editor.Text);
+            if (search) Assert.Equal("!", input.Text);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task TabContextMenuAppliesAndClearsColorOnTheRightClickedTab(bool split) => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();

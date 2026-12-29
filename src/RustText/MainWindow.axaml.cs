@@ -261,9 +261,7 @@ public partial class MainWindow : Window
         {
             if (ReferenceEquals(group, _active) || SelectedIn(group) is not { } tab) return;
             // Commands can return focus to the document via Focus(). Passing over buttons is not activation.
-            if (ToolbarEditor(tab)?.IsKeyboardFocusWithin == true || tab.Log?.VisibleLogText.IsFocused == true
-                || tab.MarkdownPreview?.IsKeyboardFocusWithin == true)
-                ActivateTab(tab);
+            if (HasDocumentFocus(tab)) ActivateTab(tab);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
