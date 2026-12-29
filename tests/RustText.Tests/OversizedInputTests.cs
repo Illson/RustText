@@ -22,11 +22,13 @@ namespace RustText.Tests;
 public sealed class OversizedInputTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData(2048, 96, false)]
-    [InlineData(2048, 4096, false)]
-    [InlineData(2049, 4096, false)]
-    [InlineData(2049, 4096, true)]
-    public Task PasteAndRedoKeepTheCaretInTheViewport(int rows, int added, bool shortcut) => HeadlessTests.RunAsync(async _ =>
+    [InlineData(2048, 96, false, 0)]
+    [InlineData(2048, 4096, false, 0)]
+    [InlineData(2049, 4096, false, 0)]
+    [InlineData(2049, 4096, true, 0)]
+    [InlineData(2049, 4096, true, 1)]
+    [InlineData(2048, 4096, false, 64)]
+    public Task PasteAndRedoKeepTheCaretInTheViewport(int rows, int added, bool shortcut, int wrappedTail) => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();
         try
@@ -51,7 +53,8 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             }
             Assert.True(await CaretVisibleAsync());
 
-            var insert = string.Concat(Enumerable.Repeat("mix Ж😀\n", added));
+            var insert = string.Concat(Enumerable.Repeat("mix Ж😀\n", added - wrappedTail))
+                + string.Concat(Enumerable.Repeat(new string('a', 450) + "\n", wrappedTail));
             var expected = text.Insert(start, insert);
             await window.Clipboard!.SetTextAsync(insert);
             if (shortcut)
