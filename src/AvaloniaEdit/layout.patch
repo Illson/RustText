@@ -80,6 +80,11 @@
 +                if (visual.VisualLine.TextLines[0] is AsciiLine) visual.InvalidateVisual();
                  var t = visual.RenderTransform as TranslateTransform;
                  if (t == null || t.X != pos.X || t.Y != pos.Y)
+@@ -1504,3 +1517,4 @@
+                 var textRunProperties = CreateGlobalTextRunProperties();
++                _measuredFont = (textRunProperties.Typeface, textRunProperties.FontRenderingEmSize);
+                 line = _formatter.FormatLine(
+                     new SimpleTextSource("x", textRunProperties),
 --- a/Rendering/VisualLine.cs
 +++ b/Rendering/VisualLine.cs
 @@ -55,2 +55,5 @@

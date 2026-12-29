@@ -6563,7 +6563,7 @@ public sealed class WorkspaceTests
                 && view.IsMeasureValid && view.VisualLinesValid && minimap.Bounds.Height > 480);
             Assert.Equal(0, scroll.Offset.Y);
             Assert.True(view.VisualLines.Count < lines);
-            var first = LastInk();
+            var first = LastMinimapInk(minimap);
             var expected = wrap ? (int)minimap.Bounds.Height - 3 : 3 + lines * 2;
             for (var page = 0; page < 6; page++)
             {
@@ -6572,7 +6572,7 @@ public sealed class WorkspaceTests
                 view.EnsureVisualLines();
             }
             Assert.True(scroll.Offset.Y > 0);
-            var later = LastInk();
+            var later = LastMinimapInk(minimap);
             Assert.True(Math.Abs(first - expected) <= 3 && Math.Abs(later - expected) <= 3,
                 $"Last ink before scrolling: {first}, after: {later}, expected near {expected}.");
             if (wrap)
@@ -6590,22 +6590,75 @@ public sealed class WorkspaceTests
                 Assert.Equal(0, editor.CaretOffset);
             }
             Assert.Equal(text, await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
 
-            int LastInk()
-            {
-                var size = new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height);
-                using var bitmap = new RenderTargetBitmap(size);
-                using var pixels = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-                using var frame = pixels.Lock();
-                bitmap.Render(minimap);
-                bitmap.CopyPixels(frame);
-                for (var y = size.Height - 1; y >= 0; y--)
-                {
-                    var row = frame.Address + y * frame.RowBytes;
-                    if (Marshal.ReadInt32(row, 5 * 4) != Marshal.ReadInt32(row, 70 * 4)) return y;
-                }
-                return -1;
-            }
+    private static int LastMinimapInk(DocumentMinimap minimap)
+    {
+        var size = new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height);
+        using var bitmap = new RenderTargetBitmap(size);
+        using var pixels = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var frame = pixels.Lock();
+        bitmap.Render(minimap);
+        bitmap.CopyPixels(frame);
+        for (var y = size.Height - 1; y >= 0; y--)
+        {
+            var row = frame.Address + y * frame.RowBytes;
+            if (Marshal.ReadInt32(row, 5 * 4) != Marshal.ReadInt32(row, 70 * 4)) return y;
+        }
+        return -1;
+    }
+
+    [Theory]
+    [InlineData(12, 8, 1)]
+    [InlineData(8, 12, 2)]
+    public Task TextMinimapUsesNewFontBeforeFirstScroll(int initial, int size, int rowsPerLine) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 130;
+        var path = Path.Combine(profile, "font-rows.txt");
+        await File.WriteAllTextAsync(path, string.Join("\r\n", Enumerable.Repeat(new string('x', 166), lines)));
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = initial });
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
+            window.Width = 960;
+            window.Height = 720;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == 960 && window.Bounds.Height == 720);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Equal(initial, editor.FontSize);
+            Assert.NotEqual(rowsPerLine, view.VisualLines[0].TextLines.Count);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(item => item.Title == "Настройки"));
+            var dialog = window.OwnedWindows.Single(item => item.Title == "Настройки");
+            await SelectSettingsSectionAsync(dialog, "SettingsSectionEditor");
+            DialogControl<TextBox>(dialog, "SettingsFontSize").Text = size.ToString();
+            Click(DialogControl<Button>(dialog, "SettingsSave"));
+            await show;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Equal(size, editor.FontSize);
+            Assert.Equal(0, view.ScrollOffset.Y);
+            Assert.Null(view.GetVisualLine(lines));
+            Assert.Equal(rowsPerLine, view.VisualLines[0].TextLines.Count);
+            var expected = lines * rowsPerLine * 2;
+            Assert.InRange(LastMinimapInk(minimap), expected, expected + 3);
+
+            var middle = minimap.TranslatePoint(new Point(20, 3 + minimap.PreviewHeight / 2), window)!.Value;
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(middle) == minimap);
+            window.MouseMove(middle);
+            window.MouseDown(middle, MouseButton.Left);
+            window.MouseUp(middle, MouseButton.Left);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.InRange(view.VisualLines[0].FirstDocumentLine.LineNumber, lines / 2 - 3, lines / 2 + 3);
+            Assert.InRange(LastMinimapInk(minimap), expected, expected + 3);
+            Assert.Equal(0, editor.CaretOffset);
         }
         finally { await CloseAsync(window); }
     });

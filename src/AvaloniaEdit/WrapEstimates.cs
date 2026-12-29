@@ -1,12 +1,15 @@
 using System;
 using Avalonia;
+using Avalonia.Media;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Utils;
 
 namespace AvaloniaEdit.Rendering;
 
 public partial class TextView
 {
     internal int WrapEstimateLineLimit { get; set; }
+    private (Typeface Face, double Size) _measuredFont;
     private (int Columns, double LineHeight) _wrapEstimate;
     private (int Start, int End)? _wrapEdit;
     private DocumentLine[] _previousWrapLines;
@@ -55,6 +58,14 @@ public partial class TextView
     private void EstimateWrappedHeights(double width)
     {
         if (WrapEstimateLineLimit == 0 || width <= 0) return;
+        // A settings change can leave inherited font metrics from the previous
+        // layout. Compare with the font actually measured, not the last estimate.
+        if (_defaultTextMetricsValid && (_measuredFont.Size != FontSize || !_measuredFont.Face.Equals(this.CreateTypeface())))
+        {
+            RecreateCachedElements();
+            InvalidateDefaultTextMetrics();
+            ClearVisualLines();
+        }
         var height = DefaultLineHeight;
         var overLimit = _document.LineCount > WrapEstimateLineLimit;
         var columns = _canHorizontallyScroll || overLimit ? 0 : Math.Max(1, (int)(width / WideSpaceWidth));
