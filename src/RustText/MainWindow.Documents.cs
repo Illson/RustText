@@ -237,7 +237,7 @@ public partial class MainWindow
                 AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
                 if (editPages) FocusPagedEditorAfterLoad(tab, tab.Log!);
             }
-            else if (encoding is not null && !tab.Loading && !tab.Dirty)
+            else if (encoding is not null && !tab.Loading && !tab.Dirty && tab.Log?.HasPendingEdit != true)
                 await ReloadAsync(tab, encoding);
             onEditorReady?.Invoke(tab);
             return;

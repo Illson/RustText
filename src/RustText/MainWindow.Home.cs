@@ -169,7 +169,7 @@ public partial class MainWindow
             var paths = RecentFiles().Where(item => MatchesFile(item.Path, item.Path))
                 .Select(item => (item.Path, Encoding: RecentReadEncoding(item)))
                 .Concat(_closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item)))
-                    .Select(item => (Path: item.Path!, Encoding: item.Log is null ? SavedReadEncoding(item) : SavedLogReadEncoding(item))))
+                    .Select(item => (Path: item.Path!, Encoding: ClosedReadEncoding(item))))
                 .DistinctBy(item => item.Path, FilePathIdentity.Comparer).ToArray();
             using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             contentSearch = source;

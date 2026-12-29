@@ -1119,6 +1119,9 @@ public partial class MainWindow
     private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
         SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
 
+    private static TextEncodingKind? ClosedReadEncoding(SessionTab saved) =>
+        saved.Log is not null || saved.LogOffset is not null ? SavedLogReadEncoding(saved) : SavedReadEncoding(saved);
+
     private static bool SavedAutoDetectEncoding(SessionTab saved) =>
         saved.AutoDetectEncoding ?? (saved.Log?.Encoding is null && saved.Encoding != TextEncodingKind.Windows1251);
 
@@ -1408,11 +1411,16 @@ public partial class MainWindow
         if (reopened is { Deferred: null } && saved.Path is { } path && IsOpenTab(reopened)
             && SamePath(path, reopened.Path) && !_recent.Any(entry => SamePath(entry.Path, path)))
         {
-            // A moved draft or a recovery preview can use a different decoder and offsets
-            // from the file matched by Home. Keep the original disk search reproducible.
-            var encoding = saved.Log is null ? SavedReadEncoding(saved) : SavedLogReadEncoding(saved);
-            var entry = reopened.Recovery is not null || reopened.Editor is not null && reopened.ReadEncoding != encoding
-                ? new RecentFileEntry(path, encoding) : CaptureRecent(reopened, path);
+            // A live edit can use a different decoder from the disk hit. Never pair
+            // its offsets with another encoding or index the recovery preview.
+            var encoding = ClosedReadEncoding(saved);
+            var entry = reopened.Recovery is null ? CaptureRecent(reopened, path) : new RecentFileEntry(path, encoding);
+            if (RecentReadEncoding(entry) != encoding)
+            {
+                var bookmark = saved.Log is { } log ? log with { Encoding = encoding } : null;
+                entry = new RecentFileEntry(path, encoding, ViewAsLog: bookmark is not null || saved.LogOffset is not null,
+                    LogOffset: bookmark?.Offset ?? saved.LogOffset, Log: bookmark);
+            }
             reopened.PendingRecent = new PendingRecentWrite(entry);
         }
         _closedTabs.RemoveAll(item => SameHistoryEntry(item, saved));

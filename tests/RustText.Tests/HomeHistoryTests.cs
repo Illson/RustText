@@ -402,6 +402,69 @@ public sealed class HomeHistoryTests
     }
 
     [Theory]
+    [InlineData(false, null, TextEncodingKind.Windows1251)]
+    [InlineData(true, null, TextEncodingKind.Windows1251)]
+    [InlineData(false, TextEncodingKind.Utf8, TextEncodingKind.Windows1251)]
+    [InlineData(true, TextEncodingKind.Utf8, TextEncodingKind.Windows1251)]
+    [InlineData(true, TextEncodingKind.Windows1251, TextEncodingKind.Windows1251)]
+    public Task ReopeningClosedPageKeepsDiskSearchAndPendingEdit(bool paged, TextEncodingKind? original, TextEncodingKind current)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "only-closed.txt");
+        var bytes = DocumentFiles.Encode("abc\nна диске\n", original ?? TextEncodingKind.Utf8, LineEndingKind.CrLf);
+        await File.WriteAllBytesAsync(path, bytes);
+        var window = await OpenWorkspaceAsync();
+        LogView? log = null;
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            await CallAsync(window, "OpenSinglePathAsync", path, !paged, original, paged);
+            await Assert.IsType<LogView>(Property(ActiveTab(window), "Log")).InitialPageLoad;
+            await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+            await CallAsync(window, "OpenSinglePathAsync", path, !paged, current, paged);
+            log = Assert.IsType<LogView>(Property(ActiveTab(window), "Log"));
+            await log.InitialPageLoad;
+            if (!paged) Click(log.GetVisualDescendants().OfType<Button>().Single(button =>
+                Equals(ToolTip.GetTip(button), "Открыть текущую страницу для правок")));
+            await HeadlessTests.WaitForAsync(() => log.VisiblePageEditor is { } editor && TopLevel.GetTopLevel(editor) == window);
+            var page = log.VisiblePageEditor!;
+            page.TextArea.Focus();
+            page.Select(0, 0);
+            window.KeyTextInput("KEEP");
+            Assert.True(log.HasPendingEdit);
+            var edited = page.Text;
+            Assert.StartsWith("KEEP", edited);
+
+            await CallAsync(window, "ForgetRecentFileAsync", path);
+            await CallAsync(window, "ShowHomeAsync");
+            await FindDiskTextAsync(window, query: "на диске");
+            Click(FindButton(window, "only-closed.txt"));
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(window, "_home")!
+                && (int)Field(window, "_closedTabRestoreOperations")! == 0);
+            Assert.Empty(Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs")));
+            await CallAsync(window, "ShowHomeAsync");
+            await FindDiskTextAsync(window, query: "на диске");
+            var recent = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.True(recent.ViewAsLog);
+            var bookmark = Assert.IsType<LogTabState>(recent.Log);
+            Assert.Equal(paged, bookmark.EditPages);
+            Assert.Equal(original, bookmark.Encoding);
+            Assert.Equal(original, recent.Encoding);
+            await CallAsync(window, "OpenRecentAsync", recent);
+            Assert.Same(log, Property(ActiveTab(window), "Log"));
+            Assert.Equal(current, log.CaptureState().Encoding);
+            Assert.True(log.HasPendingEdit);
+            Assert.Equal(edited, page.Text);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task ReopeningNamedPagedDraftKeepsOriginalDiskContentSearchable(bool viewDraftAsLog) => HeadlessTests.RunAsync(async profile =>
