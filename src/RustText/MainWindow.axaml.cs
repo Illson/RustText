@@ -144,7 +144,12 @@ public partial class MainWindow : Window
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, TabDragMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, TabDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // Track scroll input, not offset changes caused by search or layout.
         AddHandler(PointerWheelChangedEvent, OnWorkspacePointerWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(ScrollGestureEvent, (_, e) =>
+        {
+            if (e.Delta != default) _navigationVersion++;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         PointerCaptureLost += TabDragCaptureLost;
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel);
         Closing += WindowClosing;

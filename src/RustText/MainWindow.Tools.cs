@@ -190,6 +190,7 @@ public partial class MainWindow
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
+        if (e.Delta != default) _navigationVersion++;
         if (ScrollTabDrag(e))
         {
             e.Handled = true;

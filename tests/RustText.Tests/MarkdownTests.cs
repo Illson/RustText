@@ -2194,17 +2194,105 @@ public sealed class MarkdownTests
         }
     });
 
+    [Theory]
+    [InlineData("editor")]
+    [InlineData("horizontal")]
+    [InlineData("minimap")]
+    [InlineData("results")]
+    [InlineData("gesture")]
+    [InlineData("automatic")]
+    public Task DeferredPreviewRespectsUserScrolling(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var plain = Path.Combine(profile, "notes.txt");
+        var path = Path.Combine(profile, "help.md");
+        await File.WriteAllLinesAsync(plain, Enumerable.Repeat("needle " + new string('x', 300), 200));
+        await File.WriteAllTextAsync(path, "# Help" + LargeCodeBlock());
+        await StorageService.OpenDefault().SaveSessionAsync(new([
+            new(1, plain, TextEncodingKind.Utf8), new(2, path, TextEncodingKind.Utf8)]));
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<DocumentEditor>()
+                .Any(e => TopLevel.GetTopLevel(e.TextArea) == window));
+            window.Activate();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<DocumentEditor>());
+            editor.WordWrap = false;
+            Assert.True(editor.TextArea.Focus());
+            window.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            window.KeyRelease(Key.H, RawInputModifiers.Control, PhysicalKey.H, "h");
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            window.KeyTextInput("needle");
+            var results = Assert.Single(window.GetVisualDescendants().OfType<ListBox>(), list => list.IsEffectivelyVisible);
+            await HeadlessTests.WaitForAsync(() => results.ItemCount > 5 && editor.SelectedText == "needle");
+            window.UpdateLayout();
+            var button = Mode(window)!;
+            var markdown = button.FindAncestorOfType<TabItem>()!;
+            bool Loaded() => markdown.Content is Grid grid && grid.Children.OfType<DocumentEditor>().Any();
+            Control pane = action is "results" or "gesture" ? results : editor;
+            var scroll = Assert.Single(pane.GetVisualDescendants().OfType<ScrollViewer>());
+            var gate = LargeDocumentGate();
+            await gate.WaitAsync();
+            Vector moved;
+            try
+            {
+                await ClickControlAsync(window, button);
+                Assert.False(Loaded());
+                var before = scroll.Offset;
+                if (action == "automatic") scroll.Offset = before + new Vector(0, 100);
+                else if (action == "gesture") scroll.Presenter!.RaiseEvent(new ScrollGestureEventArgs(1, new Vector(0, 100)));
+                else
+                {
+                    Control target = action == "minimap" ? Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>()) : pane;
+                    var point = await HitPointAsync(window, target);
+                    window.MouseMove(point);
+                    window.MouseWheel(point, action == "horizontal" ? new Vector(-0.5, 0) : new Vector(0, -3));
+                }
+                await HeadlessTests.WaitForAsync(() => action == "horizontal" ? scroll.Offset.X > before.X : scroll.Offset.Y > before.Y);
+                moved = scroll.Offset;
+                Assert.False(markdown.IsSelected);
+                Assert.False(Loaded());
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(Loaded);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(action == "automatic", markdown.IsSelected);
+            if (action != "automatic")
+            {
+                Assert.True(editor.IsEffectivelyVisible && results.IsEffectivelyVisible && query.IsEffectivelyVisible);
+                Assert.Equal("needle", query.Text);
+                Assert.Equal("needle", editor.SelectedText);
+                Assert.Equal(moved, scroll.Offset);
+                await ClickControlAsync(window, Mode(window)!);
+            }
+            await HeadlessTests.WaitForAsync(() => window.GetVisualDescendants().OfType<MarkdownPreview>().Any(p => p.IsKeyboardFocusWithin));
+            Assert.True(markdown.IsSelected);
+            Assert.False(results.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            await HeadlessTests.WaitForAsync(() => !window.IsVisible);
+        }
+    });
+
     private static string LargeCodeBlock() => "\n```\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", 1024)) + "```\n";
 
     private static SemaphoreSlim LargeDocumentGate() => (SemaphoreSlim)typeof(OpenedFileText).GetField("LargeDocumentGate",
         BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
-    private static async Task ClickControlAsync(Window window, Control target)
+    private static async Task<Point> HitPointAsync(Window window, Control target)
     {
         window.UpdateLayout();
         Point Center() => target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
         await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center()) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit)));
-        var point = Center();
+        return Center();
+    }
+
+    private static async Task ClickControlAsync(Window window, Control target)
+    {
+        var point = await HitPointAsync(window, target);
         window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
