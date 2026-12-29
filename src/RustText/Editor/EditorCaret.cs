@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
@@ -40,6 +41,7 @@ internal sealed partial class EditorCaret : Control
     {
         _area = area;
         _view = area.TextView;
+        _view.GetCaretStrokeWidth = () => _area.OverstrikeMode ? 0 : StrokeWidth(_window?.RenderScaling ?? 1);
         _clock = clock;
         IsHitTestVisible = false;
         area.GotFocus += (_, _) =>
@@ -161,6 +163,8 @@ internal sealed partial class EditorCaret : Control
         }
 
         var caret = _area.Caret.CalculateCaretRectangle().Translate(-_view.ScrollOffset);
+        var scale = _window?.RenderScaling ?? 1;
+        if (!_area.OverstrikeMode) caret = FitWrappedStroke(_view, caret, scale);
         if (!new Rect(Bounds.Size).Intersects(caret.WithWidth(Math.Max(CaretWidth, caret.Width))))
         {
             HideCaret();
@@ -181,7 +185,6 @@ internal sealed partial class EditorCaret : Control
         _target = caret;
         _paintedOffset = _area.Caret.Offset;
 
-        var scale = _window?.RenderScaling ?? 1;
         var brush = FocusTheme.EditorCaret;
         var elapsed = _clock.GetElapsedTime(_lastActivity).TotalMilliseconds;
         _displayX = caret.X;
@@ -255,16 +258,26 @@ internal sealed partial class EditorCaret : Control
         _timer.Start();
     }
 
-    internal static void DrawLine(DrawingContext drawingContext, Rect caret, IBrush brush, double scale)
-        => drawingContext.FillRectangle(brush, SnapLine(caret, scale));
+    internal static void DrawLine(DrawingContext drawingContext, TextView view, Rect caret, IBrush brush, double scale)
+        => drawingContext.FillRectangle(brush, SnapLine(FitWrappedStroke(view, caret, scale), scale));
+
+    private static double StrokeWidth(double scale) => Math.Ceiling(CaretWidth * scale) / scale;
+
+    private static Rect FitWrappedStroke(TextView view, Rect caret, double scale)
+    {
+        // A wrapped row can end exactly at the clip. There is no horizontal scroll
+        // in that mode, so move only the stroke, not the insertion point or the text.
+        if (((ILogicalScrollable)view).CanHorizontallyScroll) return caret;
+        var lastX = Math.Max(0, Math.Round(view.Bounds.Width * scale) / scale - StrokeWidth(scale));
+        return caret.WithX(Math.Min(caret.X, lastX));
+    }
 
     private static Rect SnapLine(Rect caret, double scale)
     {
         var x = Math.Round(caret.X * scale) / scale;
         var y = Math.Round(caret.Y * scale) / scale;
         var bottom = Math.Round(caret.Bottom * scale) / scale;
-        var width = Math.Ceiling(CaretWidth * scale) / scale;
-        return new Rect(x, y, width, Math.Max(0, bottom - y));
+        return new Rect(x, y, StrokeWidth(scale), Math.Max(0, bottom - y));
     }
 
     [LibraryImport("user32.dll")]

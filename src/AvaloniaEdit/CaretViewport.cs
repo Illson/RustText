@@ -6,6 +6,9 @@ namespace AvaloniaEdit.Rendering;
 
 public partial class TextView
 {
+    // A replacement layer may draw a wider, pixel-aligned stroke than AvaloniaEdit's logical caret.
+    internal Func<double> GetCaretStrokeWidth { private get; set; }
+
     private Size GetExtentForScroll(Vector offset)
     {
         // The viewer clamps both offsets before the destination is laid out.
@@ -42,6 +45,8 @@ public partial class TextView
 
     internal Rect MeasureCaretViewport(int lineNumber, Rect caret)
     {
+        if (_canHorizontallyScroll && GetCaretStrokeWidth != null)
+            return caret.WithWidth(Math.Max(caret.Width, GetCaretStrokeWidth()));
         if (_canHorizontallyScroll || _scrollViewport.Height <= 0 || !double.IsFinite(_scrollViewport.Height))
             return caret;
 

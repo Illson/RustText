@@ -42,6 +42,93 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
     public Task PasteAndRedoKeepTheCaretInTheViewportWithoutWrap(int added, int tailWidth) =>
         CheckPasteViewportAsync(5904, added, true, 0, tailWidth);
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public Task PasteAtWrapBoundaryDrawsTheWholeCaret(int extra) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var original = string.Concat(Enumerable.Repeat("xyz\n", 2000));
+            Invoke(window, "ShowGroups");
+            Invoke(window, "NewTab", original);
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(window), "Editor"));
+            editor.WordWrap = true;
+            var view = editor.TextArea.TextView;
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.Focus());
+            window.UpdateLayout();
+            const int columns = 128;
+            var width = Math.Ceiling(view.WideSpaceWidth * columns) + extra;
+            window.Width = window.ClientSize.Width + width - view.Bounds.Width;
+            await HeadlessTests.WaitForAsync(() => view.Bounds.Width == width);
+            editor.CaretOffset = original.Length;
+            editor.TextArea.Caret.BringCaretToView();
+            window.UpdateLayout();
+
+            var insert = string.Concat(Enumerable.Repeat("abc\n", 4096)) + new string('x', columns);
+            await window.Clipboard!.SetTextAsync(insert);
+            editor.Paste();
+            await HeadlessTests.WaitForAsync(() => editor.LineCount == 6097);
+            CheckEnd();
+            Assert.True(editor.Undo());
+            Assert.Equal(original, editor.Text);
+            Assert.True(editor.Redo());
+            CheckEnd();
+
+            void CheckEnd()
+            {
+                window.UpdateLayout();
+                Assert.Equal(original + insert, editor.Text);
+                Assert.Equal(editor.Text.Length, editor.CaretOffset);
+                Assert.Equal(0, view.ScrollOffset.X);
+                Assert.Equal(extra < 0 ? 2 : 1, view.GetVisualLine(editor.LineCount).TextLines.Count);
+                var caret = editor.TextArea.Caret.CalculateCaretRectangle().Translate(-view.ScrollOffset);
+                // The last two pixels must be painted inside the clip when the row fits exactly.
+                HeadlessTests.AssertCaretPixels(window, editor, position: extra is 0 or 1 ? caret.WithX(width - 2) : caret);
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(9999)]
+    [InlineData(10_000)]
+    public Task UndoReplacingAllRowsShowsTheWholeCaretAtLineEnd(int rows) => HeadlessTests.RunAsync(async _ =>
+    {
+        var window = await OpenWorkspaceAsync();
+        try
+        {
+            var original = string.Concat(Enumerable.Repeat("old\n", rows - 1)) + new string('x', 874);
+            Invoke(window, "ShowGroups");
+            Invoke(window, "NewTab", original);
+            var editor = Assert.IsAssignableFrom<TextEditor>(Property(ActiveTab(window), "Editor"));
+            editor.WordWrap = false;
+            await HeadlessTests.WaitForAsync(() => editor.TextArea.Focus());
+            window.UpdateLayout();
+            editor.SelectAll();
+            editor.TextArea.Caret.BringCaretToView();
+            window.UpdateLayout();
+            var viewer = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            viewer.Offset = viewer.ScrollBarMaximum;
+            HeadlessTests.AssertCaretPixels(window, editor);
+
+            var replacement = string.Concat(Enumerable.Repeat("mix Ж😀\n", 5000)) + "short";
+            await window.Clipboard!.SetTextAsync(replacement);
+            editor.Paste();
+            await HeadlessTests.WaitForAsync(() => editor.LineCount == 5001);
+            Assert.Equal(replacement, editor.Text);
+            HeadlessTests.AssertCaretPixels(window, editor);
+            Assert.True(editor.Undo());
+            Assert.Equal(original, editor.Text);
+            Assert.Equal(original.Length, editor.CaretOffset);
+            HeadlessTests.AssertCaretPixels(window, editor);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     private Task CheckPasteViewportAsync(int rows, int added, bool shortcut, int wrappedTail, int unwrappedTailWidth) => HeadlessTests.RunAsync(async _ =>
     {
         var window = await OpenWorkspaceAsync();
@@ -86,6 +173,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             else editor.Paste();
             await HeadlessTests.WaitForAsync(() => editor.LineCount == rows + added);
             var pasted = await CaretVisibleAsync();
+            if (!editor.WordWrap) HeadlessTests.AssertCaretPixels(window, editor);
             if (gutterCase)
             {
                 var expanded = rows + added == 10_000;
@@ -106,6 +194,7 @@ public sealed class OversizedInputTests(ITestOutputHelper output)
             Assert.Equal(start, editor.CaretOffset);
             Assert.True(editor.Redo());
             var redone = await CaretVisibleAsync();
+            if (!editor.WordWrap) HeadlessTests.AssertCaretPixels(window, editor);
             Assert.Equal(expected, editor.Text);
             Assert.Equal(start + insert.Length, editor.CaretOffset);
             Assert.Equal(insert, await window.Clipboard!.TryGetTextAsync());

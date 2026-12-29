@@ -10,6 +10,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaEdit;
+using RustText.Demo;
 using Xunit;
 
 namespace RustText.Tests;
@@ -22,6 +24,39 @@ public sealed class HeadlessCollection
 
 public static class HeadlessTests
 {
+    internal static void AssertCaretPixels(Window window, TextEditor editor, bool visible = true, Rect? position = null)
+    {
+        window.UpdateLayout();
+        using var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        var area = editor.TextArea;
+        var view = area.TextView;
+        var caret = position ?? area.Caret.CalculateCaretRectangle().Translate(-view.ScrollOffset);
+        var origin = view.TranslatePoint(default, window)!.Value;
+        var scale = window.RenderScaling;
+        var x = (int)Math.Round(origin.X * scale) + (int)Math.Round(caret.X * scale);
+        var y = (int)Math.Round((origin.Y + caret.Y + caret.Height / 2) * scale);
+        var buffer = Marshal.AllocHGlobal(8);
+        try
+        {
+            frame.CopyPixels(new PixelRect(x, y, 2, 1), buffer, 8, 8);
+            for (var offset = 0; offset < 8; offset += 4)
+            {
+                Assert.Equal(visible, PixelMatches(buffer, offset, FocusTheme.EditorCaret.Color));
+            }
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    // Headless framebuffers may use BGRA or RGBA.
+    internal static bool PixelMatches(nint buffer, int offset, Color color)
+    {
+        var first = Marshal.ReadByte(buffer, offset);
+        var green = Marshal.ReadByte(buffer, offset + 1);
+        var third = Marshal.ReadByte(buffer, offset + 2);
+        return green == color.G && ((first == color.R && third == color.B) || (first == color.B && third == color.R));
+    }
+
     internal static ContextMenu TabCommands(TabItem item)
     {
         item.RaiseEvent(new ContextRequestedEventArgs());

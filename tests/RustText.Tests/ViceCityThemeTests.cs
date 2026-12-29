@@ -12,6 +12,7 @@ using AvaloniaEdit.Rendering;
 using RustText.Demo;
 using RustText.Demo.Editor;
 using Xunit;
+using static RustText.Tests.HeadlessTests;
 
 namespace RustText.Tests;
 
@@ -578,30 +579,6 @@ public sealed class ViceCityThemeTests
         return Task.CompletedTask;
     });
 
-    private static void AssertCaretPixels(Window window, TextEditor editor, bool visible = true, Rect? position = null)
-    {
-        window.UpdateLayout();
-        using var frame = window.CaptureRenderedFrame();
-        Assert.NotNull(frame);
-        var area = editor.TextArea;
-        var view = area.TextView;
-        var caret = position ?? area.Caret.CalculateCaretRectangle().Translate(-view.ScrollOffset);
-        var origin = view.TranslatePoint(default, window)!.Value;
-        var scale = window.RenderScaling;
-        var x = (int)Math.Round(origin.X * scale) + (int)Math.Round(caret.X * scale);
-        var y = (int)Math.Round((origin.Y + caret.Y + caret.Height / 2) * scale);
-        var buffer = Marshal.AllocHGlobal(8);
-        try
-        {
-            frame.CopyPixels(new PixelRect(x, y, 2, 1), buffer, 8, 8);
-            for (var offset = 0; offset < 8; offset += 4)
-            {
-                Assert.Equal(visible, PixelMatches(buffer, offset, FocusTheme.EditorCaret.Color));
-            }
-        }
-        finally { Marshal.FreeHGlobal(buffer); }
-    }
-
     private static void AssertSelectionPixels(MainWindow window, TextEditor editor, int line, int column)
     {
         window.UpdateLayout();
@@ -629,15 +606,6 @@ public sealed class ViceCityThemeTests
             Assert.Contains(offsets, offset => PixelMatches(buffer, offset, fill));
         }
         finally { Marshal.FreeHGlobal(buffer); }
-    }
-
-    // Headless framebuffers may use BGRA or RGBA.
-    private static bool PixelMatches(nint buffer, int offset, Color color)
-    {
-        var first = Marshal.ReadByte(buffer, offset);
-        var green = Marshal.ReadByte(buffer, offset + 1);
-        var third = Marshal.ReadByte(buffer, offset + 2);
-        return green == color.G && ((first == color.R && third == color.B) || (first == color.B && third == color.R));
     }
 
     private static (Color Background, Color Foreground, Color Border) ButtonColors(Button button) =>

@@ -626,7 +626,7 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
             var position = new TextViewPosition(location);
             var top = textView.GetVisualPosition(position, VisualYPosition.LineTop) - scroll;
             var bottom = textView.GetVisualPosition(position, VisualYPosition.LineBottom) - scroll;
-            EditorCaret.DrawLine(drawingContext, new Rect(top.X, top.Y, 0, bottom.Y - top.Y), brush, scale);
+            EditorCaret.DrawLine(drawingContext, textView, new Rect(top.X, top.Y, 0, bottom.Y - top.Y), brush, scale);
         }
     }
 
