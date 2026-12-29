@@ -132,9 +132,13 @@ internal sealed partial class LogView : UserControl, IDisposable
         Foreground = FocusTheme.Gutter,
     };
     private double _gutterWidth = 64;
-    internal double TextLineHeight { get; private set; }
+    private double _logLineHeight;
+    private double _pageTextWidth;
+    // Reserve normal spacing even when the current pane forced a tighter line.
+    internal double TextLineHeight => Math.Ceiling(_logLineHeight * (_pageEditor is { IsVisible: true } ? _pageLineSpacing : 1));
     // Narrowing the text column can make the horizontal scrollbar appear.
-    private double LineSpace() => TextLineHeight + (!_wordWrap && this.FindResource("ScrollBarSize") is double size ? size : 0);
+    private double ScrollBarSize => this.FindResource("ScrollBarSize") is double size ? size : 0;
+    private double LineSpace() => TextLineHeight + (_wordWrap ? 0 : ScrollBarSize);
     private Action? _updateSearchLayout;
     private readonly ScrollViewer _lineGutterScrollViewer = new()
     {
@@ -707,15 +711,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _fileLabel.VerticalAlignment = VerticalAlignment.Center;
         _fileLabel.Foreground = FocusTheme.Text;
         var modeControls = BuildPageModeControls();
-        var titleGroup = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 10,
-            MinWidth = 0,
-        };
-        titleGroup.Children.Add(_fileLabel);
-        Grid.SetColumn(modeControls, 1);
-        titleGroup.Children.Add(modeControls);
+        const double slimBar = 8;
 
         SetButtonStyle(_pauseButton, "focus-quiet");
         var contextActions = new StackPanel
@@ -727,14 +723,21 @@ internal sealed partial class LogView : UserControl, IDisposable
         contextActions.Children.Add(_pauseButton);
         contextActions.Children.Add(_liveLabel);
 
-        var contextGrid = new Grid
+        // A tall pane can still be narrower than the page commands. Scroll the
+        // actions as one row, leaving the filename only the unused width.
+        var titleGroup = new StackPanel
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 12,
+            Orientation = Orientation.Horizontal, Spacing = 12, Children = { modeControls, contextActions },
         };
-        contextGrid.Children.Add(titleGroup);
-        Grid.SetColumn(contextActions, 1);
-        contextGrid.Children.Add(contextActions);
+        var headerActions = new ScrollViewer
+        {
+            Content = titleGroup,
+            Resources = { ["ScrollBarSize"] = slimBar }, // Keep the overlay below the button centers.
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        DockPanel.SetDock(headerActions, Dock.Right);
+        var contextGrid = new DockPanel { HorizontalSpacing = 10, Children = { headerActions, _fileLabel } };
         var header = new Border
         {
             Padding = new Thickness(10, 5),
@@ -983,8 +986,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             // The stacked list can also leave only a single text line. Use the actual
             // row after layout, keeping the gutter and both projections aligned.
-            var vertical = Math.Clamp(Math.Floor((VisibleLogText.Bounds.Height - LineSpace()) / 2), 0, 6);
-            _logText.Padding = _filteredLogText.Padding = new Thickness(_minimap.IsVisible ? 8 : 1, vertical);
+            var surface = (Control?)VisiblePageEditor ?? VisibleLogText;
+            var vertical = Math.Clamp(Math.Floor((surface.Bounds.Height - LineSpace()) / 2), 0, 6);
+            var padding = new Thickness(_minimap.IsVisible ? 8 : 1, vertical);
+            _logText.Padding = _filteredLogText.Padding = padding;
+            if (_pageEditor is { } editor)
+            {
+                editor.Options.LineHeightFactor = editor.Bounds.Height < TextLineHeight ? 1 : _pageLineSpacing;
+                editor.Padding = padding;
+                // Hide the number margin and its separator together, without losing the page numbering.
+                var numbers = _minimap.IsVisible && DocumentEditor.RoomForNumbers(editor.Bounds.Width, editor.FontSize);
+                foreach (var margin in editor.TextArea.LeftMargins) margin.IsVisible = numbers;
+            }
             gutter.Padding = new Thickness(5, vertical, 11, vertical);
             UpdateScrollBarAutoHide();
         }
@@ -1005,6 +1018,20 @@ internal sealed partial class LogView : UserControl, IDisposable
             var useSideBySide = root.Bounds.Height < oneLine + minimumCommandHeight + minimumResults;
             // In the three-column layout both text and commands normally take two fifths.
             var columnWidth = useSideBySide ? root.Bounds.Width * 0.4 : root.Bounds.Width;
+            // With a single wrapped cell the caret moves to the next row and scrolls the
+            // typed character out of view. Keep two cells and slim both scrollbars so
+            // the remaining columns can still show the query and a hit.
+            const double minimumSearchWidth = 57, insets = 2;
+            var cramped = useSideBySide && _pageEditor is { IsVisible: true }
+                && columnWidth < _pageTextWidth + ScrollBarSize + insets;
+            _verticalLogScrollbar.MaxWidth = cramped ? slimBar : double.PositiveInfinity;
+            root.ColumnDefinitions[0].MinWidth = cramped
+                ? Math.Min(_pageTextWidth + slimBar + insets, Math.Max(0, root.Bounds.Width - minimumSearchWidth)) : 0;
+            if (cramped != _searchPanel.Resources.ContainsKey("ScrollBarSize"))
+            {
+                if (cramped) _searchPanel.Resources["ScrollBarSize"] = slimBar;
+                else _searchPanel.Resources.Remove("ScrollBarSize");
+            }
             var narrowColumns = columnWidth < _gutterWidth + _minimap.Width + 64;
             if (sideBySide != useSideBySide)
             {
@@ -1063,7 +1090,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             footer.IsVisible = !searching || header.IsVisible;
             SetCompactPageModeControls(modeControls, !header.IsVisible);
             var commands = searching ? commandStack : footerContent;
-            MoveTo(modeControls, header.IsVisible ? titleGroup : commands, header.IsVisible || searching ? 1 : 0);
+            MoveTo(modeControls, header.IsVisible ? titleGroup : commands, !header.IsVisible && searching ? 1 : 0);
 
             // Share the command scroller rather than letting the filter and its status
             // consume the last line of the source or filtered viewport.
@@ -3062,13 +3089,15 @@ internal sealed partial class LogView : UserControl, IDisposable
             typeface, _lineGutterText.FontSize, _lineGutterText.Foreground);
         var lastKnown = last ?? sourceLineNumbers.LastOrDefault(value => value.HasValue) ?? 0;
         var numbers = Measure(LineNumbers.Format(Math.Max(KnownLineCount ?? 0, lastKnown)));
-        var lineHeight = Math.Ceiling(numbers.Height);
+        var lineHeight = numbers.Height;
         var width = numbers.Width;
         if (lastPageLine > 0)
             width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)).Width);
         var measured = Math.Max(32, Math.Ceiling(width) + 16);
-        if (_gutterWidth == measured && TextLineHeight == lineHeight) return;
-        TextLineHeight = lineHeight;
+        var pageTextWidth = Math.Ceiling(Measure("00").Width);
+        if (_gutterWidth == measured && _logLineHeight == lineHeight && _pageTextWidth == pageTextWidth) return;
+        _pageTextWidth = pageTextWidth;
+        _logLineHeight = lineHeight;
         _gutterWidth = measured;
         _updateSearchLayout?.Invoke();
     }
@@ -3115,7 +3144,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         // In the shortest split only the line itself fits. Overlay the scrollbar
         // like the filtered viewport until it can have its own row again.
         if (_logScrollViewer is { } viewer)
-            viewer.AllowAutoHide = _pageEdit is null && !_wordWrap && _logText.Bounds.Height < LineSpace();
+            viewer.AllowAutoHide = !_wordWrap && ((Control?)VisiblePageEditor ?? _logText).Bounds.Height < LineSpace();
     }
 
     private void OnLogScrollChanged(object? sender, ScrollChangedEventArgs e)

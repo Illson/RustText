@@ -16,6 +16,7 @@ namespace RustText.Demo.Logs;
 internal sealed partial class LogView
 {
     private TextEditor? _pageEditor;
+    private double _pageLineSpacing;
     private SelectionAutoScroll? _pageSelection;
     private GroupedLineNumberMargin? _pageLineNumbers;
     private Action? _unbindPagePaste;
@@ -227,11 +228,12 @@ internal sealed partial class LogView
         {
             FontFamily = _logText.FontFamily, FontSize = _logText.FontSize,
             Background = _logText.Background, Foreground = _logText.Foreground,
-            WordWrap = _wordWrap, Padding = _logText.Padding,
+            WordWrap = _wordWrap, IsVisible = false,
             ShowLineNumbers = true, LineNumbersForeground = _lineGutterText.Foreground,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         };
         _pageLineNumbers = GroupedLineNumberMargin.ReplaceExisting(editor);
+        _pageLineSpacing = editor.Options.LineHeightFactor;
         editor.Options.AllowScrollBelowDocument = false;
         _pageSelection = new(editor.TextArea, () => _logScrollViewer);
         EditorCaret.Attach(editor.TextArea);
@@ -257,6 +259,11 @@ internal sealed partial class LogView
         _unbindPagePaste = EditorClipboard.BindPaste(editor, () => !_closed && _pageEdit is not null && !IsWritingPage,
             text => EditorClipboard.PasteInput(editor.TextArea, text), RunPageClipboard, collector);
 
+        editor.SizeChanged += (_, _) => _updateSearchLayout?.Invoke();
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) _updateSearchLayout?.Invoke();
+        };
         editor.LayoutUpdated += OnLogTextLayoutUpdated;
         AutomationProperties.SetAutomationId(editor, "LogPageEditor");
         Grid.SetColumn(editor, 1);

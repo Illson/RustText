@@ -743,6 +743,151 @@ public sealed class SearchPanelLayoutReviewTests
             }
         });
 
+    [Fact]
+    public Task MaximizedLogSearchLeavesAnEditablePageLine() => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "page.log");
+        await File.WriteAllLinesAsync(path, Enumerable.Repeat("row", 80));
+        var window = new MainWindow([path]) { Width = 840, Height = 690 };
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => Field<bool>(window, "_restoreFinished"));
+            window.Activate();
+            var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
+            await log.InitialPageLoad;
+            await ClickButtonAsync(window, Field<Button>(log, "_editPageButton"));
+            await HeadlessTests.WaitForAsync(() => log.VisiblePageEditor is not null);
+            for (var size = 12; size < 48; size++) Call(window, "ResizeText", 1d);
+            await SearchPageAsync(window, log);
+            var results = Field<StackPanel>(log, "_searchResultButtons").FindAncestorOfType<ScrollViewer>()!;
+            var before = results.Viewport.Height;
+            var grip = SearchGrip(log);
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, grip)) is Visual target
+                && (target == grip || grip.IsVisualAncestorOf(target)));
+            Drag(window, grip, -800);
+            Assert.True(results.Viewport.Height > before);
+            AssertPageLine(window, log);
+            await TypeAndCancelAsync(window, log);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(120, true)]
+    [InlineData(120, false)]
+    [InlineData(180, false)]
+    [InlineData(180, true)]
+    public Task NarrowPageEditorKeepsInputBesideReplace(int width, bool zoomFirst) =>
+        WithLocalSearchAsync(320, "row long enough to scroll", async (window, log, peer) =>
+        {
+            var tab = Tabs(window).Single(t => Property<LogView?>(t, "Log") == log);
+            log.CloseSearch();
+            if (zoomFirst)
+            {
+                window.Height = 1050;
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 1050);
+                SetColumnWidth(window, tab, width);
+                Call(window, "ResizeText", 36d);
+            }
+            var edit = Field<Button>(log, "_editPageButton");
+            window.UpdateLayout();
+            edit.BringIntoView();
+            await ClickButtonAsync(window, edit);
+            await HeadlessTests.WaitForAsync(() => log.VisiblePageEditor is not null);
+            if (!zoomFirst)
+            {
+                Call(window, "ResizeText", 36d);
+                SetColumnWidth(window, tab, width);
+            }
+            window.Height = 600;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 600);
+            await SearchPageAsync(window, log);
+            await OpenReplaceAsync(window, peer);
+            foreach (var column in new[] { width, 320, width })
+            {
+                SetColumnWidth(window, tab, column);
+                Assert.Equal(column, log.Bounds.Width);
+                var input = Field<TextBox>(log, "_searchBox");
+                var query = Assert.Single(input.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+                var viewport = Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+                Assert.True(viewport.Width >= query.Width && query.Width > 0, $"Query {query.Width}, viewport {viewport}");
+                Assert.True(Field<ListBox>(window, "_searchResults").ItemCount > 0);
+                AssertPageLine(window, log);
+                log.WordWrap = false;
+                AssertPageLine(window, log);
+                log.WordWrap = true;
+            }
+            window.Height = 360;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 360);
+            AssertPageLine(window, log);
+            window.Height = 600;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Height == 600);
+            if (zoomFirst) Assert.True(log.CloseSearch());
+            AssertPageLine(window, log);
+            await TypeAndCancelAsync(window, log);
+        }, toolbar: true);
+
+    private static async Task SearchPageAsync(MainWindow window, LogView log)
+    {
+        var editor = log.VisiblePageEditor!;
+        editor.TextArea.ClearSelection();
+        editor.TextArea.Focus();
+        window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+        window.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, "f");
+        Assert.True(Field<TextBox>(log, "_searchBox").IsFocused);
+        window.KeyTextInput("row");
+        await HeadlessTests.WaitForAsync(() => Field<StackPanel>(log, "_searchResultButtons").Children.Count > 0);
+        window.UpdateLayout();
+    }
+
+    private static void AssertPageLine(MainWindow window, LogView log)
+    {
+        window.UpdateLayout();
+        var editor = log.VisiblePageEditor!;
+        Assert.Equal(48, editor.FontSize);
+        var view = editor.TextArea.TextView;
+        Assert.True(view.Bounds.Width > 0 && view.Bounds.Height > 0, $"Log {log.Bounds}, text {view.Bounds}");
+        view.EnsureVisualLines();
+        var line = view.VisualLines[0].TextLines[0];
+        var cell = line.GetDistanceFromCharacterHit(new(0, 1));
+        Assert.True(cell > 0 && view.Bounds.Width >= 2 * cell && line.Height > 0
+            && view.Bounds.Height >= Math.Max(line.Height, view.DefaultLineHeight),
+            $"Log {log.Bounds}, text {view.Bounds}, cell {cell}×{line.Height}");
+    }
+
+    private static async Task TypeAndCancelAsync(MainWindow window, LogView log)
+    {
+        var editor = log.VisiblePageEditor!;
+        editor.TextArea.Focus();
+        editor.Select(0, 0);
+        try
+        {
+            window.KeyTextInput("Ж");
+            Assert.StartsWith("Жrow", editor.Text);
+            AssertPageLine(window, log);
+            var view = editor.TextArea.TextView;
+            Assert.Equal(1, view.VisualLines[0].FirstDocumentLine.LineNumber);
+            Assert.Equal(default, view.ScrollOffset);
+            window.MouseMove(Center(window, view));
+            var save = Field<Button>(log, "_savePageButton");
+            save.BringIntoView();
+            window.UpdateLayout();
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(Center(window, save)) is Visual target
+                && (target == save || save.IsVisualAncestorOf(target)));
+            var cancel = Field<Button>(log, "_cancelPageButton");
+            cancel.BringIntoView();
+            await ClickButtonAsync(window, cancel);
+            await HeadlessTests.WaitForAsync(() => log.IsReadOnly && log.VisibleLogText.Text?.StartsWith("row") == true);
+        }
+        finally { log.DiscardPageEdits(); }
+        window.UpdateLayout();
+        var box = log.VisibleLogText;
+        var viewport = Assert.Single(box.GetVisualDescendants().OfType<ScrollViewer>()).Viewport;
+        var line = Assert.Single(box.GetVisualDescendants().OfType<TextPresenter>()).TextLayout.TextLines[0];
+        Assert.True(viewport.Height >= line.Height && viewport.Width > 0);
+    }
+
     private static Task WithLogBesideReplaceAsync(int width, Func<MainWindow, LogView, Task> check) =>
         WithLocalSearchAsync(width, "row", async (window, log, peer) =>
         {
