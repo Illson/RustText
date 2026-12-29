@@ -462,7 +462,7 @@ public partial class MainWindow
         EditorSelection.Attach(editor.TextArea);
         SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
-        TrackEditorStatistics(editor.TextArea);
+        var collector = TrackEditorStatistics(editor.TextArea);
         editor.Options.ShowBoxForControlCharacters = true;
         var jsonColorizer = new JsonColorizer();
         editor.TextArea.TextView.LineTransformers.Add(jsonColorizer);
@@ -618,9 +618,8 @@ public partial class MainWindow
         var unbindPaste = EditorClipboard.BindPaste(editor, CanEditClipboard, text =>
         {
             var normalized = NormalizePaste(editor, text);
-            if (multiCaret.IsActive) multiCaret.Paste(normalized);
-            else EditorClipboard.PasteText(editor, normalized);
-        }, Run);
+            return multiCaret.IsActive ? multiCaret.Paste(normalized) : EditorClipboard.PasteText(editor, normalized);
+        }, Run, collector);
         void CutLineKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key != Key.X || e.KeyModifiers != KeyModifiers.Control

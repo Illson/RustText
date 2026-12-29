@@ -71,6 +71,123 @@ public sealed class UsageStatisticsTests
         Assert.Equal(1, totals.GetProperty("other_files").GetInt64());
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MultiCaretPasteCountsOnlyAcceptedClipboardTextOnce(bool shortcut) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int carets = 129;
+        var original = string.Concat(Enumerable.Repeat("a\n", carets));
+        var path = Path.Combine(profile, "many.txt");
+        await File.WriteAllTextAsync(path, original);
+        var window = new MainWindow([path], new UserSettings { CollectStatistics = true });
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var storage = WindowStorage(window);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            var pasted = 0;
+            editor.TextArea.TextPasted += (_, _) => pasted++;
+            editor.TextArea.Focus();
+            window.KeyPress(Key.L, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.L, "L");
+            window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+            Assert.Equal(carets, MultiCaretEditing.Count(editor.TextArea));
+
+            void Paste()
+            {
+                if (shortcut) window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+                else editor.Paste();
+            }
+
+            var status = window.FindControl<TextBlock>("StatusText")!;
+            await window.Clipboard!.SetTextAsync(new string('x', 65_536));
+            Paste();
+            await HeadlessTests.WaitForAsync(() => status.Text == Ui.Text("Операция с несколькими курсорами превышает лимит редактора."));
+            Assert.Equal(original, editor.Text);
+            Assert.False(editor.CanUndo);
+            Assert.Equal(0, storage.Statistics.Totals.PastedCharacters);
+            Assert.Equal(0, pasted);
+
+            const string text = "Ж🚀";
+            await window.Clipboard!.SetTextAsync(text);
+            Paste();
+            await HeadlessTests.WaitForAsync(() => editor.CanUndo);
+            Assert.Equal(string.Concat(Enumerable.Repeat(text + "a\n", carets)), editor.Text);
+            Assert.Equal(1, pasted);
+            editor.Undo();
+            Assert.Equal(original, editor.Text);
+            await CallAsync(window, "SaveSessionAsync");
+            var cold = new UsageStatistics(storage.RootDirectory);
+            Assert.True(await cold.FlushAsync(loadForDisplay: true));
+            Assert.Equal(storage.Statistics.Totals, cold.Totals);
+            Assert.Equal(0, cold.Totals.TypedCharacters);
+            Assert.Equal(text.Length, cold.Totals.PastedCharacters);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private sealed class PendingClipboardText : IAsyncDataTransfer, IAsyncDataTransferItem
+    {
+        public TaskCompletionSource<object?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Requested { get; private set; }
+        public IReadOnlyList<DataFormat> Formats => [DataFormat.Text];
+        public IReadOnlyList<IAsyncDataTransferItem> Items => [this];
+        public Task<object?> TryGetRawAsync(DataFormat format)
+        {
+            if (format != DataFormat.Text) return Task.FromResult<object?>(null);
+            Requested = true;
+            return Result.Task;
+        }
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public Task PasteRequiresCollectionAtBothCommandAndCompletion(bool before, bool after) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "pending.txt");
+        await File.WriteAllTextAsync(path, "a");
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { CollectStatistics = before });
+        var window = new MainWindow([path]);
+        window.Show();
+        try
+        {
+            await ReadyAsync(window);
+            var storage = WindowStorage(window);
+            var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+            var pasted = 0;
+            editor.TextArea.TextPasted += (_, _) => pasted++;
+            editor.TextArea.Focus();
+            var transfer = new PendingClipboardText();
+            await window.Clipboard!.SetDataAsync(transfer);
+            Assert.False(transfer.Requested);
+            editor.Paste();
+            await HeadlessTests.WaitForAsync(() => transfer.Requested);
+            var dialog = await OpenStatisticsAsync(window);
+            var toggle = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
+            Assert.Equal(before, toggle.IsChecked);
+            toggle.IsChecked = after;
+            await HeadlessTests.WaitForAsync(() => toggle.IsEnabled);
+            dialog.Close();
+            Assert.Equal(after, (await storage.LoadSettingsAsync()).CollectStatistics);
+            Assert.Equal("a", editor.Text);
+            transfer.Result.SetResult("Ж🚀");
+            await HeadlessTests.WaitForAsync(() => editor.Text == "Ж🚀a");
+            Assert.Equal(1, pasted);
+            editor.Undo();
+            await CallAsync(window, "SaveSessionAsync");
+            var cold = new UsageStatistics(storage.RootDirectory);
+            Assert.True(await cold.FlushAsync(loadForDisplay: true));
+            Assert.Equal(storage.Statistics.Totals, cold.Totals);
+            Assert.Equal(before && after ? 3 : 0, cold.Totals.PastedCharacters);
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task NewFileTabsAndLogCopiesCountOnceAcrossRestartButDecryptedTextDoesNot() => HeadlessTests.RunAsync(async profile =>
     {

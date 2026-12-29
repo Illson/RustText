@@ -235,7 +235,7 @@ internal sealed partial class LogView
         editor.Options.AllowScrollBelowDocument = false;
         _pageSelection = new(editor.TextArea, () => _logScrollViewer);
         EditorCaret.Attach(editor.TextArea);
-        MainWindow.TrackEditorStatistics(editor.TextArea);
+        var collector = MainWindow.TrackEditorStatistics(editor.TextArea);
         var levels = new LogLevelColorizer { Enabled = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) };
         editor.TextArea.TextView.LineTransformers.Add(levels);
         editor.TextArea.TextView.BackgroundRenderers.Add(levels);
@@ -255,7 +255,7 @@ internal sealed partial class LogView
         editor.TextArea.SelectionChanged += (_, _) => TextPositionChanged?.Invoke();
         editor.TextArea.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
         _unbindPagePaste = EditorClipboard.BindPaste(editor, () => !_closed && _pageEdit is not null && !IsWritingPage,
-            editor.TextArea.PerformTextInput, RunPageClipboard);
+            text => EditorClipboard.PasteInput(editor.TextArea, text), RunPageClipboard, collector);
 
         editor.LayoutUpdated += OnLogTextLayoutUpdated;
         AutomationProperties.SetAutomationId(editor, "LogPageEditor");

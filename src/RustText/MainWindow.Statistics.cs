@@ -154,7 +154,7 @@ public partial class MainWindow
             window._storage.Statistics.Copied(Math.Abs(text.SelectionEnd - text.SelectionStart));
     }
 
-    internal static void TrackEditorStatistics(TextArea area)
+    internal static Func<UsageStatistics?> TrackEditorStatistics(TextArea area)
     {
         area.TextEntering += (_, e) =>
         {
@@ -163,7 +163,7 @@ public partial class MainWindow
                 Collector()?.Typed(text.Length);
         };
         area.TextCopied += (_, e) => Collector()?.Copied(e.Text.Length);
-        area.TextPasted += (_, e) => Collector()?.Pasted(e.Text.Length);
+        return Collector;
 
         UsageStatistics? Collector() => TopLevel.GetTopLevel(area) is MainWindow window
             && window.Settings.CollectStatistics && window.ActiveTab is { IsTransient: false } tab
