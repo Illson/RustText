@@ -1169,13 +1169,13 @@ public partial class MainWindow
         var modifiedLater = recent is null || recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
         if (readingLog || saved.Log?.Identity is not null)
         {
-            var (useRecent, replacement) = LogView.ResolveBookmark(file, SavedLogState(saved), recent, modifiedLater, readingLog, borrowed);
-            if (replacement is null)
-                return useRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
+            var (action, observation) = LogView.ResolveBookmark(file, SavedLogState(saved), recent, modifiedLater, readingLog);
+            if (observation is null)
+                return action == LogView.BookmarkAction.UseRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
 
-            if (saved.OriginalLogRead is { } original)
+            if (action == LogView.BookmarkAction.Replaced && saved.OriginalLogRead is { } original)
             {
-                replacement = replacement with { Encoding = original.Encoding };
+                observation = observation with { Encoding = original.Encoding };
                 saved = saved with
                 {
                     Encoding = original.Encoding ?? saved.Encoding, DiskEncoding = original.Encoding,
@@ -1185,11 +1185,11 @@ public partial class MainWindow
 
             // Supersede both the pending retry and the old writer before either
             // can publish its decoder again. Do not resurrect a forgotten path.
-            saved = saved with { Log = replacement, LogOffset = replacement.Offset };
+            saved = saved with { Log = observation, LogOffset = observation.Offset };
             if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
             {
                 // Reusing an existing tab: its live decoder still belongs to the old handle.
-                QueueDiskRevision(source, CaptureRecent(source, path, saved) with { Encoding = replacement.Encoding });
+                QueueDiskRevision(source, CaptureRecent(source, path, saved) with { Encoding = observation.Encoding });
                 if (source.Loading) RefreshHistoryMenus();
             }
             return saved;

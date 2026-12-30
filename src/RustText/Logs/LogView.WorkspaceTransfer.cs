@@ -45,8 +45,10 @@ internal sealed partial class LogView
             && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
     }
 
-    internal static (bool UseRecent, LogTabState? Replacement) ResolveBookmark(FileStream file, LogTabState previous,
-        RecentFileEntry? recent, bool modifiedLater, bool readingLog, bool borrowedDecoder)
+    internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced }
+
+    internal static (BookmarkAction Action, LogTabState? Observation) ResolveBookmark(FileStream file,
+        LogTabState previous, RecentFileEntry? recent, bool modifiedLater, bool readingLog)
     {
         if (ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
         var sameFile = previous.Identity is { } oldId && IdentityEquals(oldId, current);
@@ -54,20 +56,20 @@ internal sealed partial class LogView
         // Prefer evidence about the bytes at the saved extent over that timestamp.
         var revision = recent is null ? null : DiskRevision(recent);
         if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
-            return (!sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest), null);
+            return !sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest)
+                ? (BookmarkAction.UseRecent, null) : default;
 
         // A paused view is not a new observation. Only a new read (including
         // reopening in an existing tab) can supersede the old disk revision.
         if (!readingLog) return default;
-        // An unverified entry cannot lend its decoder. On an unchanged file do not
-        // replace another reader's choice either. A fresh observation of a changed
-        // file, however, must update Home and any outstanding history retry too.
-        if (sameFile && previous.Fingerprint is null && revision is null) return default;
+        // A stale or unverified Recent may need correcting even when the file
+        // still matches this bookmark. Keep the decoder and its original choice.
         if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
-            return (false, borrowedDecoder || revision is null ? null : previous);
+            return (BookmarkAction.PublishCurrent, previous);
+
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
-        return (false, previous with
+        return (BookmarkAction.Replaced, previous with
         {
             Offset = 0, HiddenOffset = 0, Identity = current, Size = length,
             Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)
