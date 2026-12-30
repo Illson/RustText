@@ -1148,10 +1148,10 @@ public partial class MainWindow
             || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs)) return saved;
         using var file = DocumentFiles.OpenForRead(path);
         var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
-        if (recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds()) return saved;
+        var modifiedLater = recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
         var replaced = saved.Log?.Identity is { } id
-            ? LogView.BookmarkWasReplaced(file, id, recent.Log?.Identity)
-            : saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
+            ? LogView.BookmarkWasReplaced(file, id, recent, modifiedLater)
+            : !modifiedLater && saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
         return replaced ? WithDiskEncoding(saved, RecentReadEncoding(recent)) : saved;
     }
 
@@ -1277,16 +1277,17 @@ public partial class MainWindow
         if (SessionStorage.GetDraftPath(current) is { } path) await SaveDraftCopyAsync(path);
     }
 
-    private async Task RememberClosedAsync(
+    private async Task<SessionTab?> RememberClosedAsync(
         WorkTab tab,
         bool preserveUnsavedText = false,
         bool deferHistoryLimit = false)
     {
-        if (tab.IsTransient) return;
+        if (tab.IsTransient) return null;
+        SessionTab? saved;
         await _workspace.SaveGate.WaitAsync(_lifetime.Token);
         try
         {
-            var saved = await CaptureClosedTabAsync(tab, SessionStorage, preserveUnsavedText);
+            saved = await CaptureClosedTabAsync(tab, SessionStorage, preserveUnsavedText);
             _closedTabs.RemoveAll(item => item.Id == tab.Id);
             if (saved is not null) _closedTabs.Insert(0, saved);
             if (!deferHistoryLimit && !PreserveEmptyHistory(SessionStorage)) StorageService.TrimClosedBookmarks(_closedTabs);
@@ -1294,12 +1295,26 @@ public partial class MainWindow
         finally { _workspace.SaveGate.Release(); }
 
         RefreshHistoryMenus();
+        return saved;
     }
 
     // Called with SaveGate held, using the store of the view being closed rather than the visible workspace.
     private async Task<SessionTab?> CaptureClosedTabAsync(WorkTab tab, StorageService storage, bool preserveUnsavedText)
     {
-        var saved = CaptureTab(tab) with { ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        var saved = CaptureTab(tab);
+        // Closing an unselected tab can be its first use since a peer saved.
+        // Compare the old timestamp before recording this close, not afterwards.
+        if (tab.Deferred is not null && tab.NewerDisk is null && !tab.Dirty && tab.Recovery is null)
+        {
+            try { saved = ResolveReplacedFile(saved); }
+            catch (Exception error) when (IsUserError(error))
+            {
+                // Leave this snapshot undated and out of Recent. A later reopen
+                // can retry against the saved revision once the file is readable.
+                return saved with { ClosedAtMs = null };
+            }
+        }
+        saved = saved with { ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
         var isEmptyUntitled = tab.Path is null && (tab.Editor is { } liveEditor
             ? liveEditor.Document.TextLength == 0
             : IsKnownEmptyUntitledDraft(saved, storage));
@@ -1479,7 +1494,7 @@ public partial class MainWindow
         RefreshHistoryMenus();
     }
 
-    private Task<string?> RecordRecentAsync(WorkTab tab, bool afterSave = false)
+    private Task<string?> RecordRecentAsync(WorkTab tab, bool afterSave = false, SessionTab? closed = null)
     {
         if (tab.Path is not { } path || tab.Recovery is not null)
         {
@@ -1490,23 +1505,31 @@ public partial class MainWindow
         {
             if (_workspace.PendingSaves.TryGetValue(path, out var saved)) return RetryRecentWriteAsync(saved, null);
             if (tab.NewerDisk is { } disk && SamePath(path, disk.Path)) return Task.FromResult<string?>(null);
-            return WriteRecentAsync(CaptureRecent(tab, path));
+            if (closed is { ClosedAtMs: null }) return Task.FromResult<string?>(null);
+            return WriteRecentAsync(CaptureRecent(tab, path, closed));
         }
 
         // A saved file outlives its tab. Replace the old decoder and bookmark
         // in every window before queuing the write, even if the tab closes next.
         tab.NewerDisk = null;
         var entry = CaptureRecent(tab, path);
+        if (entry.Log is null && tab.Stamp is { } stamp)
+        {
+            SavedFileRevision? revision = null;
+            try { revision = LogView.CaptureSavedRevision(path, stamp); }
+            catch (Exception error) when (IsUserError(error)) { /* Optional evidence, not a failed save. */ }
+            entry = entry with { SavedRevision = revision };
+        }
         var encoding = RecentReadEncoding(entry);
         CancelRecentRetries(path, tab, encoding);
         foreach (var history in _workspace.ClosedTabs.Values)
         {
             for (var i = 0; i < history.Count; i++)
             {
-                var closed = history[i];
-                if (!SamePath(closed.Path, path)) continue;
-                var updated = WithDiskEncoding(closed, encoding);
-                if (!ReferenceEquals(updated, closed)) history[i] = updated;
+                var bookmark = history[i];
+                if (!SamePath(bookmark.Path, path)) continue;
+                var updated = WithDiskEncoding(bookmark, encoding);
+                if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }
         var pending = new PendingRecentWrite(entry);
@@ -1514,15 +1537,20 @@ public partial class MainWindow
         return RetryRecentWriteAsync(pending, null);
     }
 
-    private RecentFileEntry CaptureRecent(WorkTab tab, string path)
+    private RecentFileEntry CaptureRecent(WorkTab tab, string path, SessionTab? closed = null)
     {
         // A tab can be closed before its editor has been loaded.
-        var view = CaptureTab(tab, includeEndings: false);
-        return new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
+        var view = closed ?? CaptureTab(tab, includeEndings: false);
+        var encoding = closed is not null && tab.Deferred is not null ? ClosedReadEncoding(view) : tab.ReadEncoding;
+        var previous = _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        return new RecentFileEntry(path, encoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,
             Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,
             JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
-            SelectionUsesUtf8: view.SelectionUsesUtf8);
+            SelectionUsesUtf8: view.SelectionUsesUtf8)
+        {
+            SavedRevision = view.Log?.Identity is null && previous?.Encoding == encoding ? previous?.SavedRevision : null
+        };
     }
 
     private sealed class PendingRecentWrite(RecentFileEntry entry)

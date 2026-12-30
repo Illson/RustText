@@ -584,6 +584,30 @@ public sealed class HomeHistoryTests
     [InlineData(false, false, true, false)]
     [InlineData(true, false, true, false)]
     public Task MovedLogReadsNewEncodingWithoutWaitingForCheckpoint(bool pageWriter, bool checkpoint, bool loadLater = false, bool save = true)
+        => CheckMovedLogAsync(pageWriter, checkpoint, loadLater, save);
+
+    [Theory]
+    [InlineData(false, true, "")]
+    [InlineData(true, true, "")]
+    [InlineData(false, false, "append")]
+    [InlineData(true, false, "append")]
+    [InlineData(false, true, "append")]
+    [InlineData(true, true, "append")]
+    [InlineData(false, false, "rotate")]
+    [InlineData(true, false, "rotate")]
+    [InlineData(false, false, "rewrite")]
+    [InlineData(true, false, "rewrite")]
+    [InlineData(false, false, "rewrite-close")]
+    [InlineData(true, false, "rewrite-close")]
+    [InlineData(false, false, "append-close")]
+    [InlineData(true, false, "append-close")]
+    [InlineData(false, true, "locked")]
+    [InlineData(true, true, "locked")]
+    public Task DeferredLogUsesSavedEncodingOnlyForTheSavedFile(bool pageWriter, bool closeFirst, string change)
+        => CheckMovedLogAsync(pageWriter, checkpoint: false, loadLater: true, save: true, closeFirst, change);
+
+    private static Task CheckMovedLogAsync(bool pageWriter, bool checkpoint, bool loadLater, bool save,
+        bool closeFirst = false, string change = "")
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "only-closed.txt");
@@ -594,6 +618,11 @@ public sealed class HomeHistoryTests
         try
         {
             Invoke(window, "NewTab", "stay");
+            if (closeFirst)
+            {
+                Invoke(window, "NewTab", "receiver");
+                await CallAsync(window, "MoveTabToWorkspaceAsync", ActiveTab(window), target.Id);
+            }
             Invoke(window, "NewTab", "other");
             await CallAsync(window, "OpenTabWindow", ActiveTab(window), null);
             peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
@@ -616,11 +645,14 @@ public sealed class HomeHistoryTests
             else
             {
                 var store = StorageService.OpenWorkspace(profile, target.Id, WorkspaceCatalogStore.PrimaryWindowId);
-                Assert.Equal(TextEncodingKind.Utf8, Assert.Single((await store.LoadSessionAsync())!.Tabs).Log?.Encoding);
+                var previous = Assert.Single((await store.LoadSessionAsync())!.Tabs, item => item.Path == path);
+                Assert.Equal(TextEncodingKind.Utf8, previous.Log?.Encoding);
+                Assert.NotNull(previous.Log!.Identity);
             }
 
             await CallAsync(peer, "OpenSinglePathAsync", path, false, TextEncodingKind.Windows1251, pageWriter);
-            var log = Property(ActiveTab(peer), "Log") as LogView;
+            var writer = ActiveTab(peer);
+            var log = Property(writer, "Log") as LogView;
             if (pageWriter) await Assert.IsType<LogView>(log).InitialPageLoad;
             var editor = pageWriter ? log!.VisiblePageEditor! : ActiveEditor(peer)!;
             Assert.Equal("source", editor.Text);
@@ -631,21 +663,68 @@ public sealed class HomeHistoryTests
                 await CallAsync(peer, "SaveAsync", false);
             }
             if (checkpoint) await CallAsync(window, "SaveSessionAsync");
+            if (change != "") Invoke(peer, "SetTabAutoRefresh", ActiveTab(peer), false);
+            if (change == "locked") await CallAsync(peer, "CloseTabAsync", writer);
             await CallAsync(peer, "ShowHomeAsync");
             await FindDiskTextAsync(peer, query: expected);
-            Assert.Equal(TextEncodingKind.Windows1251, Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync()).Encoding);
+            var recent = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
+            var expectedEncoding = save ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8;
+            var appended = change is "append" or "append-close";
+            if (change is not ("" or "locked"))
+            {
+                await HeadlessTests.WaitForAsync(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > recent.LastWorkedMs + 10);
+                if (appended)
+                {
+                    await File.AppendAllTextAsync(path, "\r\nnext");
+                    expected += "\r\nnext";
+                }
+                else
+                {
+                    if (change == "rotate") File.Move(path, path + ".old");
+                    expected = "новый журнал";
+                    expectedEncoding = TextEncodingKind.Utf8;
+                    await File.WriteAllTextAsync(path, expected);
+                }
+                Assert.True(new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds() > recent.LastWorkedMs);
+                if (change.EndsWith("-close", StringComparison.Ordinal))
+                {
+                    await CallAsync(peer, "CloseTabAsync", writer);
+                    await CallAsync(peer, "ShowHomeAsync");
+                    var refreshed = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+                    Assert.True(refreshed.LastWorkedMs >= new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds());
+                }
+            }
             if (loadLater) await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
             var moved = MovedTab();
-            Invoke(window, "Select", moved);
+            if (closeFirst)
+            {
+                Assert.NotSame(moved, ActiveTab(window));
+                Assert.NotNull(Property(moved, "Deferred"));
+                using (change == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                    await CallAsync(window, "CloseTabAsync", moved);
+                Assert.Null(Property(moved, "Log"));
+                await FindDiskTextAsync(peer, query: "сохранено");
+                await CallAsync(window, "SaveSessionAsync");
+                var store = StorageService.OpenWorkspace(profile, target.Id, WorkspaceCatalogStore.PrimaryWindowId);
+                var closed = Assert.Single((await store.LoadSessionAsync())!.ClosedTabs!, item => item.Path == path);
+                Assert.Equal(change == "locked" ? TextEncodingKind.Utf8 : expectedEncoding, closed.Log?.Encoding);
+                var after = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+                Assert.Equal(expectedEncoding, after.Encoding);
+                if (change != "locked" || pageWriter) Assert.Equal(expectedEncoding, after.Log?.Encoding);
+                await CallAsync(window, "RestoreLastClosedAsync");
+                moved = ActiveTab(window);
+            }
+            else Invoke(window, "Select", moved);
             await HeadlessTests.WaitForAsync(() => Property(moved, "Deferred") is null);
             var current = Assert.IsType<LogView>(Property(moved, "Log"));
             await current.InitialPageLoad;
-            Assert.Equal(expected, current.VisibleLogText.Text);
+            Assert.Equal(expected.ReplaceLineEndings(), current.VisibleLogText.Text?.ReplaceLineEndings());
             await CallAsync(window, "CloseTabAsync", moved);
-            await FindDiskTextAsync(peer, query: expected);
+            await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
             var entry = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
-            Assert.Equal(save ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8, entry.Log?.Encoding);
-            Assert.Equal(DocumentFiles.Encode(expected, TextEncodingKind.Windows1251, LineEndingKind.CrLf),
+            Assert.Equal(expectedEncoding, entry.Log?.Encoding);
+            Assert.Equal(DocumentFiles.Encode(expected, expectedEncoding, LineEndingKind.CrLf),
                 await File.ReadAllBytesAsync(path));
         }
         finally

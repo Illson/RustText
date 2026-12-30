@@ -142,7 +142,14 @@ internal sealed record RecentFileEntry(
     double ScrollY = 0,
     bool JsonValidationDisabled = false,
     LogTabState? Log = null,
-    bool SelectionUsesUtf8 = false);
+    bool SelectionUsesUtf8 = false)
+{
+    // An ordinary editor has no log bookmark. Keep the saved extent separate
+    // so recording a file revision never changes how Recent opens the file.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedFileRevision? SavedRevision { get; init; }
+}
+internal sealed record SavedFileRevision(LogFileIdentity Identity, long Size, int[] Digest);
 public sealed record VersionSnapshot(string Id, string Path, long CapturedMillis, long Bytes, string Sha256, TextEncodingKind? Encoding)
 {
     [JsonIgnore]

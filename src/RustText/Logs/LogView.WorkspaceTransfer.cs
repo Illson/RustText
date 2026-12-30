@@ -2,9 +2,33 @@ namespace RustText.Demo.Logs;
 
 internal sealed partial class LogView
 {
-    internal static bool BookmarkWasReplaced(FileStream file, LogFileIdentity previous, LogFileIdentity? recent) =>
-        ReadFileIdentity(file.SafeFileHandle) is { } current && !IdentityEquals(previous, current)
-        && (recent is null || IdentityEquals(recent, current));
+    internal static SavedFileRevision? CaptureSavedRevision(string path, RustText.Demo.FileStamp stamp)
+    {
+        using var file = DocumentFiles.OpenForRead(path);
+        if (file.Length != stamp.Length || File.GetLastWriteTimeUtc(file.SafeFileHandle) != stamp.LastWriteUtc
+            || ReadFileIdentity(file.SafeFileHandle) is not { } identity) return null;
+        return new(identity, stamp.Length, Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, stamp.Length), b => (int)b));
+    }
+
+    internal static bool BookmarkWasReplaced(FileStream file, LogFileIdentity previous, RecentFileEntry recent,
+        bool modifiedLater)
+    {
+        if (ReadFileIdentity(file.SafeFileHandle) is not { } current || IdentityEquals(previous, current)) return false;
+        // Closing the writer advances LastWorkedMs even after an external rewrite.
+        // Prefer evidence about the bytes at the saved extent over that timestamp.
+        if (recent.Log is { Identity: { } id } log)
+            return IdentityEquals(id, current) && MatchesExtent(log.Size, log.Fingerprint?.Digest);
+        if (recent.SavedRevision is { Identity: { } identity } revision)
+            return IdentityEquals(identity, current) && MatchesExtent(revision.Size, revision.Digest);
+        return !modifiedLater; // Older ordinary editor entries have no file identity.
+
+        bool MatchesExtent(long size, int[]? digest)
+        {
+            if (size < 0 || file.Length < size) return false;
+            if (size == 0 || digest is null) return !modifiedLater && file.Length == size;
+            return LogDataReader.ComputeBookmarkDigest(file, size).Select(b => (int)b).SequenceEqual(digest);
+        }
+    }
 
     private static bool PageStillMatches(LogDataReader reader, LogPage? visible, CancellationToken token)
     {

@@ -45,16 +45,18 @@ internal sealed partial class LogDataReader
     public TextEncodingKind Encoding { get; }
     public long PreambleLength => _bomLength;
 
-    public byte[] ComputeBookmarkDigest(long witnessedSize)
+    public byte[] ComputeBookmarkDigest(long witnessedSize) => ComputeBookmarkDigest(_file, witnessedSize);
+
+    internal static byte[] ComputeBookmarkDigest(FileStream file, long witnessedSize)
     {
-        var length = _file.Length;
+        var length = file.Length;
         ArgumentOutOfRangeException.ThrowIfNegative(witnessedSize);
         if (witnessedSize > length)
             throw new EndOfStreamException("Файл уменьшился при проверке закладки лога.");
 
         var count = (int)Math.Min(witnessedSize, 256);
         Span<byte> witness = stackalloc byte[count * 2];
-        var handle = _file.SafeFileHandle;
+        var handle = file.SafeFileHandle;
         if (ReadWindowInto(handle, 0, witness[..count], CancellationToken.None) != count
             || ReadWindowInto(handle, witnessedSize - count, witness[count..], CancellationToken.None) != count)
         {

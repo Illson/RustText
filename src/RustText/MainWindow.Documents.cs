@@ -1495,8 +1495,8 @@ public partial class MainWindow
 
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
-            await RememberClosedAsync(tab);
-            var recentWarning = await RecordRecentAsync(tab);
+            var closed = await RememberClosedAsync(tab);
+            var recentWarning = await RecordRecentAsync(tab, closed: closed);
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
             var tabs = tab.Group.Tabs;
