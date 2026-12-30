@@ -1036,7 +1036,7 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return;
             // A moved tab can be activated before its first destination checkpoint.
-            saved = ResolveReplacedFile(ForCurrentFile(tab, saved), tab.NewerDisk);
+            saved = ResolveReplacedFile(ForCurrentFile(tab, saved), tab);
             if (ReferenceEquals(tab.Deferred, previousDeferred))
             {
                 tab.Deferred = saved;
@@ -1140,21 +1140,38 @@ public partial class MainWindow
 
     // Both a live notification and an entry recovered from Recent describe a
     // particular file revision, not every future file at the same path.
-    private SessionTab ResolveReplacedFile(SessionTab saved, RecentFileEntry? notified = null)
+    private SessionTab ResolveReplacedFile(SessionTab saved, WorkTab? source = null)
     {
         if (saved.Path is not { } path || saved.DraftRef is not null
             || saved.Log?.Identity is null && saved.Stamp is null) return saved;
-        var recent = notified is not null && SamePath(path, notified.Path) ? notified
+        var recent = source?.NewerDisk is { } notified && SamePath(path, notified.Path) ? notified
             : _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
             ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
-        if (recent is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved)
-            || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs)) return saved;
+        if (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs)) return saved;
+        // Even when the decoders agree, a previous writer can still overwrite
+        // the new log's position and proof on close or on a delayed retry.
+        var deferredLog = source?.Deferred is not null && saved.Log?.Identity is not null;
+        if (!deferredLog && RecentReadEncoding(recent) == ClosedReadEncoding(saved)) return saved;
         using var file = DocumentFiles.OpenForRead(path);
         var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
         var modifiedLater = recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
-        var replaced = saved.Log?.Identity is { } id
-            ? LogView.BookmarkWasReplaced(file, id, recent, modifiedLater)
-            : !modifiedLater && saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
+        if (saved.Log is { Identity: not null } log)
+        {
+            var (useRecent, replacement) = LogView.ResolveBookmark(file, log, recent, modifiedLater, deferredLog);
+            if (replacement is null || source is null)
+                return useRecent ? WithDiskEncoding(saved, RecentReadEncoding(recent)) : saved;
+
+            // Supersede both the pending retry and the old writer before either
+            // can publish its decoder again. Do not resurrect a forgotten path.
+            saved = saved with { Log = replacement, LogOffset = replacement.Offset };
+            if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
+            {
+                QueueDiskRevision(source, CaptureRecent(source, path, saved));
+                if (source.Loading) RefreshHistoryMenus();
+            }
+            return saved;
+        }
+        var replaced = !modifiedLater && saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
         return replaced ? WithDiskEncoding(saved, RecentReadEncoding(recent)) : saved;
     }
 
@@ -1310,7 +1327,7 @@ public partial class MainWindow
         if ((tab.Deferred is not null || tab.NewerDisk is not null && saved.Log?.Identity is not null)
             && !tab.Dirty && tab.Recovery is null && tab.Log?.HasPendingEdit != true)
         {
-            try { saved = ResolveReplacedFile(saved, tab.NewerDisk); }
+            try { saved = ResolveReplacedFile(saved, tab); }
             catch (Exception error) when (IsUserError(error))
             {
                 // Leave this snapshot undated and out of Recent. A later reopen
@@ -1507,7 +1524,15 @@ public partial class MainWindow
 
         if (!afterSave)
         {
-            if (_workspace.PendingSaves.TryGetValue(path, out var saved)) return RetryRecentWriteAsync(saved, null);
+            if (_workspace.PendingSaves.TryGetValue(path, out var saved))
+            {
+                // The live reader may have navigated since the verified first
+                // read. Refresh its view, but never borrow an older tab's offsets.
+                if (tab.NewerDisk is null && tab.Log is not null && closed is { ClosedAtMs: not null, Log: { } latest }
+                    && saved.Entry.Log is { } queued && LogView.SameBookmarkRevision(latest, queued))
+                    _workspace.PendingSaves[path] = saved = new PendingRecentWrite(CaptureRecent(tab, path, closed));
+                return RetryRecentWriteAsync(saved, null);
+            }
             // A paused view is stale, but a deferred close has just verified the
             // file and must also correct Recent if the writer's file was rotated.
             if (tab.NewerDisk is { } disk && SamePath(path, disk.Path)
@@ -1527,6 +1552,12 @@ public partial class MainWindow
             catch (Exception error) when (IsUserError(error)) { /* Optional evidence, not a failed save. */ }
             entry = entry with { SavedRevision = revision };
         }
+        return RetryRecentWriteAsync(QueueDiskRevision(tab, entry), null);
+    }
+
+    private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
+    {
+        var path = entry.Path;
         var encoding = RecentReadEncoding(entry);
         CancelRecentRetries(path, tab, entry);
         foreach (var history in _workspace.ClosedTabs.Values)
@@ -1541,7 +1572,7 @@ public partial class MainWindow
         }
         var pending = new PendingRecentWrite(entry);
         _workspace.PendingSaves[path] = pending;
-        return RetryRecentWriteAsync(pending, null);
+        return pending;
     }
 
     private RecentFileEntry CaptureRecent(WorkTab tab, string path, SessionTab? closed = null)

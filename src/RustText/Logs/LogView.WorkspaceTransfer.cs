@@ -10,17 +10,39 @@ internal sealed partial class LogView
         return new(identity, stamp.Length, Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, stamp.Length), b => (int)b));
     }
 
-    internal static bool BookmarkWasReplaced(FileStream file, LogFileIdentity previous, RecentFileEntry recent,
-        bool modifiedLater)
+    internal static bool SameBookmarkRevision(LogTabState left, LogTabState right) =>
+        left.Encoding == right.Encoding && left.Size == right.Size
+        && left.Identity is { } a && right.Identity is { } b && IdentityEquals(a, b)
+        && left.Fingerprint is { } first && right.Fingerprint is { } second
+        && first.Digest.AsSpan().SequenceEqual(second.Digest);
+
+    internal static (bool UseRecent, LogTabState? Replacement) ResolveBookmark(FileStream file, LogTabState previous,
+        RecentFileEntry recent, bool modifiedLater, bool deferred)
     {
-        if (ReadFileIdentity(file.SafeFileHandle) is not { } current || IdentityEquals(previous, current)) return false;
+        if (previous.Identity is null || ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
+        var sameFile = IdentityEquals(previous.Identity, current);
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
-        if (recent.Log is { Identity: { } id } log)
-            return IdentityEquals(id, current) && MatchesExtent(log.Size, log.Fingerprint?.Digest);
-        if (recent.SavedRevision is { Identity: { } identity } revision)
-            return IdentityEquals(identity, current) && MatchesExtent(revision.Size, revision.Digest);
-        return !modifiedLater; // Older ordinary editor entries have no file identity.
+        var revision = recent.Log is { Identity: { } id, Fingerprint: { } proof } log
+            ? new SavedFileRevision(id, log.Size, proof.Digest) : recent.SavedRevision;
+        if (revision is null)
+            return (!sameFile && !modifiedLater && (recent.Log?.Identity is not { } known
+                || IdentityEquals(known, current) && recent.Log.Size == file.Length), null);
+        if (IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
+            return (!sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest), null);
+
+        // A paused view is not a new observation. Only a deferred reader will
+        // actually use the replacement. Never carry offsets across revisions.
+        if (!deferred) return default;
+        if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
+            return (false, previous);
+        var length = file.Length;
+        var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
+        return (false, previous with
+        {
+            Offset = 0, HiddenOffset = 0, Identity = current, Size = length,
+            Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)
+        });
 
         bool MatchesExtent(long size, int[]? digest)
         {

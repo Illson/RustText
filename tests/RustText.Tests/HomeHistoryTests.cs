@@ -622,8 +622,25 @@ public sealed class HomeHistoryTests
     public Task MountedLogChecksTheSavedRevisionAtFirstUse(bool pageWriter, bool checkpoint, bool closeFirst, string change)
         => CheckMovedLogAsync(pageWriter, checkpoint, loadLater: false, save: true, closeFirst, change);
 
+    [Theory]
+    [InlineData(false, false, "rotate", false)]
+    [InlineData(true, true, "rewrite", false)]
+    [InlineData(false, true, "rewrite", true)]
+    [InlineData(true, false, "rotate", true)]
+    [InlineData(false, true, "append", true)]
+    [InlineData(true, false, "rewrite", true, true)]
+    [InlineData(false, true, "rotate", true, true)]
+    [InlineData(false, false, "rewrite-utf8", false)]
+    [InlineData(true, true, "rewrite-utf8", true)]
+    [InlineData(true, true, "append", false)]
+    public Task VerifiedLogOutlivesOldWriterAndPendingHistory(bool pageWriter, bool closeFirst, string change,
+        bool blockHistory, bool unlockAfterClose = false)
+        => CheckMovedLogAsync(pageWriter, checkpoint: true, loadLater: false, save: true, closeFirst, change,
+            closeWriterLast: true, blockHistory, unlockAfterClose);
+
     private static Task CheckMovedLogAsync(bool pageWriter, bool checkpoint, bool loadLater, bool save,
-        bool closeFirst = false, string change = "")
+        bool closeFirst = false, string change = "", bool closeWriterLast = false, bool blockHistory = false,
+        bool unlockAfterClose = false)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "only-closed.txt");
@@ -666,13 +683,16 @@ public sealed class HomeHistoryTests
                 Assert.NotNull(previous.Log!.Identity);
             }
 
-            await CallAsync(peer, "OpenSinglePathAsync", path, false, TextEncodingKind.Windows1251, pageWriter);
+            var writerEncoding = change == "rewrite-utf8" ? TextEncodingKind.Utf8 : TextEncodingKind.Windows1251;
+            await CallAsync(peer, "OpenSinglePathAsync", path, false, writerEncoding, pageWriter);
             var writer = ActiveTab(peer);
             var log = Property(writer, "Log") as LogView;
             if (pageWriter) await Assert.IsType<LogView>(log).InitialPageLoad;
             var editor = pageWriter ? log!.VisiblePageEditor! : ActiveEditor(peer)!;
             Assert.Equal("source", editor.Text);
             var expected = save ? "сохранено" : "source";
+            using var historyLock = blockHistory ? File.Open(Path.Combine(StorageService.OpenDefault().RootDirectory,
+                "recent-files.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
             if (save)
             {
                 editor.Document.Text = expected;
@@ -684,8 +704,10 @@ public sealed class HomeHistoryTests
             await CallAsync(peer, "ShowHomeAsync");
             await FindDiskTextAsync(peer, query: expected);
             var recent = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
-            Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
-            var expectedEncoding = save ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8;
+            Assert.Equal(writerEncoding, recent.Encoding);
+            var pending = Assert.IsAssignableFrom<System.Collections.IDictionary>(Property(Field(window, "_workspace")!, "PendingSaves"));
+            Assert.Equal(blockHistory, pending.Contains(path));
+            var expectedEncoding = save ? writerEncoding : TextEncodingKind.Utf8;
             var appended = change is "append" or "append-close";
             if (change is not ("" or "locked"))
             {
@@ -711,8 +733,18 @@ public sealed class HomeHistoryTests
                     Assert.True(refreshed.LastWorkedMs >= new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds());
                 }
             }
+            if (!unlockAfterClose) historyLock?.Dispose();
             if (loadLater) await CallAsync(window, "SwitchWorkspaceAsync", target.Id);
             var moved = MovedTab();
+            async Task CheckFirstCloseAsync()
+            {
+                await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
+                if (!unlockAfterClose) return;
+                Assert.True(pending.Contains(path));
+                historyLock!.Dispose();
+                await CallAsync(peer, "ShowHomeAsync");
+                await FindDiskTextAsync(peer, query: expected);
+            }
             if (closeFirst)
             {
                 Assert.NotSame(moved, ActiveTab(window));
@@ -720,14 +752,16 @@ public sealed class HomeHistoryTests
                 using (change == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
                     await CallAsync(window, "CloseTabAsync", moved);
                 Assert.Null(Property(moved, "Log"));
-                await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
+                await CheckFirstCloseAsync();
                 await CallAsync(window, "SaveSessionAsync");
                 var store = StorageService.OpenWorkspace(profile, target.Id, WorkspaceCatalogStore.PrimaryWindowId);
                 var closed = Assert.Single((await store.LoadSessionAsync())!.ClosedTabs!, item => item.Path == path);
                 Assert.Equal(change == "locked" ? TextEncodingKind.Utf8 : expectedEncoding, closed.Log?.Encoding);
                 var after = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
                 Assert.Equal(expectedEncoding, after.Encoding);
-                if (change != "locked" || pageWriter) Assert.Equal(expectedEncoding, after.Log?.Encoding);
+                if (!pageWriter && (change == "locked" || blockHistory && appended)) Assert.Null(after.Log);
+                else Assert.Equal(expectedEncoding, after.Log?.Encoding);
+                if (closeWriterLast && !appended) Assert.Equal(new FileInfo(path).Length, after.Log?.Size);
                 await CallAsync(window, "RestoreLastClosedAsync");
                 moved = ActiveTab(window);
             }
@@ -736,10 +770,52 @@ public sealed class HomeHistoryTests
             var current = Assert.IsType<LogView>(Property(moved, "Log"));
             await current.InitialPageLoad;
             Assert.Equal(expected.ReplaceLineEndings(), current.VisibleLogText.Text?.ReplaceLineEndings());
+            if (closeWriterLast && !appended)
+            {
+                if (!closeFirst && unlockAfterClose)
+                {
+                    var menu = OpenTopMenu(window, "_Файл");
+                    var list = Assert.IsType<MenuItem>(Field(window, "_recentMenu"));
+                    await OpenSubmenuAsync(list);
+                    await HoverPreviewAsync(Assert.IsType<MenuItem>(list.Items[0]), expected);
+                    menu.IsSubMenuOpen = false;
+                }
+                current.FocusSearch();
+                Assert.True(current.CaptureState().SearchVisible);
+            }
             await CallAsync(window, "CloseTabAsync", moved);
-            await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
+            if (!closeFirst) await CheckFirstCloseAsync();
+            else await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
             var entry = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
             Assert.Equal(expectedEncoding, entry.Log?.Encoding);
+            if (closeWriterLast)
+            {
+                Assert.False(pending.Contains(path));
+                Assert.Equal(new FileInfo(path).Length, entry.Log?.Size);
+                Assert.NotNull(entry.Log?.Identity);
+                Assert.NotNull(entry.Log?.Fingerprint);
+                await CallAsync(window, "ShowHomeAsync");
+                await CallAsync(peer, "CloseTabAsync", writer);
+                await CallAsync(peer, "ShowHomeAsync");
+                await FindDiskTextAsync(window, query: appended ? "сохранено" : expected);
+                await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
+                var final = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+                Assert.Equal(expectedEncoding, final.Encoding);
+                if (!appended)
+                {
+                    Assert.True(final.Log?.SearchVisible);
+                    Assert.Equal(entry.Log.Identity.Id, final.Log?.Identity?.Id);
+                    Assert.Equal(entry.Log.Fingerprint.Digest, final.Log?.Fingerprint?.Digest);
+                    await CallAsync(peer, "RestoreLastClosedAsync");
+                    if (pageWriter)
+                    {
+                        var reopened = Assert.IsType<LogView>(Property(ActiveTab(peer), "Log"));
+                        await reopened.InitialPageLoad;
+                        Assert.Equal(expected, reopened.VisiblePageEditor?.Text);
+                    }
+                    else Assert.Equal(expected, ActiveEditor(peer)?.Text);
+                }
+            }
             Assert.Equal(DocumentFiles.Encode(expected, expectedEncoding, LineEndingKind.CrLf),
                 await File.ReadAllBytesAsync(path));
         }
