@@ -32,12 +32,14 @@ internal sealed partial class LogView
     // A different decoder or an append alone does not supersede another tab's choice.
     internal bool ReplacesRevision(SavedFileRevision previous)
     {
-        if (_bookmarkIdentity is null || _bookmarkFingerprint is null || previous.Size < 0) return false;
-        if (!IdentityEquals(previous.Identity, _bookmarkIdentity) || _fileStamp.Length < previous.Size) return true;
-        if (_fileStamp.Length == previous.Size)
-            return !_bookmarkFingerprint.Digest.AsSpan().SequenceEqual(previous.Digest);
-        return TryReadObservedDigest(previous.Size) is { } digest
-            && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
+        if (_bookmarkFingerprint is null) return false;
+        var sameIdentity = FileRevision.SameIdentity(previous.Identity, _bookmarkIdentity);
+        var samples = previous.Size == _fileStamp.Length ? _observedDigest : null;
+        if (sameIdentity == true && previous.Size >= 0 && previous.Size < _fileStamp.Length)
+            samples = TryReadObservedDigest(previous.Size);
+        var change = FileRevision.CompareLog(previous.Size, _fileStamp.Length, sameIdentity,
+            FileRevision.SameSamples(previous.Digest, samples));
+        return change is RevisionChange.Rotated or RevisionChange.Truncated or RevisionChange.Rewritten;
     }
 
     internal static (bool UseRecent, LogTabState? Replacement) ResolveBookmark(FileStream file, LogTabState previous,

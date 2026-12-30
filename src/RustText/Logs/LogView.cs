@@ -368,33 +368,18 @@ internal sealed partial class LogView : UserControl, IDisposable
             return atStart;
         }
 
-        var currentIdentity = ReadFileIdentity(_file.SafeFileHandle);
-        if (state.Size < 0 || currentIdentity is null || !IdentityEquals(state.Identity, currentIdentity) || _file.Length < state.Size)
-        {
-            return false;
-        }
-        if (state.Fingerprint is null)
-        {
-            return atStart;
-        }
+        var sameIdentity = FileRevision.SameIdentity(state.Identity, ReadFileIdentity(_file.SafeFileHandle));
+        if (state.Size < 0 || sameIdentity != true || _file.Length < state.Size) return false;
+        if (state.Fingerprint is null) return atStart;
 
-        if (_file.Length == state.Size && state.Fingerprint.Modified is { } modified
-            && GetFileModifiedTime(_file.SafeFileHandle) is { } currentModified
-            && (modified.SecsSinceEpoch != currentModified.SecsSinceEpoch
-                || modified.NanosSinceEpoch != currentModified.NanosSinceEpoch))
-        {
+        var length = _file.Length;
+        if (length == state.Size && state.Fingerprint.Modified is { } modified
+            && GetFileModifiedTime(_file.SafeFileHandle) is { } currentModified && modified != currentModified)
             return false;
-        }
 
-        try
-        {
-            var digest = _reader.ComputeBookmarkDigest(state.Size).Select(value => (int)value);
-            return digest.SequenceEqual(state.Fingerprint.Digest);
-        }
-        catch (IOException)
-        {
-            return false;
-        }
+        var sameSamples = FileRevision.SameSamples(state.Fingerprint.Digest, TryReadObservedDigest(state.Size));
+        return FileRevision.CompareLog(state.Size, length, sameIdentity, sameSamples)
+            is RevisionChange.Same or RevisionChange.Appended;
     }
 
     private void RefreshBookmarkProof()
@@ -2588,11 +2573,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                 return;
             }
 
-            var grew = now.Length > _fileStamp.Length;
-            var previousContent = grew && now.Identity == _fileStamp.Identity
+            var sameIdentity = now.Identity == _fileStamp.Identity;
+            var previousContent = now.Length > _fileStamp.Length && sameIdentity
                 ? TryReadObservedDigest(_fileStamp.Length) : null;
-            var appended = _observedDigest is { } expected && previousContent is not null
-                && expected.AsSpan().SequenceEqual(previousContent);
+            bool? sameSamples = _observedDigest is { } expected && previousContent is not null
+                ? expected.AsSpan().SequenceEqual(previousContent) : null;
+            var appended = FileRevision.CompareLog(_fileStamp.Length, now.Length, sameIdentity, sameSamples)
+                == RevisionChange.Appended;
             if (appended)
             {
                 var wasEditing = EditLoadedPages;
