@@ -1165,10 +1165,11 @@ public partial class MainWindow
         // An observer can correct search without changing other views. A late
         // retry can postdate their close, or a stale writer can close last.
         // Decide from the bytes, not from either timestamp, when actually opening.
-        if (saved is { Log: null, LogOffset: null, Stamp: { } previous }
-            && recent?.Log is { Identity: not null, Fingerprint: not null } observed)
+        if (saved is { Log: null, LogOffset: null, Stamp: { } previous } && recent is not null
+            && (recent.Log is not null || recent.ViewAsLog || recent.LogOffset is not null || recent.SavedRevision is not null))
         {
-            if (closing || RecentReadEncoding(recent) == ClosedReadEncoding(saved)) return saved;
+            if (closing || RecentReadEncoding(recent) == ClosedReadEncoding(saved)
+                || LogView.DiskRevision(recent) is not { } observed) return saved;
             using var stream = DocumentFiles.OpenForRead(path);
             var notice = source.NewerDisk;
             if (!LogView.MatchesFile(stream, observed)) return saved;
@@ -1176,7 +1177,7 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             // Even a positive match refers to the old handle if a peer just saved.
             if (!ReferenceEquals(notice, source.NewerDisk)) return ForCurrentFile(source, saved);
-            return unchanged ? saved : WithDiskEncoding(saved, recent);
+            return unchanged == false ? WithDiskEncoding(saved, recent) : saved;
         }
         var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
         if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
@@ -1648,7 +1649,8 @@ public partial class MainWindow
             JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
             SelectionUsesUtf8: view.SelectionUsesUtf8)
         {
-            SavedRevision = view.Log?.Identity is null && previous?.Encoding == encoding ? previous?.SavedRevision : null
+            SavedRevision = !tab.IsLog && view is { Log: null, LogOffset: null } && previous?.Encoding == encoding
+                ? previous?.SavedRevision : null
         };
     }
 

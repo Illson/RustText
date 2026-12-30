@@ -373,7 +373,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             return false;
         }
-        if (state.Fingerprint is null)
+        if (state.Fingerprint is null || !HasBytes(state.Fingerprint.Digest, 32))
         {
             return atStart;
         }

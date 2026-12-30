@@ -25,9 +25,22 @@ internal sealed partial class LogView
         && left.Fingerprint is { } first && right.Fingerprint is { } second
         && first.Digest.AsSpan().SequenceEqual(second.Digest);
 
-    internal static SavedFileRevision? DiskRevision(RecentFileEntry entry) =>
-        entry.Log is { Identity: { } id, Fingerprint: { } proof } log
-            ? new SavedFileRevision(id, log.Size, proof.Digest) : entry.SavedRevision;
+    // Older and partially written profiles can lack any of these fields, even
+    // when the containing object exists. Never pair a log with an editor's proof.
+    internal static SavedFileRevision? DiskRevision(RecentFileEntry entry)
+    {
+        var revision = entry.Log switch
+        {
+            { Identity: { } id, Fingerprint: { } proof } log => new SavedFileRevision(id, log.Size, proof.Digest),
+            null when !entry.ViewAsLog && entry.LogOffset is null => entry.SavedRevision,
+            _ => null
+        };
+        return revision is { Size: >= 0 } && HasBytes(revision.Identity?.Id, 16) && HasBytes(revision.Digest, 32)
+            ? revision : null;
+    }
+
+    private static bool HasBytes(int[]? bytes, int length) =>
+        bytes?.Length == length && Array.TrueForAll(bytes, value => (uint)value <= byte.MaxValue);
 
     internal static bool MatchesRevision(LogTabState log, SavedFileRevision revision) =>
         log.Size == revision.Size && log.Identity is { } id && IdentityEquals(id, revision.Identity)
@@ -45,10 +58,10 @@ internal sealed partial class LogView
             && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
     }
 
-    internal static bool MatchesFile(FileStream file, LogTabState log) =>
-        log.Identity is { } id && log.Fingerprint is { } proof && log.Size > 0 && file.Length >= log.Size
-        && ReadFileIdentity(file.SafeFileHandle) is { } current && IdentityEquals(id, current)
-        && LogDataReader.ComputeBookmarkDigest(file, log.Size).Select(b => (int)b).SequenceEqual(proof.Digest);
+    internal static bool MatchesFile(FileStream file, SavedFileRevision revision) =>
+        revision.Size > 0 && file.Length >= revision.Size
+        && ReadFileIdentity(file.SafeFileHandle) is { } current && IdentityEquals(revision.Identity, current)
+        && LogDataReader.ComputeBookmarkDigest(file, revision.Size).Select(b => (int)b).SequenceEqual(revision.Digest);
 
     internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced }
 
@@ -56,21 +69,21 @@ internal sealed partial class LogView
         LogTabState previous, RecentFileEntry? recent, bool modifiedLater, bool readingLog)
     {
         if (ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
-        var sameFile = previous.Identity is { } oldId && IdentityEquals(oldId, current);
+        // A verified Recent does not prove a change to a bookmark with no ID
+        // or incomplete samples. Only a proven mismatch can override that view.
+        var matches = MatchesPrevious();
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
         var revision = recent is null ? null : DiskRevision(recent);
         if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
-            return !sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest)
-                ? (BookmarkAction.UseRecent, null) : default;
+            return matches == false ? (BookmarkAction.UseRecent, null) : default;
 
         // A paused view is not a new observation. Only a new read (including
         // reopening in an existing tab) can supersede the old disk revision.
         if (!readingLog) return default;
         // A stale or unverified Recent may need correcting even when the file
         // still matches this bookmark. Keep the decoder and its original choice.
-        if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
-            return (BookmarkAction.PublishCurrent, previous);
+        if (matches == true) return (BookmarkAction.PublishCurrent, previous);
 
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
@@ -80,10 +93,18 @@ internal sealed partial class LogView
             Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)
         });
 
-        bool MatchesExtent(long size, int[]? digest)
+        bool? MatchesPrevious()
         {
-            if (size < 0 || file.Length < size) return false;
-            if (size == 0 || digest is null) return !modifiedLater && file.Length == size;
+            if (previous.Identity is not { } id || !HasBytes(id.Id, 16)) return null;
+            if (!IdentityEquals(id, current) || file.Length < previous.Size) return false;
+            if (previous.Size < 0 || previous.Fingerprint is not { } proof || !HasBytes(proof.Digest, 32)) return null;
+            return MatchesExtent(previous.Size, proof.Digest);
+        }
+
+        bool MatchesExtent(long size, int[] digest)
+        {
+            if (file.Length < size) return false;
+            if (size == 0) return !modifiedLater && file.Length == size;
             return LogDataReader.ComputeBookmarkDigest(file, size).Select(b => (int)b).SequenceEqual(digest);
         }
     }

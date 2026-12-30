@@ -109,15 +109,18 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         return SameMetadata() && hash == stamp.Sha256;
     }
 
-    // Only for a conflicting log history entry. Verify the old editor's entire
+    // Only for a conflicting history entry. Verify the old editor's entire
     // byte range so that an append does not change an explicit decoding choice.
-    internal static async Task<bool> MatchesPrefixAsync(FileStream file, FileStamp previous, CancellationToken token)
+    internal static async Task<bool?> MatchesPrefixAsync(FileStream file, FileStamp previous, CancellationToken token)
     {
-        if (previous.Length is <= 0 or > DocumentFiles.MaximumDocumentBytes || file.Length < previous.Length) return false;
+        // Missing or malformed evidence cannot authorize changing the decoder.
+        if (previous.Length is < 0 or > DocumentFiles.MaximumDocumentBytes
+            || previous.Sha256 is not { Length: 64 } || !previous.Sha256.All(char.IsAsciiHexDigit)) return null;
+        if (previous.Length == 0 || file.Length < previous.Length) return false;
         file.Position = 0;
         // Cached reads can complete synchronously. Keep hashing off the UI thread.
         var hash = await Task.Run(() => ReadBlocksAsync(file, previous.Length, null, token), token).ConfigureAwait(false);
-        return hash == previous.Sha256;
+        return hash.Equals(previous.Sha256, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<string> ReadBlocksAsync(Stream stream, long length,
