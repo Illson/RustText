@@ -65,6 +65,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly CancellationTokenSource _closing = new();
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private bool _submitOnTick;
     private readonly List<long> _previousOffsets = [];
     private readonly ObservableCollection<LogSearchHit> _searchResults = [];
     private LogSearchSnapshot? _searchSnapshot;
@@ -1188,9 +1189,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();
-            await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
+            await SubmitSearchAsync(false);
         };
-        _moreButton.Click += async (_, _) => await SearchCoreAsync(true, jumpToFirst: false, submitted: true);
+        _moreButton.Click += async (_, _) => await SubmitSearchAsync(true);
         _searchHistorySeries.Observe(_searchBox);
         void QueryChanged()
         {
@@ -1206,11 +1207,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         _wholeWordBox.IsCheckedChanged += (_, _) => QueryChanged();
         _searchDebounce.Tick += async (_, _) =>
         {
-            // A committed page still blocks navigation while its history is being written.
-            if (_busy || IsWritingPage) return;
-            _searchDebounce.Stop();
+            if (_busy || IsWritingPage || _reloadingSavedPage) return;
+            var submitted = _submitOnTick;
+            StopPendingSearch();
             if (!_searchPanel.IsVisible || PageNavigationBlocked) return;
-            if (_file.Length < TextOperations.AutomaticSearchMaxBytes) await SearchAsync(false, jumpToFirst: true);
+            if (submitted || _file.Length < TextOperations.AutomaticSearchMaxBytes)
+                await SearchCoreAsync(false, jumpToFirst: true, submitted);
             else ScheduleSearch();
         };
         _timeButton.Click += async (_, _) => await JumpToTimeAsync();
@@ -1219,7 +1221,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
+                await SubmitSearchAsync(false);
             }
         };
         _logText.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
@@ -1693,7 +1695,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         ToolTip.SetTip(_searchStatusText, null);
         RefreshButtons();
         if (!_searchPanel.IsVisible || string.IsNullOrEmpty(_searchBox.Text) || _closed) return;
-        if (_file.Length < TextOperations.AutomaticSearchMaxBytes)
+        // The replacement can cross the automatic search limit in either direction.
+        if (IsWritingPage || _file.Length < TextOperations.AutomaticSearchMaxBytes)
             _searchDebounce.Start();
         else
             _searchStatusText.Text = Ui.Text("Нажмите «Найти» для поиска по большому файлу");
@@ -1701,7 +1704,18 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void StopSearch()
     {
+        StopPendingSearch();
+        CancelSearchRead();
+    }
+
+    private void StopPendingSearch()
+    {
         _searchDebounce.Stop();
+        _submitOnTick = false;
+    }
+
+    private void CancelSearchRead()
+    {
         _searchCancellation?.Cancel();
         _localSearchNavigation?.Cancel();
     }
@@ -1751,9 +1765,21 @@ internal sealed partial class LogView : UserControl, IDisposable
     private Task SearchAsync(bool continueSearch, bool jumpToFirst = false) =>
         SearchCoreAsync(continueSearch, jumpToFirst, submitted: false);
 
+    private Task SubmitSearchAsync(bool continueSearch)
+    {
+        SearchNavigationRequested?.Invoke();
+        if (!continueSearch && (IsWritingPage || _reloadingSavedPage) && !_closed
+            && _searchPanel.IsVisible && !string.IsNullOrEmpty(_searchBox.Text))
+        {
+            _submitOnTick = true;
+            _searchDebounce.Start();
+            return Task.CompletedTask;
+        }
+        return SearchCoreAsync(continueSearch, jumpToFirst: !continueSearch, submitted: true);
+    }
+
     private async Task SearchCoreAsync(bool continueSearch, bool jumpToFirst, bool submitted)
     {
-        if (submitted) SearchNavigationRequested?.Invoke();
         var query = _searchBox.Text ?? string.Empty;
         if (query.Length == 0)
         {
@@ -1762,8 +1788,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
 
         if (_closed || _busy || PageNavigationBlocked) return;
-        // Enter must not consume a pending automatic search until it can actually run.
-        _searchDebounce.Stop();
+        StopPendingSearch();
         if (continueSearch && _searchSnapshot is { } previousSnapshot && !IsSearchSnapshotCurrent(previousSnapshot))
         {
             ClearSearchResults();
@@ -2425,7 +2450,9 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void ClearRewrittenSearch()
     {
-        StopSearch();
+        // A query queued during the write has not read from the old handle.
+        if (IsWritingPage) CancelSearchRead();
+        else StopSearch();
         _skippedSearchLines.Clear();
         ClearSearchResults();
         _searchStatusText.Text = "";

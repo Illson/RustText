@@ -33,6 +33,7 @@ internal sealed partial class LogView
     private readonly Button _cancelPageButton = new() { Content = Ui.Text("Отменить") };
     private PageEdit? _pageEdit;
     private CancellationTokenSource? _pageWrite;
+    private bool _reloadingSavedPage;
     private bool? _pageEditorEnabledBeforeWindowClose;
     private bool _windowCloseInputBlocked;
 
@@ -326,6 +327,9 @@ internal sealed partial class LogView
         var navigation = _searchNavigationRevision;
         using var write = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _pageWrite = write;
+        // Only requests made during this save may follow the page to its new reader.
+        StopSearch();
+        _searchCancellation = null; // A late cancellation must not overwrite the save status.
         editor.IsReadOnly = true;
         RefreshButtons();
         SetStatus(Ui.Text("Сохранение страницы…"));
@@ -361,6 +365,7 @@ internal sealed partial class LogView
             }
             else
             {
+                if (_closed) return;
                 committedInPlace = saved;
                 ResetFileHandle();
                 // Publish the new bookmark while the write still owns the tab. The
@@ -381,6 +386,7 @@ internal sealed partial class LogView
         {
             try { File.Delete(temporary); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             _pageWrite = null;
+            if (committedInPlace is null) StopSearch();
             if (!_closed)
             {
                 editor.IsReadOnly = false;
@@ -392,8 +398,11 @@ internal sealed partial class LogView
         {
             // Hiding the old editor clears its focus, but not the search box's.
             var restoreEditor = editor.IsKeyboardFocusWithin;
-            await EndPageEditAsync(EditsPagesByDefault ? page : null);
-            if (EditsPagesByDefault && !_closed && editor.IsEffectivelyVisible
+            _reloadingSavedPage = true;
+            try { await EndPageEditAsync(EditsPagesByDefault ? page : null); }
+            finally { _reloadingSavedPage = false; }
+            if (_closed) return;
+            if (EditsPagesByDefault && editor.IsEffectivelyVisible
                 && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
                 && (restoreEditor && window.FocusManager?.GetFocusedElement() is null
                     || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();

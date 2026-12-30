@@ -3022,6 +3022,23 @@ public sealed class WorkspaceTests
     [InlineData(false)]
     [InlineData(true)]
     public Task PageSaveKeepsAutomaticSearchWhenDebounceExpiresDuringHistoryWrite(bool pressEnter)
+        => CheckSearchDuringSaveAsync(beforeReset: false, pressEnter, existingQuery: false);
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public Task PageSaveKeepsAutomaticSearchBeforeAndAfterReaderChange(bool beforeReset, bool pressEnter, bool existingQuery)
+        => CheckSearchDuringSaveAsync(beforeReset, pressEnter, existingQuery);
+
+    private sealed class DelayedSaveContext(SynchronizationContext ui, Task release) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) =>
+            ui.Post(async _ => { await release; callback(state); }, null);
+    }
+
+    private static Task CheckSearchDuringSaveAsync(bool beforeReset, bool pressEnter, bool existingQuery)
         => HeadlessTests.RunAsync(async profile =>
     {
         var file = Path.Combine(profile, "page.log");
@@ -3047,19 +3064,48 @@ public sealed class WorkspaceTests
             var results = (StackPanel)typeof(LogView).GetField("_searchResultButtons", Private)!.GetValue(log)!;
             var ticked = false;
             timer.Tick += (_, _) => ticked = true;
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task? save = null;
+            if (existingQuery)
+            {
+                Assert.True(query.Focus());
+                window.KeyTextInput("Жone");
+                await HeadlessTests.WaitForAsync(() => ticked && !timer.IsEnabled);
+            }
             await gate.WaitAsync();
             try
             {
-                Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
-                await HeadlessTests.WaitForAsync(() => pending.Contains(file));
-                Assert.True(query.Focus());
-                window.KeyTextInput("Жone");
-                await HeadlessTests.WaitForAsync(() => ticked);
+                if (beforeReset)
+                {
+                    // Delay only the save continuation, not the query's input or timer.
+                    Assert.True(query.Focus());
+                    var ui = SynchronizationContext.Current!;
+                    SynchronizationContext.SetSynchronizationContext(new DelayedSaveContext(ui, release.Task));
+                    try { save = CallAsync(window, "SaveAsync", false); }
+                    finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                }
+                else
+                {
+                    Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
+                    await HeadlessTests.WaitForAsync(() => pending.Contains(file));
+                    Assert.True(query.Focus());
+                }
+                if (!existingQuery)
+                {
+                    window.KeyTextInput("Жone");
+                    await HeadlessTests.WaitForAsync(() => ticked);
+                }
                 if (pressEnter) Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
-                Assert.True(log.IsWritingPage && pending.Contains(file));
+                Assert.True(log.IsWritingPage);
+                Assert.Equal(!beforeReset, pending.Contains(file));
                 Assert.Empty(results.Children);
             }
-            finally { gate.Release(); }
+            finally
+            {
+                release.SetResult();
+                gate.Release();
+                if (save is not null) await save;
+            }
 
             await HeadlessTests.WaitForAsync(() => !log.HasPendingEdit && editor.IsEffectivelyVisible && !timer.IsEnabled
                 && typeof(LogView).GetField("_searchCancellation", Private)!.GetValue(log) is null);
