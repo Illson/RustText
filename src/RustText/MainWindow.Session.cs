@@ -326,7 +326,7 @@ public partial class MainWindow
     {
         // A paused view keeps displaying its own snapshot. A clean tab, however,
         // will read the replacement file when restored, not that old snapshot.
-        if (tab.NewerDisk is not { } disk || !SamePath(saved.Path, disk.Path) || tab.Dirty
+        if (tab.NewerDisk is not { AfterSave: true, Entry: var disk } || !SamePath(saved.Path, disk.Path) || tab.Dirty
             || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
         // Keep the original bookmark through checkpoints and idle unload. A peer
         // save may be followed by rotation before this log is actually used.
@@ -1047,7 +1047,9 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return;
             // A moved tab can be activated before its first destination checkpoint.
-            saved = ResolveReplacedFile(ForCurrentFile(tab, saved), tab);
+            saved = await ResolveReplacedFileAsync(ForCurrentFile(tab, saved), tab, token);
+            token.ThrowIfCancellationRequested();
+            if (!IsCurrentTab()) return;
             if (ReferenceEquals(tab.Deferred, previousDeferred))
             {
                 tab.Deferred = saved;
@@ -1151,14 +1153,31 @@ public partial class MainWindow
 
     // Both a live notification and an entry recovered from Recent describe a
     // particular file revision, not every future file at the same path.
-    private SessionTab ResolveReplacedFile(SessionTab saved, WorkTab source, bool reopening = false)
+    private async ValueTask<SessionTab> ResolveReplacedFileAsync(SessionTab saved, WorkTab source,
+        CancellationToken token, bool reopening = false, bool closing = false)
     {
         if (saved.Path is not { } path || saved.DraftRef is not null) return saved;
         var readingLog = (source.Deferred is not null || reopening) && (saved.Log is not null || saved.LogOffset is not null);
         if (!readingLog && saved.Log?.Identity is null && saved.Stamp is null) return saved;
-        var recent = source.NewerDisk is { } notified && SamePath(path, notified.Path) ? notified
+        var recent = source.NewerDisk?.Entry is { } notified && SamePath(path, notified.Path) ? notified
             : _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
             ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        // An observer can correct search without changing other views. A late
+        // retry can postdate their close, or a stale writer can close last.
+        // Decide from the bytes, not from either timestamp, when actually opening.
+        if (saved is { Log: null, LogOffset: null, Stamp: { } previous }
+            && recent?.Log is { Identity: not null, Fingerprint: not null } observed)
+        {
+            if (closing || RecentReadEncoding(recent) == ClosedReadEncoding(saved)) return saved;
+            using var stream = DocumentFiles.OpenForRead(path);
+            var notice = source.NewerDisk;
+            if (!LogView.MatchesFile(stream, observed)) return saved;
+            var unchanged = await OpenedFileText.MatchesPrefixAsync(stream, previous, token);
+            token.ThrowIfCancellationRequested();
+            // Even a positive match refers to the old handle if a peer just saved.
+            if (!ReferenceEquals(notice, source.NewerDisk)) return ForCurrentFile(source, saved);
+            return unchanged ? saved : WithDiskEncoding(saved, recent);
+        }
         var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
         if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
         // Even when the decoders agree, a previous writer can still overwrite
@@ -1189,7 +1208,8 @@ public partial class MainWindow
             if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
             {
                 // Reusing an existing tab: its live decoder still belongs to the old handle.
-                QueueDiskRevision(source, CaptureRecent(source, path, saved) with { Encoding = observation.Encoding });
+                var entry = CaptureRecent(source, path, saved) with { Encoding = observation.Encoding };
+                QueueRecentRevision(source, entry, afterSave: false);
                 if (source.Loading) RefreshHistoryMenus();
             }
             return saved;
@@ -1355,7 +1375,7 @@ public partial class MainWindow
         if ((tab.Deferred is not null || tab.NewerDisk is not null && saved.Log?.Identity is not null)
             && !tab.Dirty && tab.Recovery is null && tab.Log?.HasPendingEdit != true)
         {
-            try { saved = ResolveReplacedFile(saved, tab); }
+            try { saved = await ResolveReplacedFileAsync(saved, tab, _lifetime.Token, closing: true); }
             catch (Exception error) when (IsUserError(error))
             {
                 // Leave this snapshot undated and out of Recent. A later reopen
@@ -1433,7 +1453,10 @@ public partial class MainWindow
                 if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
                     && existing.Deferred?.DraftRef is null)
                 {
-                    saved = ResolveReplacedFile(saved, existing, reopening: true);
+                    var revision = existing.Revision;
+                    saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, reopening: true);
+                    if (!IsOpenTab(existing) || existing.Closing || existing.Dirty || existing.Revision != revision
+                        || !SamePath(path, existing.Path) || existing.Log?.HasPendingEdit == true) return;
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
@@ -1558,7 +1581,7 @@ public partial class MainWindow
                 var previous = _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
                     ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
                 if (previous is not null && LogView.DiskRevision(previous) is { } revision && opened.ReplacesRevision(revision))
-                    return RetryRecentWriteAsync(QueueDiskRevision(tab, CaptureRecent(tab, path)), null);
+                    return RetryRecentWriteAsync(QueueRecentRevision(tab, CaptureRecent(tab, path), afterSave: false), null);
             }
             if (_workspace.PendingSaves.TryGetValue(path, out var saved))
             {
@@ -1571,7 +1594,7 @@ public partial class MainWindow
             }
             // A paused view is stale, but a deferred close has just verified the
             // file and must also correct Recent if the writer's file was rotated.
-            if (tab.NewerDisk is { } disk && SamePath(path, disk.Path)
+            if (tab.NewerDisk?.Entry is { } disk && SamePath(path, disk.Path)
                 && (closed is null || tab.Deferred?.Log?.Identity is null)) return Task.FromResult<string?>(null);
             if (closed is { ClosedAtMs: null }) return Task.FromResult<string?>(null);
             return WriteRecentAsync(CaptureRecent(tab, path, closed));
@@ -1588,7 +1611,6 @@ public partial class MainWindow
     private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
     {
         var path = entry.Path;
-        CancelRecentRetries(path, tab, entry);
         foreach (var history in _workspace.ClosedTabs.Values)
         {
             for (var i = 0; i < history.Count; i++)
@@ -1599,8 +1621,18 @@ public partial class MainWindow
                 if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }
+        return QueueRecentRevision(tab, entry, afterSave: true);
+    }
+
+    // A verified read can retire a stale writer and correct search, but only
+    // saving the file authorizes changing another view's decoder or position.
+    private sealed record DiskNotice(RecentFileEntry Entry, bool AfterSave);
+
+    private PendingRecentWrite QueueRecentRevision(WorkTab source, RecentFileEntry entry, bool afterSave)
+    {
+        CancelRecentRetries(entry.Path, source, new DiskNotice(entry, afterSave));
         var pending = new PendingRecentWrite(entry);
-        _workspace.PendingSaves[path] = pending;
+        _workspace.PendingSaves[entry.Path] = pending;
         return pending;
     }
 
@@ -1627,18 +1659,17 @@ public partial class MainWindow
         public bool Committed { get; set; }
     }
 
-    private void CancelRecentRetries(string path, WorkTab? writer = null, RecentFileEntry? saved = null)
+    private void CancelRecentRetries(string path, WorkTab? source = null, DiskNotice? notice = null)
     {
         _workspace.PendingSaves.Remove(path);
         foreach (var tab in AllLoadedTabs())
         {
             if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
                 tab.PendingRecent = null;
-            if (writer is null || !SamePath(tab.Path, path)) continue;
-            // Only views of the saved document share the new revision. Even a
-            // log with the same encoding can still have an obsolete bookmark.
-            tab.NewerDisk = ReferenceEquals(tab, writer) || writer.Editor is { } editor
-                && ReferenceEquals(editor.Document, tab.Editor?.Document) ? null : saved;
+            if (source is null || !SamePath(tab.Path, path)) continue;
+            // Only the source and views of the same editor share the revision.
+            tab.NewerDisk = ReferenceEquals(tab, source) || source.Editor is { } editor
+                && ReferenceEquals(editor.Document, tab.Editor?.Document) ? null : notice;
         }
     }
 

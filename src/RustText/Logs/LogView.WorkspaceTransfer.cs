@@ -45,6 +45,11 @@ internal sealed partial class LogView
             && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
     }
 
+    internal static bool MatchesFile(FileStream file, LogTabState log) =>
+        log.Identity is { } id && log.Fingerprint is { } proof && log.Size > 0 && file.Length >= log.Size
+        && ReadFileIdentity(file.SafeFileHandle) is { } current && IdentityEquals(id, current)
+        && LogDataReader.ComputeBookmarkDigest(file, log.Size).Select(b => (int)b).SequenceEqual(proof.Digest);
+
     internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced }
 
     internal static (BookmarkAction Action, LogTabState? Observation) ResolveBookmark(FileStream file,

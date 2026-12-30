@@ -77,6 +77,7 @@ public sealed partial class EditorTransitions
     [InlineData("return", false)]
     [InlineData("return-after", false)]
     [InlineData("return-locked", false)]
+    [InlineData("return-closed", false)]
     [InlineData("copy", false)]
     [InlineData("before", false)]
     [InlineData("after", false)]
@@ -142,7 +143,14 @@ public sealed partial class EditorTransitions
             Assert.Equal(beforeVerification, committed.SavedRevision is null);
             if (replace is "after" or "return-after") await ReplaceAsync(written);
             await CallAsync(peer, "ShowHomeAsync");
-            await CallAsync(window, "RestoreLastClosedAsync");
+            if (replace == "return-closed")
+            {
+                await CallAsync(window, "CloseTabAsync", writer);
+                await CallAsync(window, "SaveSessionAsync");
+                var history = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
+                await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == closed.Id));
+            }
+            else await CallAsync(window, "RestoreLastClosedAsync");
             var log = Read<LogView>(Tab(window), "Log");
             await log.InitialPageLoad;
             Assert.True(log.VisibleLogText.IsEffectivelyVisible);
@@ -153,12 +161,12 @@ public sealed partial class EditorTransitions
             Assert.Equal(1, hits);
             Assert.Equal(replace == "keep" ? Revision.Legacy.GetBytes(saved) : "замена"u8.ToArray(),
                 await File.ReadAllBytesAsync(path));
-            await CallAsync(window, "CloseTabAsync", writer);
-            if (historyLock is not null)
+            if (replace != "return-closed") await CallAsync(window, "CloseTabAsync", writer);
+            if (historyLock is not null || replace == "return-closed")
             {
                 var pending = Read<IDictionary>(Field(window, "_workspace")!, "PendingSaves");
                 Assert.True(pending.Contains(path));
-                historyLock.Dispose();
+                historyLock?.Dispose();
                 await CallAsync(peer, "ShowHomeAsync");
                 Assert.False(pending.Contains(path));
                 Assert.Equal(1, await HistoryHitsAsync(peer, expected));
@@ -166,6 +174,8 @@ public sealed partial class EditorTransitions
             var recent = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
             if (replace == "keep") Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
             else Assert.NotEqual(TextEncodingKind.Windows1251, recent.Encoding);
+            await CallAsync(window, "RestoreLastClosedAsync");
+            Assert.Equal(expected, Read<TextEditor>(Tab(window), "Editor").Text);
         }
         finally
         {
@@ -191,6 +201,194 @@ public sealed partial class EditorTransitions
                 Assert.Equal(replace != "copy", actual.Identity.Id.SequenceEqual(proof.Identity.Id));
             }
         }
+    });
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public Task RepairingRecentKeepsOtherBookmarksForTheSameFile(bool verified, bool append, bool offsetOnly)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "views.log");
+        const string prefix = "skip\nline\n";
+        await File.WriteAllTextAsync(path, prefix + "замена");
+        var before = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        var first = new LogTabState(TextEncodingKind.Windows1251, Identity: before.Identity, Size: before.Size,
+            Fingerprint: new LogFingerprint(null, before.Digest));
+        if (append) await File.AppendAllTextAsync(path, "++");
+        var bytes = await File.ReadAllBytesAsync(path);
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        var second = new LogTabState(TextEncodingKind.Utf8, Offset: prefix.Length, HiddenOffset: 5,
+            Identity: proof.Identity, Size: proof.Size, Fingerprint: new LogFingerprint(null, proof.Digest));
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSessionAsync(new SessionState([], [
+            new SessionTab(117, path, TextEncodingKind.Windows1251, LogOffset: 0, Log: offsetOnly ? null : first),
+            new SessionTab(118, path, TextEncodingKind.Utf8, LogOffset: second.Offset, Log: second)]));
+        await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8) { SavedRevision = verified ? proof : null });
+        var window = await StartAsync();
+        try
+        {
+            await CallAsync(window, "RestoreLastClosedAsync");
+            var opened = Read<LogView>(Tab(window), "Log");
+            await opened.InitialPageLoad;
+            Assert.EndsWith(Revision.Legacy.GetString(bytes.AsSpan(prefix.Length)), opened.VisibleLogText.Text);
+            await CallAsync(window, "SaveSessionAsync");
+            var fresh = StorageService.OpenDefault();
+            var saved = Assert.Single((await fresh.LoadSessionAsync())!.ClosedTabs!, item => item.Id == 118);
+            Assert.Equal(TextEncodingKind.Utf8, saved.Log?.Encoding);
+            Assert.Equal(second.Offset, saved.LogOffset);
+            Assert.Equal(second.Offset, saved.Log?.Offset);
+            Assert.Equal(second.HiddenOffset, saved.Log?.HiddenOffset);
+            Assert.Null(saved.OriginalLogRead);
+            await CallAsync(window, "RestoreLastClosedAsync");
+            var restored = Read<LogView>(Tab(window), "Log");
+            await restored.InitialPageLoad;
+            Assert.Equal(second.Offset, restored.CurrentOffset);
+            Assert.Equal(append ? "замена++" : "замена", restored.VisibleLogText.Text);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LateEditorPrefixHonorsNewerSave(bool save) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "previous.txt");
+        var text = "замена\n" + string.Concat(Enumerable.Repeat("sample line\n", 20000));
+        await File.WriteAllTextAsync(path, text);
+        var stamp = await FileStamp.CaptureAsync(path);
+        await StorageService.OpenDefault().SaveSessionAsync(new SessionState([], [new SessionTab(117, path,
+            TextEncodingKind.Utf8, Stamp: stamp) { AutoDetectEncoding = false }]));
+        var window = await StartAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, true, TextEncodingKind.Windows1251);
+            var owner = Tab(window);
+            var log = Read<LogView>(owner, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SetTabAutoRefresh", owner, false);
+            var bookmark = log.CaptureState();
+            Assert.NotNull(bookmark.Identity);
+            Assert.NotNull(bookmark.Fingerprint);
+            Invoke(window, "QueueRecentRevision", owner, new RecentFileEntry(path, TextEncodingKind.Windows1251,
+                true, Log: bookmark), false);
+
+            // Hold the answer for the old handle until a peer publishes different bytes at the same path.
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ui = SynchronizationContext.Current!;
+            var held = new HeldRead(ui, release.Task);
+            Task reopen;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+            try
+            {
+                held.Install();
+                try { reopen = CallAsync(window, "RestoreLastClosedAsync"); }
+                finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                await HeadlessTests.WaitForAsync(() => held.Queued);
+                Assert.False(reopen.IsCompleted);
+                var reader = Tab(window);
+                Assert.NotSame(owner, reader);
+                Assert.True(Read<bool>(reader, "Loading"));
+                Assert.NotNull(Read<SessionTab>(reader, "Deferred").Stamp);
+                if (save)
+                {
+                    text = "сохранено";
+                    bytes = Revision.Legacy.GetBytes(text);
+                    var written = await DocumentFiles.SaveBytesAsync(path, bytes, stamp, default);
+                    var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, written));
+                    Invoke(window, "QueueDiskRevision", owner, new RecentFileEntry(path, TextEncodingKind.Windows1251)
+                        { SavedRevision = proof });
+                    Assert.NotNull(Read<object?>(reader, "NewerDisk"));
+                }
+            }
+            finally { release.TrySetResult(); }
+            await reopen;
+            Assert.Equal(text, Read<TextEditor>(Tab(window), "Editor").Text);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData("bookmark")]
+    [InlineData("offset")]
+    [InlineData("writer")]
+    [InlineData("append")]
+    [InlineData("reader-append")]
+    [InlineData("append", true)]
+    [InlineData("reader-append", true)]
+    public Task CheckingLogDoesNotChangeTheEditorReadingTheSameBytes(string mode, bool restart = false)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "views.txt");
+        await File.WriteAllTextAsync(path, "проверка");
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        var log = new LogTabState(TextEncodingKind.Windows1251, Identity: proof.Identity, Size: proof.Size,
+            Fingerprint: new LogFingerprint(null, proof.Digest));
+        var storage = StorageService.OpenDefault();
+        var write = mode is "writer" or "append";
+        if (!write)
+            await storage.SaveSessionAsync(new SessionState([], [new SessionTab(117, path, TextEncodingKind.Windows1251,
+                LogOffset: 0, Log: mode == "offset" ? null : log)]));
+        var window = await StartAsync();
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Utf8);
+            var reader = Tab(window);
+            Assert.Equal("проверка", Read<TextEditor>(reader, "Editor").Text);
+            if (write)
+            {
+                Read<TextEditor>(reader, "Editor").Document.Text = "проверка!";
+                await CallAsync(window, "SaveAsync", false);
+                Invoke(window, "SetTabAutoRefresh", reader, false);
+                Assert.NotNull(Assert.Single(await storage.GetRecentFilesAsync()).SavedRevision);
+                if (mode == "append") await File.AppendAllTextAsync(path, "+");
+                await CallAsync(window, "OpenPathAsync", path, true, TextEncodingKind.Windows1251);
+                await Read<LogView>(Tab(window), "Log").InitialPageLoad;
+                await CallAsync(window, "CloseTabAsync", Tab(window));
+                await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Utf8));
+                await CallAsync(window, "ShowHomeAsync");
+            }
+            else if (mode == "reader-append")
+            {
+                Invoke(window, "SetTabAutoRefresh", reader, false);
+                await File.AppendAllTextAsync(path, "+");
+            }
+            var expected = mode switch
+            {
+                "append" => "проверка!+",
+                "reader-append" => "проверка+",
+                "writer" => "проверка!",
+                _ => "проверка"
+            };
+            var bytes = System.Text.Encoding.UTF8.GetBytes(expected);
+            await CallAsync(window, "RestoreLastClosedAsync");
+            var opened = Read<LogView>(Tab(window), "Log");
+            await opened.InitialPageLoad;
+            Assert.Equal(Revision.Legacy.GetString(bytes), opened.VisibleLogText.Text);
+            await CallAsync(window, "SaveSessionAsync");
+            var state = await StorageService.OpenDefault().LoadSessionAsync();
+            var saved = Assert.Single(state!.Tabs, item => item.Path == path && item.Log is null);
+            Assert.Equal(TextEncodingKind.Utf8, saved.DiskEncoding ?? saved.Encoding);
+            Assert.False(saved.AutoDetectEncoding);
+            await CallAsync(window, "CloseTabAsync", reader);
+            if (restart)
+            {
+                await CallAsync(window, "SaveSessionAsync");
+                await CloseAsync(window);
+                window = await StartAsync();
+            }
+            await CallAsync(window, "RestoreLastClosedAsync");
+            Assert.Equal(expected, Read<TextEditor>(Tab(window), "Editor").Text);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        }
+        finally { await CloseAsync(window); }
     });
 
     [Theory]
