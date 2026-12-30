@@ -1472,16 +1472,19 @@ public partial class MainWindow
                     return;
                 }
 
+                // Select a live editor before its asynchronous read, never over a later user choice.
+                var selectedEditor = !isLog && existing.Deferred is null && existing.Editor is not null;
+                if (selectedEditor) Select(existing);
                 if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
                     && existing.Deferred?.DraftRef is null)
                 {
                     var revision = existing.Revision;
+                    var originalTitle = existing.CustomTitle;
                     // A deferred editor will resolve its encoding when selection starts its read.
                     using var input = existing.Deferred is null ? new EditorRestoreInput() : null;
                     saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, reopening: true);
                     if (!IsOpenTab(existing) || existing.Closing || existing.Dirty || existing.Revision != revision
                         || !SamePath(path, existing.Path) || existing.Log?.HasPendingEdit == true) return;
-                    existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
                         SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
@@ -1490,16 +1493,21 @@ public partial class MainWindow
                     {
                         RestoreSavedLog(existing, path, saved);
                     }
-                    else if (existing.Editor is not null)
+                    else if (existing.Editor is not null && !await RestoreClosedEditorAsync(existing, path, saved, input?.File))
                     {
-                        await RestoreClosedEditorAsync(existing, path, saved, input?.File);
+                        return;
+                    }
+                    if (saved.CustomTitle is { } title && ReferenceEquals(existing.CustomTitle, originalTitle))
+                    {
+                        existing.CustomTitle = title;
+                        UpdateTab(existing);
                     }
                 }
 
                 if (!IsOpenTab(existing) || existing.Closing) return;
                 // Select starts the deferred read, including a moved draft. Wait for that
                 // same read without selecting the tab again if the user has moved on.
-                Select(existing);
+                if (!selectedEditor) Select(existing);
                 await existing.WaitForLoadAsync();
                 if (existing.Log is { } log)
                 {
@@ -1545,27 +1553,18 @@ public partial class MainWindow
         if (await RetryRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
-    private async Task RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved, FileStream? input)
+    private async Task<bool> RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved, FileStream? input)
     {
-        tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
-        tab.DiskEncoding = saved.DiskEncoding ?? saved.Encoding;
-        if (tab.AutoDetectEncoding || tab.Encoding != saved.Encoding)
-        {
-            var revision = tab.Revision;
-            var encoding = SavedReadEncoding(saved);
-            var loaded = input is null ? await DocumentFiles.ReadAsync(path, encoding, _lifetime.Token)
-                : (await DocumentFiles.ReadSnapshotAsync(input, encoding, decodedStamp: null, _lifetime.Token))!;
-            if (tab.Dirty || tab.Revision != revision || !_tabs.ContainsKey(tab.Id))
-            {
-                return;
-            }
-
-            AttachLoadedEditor(tab, loaded, encoding);
-        }
-
+        var encoding = SavedReadEncoding(saved);
+        // The decoder can agree with a live editor whose bytes are obsolete. Use the same
+        // path verification and shared-document guards as an explicit reload.
+        var read = input is null ? OpenedFileText.ReadForPreparationAsync(path, encoding, _lifetime.Token, useBlocks: true)
+            : OpenedFileText.ReadForPreparationAsync(input, encoding, _lifetime.Token, useBlocks: true);
+        if (!await ApplyEditorReadAsync(tab, tab.Editor!, read, encoding is null, restoring: true)) return false;
         tab.JsonDisabled = saved.JsonValidationDisabled;
         RestoreEditorView(tab, saved);
         ScheduleJsonValidation(tab);
+        return true;
     }
 
     private void RemoveClosedEntry(SessionTab saved, WorkTab? reopened = null)

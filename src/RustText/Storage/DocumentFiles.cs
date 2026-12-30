@@ -92,12 +92,6 @@ public static class DocumentFiles
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         await using var stream = OpenForRead(Path.GetFullPath(path));
-        return await ReadSnapshotAsync(stream, encoding, decodedStamp, cancellationToken).ConfigureAwait(false);
-    }
-
-    internal static async Task<LoadedDocument?> ReadSnapshotAsync(FileStream stream, TextEncodingKind? encoding,
-        FileStamp? decodedStamp, CancellationToken cancellationToken)
-    {
         var snapshot = await ReadVerifiedBytesAsync(stream, DocumentLength(stream), cancellationToken, decodedStamp).ConfigureAwait(false);
         return snapshot is { } verified
             ? DecodeLoadedDocument(verified.Bytes, verified.Stamp, encoding, cancellationToken)
