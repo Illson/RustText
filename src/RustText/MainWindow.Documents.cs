@@ -297,8 +297,9 @@ public partial class MainWindow
     }
 
     private async Task<(OpenedFileText File, TextDocument? Prepared)> ReadEditorFileAsync(string path,
-        TextEncodingKind? encoding, CancellationToken token)
+        TextEncodingKind? encoding, CancellationToken token, FileStream? input = null)
     {
+        if (input is not null) return (await OpenedFileText.ReadForPreparationAsync(input, encoding, token), null);
         if (encoding is null && Startup is { } startup && await startup.TakeAsync(path, token) is { } ready)
             return ready;
         return (await OpenedFileText.ReadForPreparationAsync(path, encoding, token), null);

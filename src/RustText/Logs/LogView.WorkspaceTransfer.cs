@@ -87,7 +87,9 @@ internal sealed partial class LogView
 
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
-        return (BookmarkAction.Replaced, previous with
+        // An incomplete old bookmark needs a fresh position and proof, but
+        // only a known mismatch can end a borrowed decoding preference.
+        return (matches == false ? BookmarkAction.Replaced : BookmarkAction.PublishCurrent, previous with
         {
             Offset = 0, HiddenOffset = 0, Identity = current, Size = length,
             Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)

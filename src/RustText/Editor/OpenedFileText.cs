@@ -46,6 +46,13 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
     {
         token.ThrowIfCancellationRequested();
         await using var stream = DocumentFiles.OpenForRead(path);
+        return await ReadForPreparationAsync(stream, encoding, token, useBlocks).ConfigureAwait(false);
+    }
+
+    internal static async Task<OpenedFileText> ReadForPreparationAsync(FileStream stream, TextEncodingKind? encoding,
+        CancellationToken token, bool useBlocks = false)
+    {
+        token.ThrowIfCancellationRequested();
         var length = DocumentFiles.DocumentLength(stream);
         if (useBlocks || length >= StreamingThresholdBytes)
         {

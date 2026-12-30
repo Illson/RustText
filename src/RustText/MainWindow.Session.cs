@@ -1047,7 +1047,8 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return;
             // A moved tab can be activated before its first destination checkpoint.
-            saved = await ResolveReplacedFileAsync(ForCurrentFile(tab, saved), tab, token);
+            using var input = new EditorRestoreInput();
+            saved = await ResolveReplacedFileAsync(ForCurrentFile(tab, saved), tab, token, input);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return;
             if (ReferenceEquals(tab.Deferred, previousDeferred))
@@ -1108,12 +1109,12 @@ public partial class MainWindow
                 var encoding = SavedReadEncoding(saved);
                 if (encoding is null || !TrySharePendingEditor(tab, encoding.Value))
                 {
-                    if (new FileInfo(path).Length > DocumentFiles.MaximumDocumentBytes)
+                    if ((input.File?.Length ?? new FileInfo(path).Length) > DocumentFiles.MaximumDocumentBytes)
                         AttachLog(tab, path, encoding,
                             new LogTabState(encoding, WordWrap: _wordWrap, AutoRefresh: tab.AutoRefresh, EditPages: true));
                     else
                     {
-                        var (loaded, prepared) = await ReadEditorFileAsync(path, encoding, token);
+                        var (loaded, prepared) = await ReadEditorFileAsync(path, encoding, token, input.File);
                         if (!IsCurrentTab()) return;
                         await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared);
                     }
@@ -1151,10 +1152,25 @@ public partial class MainWindow
         }
     }
 
+    // A rename need not notify any window. Validate the proposed decoder on
+    // the handle used for the actual read, not the one used before the await.
+    private sealed class EditorRestoreInput : IDisposable
+    {
+        public FileStream? File { get; private set; }
+
+        public bool Matches(string path, SavedFileRevision revision)
+        {
+            File = DocumentFiles.OpenForRead(path);
+            return LogView.MatchesFile(File, revision);
+        }
+
+        public void Dispose() => File?.Dispose();
+    }
+
     // Both a live notification and an entry recovered from Recent describe a
     // particular file revision, not every future file at the same path.
     private async ValueTask<SessionTab> ResolveReplacedFileAsync(SessionTab saved, WorkTab source,
-        CancellationToken token, bool reopening = false, bool closing = false)
+        CancellationToken token, EditorRestoreInput? input, bool reopening = false)
     {
         if (saved.Path is not { } path || saved.DraftRef is not null) return saved;
         var readingLog = (source.Deferred is not null || reopening) && (saved.Log is not null || saved.LogOffset is not null);
@@ -1168,7 +1184,7 @@ public partial class MainWindow
         if (saved is { Log: null, LogOffset: null, Stamp: { } previous } && recent is not null
             && (recent.Log is not null || recent.ViewAsLog || recent.LogOffset is not null || recent.SavedRevision is not null))
         {
-            if (closing || RecentReadEncoding(recent) == ClosedReadEncoding(saved)
+            if (input is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved)
                 || LogView.DiskRevision(recent) is not { } observed) return saved;
             using var stream = DocumentFiles.OpenForRead(path);
             var notice = source.NewerDisk;
@@ -1176,8 +1192,13 @@ public partial class MainWindow
             var unchanged = await OpenedFileText.MatchesPrefixAsync(stream, previous, token);
             token.ThrowIfCancellationRequested();
             // Even a positive match refers to the old handle if a peer just saved.
-            if (!ReferenceEquals(notice, source.NewerDisk)) return ForCurrentFile(source, saved);
-            return unchanged == false ? WithDiskEncoding(saved, recent) : saved;
+            if (!ReferenceEquals(notice, source.NewerDisk))
+            {
+                if (source.NewerDisk is not { AfterSave: true, Entry: var latest } || !SamePath(path, latest.Path)
+                    || LogView.DiskRevision(latest) is not { } revision || !input.Matches(path, revision)) return saved;
+                return ForCurrentFile(source, saved);
+            }
+            return unchanged == false && input.Matches(path, observed) ? WithDiskEncoding(saved, recent) : saved;
         }
         var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
         if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
@@ -1376,7 +1397,7 @@ public partial class MainWindow
         if ((tab.Deferred is not null || tab.NewerDisk is not null && saved.Log?.Identity is not null)
             && !tab.Dirty && tab.Recovery is null && tab.Log?.HasPendingEdit != true)
         {
-            try { saved = await ResolveReplacedFileAsync(saved, tab, _lifetime.Token, closing: true); }
+            try { saved = await ResolveReplacedFileAsync(saved, tab, _lifetime.Token, input: null); }
             catch (Exception error) when (IsUserError(error))
             {
                 // Leave this snapshot undated and out of Recent. A later reopen
@@ -1455,7 +1476,9 @@ public partial class MainWindow
                     && existing.Deferred?.DraftRef is null)
                 {
                     var revision = existing.Revision;
-                    saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, reopening: true);
+                    // A deferred editor will resolve its encoding when selection starts its read.
+                    using var input = existing.Deferred is null ? new EditorRestoreInput() : null;
+                    saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, reopening: true);
                     if (!IsOpenTab(existing) || existing.Closing || existing.Dirty || existing.Revision != revision
                         || !SamePath(path, existing.Path) || existing.Log?.HasPendingEdit == true) return;
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
@@ -1469,7 +1492,7 @@ public partial class MainWindow
                     }
                     else if (existing.Editor is not null)
                     {
-                        await RestoreClosedEditorAsync(existing, path, saved);
+                        await RestoreClosedEditorAsync(existing, path, saved, input?.File);
                     }
                 }
 
@@ -1522,7 +1545,7 @@ public partial class MainWindow
         if (await RetryRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
-    private async Task RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved)
+    private async Task RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved, FileStream? input)
     {
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
         tab.DiskEncoding = saved.DiskEncoding ?? saved.Encoding;
@@ -1530,7 +1553,8 @@ public partial class MainWindow
         {
             var revision = tab.Revision;
             var encoding = SavedReadEncoding(saved);
-            var loaded = await DocumentFiles.ReadAsync(path, encoding, _lifetime.Token);
+            var loaded = input is null ? await DocumentFiles.ReadAsync(path, encoding, _lifetime.Token)
+                : (await DocumentFiles.ReadSnapshotAsync(input, encoding, decodedStamp: null, _lifetime.Token))!;
             if (tab.Dirty || tab.Revision != revision || !_tabs.ContainsKey(tab.Id))
             {
                 return;
