@@ -16,26 +16,45 @@ internal sealed partial class LogView
         && left.Fingerprint is { } first && right.Fingerprint is { } second
         && first.Digest.AsSpan().SequenceEqual(second.Digest);
 
+    internal static SavedFileRevision? DiskRevision(RecentFileEntry entry) =>
+        entry.Log is { Identity: { } id, Fingerprint: { } proof } log
+            ? new SavedFileRevision(id, log.Size, proof.Digest) : entry.SavedRevision;
+
+    internal static bool MatchesRevision(LogTabState log, SavedFileRevision revision) =>
+        log.Size == revision.Size && log.Identity is { } id && IdentityEquals(id, revision.Identity)
+        && log.Fingerprint is { } proof && proof.Digest.AsSpan().SequenceEqual(revision.Digest);
+
+    // Called only for a newly opened handle, never for a paused view on close.
+    // A different decoder or an append alone does not supersede another tab's choice.
+    internal bool ReplacesRevision(SavedFileRevision previous)
+    {
+        if (_bookmarkIdentity is null || _bookmarkFingerprint is null || previous.Size < 0) return false;
+        if (!IdentityEquals(previous.Identity, _bookmarkIdentity) || _fileStamp.Length < previous.Size) return true;
+        if (_fileStamp.Length == previous.Size)
+            return !_bookmarkFingerprint.Digest.AsSpan().SequenceEqual(previous.Digest);
+        return TryReadObservedDigest(previous.Size) is { } digest
+            && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
+    }
+
     internal static (bool UseRecent, LogTabState? Replacement) ResolveBookmark(FileStream file, LogTabState previous,
-        RecentFileEntry recent, bool modifiedLater, bool deferred)
+        RecentFileEntry? recent, bool modifiedLater, bool readingLog, bool borrowedDecoder)
     {
         if (previous.Identity is null || ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
         var sameFile = IdentityEquals(previous.Identity, current);
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
-        var revision = recent.Log is { Identity: { } id, Fingerprint: { } proof } log
-            ? new SavedFileRevision(id, log.Size, proof.Digest) : recent.SavedRevision;
-        if (revision is null)
+        var revision = recent is null ? null : DiskRevision(recent);
+        if (revision is null && !borrowedDecoder && recent is not null)
             return (!sameFile && !modifiedLater && (recent.Log?.Identity is not { } known
                 || IdentityEquals(known, current) && recent.Log.Size == file.Length), null);
-        if (IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
+        if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
             return (!sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest), null);
 
-        // A paused view is not a new observation. Only a deferred reader will
-        // actually use the replacement. Never carry offsets across revisions.
-        if (!deferred) return default;
+        // A paused view is not a new observation. Only a new read (including
+        // reopening in an existing tab) can supersede the old disk revision.
+        if (!readingLog) return default;
         if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
-            return (false, previous);
+            return (false, borrowedDecoder ? null : previous);
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
         return (false, previous with

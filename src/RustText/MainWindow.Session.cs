@@ -330,20 +330,27 @@ public partial class MainWindow
             || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
         // Keep the original bookmark through checkpoints and idle unload. A peer
         // save may be followed by rotation before this log is actually used.
-        return saved.Log?.Identity is not null ? saved : WithDiskEncoding(saved, RecentReadEncoding(disk));
+        return saved.Log?.Identity is not null ? saved : WithDiskEncoding(saved, disk);
     }
 
-    private static SessionTab WithDiskEncoding(SessionTab saved, TextEncodingKind? encoding)
+    private static SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
     {
-        if (saved.DraftRef is not null || ClosedReadEncoding(saved) == encoding) return saved;
+        if (saved.DraftRef is not null) return saved;
+        var encoding = RecentReadEncoding(disk);
+        var revision = saved.Log is null ? null : LogView.DiskRevision(disk);
+        var original = ClosedReadEncoding(saved);
+        if (original == encoding && (revision is null || LogView.MatchesRevision(saved.Log!, revision))) return saved;
         return saved with
         {
+            OriginalLogRead = revision is null ? null : saved.OriginalLogRead ?? new(original),
             Encoding = encoding ?? saved.Encoding, DiskEncoding = encoding,
             AutoDetectEncoding = encoding is null,
             LogOffset = saved.LogOffset is null ? null : 0,
             Log = saved.Log is { } log ? log with
             {
-                Encoding = encoding, Offset = 0, HiddenOffset = 0, Identity = null, Size = 0, Fingerprint = null
+                Encoding = encoding, Offset = 0, HiddenOffset = 0,
+                Identity = revision?.Identity, Size = revision?.Size ?? 0,
+                Fingerprint = revision is null ? null : new(disk.Log?.Fingerprint?.Modified, revision.Digest)
             } : null
         };
     }
@@ -1140,39 +1147,51 @@ public partial class MainWindow
 
     // Both a live notification and an entry recovered from Recent describe a
     // particular file revision, not every future file at the same path.
-    private SessionTab ResolveReplacedFile(SessionTab saved, WorkTab? source = null)
+    private SessionTab ResolveReplacedFile(SessionTab saved, WorkTab source, bool reopening = false)
     {
         if (saved.Path is not { } path || saved.DraftRef is not null
             || saved.Log?.Identity is null && saved.Stamp is null) return saved;
-        var recent = source?.NewerDisk is { } notified && SamePath(path, notified.Path) ? notified
+        var recent = source.NewerDisk is { } notified && SamePath(path, notified.Path) ? notified
             : _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
             ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
-        if (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs)) return saved;
+        var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
+        if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
         // Even when the decoders agree, a previous writer can still overwrite
         // the new log's position and proof on close or on a delayed retry.
-        var deferredLog = source?.Deferred is not null && saved.Log?.Identity is not null;
-        if (!deferredLog && RecentReadEncoding(recent) == ClosedReadEncoding(saved)) return saved;
+        var readingLog = (source.Deferred is not null || reopening) && saved.Log?.Identity is not null;
+        if (!readingLog && (recent is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved))) return saved;
         using var file = DocumentFiles.OpenForRead(path);
         var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
-        var modifiedLater = recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
+        var modifiedLater = recent is null || recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
         if (saved.Log is { Identity: not null } log)
         {
-            var (useRecent, replacement) = LogView.ResolveBookmark(file, log, recent, modifiedLater, deferredLog);
-            if (replacement is null || source is null)
-                return useRecent ? WithDiskEncoding(saved, RecentReadEncoding(recent)) : saved;
+            var (useRecent, replacement) = LogView.ResolveBookmark(file, log, recent, modifiedLater, readingLog, borrowed);
+            if (replacement is null)
+                return useRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
+
+            if (saved.OriginalLogRead is { } original)
+            {
+                replacement = replacement with { Encoding = original.Encoding };
+                saved = saved with
+                {
+                    Encoding = original.Encoding ?? saved.Encoding, DiskEncoding = original.Encoding,
+                    AutoDetectEncoding = original.Encoding is null, OriginalLogRead = null
+                };
+            }
 
             // Supersede both the pending retry and the old writer before either
             // can publish its decoder again. Do not resurrect a forgotten path.
             saved = saved with { Log = replacement, LogOffset = replacement.Offset };
             if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
             {
-                QueueDiskRevision(source, CaptureRecent(source, path, saved));
+                // Reusing an existing tab: its live decoder still belongs to the old handle.
+                QueueDiskRevision(source, CaptureRecent(source, path, saved) with { Encoding = replacement.Encoding });
                 if (source.Loading) RefreshHistoryMenus();
             }
             return saved;
         }
         var replaced = !modifiedLater && saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
-        return replaced ? WithDiskEncoding(saved, RecentReadEncoding(recent)) : saved;
+        return replaced && recent is not null ? WithDiskEncoding(saved, recent) : saved;
     }
 
     private void RestoreSavedLog(WorkTab tab, string path, SessionTab saved)
@@ -1405,7 +1424,7 @@ public partial class MainWindow
                 if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
                     && existing.Deferred?.DraftRef is null)
                 {
-                    saved = ResolveReplacedFile(saved);
+                    saved = ResolveReplacedFile(saved, existing, reopening: true);
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
@@ -1524,6 +1543,13 @@ public partial class MainWindow
 
         if (!afterSave)
         {
+            if (closed is null && tab.Log is { } opened)
+            {
+                var previous = _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
+                    ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
+                if (previous is not null && LogView.DiskRevision(previous) is { } revision && opened.ReplacesRevision(revision))
+                    return RetryRecentWriteAsync(QueueDiskRevision(tab, CaptureRecent(tab, path)), null);
+            }
             if (_workspace.PendingSaves.TryGetValue(path, out var saved))
             {
                 // The live reader may have navigated since the verified first
@@ -1558,7 +1584,6 @@ public partial class MainWindow
     private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
     {
         var path = entry.Path;
-        var encoding = RecentReadEncoding(entry);
         CancelRecentRetries(path, tab, entry);
         foreach (var history in _workspace.ClosedTabs.Values)
         {
@@ -1566,7 +1591,7 @@ public partial class MainWindow
             {
                 var bookmark = history[i];
                 if (!SamePath(bookmark.Path, path)) continue;
-                var updated = WithDiskEncoding(bookmark, encoding);
+                var updated = WithDiskEncoding(bookmark, entry);
                 if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }
