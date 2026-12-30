@@ -61,6 +61,12 @@ public partial class MainWindow
         _archivingClosedDrafts = true;
         try
         {
+            // Never prune a locked profile using the default retention period.
+            if (!_workspace.SettingsReady)
+            {
+                try { await ReadCommittedSettingsAsync(_lifetime.Token); }
+                catch (Exception error) when (IsUserError(error)) { return; }
+            }
             await _workspace.WorkspaceSwitchGate.WaitAsync(_lifetime.Token);
             try
             {
@@ -139,7 +145,8 @@ public partial class MainWindow
             try
             {
                 if (await storage.LoadSessionAsync(token) is not { } checkpoint) return;
-                var remaining = history.Where(tab => tab.Id != archived?.Id).ToList();
+                if (archived is not null && !history.Any(tab => SameHistoryEntry(tab, archived))) return;
+                var remaining = history.Where(tab => archived is null || !SameHistoryEntry(tab, archived)).ToList();
                 var updated = await storage.SaveSessionWithDraftReadersAsync(checkpoint with { ClosedTabs = remaining }, null, token,
                     preserveAllClosedTabs: PreserveEmptyHistory(storage));
                 history.Clear();
@@ -229,10 +236,17 @@ public partial class MainWindow
             SessionTab? restored = null;
             try
             {
-                restored = ArchiveHistoryTab(await storage.DraftArchive.RestoreAsync(entry, _lifetime.Token)) with { Id = NextId() };
+                var (archived, local) = await storage.DraftArchive.RestoreWithOriginAsync(entry, _lifetime.Token);
+                restored = ArchiveHistoryTab(archived) with
+                {
+                    Id = NextId(),
+                    LocalArchiveOriginId = local ? archived.LocalArchiveOriginId ?? archived.Id : null
+                };
                 _closedTabs.Insert(0, restored);
                 await RestoreClosedWhileHoldingWorkspaceSwitchGateAsync(restored);
                 if (_closedTabs.Any(tab => tab.Id == restored.Id)) return;
+                var recovery = local ? _workspace.DetachedDrafts.GetValueOrDefault(storage) : null;
+                var tracked = recovery?.RestoreLocalArchive(archived, restored.Id) == true;
                 await SaveSessionAsync();
                 if (!storage.HasCommittedDraft(restored.Id, entry.Sha256))
                 {
@@ -240,6 +254,7 @@ public partial class MainWindow
                     return;
                 }
                 await storage.DraftArchive.RemoveAsync(entry, _lifetime.Token);
+                if (tracked) recovery!.CompleteLocalRestore(archived.Id);
             }
             catch (Exception error) when (IsUserError(error))
             {

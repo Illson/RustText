@@ -29,8 +29,7 @@ public partial class MainWindow
 
             if (tab.Path is not { } path) throw new FileNotFoundException();
             var isPaged = tab.Log is not null || tab.LogOffset is not null;
-            var encoding = isPaged ? SavedLogReadEncoding(tab) : SavedReadEncoding(tab);
-            return ReadHistoryFilePreviewAsync(path, encoding, token, isPaged);
+            return ReadHistoryFilePreviewAsync(path, ClosedReadEncoding(tab), token, isPaged);
         }, token);
     }
 

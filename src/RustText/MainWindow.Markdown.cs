@@ -34,7 +34,7 @@ public partial class MainWindow
     private static void UpdateMarkdownIcon(WorkTab tab)
     {
         var button = tab.MarkdownButton!;
-        var preview = tab.MarkdownPreview is not null;
+        var preview = tab.IsMarkdownPreview;
         var label = preview ? Ui.Text("Показать исходный текст Markdown") : Ui.Text("Просмотр Markdown");
         var icon = TabMenuIcon(preview
             ? "M 1,8 Q 8,-2 15,8 Q 8,18 1,8 Z M 10.3,8 A 2.3,2.3 0 1 1 5.7,8 A 2.3,2.3 0 1 1 10.3,8"
@@ -48,9 +48,17 @@ public partial class MainWindow
 
     private async Task ToggleMarkdownAsync(WorkTab tab)
     {
-        if (!CanSwitch()) return;
-        if (tab.Deferred is not null) await ActivateDeferredAsync(tab);
-        if (!CanSwitch() || tab.Editor is null) return;
+        if (!CanSwitch() || (tab.Loading && tab.Deferred is null)) return;
+        // Reserve the navigation when clicked, not when the file finishes loading.
+        var navigation = ++_navigationVersion;
+        if (tab.Deferred is not null)
+        {
+            // Repeated clicks share the read, but only the latest request may switch modes.
+            if (tab.Loading) await tab.WaitForLoadAsync();
+            else await ActivateDeferredAsync(tab);
+            if (navigation != _navigationVersion || _home || tab.Deferred is not null) return;
+        }
+        if (!CanSwitch() || tab.Loading || tab.Editor is null) return;
         if (!ReferenceEquals(tab, ActiveTab)) Select(tab);
         if (tab.MarkdownPreview is null)
         {
@@ -62,10 +70,10 @@ public partial class MainWindow
         QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
 
         bool CanSwitch() => IsOpenTab(tab) && !_closing && !_closed && !_workspaceSwitchPending
-            && !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession && tab.MarkdownButton is not null;
+            && !tab.Closing && !tab.Saving && !tab.CheckingSession && tab.MarkdownButton is not null;
     }
 
-    private void ShowMarkdownPreview(WorkTab tab)
+    private void ShowMarkdownPreview(WorkTab tab, MarkdownPreview? preview = null, double? offset = null)
     {
         var editor = tab.Editor!;
         var revision = tab.Revision;
@@ -80,7 +88,7 @@ public partial class MainWindow
                 restoreSource();
             };
         }
-        var preview = new MarkdownPreview(_fontSize);
+        preview ??= new MarkdownPreview(_fontSize, offset);
         Grid.SetRow(preview, Grid.GetRow(editor));
         Grid.SetColumnSpan(preview, 2);
         ((Grid)editor.Parent!).Children.Add(preview);
@@ -93,11 +101,18 @@ public partial class MainWindow
 
     private void ShowMarkdownSource(WorkTab tab)
     {
+        // A search can request the source before the idle-unloaded editor is reattached.
+        if (tab.DeferredMarkdownOffset.HasValue)
+        {
+            tab.DeferredMarkdownOffset = null;
+            if (tab.MarkdownButton is not null) UpdateMarkdownIcon(tab);
+        }
         if (tab.MarkdownPreview is not { } preview) return;
         preview.Cancel();
         ((Grid)preview.Parent!).Children.Remove(preview);
         tab.MarkdownPreview = null;
-        tab.Editor!.IsVisible = tab.MinimapDock!.IsVisible = true;
+        tab.Editor!.IsVisible = true;
+        tab.MinimapDock!.IsVisible = ((Grid)tab.Editor.Parent!).Bounds.Width >= DocumentEditor.MinimumWidthWithMinimap;
         tab.Editor.IsReadOnly = false;
         var restoreSource = tab.RestoreMarkdownSourceScroll;
         tab.RestoreMarkdownSourceScroll = null;

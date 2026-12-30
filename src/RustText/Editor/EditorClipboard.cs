@@ -10,7 +10,8 @@ namespace RustText.Demo.Editor;
 
 internal static class EditorClipboard
 {
-    internal static Action BindPaste(TextEditor editor, Func<bool> canPaste, Action<string> insert, Action<Func<Task>> run)
+    internal static Action BindPaste(TextEditor editor, Func<bool> canPaste, Func<string, bool> tryInsert,
+        Action<Func<Task>> run, Func<Action<int>?> capturePasteCounter)
     {
         var queue = new SemaphoreSlim(1);
         var binding = new RoutedCommandBinding(ApplicationCommands.Paste,
@@ -37,17 +38,21 @@ internal static class EditorClipboard
         {
             if (!CanPaste() || TopLevel.GetTopLevel(editor)?.Clipboard is not { } clipboard) return;
             var document = editor.Document;
+            var countPaste = capturePasteCounter();
             await queue.WaitAsync();
             try
             {
                 var text = await clipboard.TryGetTextAsync();
-                if (!string.IsNullOrEmpty(text) && ReferenceEquals(document, editor.Document) && CanPaste()) insert(text);
+                if (string.IsNullOrEmpty(text) || !ReferenceEquals(document, editor.Document) || !CanPaste() || !tryInsert(text)) return;
+
+                countPaste?.Invoke(text.Length);
+                editor.TextArea.OnTextPasted(new TextEventArgs(text));
             }
             finally { queue.Release(); }
         }
     }
 
-    internal static void PasteText(TextEditor editor, string text)
+    internal static bool PasteText(TextEditor editor, string text)
     {
         var area = editor.TextArea;
         if (area.Selection is SimpleSelection { EnableVirtualSpace: false, SurroundingSegment: { } segment }
@@ -56,10 +61,17 @@ internal static class EditorClipboard
             area.Caret.Offset = segment.EndOffset;
             area.ClearSelection();
             area.Caret.BringCaretToView();
-            return;
+            return true;
         }
 
+        return PasteInput(area, text);
+    }
+
+    internal static bool PasteInput(TextArea area, string text)
+    {
+        var version = area.Document.Version;
         area.PerformTextInput(text);
+        return !ReferenceEquals(version, area.Document.Version);
     }
 
     private static bool MatchesSelection(TextDocument document, ISegment segment, string text)
@@ -108,8 +120,10 @@ internal static class EditorClipboard
         document.Changed += changed;
         try
         {
-            await clipboard.SetTextAsync(lineText.Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Replace('\r', '\n').Replace("\n", Environment.NewLine, StringComparison.Ordinal));
+            var copied = lineText.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n').Replace("\n", Environment.NewLine, StringComparison.Ordinal);
+            await clipboard.SetTextAsync(copied);
+            editor.TextArea.OnTextCopied(new TextEventArgs(copied));
         }
         finally
         {

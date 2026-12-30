@@ -75,7 +75,8 @@ public partial class MainWindow
                     continue;
                 }
 
-                if (editor.IsKeyboardFocusWithin)
+                // A clean buffer after external refresh can still be the only way to undo back to local text.
+                if (editor.IsKeyboardFocusWithin || HasUndoableLocalEdit(tab, editor))
                 {
                     continue;
                 }
@@ -123,10 +124,13 @@ public partial class MainWindow
                     continue;
                 }
 
-                // Saving a draft can yield to a new search that needs these editors.
+                // Saving a draft can yield to an external refresh or a new search.
                 if (IsSearchingAllTabs) return;
+                if (HasUndoableLocalEdit(tab, editor)) continue;
                 ForgetSearchTab(tab);
+                var previewOffset = tab.MarkdownPreview?.ReadingOffset;
                 _ = DetachEditor(tab);
+                tab.DeferredMarkdownOffset = previewOffset;
                 SetDeferred(tab, saved);
             }
         }

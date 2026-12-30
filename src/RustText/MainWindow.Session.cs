@@ -39,17 +39,11 @@ public partial class MainWindow
         {
             if (!_workspace.SettingsReady)
             {
-                try
-                {
-                    _workspace.Settings = _workspace.StartupSettings ?? await _storage.LoadSettingsAsync(_lifetime.Token);
-                    // A locked profile may only become readable after the window has been built in the system language.
-                    if (_workspace.StartupSettings is null && Settings.Language is { } language && ApplyLanguage(language))
-                        RefreshFileAssociationLanguage();
-                }
-                finally
-                {
-                    _workspace.SettingsReady = true;
-                }
+                _workspace.Settings = _workspace.StartupSettings ?? await _storage.LoadSettingsAsync(_lifetime.Token);
+                _workspace.SettingsReady = true;
+                // A locked profile may only become readable after the window has been built in the system language.
+                if (_workspace.StartupSettings is null && Settings.Language is { } language && ApplyLanguage(language))
+                    RefreshFileAssociationLanguage();
                 if (OperatingSystem.IsWindows())
                 {
                     // Older profiles could save the disabled default without recording a choice.
@@ -123,7 +117,7 @@ public partial class MainWindow
         }
         _closedTabs.RemoveAll(tab => IsKnownEmptyUntitledDraft(tab, SessionStorage));
         if (state is not null && !_startEmpty) RestoreDetachedDraftTracking(SessionStorage, _workspaceId, state);
-        if (Settings.WordWrap is null || Settings.FontSize is null)
+        if (_workspace.SettingsReady && (Settings.WordWrap is null || Settings.FontSize is null))
         {
             await SaveWorkspaceSettingsAsync(settings => settings with
             {
@@ -163,7 +157,7 @@ public partial class MainWindow
             }
         }
         _pendingSession = null;
-
+        RestoreBorrowedWorkspaceOwner();
         RefreshHistoryMenus();
     }
 
@@ -312,20 +306,56 @@ public partial class MainWindow
             : FindSavedSelection(state.First, groupId) ?? FindSavedSelection(state.Second, groupId);
     }
 
-    private WorkspaceLayout CaptureLayout(Group group, Dictionary<long, WorkTab>? tabs = null)
+    private WorkspaceLayout CaptureLayout(Group group, Dictionary<long, WorkTab>? tabs = null, WorkTab? movingOut = null)
     {
         tabs ??= _tabs;
         return group.Axis is { } axis
             ? new WorkspaceLayout(group.Id, Split: axis.ToString(), Ratio: group.Ratio,
-                First: CaptureLayout(group.First!, tabs), Second: CaptureLayout(group.Second!, tabs))
+                First: CaptureLayout(group.First!, tabs, movingOut), Second: CaptureLayout(group.Second!, tabs, movingOut))
             : new WorkspaceLayout(group.Id, group.Tabs.Items.OfType<TabItem>()
                 .Select(item => tabs.Values.First(tab => ReferenceEquals(tab.Item, item)))
-                .Where(tab => !tab.IsTransient).Select(tab => tab.Id).ToArray(),
-                group.Tabs.SelectedItem is TabItem selected
+                .Where(tab => !tab.IsTransient && tab != movingOut).Select(tab => tab.Id).ToArray(),
+                group.Tabs.SelectedItem is TabItem selected && selected != movingOut?.Item
                     ? tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, selected) && !tab.IsTransient)?.Id : null);
     }
 
     private SessionTab CaptureTab(WorkTab tab, bool includeEndings = true)
+        => ForCurrentFile(tab, CaptureView(tab, includeEndings));
+
+    private SessionTab ForCurrentFile(WorkTab tab, SessionTab saved)
+    {
+        // A paused view keeps displaying its own snapshot. A clean tab, however,
+        // will read the replacement file when restored, not that old snapshot.
+        if (tab.NewerDisk is not { } disk || !SamePath(saved.Path, disk.Path) || tab.Dirty
+            || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
+        // Keep the original bookmark through checkpoints and idle unload. A peer
+        // save may be followed by rotation before this log is actually used.
+        return saved.Log?.Identity is not null ? saved : WithDiskEncoding(saved, disk);
+    }
+
+    private static SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
+    {
+        if (saved.DraftRef is not null) return saved;
+        var encoding = RecentReadEncoding(disk);
+        var revision = saved.Log is null ? null : LogView.DiskRevision(disk);
+        var original = ClosedReadEncoding(saved);
+        if (original == encoding && (revision is null || LogView.MatchesRevision(saved.Log!, revision))) return saved;
+        return saved with
+        {
+            OriginalLogRead = revision is null ? null : saved.OriginalLogRead ?? new(original),
+            Encoding = encoding ?? saved.Encoding, DiskEncoding = encoding,
+            AutoDetectEncoding = encoding is null,
+            LogOffset = saved.LogOffset is null ? null : 0,
+            Log = saved.Log is { } log ? log with
+            {
+                Encoding = encoding, Offset = 0, HiddenOffset = 0,
+                Identity = revision?.Identity, Size = revision?.Size ?? 0,
+                Fingerprint = revision is null ? null : new(disk.Log?.Fingerprint?.Modified, revision.Digest)
+            } : null
+        };
+    }
+
+    private SessionTab CaptureView(WorkTab tab, bool includeEndings)
     {
         var color = TabColorHex(tab);
         if (tab.Deferred is { } pending)
@@ -363,6 +393,7 @@ public partial class MainWindow
             LineEndingMap: lineEndings, Stamp: tab.Stamp, Log: log)
         {
             DiskEncoding = tab.DiskEncoding != tab.Encoding ? tab.DiskEncoding : null,
+            OriginalLogRead = tab.Log?.OriginalLogRead,
             AutoDetectEncoding = tab.AutoDetectEncoding,
             JsonValidationDisabled = tab.JsonDisabled,
             AutoRefresh = tab.AutoRefresh,
@@ -371,11 +402,74 @@ public partial class MainWindow
             TabColor = color,
             IsPinned = tab.IsPinned,
             UntitledName = tab.Path is null ? UntitledName(tab) : null,
-            SearchDraftId = tab.SearchDraftId
+            SearchDraftId = tab.SearchDraftId,
+            LocalArchiveOriginId = tab.LocalArchiveOriginId
         };
     }
 
-    private Task SaveSessionAsync() => SaveWorkspaceSessionAsync(excludeWindow: null);
+    private async Task SaveSessionAsync()
+    {
+        await SaveWorkspaceSessionAsync(excludeWindow: null);
+        // Retry before releasing the live tabs on close or restart. A failed history write
+        // must not prevent the session and its drafts from being saved.
+        if (_closing) await RetryPendingRecentAsync(LoadedWorkspaceTabs());
+        await _storage.Statistics.FlushAsync();
+    }
+
+    private readonly HashSet<StorageService> _archivedClosingStores = [];
+
+    private sealed record ClosingSessionHistory(StorageService Storage, HashSet<long> TabIds,
+        (int Index, SessionTab Tab)[] Previous);
+
+    private async Task ArchiveClosingSharedViewsAsync(WorkspaceViewState[] views, List<ClosingSessionHistory> rollback)
+    {
+        await _workspace.SaveGate.WaitAsync(_lifetime.Token);
+        try
+        {
+            var staged = new List<(WorkspaceViewState View, HashSet<long> Ids, List<SessionTab> Entries)>();
+            foreach (var view in views)
+            {
+                if (!SessionViews(view.Storage, this).Any()) continue;
+                var ids = new HashSet<long>();
+                var entries = new List<SessionTab>();
+                foreach (var tab in WorkspaceTabsInVisualOrder(view.Root, view.Tabs).ToArray())
+                {
+                    if (tab.IsTransient) continue;
+                    ids.Add(tab.Id);
+                    if (await CaptureClosedTabAsync(tab, view.Storage, preserveUnsavedText: true) is { } saved)
+                        entries.Add(saved);
+                }
+                staged.Add((view, ids, entries));
+            }
+
+            // Until this window disappears, its cached and live tabs must not re-enter Tabs in a survivor's checkpoint.
+            foreach (var (view, ids, entries) in staged)
+            {
+                var history = view.ClosedTabs;
+                rollback.Add(new(view.Storage, ids, history.Select((tab, index) => (Index: index, Tab: tab))
+                    .Where(entry => ids.Contains(entry.Tab.Id)).ToArray()));
+                history.RemoveAll(tab => ids.Contains(tab.Id));
+                entries.Reverse();
+                history.InsertRange(0, entries);
+                _archivedClosingStores.Add(view.Storage);
+            }
+        }
+        finally { _workspace.SaveGate.Release(); }
+    }
+
+    private void RestoreClosingSessionHistory(List<ClosingSessionHistory> views)
+    {
+        foreach (var view in views)
+        {
+            var history = _workspace.GetClosedTabs(view.Storage);
+            history.RemoveAll(tab => view.TabIds.Contains(tab.Id));
+            foreach (var (index, tab) in view.Previous)
+                history.Insert(Math.Clamp(index, 0, history.Count), tab);
+            _workspace.SetLastCheckpoint(StorageCacheKey(view.Storage), null);
+        }
+        _archivedClosingStores.Clear();
+        if (views.Count > 0) RefreshHistoryMenus();
+    }
 
     private async Task PreserveDetachedDraftsOnCloseAsync(HashSet<StorageService>? restartStores = null)
     {
@@ -417,6 +511,8 @@ public partial class MainWindow
                 var saved = await source.LoadSessionAsync(token);
                 if (source.CheckpointReadBlocked || saved is null && source.HasSessionCheckpoint)
                     throw new InvalidDataException(Ui.Text("Не удалось прочитать черновики закрываемого окна. Сеанс оставлен без изменений."));
+                if (saved is not null && complete is not null && !views.Contains(source))
+                    RestoreDetachedDraftTracking(source, workspaceId, saved);
                 var drafts = (saved?.Tabs ?? []).Concat(saved?.ClosedTabs ?? [])
                     .Where(tab => tab.DraftRef is not null && (complete is not null || pending.Contains(tab.Id)))
                     .DistinctBy(tab => tab.Id).ToArray();
@@ -433,13 +529,53 @@ public partial class MainWindow
                     && (tab.Dirty || tab.Recovery is not null || tab.Deferred?.DraftRef is not null || tab.Path is null && tab.Editor is not null)
                     && !savedIds.Contains(tab.Id)))
                     throw new IOException(Ui.Text("Черновик вынесенной вкладки ещё не сохранён. Повторите закрытие окна."));
-                if (recoverableDrafts.Length > 0) await MergeDetachedDraftsAsync(source, recovery, recoverableDrafts, token);
+                var primary = recovery.PrimaryStorage;
+                SessionState? destination = null;
+                if (saved is not null && saved.OutgoingHandoff != Guid.Empty)
+                {
+                    destination = await LoadHandoffDestinationAsync(primary, token);
+                    if (destination.PendingHandoffs?.GetValueOrDefault(saved.OutgoingHandoff) is { } accepted)
+                        saved = await ConfirmDraftDeliveryAsync(source, saved, recovery, destination, accepted, token);
+                }
+                if (recovery.Handoffs.Values.Any(receipt => receipt.ReplacedArchiveId is not null))
+                    await RetryArchiveCleanupAsync(recovery, destination ??= await LoadHandoffDestinationAsync(primary, token), token);
+                if (saved is not null && recoverableDrafts.Length > 0)
+                {
+                    destination = await MergeDetachedDraftsAsync(source, saved, recovery, recoverableDrafts,
+                        destination ?? await LoadHandoffDestinationAsync(primary, token), token);
+                }
 
                 if (complete is not null || pending.Count != savedIds.Count)
                 {
+                    var replaced = new HashSet<(long Id, Guid Document, string Hash)>();
                     foreach (var entry in await source.DraftArchive.GetEntriesAsync(token))
-                        if (complete is not null || pending.Contains(entry.Tab.Id) && !savedIds.Contains(entry.Tab.Id))
-                            await source.DraftArchive.CopyEntryToAsync(entry, recovery.PrimaryStorage.DraftArchive, token);
+                    {
+                        var id = entry.Tab.Id;
+                        if (complete is null && (!pending.Contains(id) || savedIds.Contains(id))) continue;
+                        if (recovery.Handoffs.TryGetValue(id, out var receipt) && receipt.DocumentId is { } document
+                            && document == entry.Tab.SearchDraftId && receipt.DestinationId.HasValue)
+                        {
+                            destination ??= await LoadHandoffDestinationAsync(primary, token);
+                            var (delivered, origin, previousHash) = ResolveHandoff(destination, recovery.Branches[id], receipt, entry.Sha256);
+                            if (delivered) continue;
+                            if (origin is { } priorId && previousHash is not null) replaced.Add((priorId, document, previousHash));
+                        }
+                        await source.DraftArchive.CopyEntryToAsync(entry, primary.DraftArchive, token, handoff: true);
+                    }
+                    // CopyEntryToAsync verifies and commits the ZIP first. A failed copy
+                    // must not remove anything; retrying the same archive is idempotent.
+                    if (replaced.Count > 0)
+                    {
+                        bool Superseded(SessionTab tab) => tab.Path is null && tab.SearchDraftId is { } document
+                            && tab.DraftSha256 is { } hash && replaced.Contains((tab.LocalArchiveOriginId ?? tab.Id, document, hash));
+                        await primary.RemoveTabHistoryAsync(new HashSet<long>(), Superseded, token);
+                        _workspace.GetClosedTabs(primary).RemoveAll(Superseded);
+                        _workspace.SetLastCheckpoint(StorageCacheKey(primary), null);
+                        foreach (var old in await primary.DraftArchive.GetLocalEntriesAsync(token))
+                            if (Superseded(old.Tab) && old.Sha256 == old.Tab.DraftSha256)
+                                await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
+                        RefreshHistoryMenus();
+                    }
                 }
 
                 // A remaining view or failed restart may hand off the same draft again.
@@ -450,26 +586,75 @@ public partial class MainWindow
         finally { _workspace.SaveGate.Release(); }
     }
 
-    private long GetDetachedDraftDestinationId(DetachedDraftRecovery recovery, long sourceId, HashSet<long> activeIds)
+    private static async Task<SessionState> LoadHandoffDestinationAsync(StorageService primary, CancellationToken token)
     {
-        var destinationId = recovery.DestinationIds[sourceId];
-        if (destinationId is { } existing && !activeIds.Contains(existing)) return existing;
-        var freshId = NextId();
-        recovery.DestinationIds[sourceId] = freshId;
-        return freshId;
+        var checkpoint = await primary.LoadSessionAsync(token);
+        if (primary.CheckpointReadBlocked || checkpoint is null && primary.HasSessionCheckpoint)
+            throw new InvalidDataException(Ui.Text("Не удалось прочитать основной сеанс рабочего пространства для восстановления черновика."));
+        return checkpoint ?? new SessionState([]);
     }
 
-    private async Task MergeDetachedDraftsAsync(StorageService source, DetachedDraftRecovery recovery,
-        SessionTab[] drafts, CancellationToken token)
+    private static (bool Delivered, long? OriginId, string? PreviousHash) ResolveHandoff(SessionState destination, Guid branch,
+        DraftHandoff receipt, string? sourceHash)
+    {
+        // The destination may have rolled back even if the source has since changed
+        // again. Select the local origin and hash from the same side of the receipt.
+        var accepted = destination.AcceptedHandoffs?.GetValueOrDefault(branch) >= receipt.Sequence;
+        return accepted
+            ? (sourceHash is not null && sourceHash == receipt.SentSha256, receipt.DestinationId, receipt.SentSha256)
+            : (false, receipt.ReplacedOriginId ?? receipt.DestinationId, receipt.ReplacedSha256);
+    }
+
+    private static async Task<SessionState> ConfirmDraftDeliveryAsync(StorageService source, SessionState saved,
+        DetachedDraftRecovery recovery, SessionState destination, DraftDelivery delivery, CancellationToken token)
+    {
+        // A later destination edit, deletion or unrelated delivery can hide every
+        // copied tab. Only the matching batch in the verified branch proves receipt.
+        if (delivery.Id != saved.OutgoingHandoff || delivery.Branch == Guid.Empty || delivery.Drafts is not { Count: > 0 }
+            || delivery.Drafts.Values.Any(item => item?.Receipt is not { Sequence: > 0, DestinationId: not null } receipt
+                || !(destination.AcceptedHandoffs?.GetValueOrDefault(delivery.Branch) >= receipt.Sequence)))
+            throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
+        // A restored tab and a ZIP awaiting removal may still refer to the same batch row.
+        foreach (var id in recovery.DestinationIds.Keys.ToArray())
+        {
+            var original = saved.OutgoingDraftIds?.GetValueOrDefault(id, id) ?? id;
+            if (!delivery.Drafts.TryGetValue(original, out var item)) continue;
+            var receipt = item.Receipt;
+            recovery.DestinationIds[id] = receipt.DestinationId;
+            recovery.Branches[id] = delivery.Branch;
+            recovery.Handoffs[id] = receipt;
+            recovery.Transferred[id] = new SessionTab(id, item.Path, default, DraftSha256: receipt.SentSha256)
+                { SearchDraftId = receipt.DocumentId };
+        }
+        var committed = await source.SaveSessionWithDraftReadersAsync(recovery.Checkpoint(saved), null, token,
+            preserveAllClosedTabs: true, confirmation: delivery);
+        await recovery.PrimaryStorage.ClearPendingHandoffAsync(delivery.Id, token);
+        return committed;
+    }
+
+    private async Task RetryArchiveCleanupAsync(DetachedDraftRecovery recovery, SessionState destination, CancellationToken token)
+    {
+        // A later edit can replace the receipt. Finish cleanup first, but only if
+        // the destination still includes the commit that superseded this exact ZIP.
+        var primary = recovery.PrimaryStorage;
+        var local = (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToDictionary(entry => entry.Id);
+        foreach (var (id, receipt) in recovery.Handoffs)
+        {
+            if (receipt.ReplacedArchiveId is not { } archiveId || !local.TryGetValue(archiveId, out var old)
+                || receipt.DocumentId != old.Tab.SearchDraftId || receipt.ReplacedSha256 != old.Sha256
+                || !(destination.AcceptedHandoffs?.GetValueOrDefault(recovery.Branches[id]) >= receipt.Sequence)) continue;
+            await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
+            RefreshHistoryMenus();
+        }
+    }
+
+    private async Task<SessionState> MergeDetachedDraftsAsync(StorageService source, SessionState saved, DetachedDraftRecovery recovery,
+        SessionTab[] drafts, SessionState checkpoint, CancellationToken token)
     {
         var primary = recovery.PrimaryStorage;
         var cacheKey = StorageCacheKey(primary);
         if (_workspace.UnavailableSessions.Contains(cacheKey) && SessionViews(primary, null).Any())
             throw new InvalidDataException(Ui.Text("Основное окно не восстановило сеанс. Закройте его перед повторным закрытием этого окна."));
-        var checkpoint = await primary.LoadSessionAsync(token);
-        if (primary.CheckpointReadBlocked || checkpoint is null && primary.HasSessionCheckpoint)
-            throw new InvalidDataException(Ui.Text("Не удалось прочитать основной сеанс рабочего пространства для восстановления черновика."));
-        checkpoint ??= new SessionState([]);
 
         var liveViews = SessionViews(primary, null).ToList();
         if (liveViews.Count > 0 && (_workspace.UnavailableSessions.Contains(cacheKey)
@@ -480,29 +665,84 @@ public partial class MainWindow
         _workspace.NextId = Math.Max(_workspace.NextId, checkpoint.Tabs.Concat(checkpoint.ClosedTabs ?? []).Concat(existing)
             .Select(tab => tab.Id).DefaultIfEmpty().Max());
         var activeIds = checkpoint.Tabs.Select(tab => tab.Id).Concat(liveViews.SelectMany(view => view.View.Tabs.Keys)).ToHashSet();
-        var committedDrafts = checkpoint.Tabs.Concat(existing).Select(tab => (tab.Id, tab.DraftSha256)).ToHashSet();
-
+        // Local tab numbers can coincide across independent checkpoints. A content hash
+        // alone cannot tell two documents (or even two untitled notes) apart.
+        var committedTabs = checkpoint.Tabs.Concat(existing).ToLookup(tab => tab.Id);
+        ILookup<long?, SessionTab>? restoredHistory = null;
         var readers = new Dictionary<long, Func<TextReader>>();
         var recovered = new List<SessionTab>();
+        DraftDelivery? delivery = null;
+        ILookup<long, DraftArchiveEntry>? local = null;
+        var superseded = new Dictionary<long, DraftArchiveEntry>();
         var closedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var draft in drafts)
         {
-            var previouslyRecovered = recovery.DestinationIds[draft.Id];
-            if (draft.DraftSha256 is { } hash && (committedDrafts.Contains((draft.Id, hash))
-                || previouslyRecovered is { } idInPrimary && committedDrafts.Contains((idInPrimary, hash))))
+            var destination = recovery.DestinationIds[draft.Id];
+            long? predecessorId = null;
+            recovery.Transferred.TryGetValue(draft.Id, out var previous);
+            // A document ID is not a revision. The receiving checkpoint must include
+            // the handoff itself, even when a later edit or deletion removed the copy.
+            if (previous?.SearchDraftId is { } document && document == draft.SearchDraftId && previous.Path == draft.Path)
+            {
+                var branch = recovery.Branches.GetValueOrDefault(draft.Id);
+                if (recovery.Handoffs.TryGetValue(draft.Id, out var receipt))
+                {
+                    var (delivered, origin, previousHash) = ResolveHandoff(checkpoint, branch, receipt, draft.DraftSha256);
+                    if (delivered) continue;
+                    previous = previous with { DraftSha256 = previousHash };
+                    predecessorId = origin;
+                }
+                else if (SameRevision(draft, previous) && (primary.LoadedLatestCheckpoint && checkpoint.RecoveryBranch == branch
+                    || checkpoint.Tabs.Concat(existing).Any(tab => tab.SearchDraftId == draft.SearchDraftId)))
+                    continue; // Older manifests have no per-transfer sequence.
+            }
+            if (committedTabs[draft.Id].Any(tab => SameRevision(draft, tab))
+                || destination is { } mapped && committedTabs[mapped].Any(tab => SameRevision(draft, tab)))
                 continue;
-            var id = GetDetachedDraftDestinationId(recovery, draft.Id, activeIds);
+            if (delivery is null)
+            {
+                // Reserve once per actual batch, before the receiver can publish it.
+                // Keep the prior receipts intact in case this attempt never commits.
+                delivery = new DraftDelivery(Guid.NewGuid(), Guid.Empty, []);
+                var prepared = recovery.Checkpoint(saved) with { OutgoingHandoff = delivery.Id, OutgoingDraftIds = null };
+                saved = await source.SaveSessionWithDraftReadersAsync(prepared, null, token, preserveAllClosedTabs: true);
+                recovery.OutgoingDraftIds.Clear();
+            }
+            if (predecessorId is { } priorId && previous is { Path: null, DraftSha256: not null })
+            {
+                // A local restore can move the predecessor more than once. Replace it
+                // under its current number only if the document and bytes still match.
+                restoredHistory ??= existing.Where(tab => tab.LocalArchiveOriginId.HasValue).ToLookup(tab => tab.LocalArchiveOriginId);
+                if (restoredHistory[priorId].FirstOrDefault(tab => SameRevision(previous, tab)) is { } restored)
+                    destination = restored.Id;
+                local ??= (await primary.DraftArchive.GetLocalEntriesAsync(token)).ToLookup(entry => entry.Tab.LocalArchiveOriginId ?? entry.Tab.Id);
+                if (local[priorId].FirstOrDefault(entry => entry.Sha256 == previous.DraftSha256 && SameRevision(previous, entry.Tab)) is { } old)
+                    superseded.Add(draft.Id, old);
+            }
+            if (destination is not { } id || activeIds.Contains(id)
+                || committedTabs[id].Any(tab => previous is null || !SameRevision(previous, tab)))
+                id = NextId();
+            var archive = superseded.GetValueOrDefault(draft.Id);
+            var replaced = archive?.Tab ?? committedTabs[id].FirstOrDefault();
+            var replacedOrigin = replaced?.LocalArchiveOriginId ?? replaced?.Id;
+            delivery.Drafts.Add(draft.Id, new(draft.Path, new DraftHandoff(0, replaced?.DraftSha256, id,
+                draft.SearchDraftId, draft.DraftSha256)
+            {
+                ReplacedOriginId = replacedOrigin == id ? null : replacedOrigin,
+                ReplacedArchiveId = archive?.Id
+            }));
             var path = source.GetDraftPath(draft)!;
             readers.Add(id, () => new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false));
-            recovered.Add(draft with { Id = id, DraftRef = null, DraftSha256 = null, ClosedAtMs = closedAt });
+            recovered.Add(draft with { Id = id, LocalArchiveOriginId = null, DraftRef = null, DraftSha256 = null, ClosedAtMs = closedAt });
         }
-        if (recovered.Count == 0) return;
+        if (delivery is null) return checkpoint;
 
+        SessionState committed;
         if (liveHistory is not null)
         {
             // Include live tabs and their drafts so checkpoint pruning keeps any newly opened recovery files.
-            var committed = (await SaveSessionViewsAsync(primary, liveViews, forget: null, force: true, recovered, readers))!;
+            committed = (await SaveSessionViewsAsync(primary, liveViews, forget: null, force: true, recovered, readers, delivery))!;
             liveHistory.RemoveAll(tab => readers.ContainsKey(tab.Id));
             liveHistory.InsertRange(0, committed.ClosedTabs!.Where(tab => readers.ContainsKey(tab.Id)));
             if (!liveViews[0].Owner.PreserveEmptyHistory(primary)) StorageService.TrimClosedBookmarks(liveHistory);
@@ -512,32 +752,51 @@ public partial class MainWindow
         {
             // Only the closed history changes when the primary session is on disk.
             var updated = checkpoint with { ClosedTabs = [.. recovered, .. existing.Where(tab => !readers.ContainsKey(tab.Id))] };
-            await primary.SaveSessionWithDraftReadersAsync(updated, readers, token);
+            committed = await primary.SaveSessionWithDraftReadersAsync(updated, readers, token, delivery: delivery);
         }
         _workspace.SetLastCheckpoint(cacheKey, null);
+        // Closing even the last view can fail on a later ZIP or workspace. Persist
+        // receipts for the exact open and closed revisions before any further work.
+        await ConfirmDraftDeliveryAsync(source, saved, recovery, committed, committed.PendingHandoffs![delivery.Id], token);
+        foreach (var old in superseded.Values)
+            await primary.DraftArchive.RemoveAsync(old, token, localOnly: true);
+        if (superseded.Count > 0) RefreshHistoryMenus();
+        return committed;
     }
 
-    private async Task SaveWorkspaceSessionAsync(MainWindow? excludeWindow, SessionTab? forgetClosedTab = null)
+    private static bool SameRevision(SessionTab left, SessionTab right) =>
+        left.SearchDraftId is not null && left.SearchDraftId == right.SearchDraftId
+        && left.Path == right.Path && left.DraftSha256 is not null && left.DraftSha256 == right.DraftSha256;
+
+    // A handoff can reuse a closed tab's number while a menu or confirmation is open.
+    // Checkpoint rotation, on the other hand, can relocate unchanged draft bytes.
+    private static bool SameHistoryEntry(SessionTab current, SessionTab displayed) =>
+        current.Id == displayed.Id && current.SearchDraftId == displayed.SearchDraftId && current.Path == displayed.Path
+        && current.ClosedAtMs == displayed.ClosedAtMs && current.DraftSha256 == displayed.DraftSha256
+        && (displayed.DraftSha256 is not null || current.DraftRef == displayed.DraftRef);
+
+    private async Task<bool> SaveWorkspaceSessionAsync(MainWindow? excludeWindow, SessionTab? forgetClosedTab = null)
     {
         var activeStorage = SessionStorage;
         var activeTabs = _tabs;
         if (forgetClosedTab is null && !_restoreFinished && !_closing)
-            return;
+            return false;
 
         await _workspace.SaveGate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(activeStorage, SessionStorage) || !ReferenceEquals(activeTabs, _tabs)) return;
-            var stores = _workspaceViews.Values.Select(view => view.Storage).Prepend(activeStorage).Distinct().ToArray();
-            foreach (var storage in stores)
+            if (!ReferenceEquals(activeStorage, SessionStorage) || !ReferenceEquals(activeTabs, _tabs)) return false;
+            if (forgetClosedTab is not null && !_closedTabs.Any(tab => SameHistoryEntry(tab, forgetClosedTab))) return false;
+            var stores = _workspaceViews.Values.Prepend(CaptureWorkspaceView()).ToLookup(view => view.Storage);
+            foreach (var ownViews in stores)
             {
+                var storage = ownViews.Key;
                 var isActive = ReferenceEquals(storage, activeStorage);
                 if (_workspace.UnavailableSessions.Contains(StorageCacheKey(storage)))
                 {
                     if (isActive && forgetClosedTab is not null)
                         throw new IOException(Ui.Text("Сеанс недоступен. История оставлена без изменений."));
-                    if (_closing && SessionViews(storage, null).Where(view => ReferenceEquals(view.Owner, this))
-                        .SelectMany(view => view.View.Tabs.Values).Any(tab =>
+                    if (_closing && ownViews.SelectMany(view => view.Tabs.Values).Any(tab =>
                             (tab.Dirty || tab.Recovery is not null || tab.Deferred?.DraftRef is not null)
                             && (tab.Revision != 0 || !storage.HasFallbackDraft(tab.Id, (tab.Recovery ?? tab.Deferred)?.DraftRef))))
                         throw new IOException(Ui.Text("Сеанс недоступен. Сохраните новые правки в отдельные файлы перед закрытием окна."));
@@ -546,18 +805,22 @@ public partial class MainWindow
                 var empty = isActive && _startEmpty && _tabs.Count == 0;
                 if (empty && forgetClosedTab is null && _closedTabs.SequenceEqual(_emptyHistoryBaseline)) continue;
                 var views = SessionViews(storage, isActive ? excludeWindow : null).ToList();
+                if (views.Count == 0 && isActive && forgetClosedTab is not null) return false;
                 if (views.Count == 0) continue;
-                var saved = await SaveSessionViewsAsync(storage, views, isActive ? forgetClosedTab : null, isActive && _closing);
+                var force = _closing && (isActive || _archivedClosingStores.Contains(storage));
+                var saved = await SaveSessionViewsAsync(storage, views, isActive ? forgetClosedTab : null, force);
                 if (empty && saved is { Tabs.Count: 0, ClosedTabs: { } history })
                     _emptyHistoryBaseline = [.. history];
             }
+            return true;
         }
         finally { _workspace.SaveGate.Release(); }
     }
 
     private IEnumerable<(MainWindow Owner, WorkspaceViewState View)> SessionViews(StorageService storage, MainWindow? excludeWindow)
     {
-        var windows = _workspace.Windows.Where(window => !window._closed && !ReferenceEquals(window, excludeWindow)).ToArray();
+        var windows = _workspace.Windows.Where(window => !window._closed && !ReferenceEquals(window, excludeWindow)
+            && !window._archivedClosingStores.Contains(storage)).ToArray();
         // A shared default session keeps the visible primary layout first, followed by detached and hidden views.
         foreach (var window in windows.OrderByDescending(window => window._windowId == WorkspaceCatalogStore.PrimaryWindowId))
         {
@@ -573,14 +836,15 @@ public partial class MainWindow
 
     private async Task<SessionState?> SaveSessionViewsAsync(StorageService storage,
         List<(MainWindow Owner, WorkspaceViewState View)> views, SessionTab? forget, bool force,
-        IReadOnlyList<SessionTab>? recovered = null, IReadOnlyDictionary<long, Func<TextReader>>? draftReaders = null)
+        IReadOnlyList<SessionTab>? recovered = null, IReadOnlyDictionary<long, Func<TextReader>>? draftReaders = null,
+        DraftDelivery? delivery = null, WorkTab? movingOut = null, SessionTab? movingIn = null)
     {
         var (owner, home) = views[0];
         var entries = views.SelectMany(pair =>
         {
             var byItem = pair.View.Tabs.Values.ToDictionary(tab => tab.Item);
             return pair.Owner.Groups(pair.View.Root).SelectMany(group => group.Tabs.Items.OfType<TabItem>())
-                .Select(item => (pair.Owner, Tab: byItem[item])).Where(entry => !entry.Tab.IsTransient);
+                .Select(item => (pair.Owner, Tab: byItem[item])).Where(entry => !entry.Tab.IsTransient && entry.Tab != movingOut);
         }).ToArray();
         var tabs = entries.Select(entry => entry.Tab).ToArray();
         var deferredTabs = tabs.Select(tab => tab.Deferred).ToArray();
@@ -590,13 +854,12 @@ public partial class MainWindow
         var history = _workspace.GetClosedTabs(storage);
         var preserveHistory = owner.PreserveEmptyHistory(storage);
         var historyToSave = recovered is null ? history : recovered.Concat(history).DistinctBy(tab => tab.Id);
-        var capturedHistory = historyToSave.Where(tab => tab.Id != forget?.Id).ToList();
+        var capturedHistory = historyToSave.Where(tab => forget is null || !SameHistoryEntry(tab, forget)).ToList();
         if (!preserveHistory) StorageService.TrimClosedBookmarks(capturedHistory, draftReaders);
-        var detachedDrafts = _workspace.DetachedDrafts.TryGetValue(storage, out var tracked)
-            ? tracked.DestinationIds.OrderBy(pair => pair.Key).ToDictionary() : null;
         var session = new SessionState(state, capturedHistory, Math.Max(0, Array.IndexOf(tabs, selected)),
             double.IsFinite(home.Width) ? home.Width : 1080, double.IsFinite(home.Height) ? home.Height : 700,
-            home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs), home.Active.Id, detachedDrafts);
+            home.Maximized, home.WordWrap, home.FontSize, owner.CaptureLayout(home.Root, home.Tabs, movingOut), home.Active.Id);
+        if (_workspace.DetachedDrafts.TryGetValue(storage, out var tracked)) session = tracked.Checkpoint(session);
         var cacheKey = StorageCacheKey(storage);
         var fingerprint = CheckpointFingerprint(session, tabs);
         if (!force && forget is null && _workspace.GetLastCheckpoint(cacheKey) == fingerprint) return null;
@@ -621,7 +884,10 @@ public partial class MainWindow
                 readers.Add(tab.Id, document.CreateSnapshot().CreateReader);
         }
 
-        var committed = await storage.SaveSessionWithDraftReadersAsync(session, readers, _lifetime.Token, preserveAllClosedTabs: preserveHistory);
+        // The extra tab has no live control until the destination checkpoint is durable.
+        if (movingIn is not null) session = AppendWorkspaceTab(session, movingIn);
+        var committed = await storage.SaveSessionWithDraftReadersAsync(session, readers, _lifetime.Token,
+            preserveAllClosedTabs: preserveHistory, delivery: delivery);
         existing.Clear();
         for (var i = 0; i < tabs.Length; i++)
         {
@@ -639,17 +905,18 @@ public partial class MainWindow
         }
         if (forget is not null)
         {
-            history.RemoveAll(tab => tab.Id == forget.Id);
+            history.RemoveAll(tab => SameHistoryEntry(tab, forget));
             _workspace.SetLastCheckpoint(cacheKey, null);
             await storage.RemoveHistoryFromPreviousCheckpointAsync(forget.Id,
                 forget.DraftRef is not null && committed.Tabs.All(tab => tab.Id != forget.Id), _lifetime.Token);
         }
-        _workspace.SetLastCheckpoint(cacheKey, fingerprint);
+        // An incoming tab was appended after fingerprinting the live controls.
+        _workspace.SetLastCheckpoint(cacheKey, movingIn is null ? fingerprint : null);
         return committed;
     }
 
-    private SessionTab? FindSavedLiveDraft(WorkTab tab) =>
-        _workspace.GetLiveDrafts(WorkspaceCacheKey).TryGetValue(tab.Id, out var saved)
+    private SessionTab? FindSavedLiveDraft(WorkTab tab, StorageService? storage = null) =>
+        _workspace.GetLiveDrafts(storage is null ? WorkspaceCacheKey : StorageCacheKey(storage)).TryGetValue(tab.Id, out var saved)
         && saved.Revision == tab.Revision
         && saved.Document.TryGetTarget(out var document)
         && ReferenceEquals(document, tab.Editor?.Document) ? saved.Saved : null;
@@ -664,7 +931,11 @@ public partial class MainWindow
         hash.Add(state.Maximized);
         hash.Add(state.Wrap);
         hash.Add(state.FontSize);
+        hash.Add(state.ClosedDraftMappingsConfirmed);
         foreach (var mapping in state.DetachedDrafts ?? []) hash.Add(mapping);
+        foreach (var branch in state.DestinationBranches ?? []) hash.Add(branch);
+        foreach (var receipt in state.DestinationHandoffs ?? []) hash.Add(receipt);
+        foreach (var original in state.OutgoingDraftIds ?? []) hash.Add(original);
         AddLayout(state.Layout);
         for (var i = 0; i < tabs.Length; i++)
         {
@@ -706,6 +977,7 @@ public partial class MainWindow
     private void SetDeferred(WorkTab tab, SessionTab saved)
     {
         if (saved.SearchDraftId is { } draftId) tab.SearchDraftId = draftId;
+        tab.LocalArchiveOriginId = saved.LocalArchiveOriginId;
         tab.CustomTitle = saved.CustomTitle;
         ApplyTabColor(tab, saved.TabColor is { } hex && Color.TryParse(hex, out var color) ? color : null);
         tab.IsPinned = saved.IsPinned;
@@ -771,6 +1043,8 @@ public partial class MainWindow
             saved = await storage.ResolveCurrentDraftAsync(saved, token);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return;
+            // A moved tab can be activated before its first destination checkpoint.
+            saved = ResolveReplacedFile(ForCurrentFile(tab, saved), tab);
             if (ReferenceEquals(tab.Deferred, previousDeferred))
             {
                 tab.Deferred = saved;
@@ -872,17 +1146,69 @@ public partial class MainWindow
         }
     }
 
+    // Both a live notification and an entry recovered from Recent describe a
+    // particular file revision, not every future file at the same path.
+    private SessionTab ResolveReplacedFile(SessionTab saved, WorkTab source, bool reopening = false)
+    {
+        if (saved.Path is not { } path || saved.DraftRef is not null
+            || saved.Log?.Identity is null && saved.Stamp is null) return saved;
+        var recent = source.NewerDisk is { } notified && SamePath(path, notified.Path) ? notified
+            : _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
+            ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
+        if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
+        // Even when the decoders agree, a previous writer can still overwrite
+        // the new log's position and proof on close or on a delayed retry.
+        var readingLog = (source.Deferred is not null || reopening) && saved.Log?.Identity is not null;
+        if (!readingLog && (recent is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved))) return saved;
+        using var file = DocumentFiles.OpenForRead(path);
+        var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
+        var modifiedLater = recent is null || recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
+        if (saved.Log is { Identity: not null } log)
+        {
+            var (useRecent, replacement) = LogView.ResolveBookmark(file, log, recent, modifiedLater, readingLog, borrowed);
+            if (replacement is null)
+                return useRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
+
+            if (saved.OriginalLogRead is { } original)
+            {
+                replacement = replacement with { Encoding = original.Encoding };
+                saved = saved with
+                {
+                    Encoding = original.Encoding ?? saved.Encoding, DiskEncoding = original.Encoding,
+                    AutoDetectEncoding = original.Encoding is null, OriginalLogRead = null
+                };
+            }
+
+            // Supersede both the pending retry and the old writer before either
+            // can publish its decoder again. Do not resurrect a forgotten path.
+            saved = saved with { Log = replacement, LogOffset = replacement.Offset };
+            if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
+            {
+                // Reusing an existing tab: its live decoder still belongs to the old handle.
+                QueueDiskRevision(source, CaptureRecent(source, path, saved) with { Encoding = replacement.Encoding });
+                if (source.Loading) RefreshHistoryMenus();
+            }
+            return saved;
+        }
+        var replaced = !modifiedLater && saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
+        return replaced && recent is not null ? WithDiskEncoding(saved, recent) : saved;
+    }
+
     private void RestoreSavedLog(WorkTab tab, string path, SessionTab saved)
     {
         var state = saved.Log ?? new LogTabState(saved.Encoding, saved.LogOffset ?? 0, WordWrap: _wordWrap);
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
         var encoding = SavedLogReadEncoding(saved);
         if (state.Encoding != encoding) state = state with { Encoding = encoding };
-        AttachLog(tab, path, encoding, state);
+        AttachLog(tab, path, encoding, state, originalLogRead: saved.OriginalLogRead);
     }
 
     private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
         SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
+
+    private static TextEncodingKind? ClosedReadEncoding(SessionTab saved) =>
+        saved.Log is not null || saved.LogOffset is not null ? SavedLogReadEncoding(saved) : SavedReadEncoding(saved);
 
     private static bool SavedAutoDetectEncoding(SessionTab saved) =>
         saved.AutoDetectEncoding ?? (saved.Log?.Encoding is null && saved.Encoding != TextEncodingKind.Windows1251);
@@ -991,43 +1317,56 @@ public partial class MainWindow
         if (SessionStorage.GetDraftPath(current) is { } path) await SaveDraftCopyAsync(path);
     }
 
-    private async Task RememberClosedAsync(
+    private async Task<SessionTab?> RememberClosedAsync(
         WorkTab tab,
         bool preserveUnsavedText = false,
         bool deferHistoryLimit = false)
     {
-        if (tab.IsTransient) return;
+        if (tab.IsTransient) return null;
+        SessionTab? saved;
         await _workspace.SaveGate.WaitAsync(_lifetime.Token);
         try
         {
-            var saved = CaptureTab(tab) with { ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
-            var isEmptyUntitled = tab.Path is null && (tab.Editor is { } liveEditor
-                ? liveEditor.Document.TextLength == 0
-                : IsKnownEmptyUntitledDraft(saved, SessionStorage));
-            if (_workspace.UnavailableSessions.Contains(WorkspaceCacheKey)
-                && (saved.DraftRef is not null || !isEmptyUntitled && tab.Path is null || preserveUnsavedText && tab.Dirty))
-                throw new IOException(Ui.Text("Сеанс недоступен. Сохраните черновик в отдельный файл перед закрытием вкладки."));
-
-            if (!isEmptyUntitled && tab.Editor is { } editor && (tab.Path is null || (preserveUnsavedText && tab.Dirty)))
-            {
-                if (FindSavedLiveDraft(tab) is { } existingDraft)
-                {
-                    saved = saved with { DraftRef = existingDraft.DraftRef, DraftSha256 = existingDraft.DraftSha256 };
-                }
-                else
-                {
-                    var snapshot = editor.Document.CreateSnapshot();
-                    saved = await SessionStorage.SaveClosedDraftAsync(saved, snapshot.CreateReader, _lifetime.Token);
-                }
-            }
-
-            _closedTabs.RemoveAll(item => item.Id == saved.Id);
-            if (!isEmptyUntitled) _closedTabs.Insert(0, saved);
+            saved = await CaptureClosedTabAsync(tab, SessionStorage, preserveUnsavedText);
+            _closedTabs.RemoveAll(item => item.Id == tab.Id);
+            if (saved is not null) _closedTabs.Insert(0, saved);
             if (!deferHistoryLimit && !PreserveEmptyHistory(SessionStorage)) StorageService.TrimClosedBookmarks(_closedTabs);
         }
         finally { _workspace.SaveGate.Release(); }
 
         RefreshHistoryMenus();
+        return saved;
+    }
+
+    // Called with SaveGate held, using the store of the view being closed rather than the visible workspace.
+    private async Task<SessionTab?> CaptureClosedTabAsync(WorkTab tab, StorageService storage, bool preserveUnsavedText)
+    {
+        var saved = CaptureTab(tab);
+        // Closing an unselected tab can be its first use since a peer saved.
+        // Compare the old timestamp before recording this close, not afterwards.
+        if ((tab.Deferred is not null || tab.NewerDisk is not null && saved.Log?.Identity is not null)
+            && !tab.Dirty && tab.Recovery is null && tab.Log?.HasPendingEdit != true)
+        {
+            try { saved = ResolveReplacedFile(saved, tab); }
+            catch (Exception error) when (IsUserError(error))
+            {
+                // Leave this snapshot undated and out of Recent. A later reopen
+                // can retry against the saved revision once the file is readable.
+                return saved with { ClosedAtMs = null };
+            }
+        }
+        saved = saved with { ClosedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        var isEmptyUntitled = tab.Path is null && (tab.Editor is { } liveEditor
+            ? liveEditor.Document.TextLength == 0
+            : IsKnownEmptyUntitledDraft(saved, storage));
+        if (_workspace.UnavailableSessions.Contains(StorageCacheKey(storage))
+            && (saved.DraftRef is not null || !isEmptyUntitled && tab.Path is null || preserveUnsavedText && tab.Dirty))
+            throw new IOException(Ui.Text("Сеанс недоступен. Сохраните черновик в отдельный файл перед закрытием вкладки."));
+        if (isEmptyUntitled) return null;
+        if (tab.Editor is not { } editor || tab.Path is not null && !(preserveUnsavedText && tab.Dirty)) return saved;
+        if (FindSavedLiveDraft(tab, storage) is { } existingDraft)
+            return saved with { DraftRef = existingDraft.DraftRef, DraftSha256 = existingDraft.DraftSha256 };
+        return await storage.SaveClosedDraftAsync(saved, editor.Document.CreateSnapshot().CreateReader, _lifetime.Token);
     }
 
     private Task RestoreLastClosedAsync() => _closedTabs.Count > 0 ? RestoreClosedAsync(_closedTabs[0]) : Task.CompletedTask;
@@ -1040,12 +1379,15 @@ public partial class MainWindow
     private async Task RestoreClosedCoreAsync(SessionTab saved, bool allowDuringWorkspaceSwitch)
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
-            || !_closedTabs.Any(tab => tab.Id == saved.Id)
+            || _workspace.Windows.Any(window => window._archivedClosingStores.Contains(SessionStorage))
+            || _closedTabs.Find(tab => SameHistoryEntry(tab, saved)) is not { } current
             || !_workspace.ClosedTabOperations.Add(saved.Id))
         {
             return;
         }
 
+        // An open menu may still hold the bookmark from before a peer saved.
+        saved = current;
         _closedTabRestoreOperations++;
         try
         {
@@ -1074,19 +1416,20 @@ public partial class MainWindow
                 tab.OpensAsLog == opensAsLog && tab.Recovery is null && SamePath(tab.Path, path));
             if (existing is not null)
             {
-                if (existing.Loading)
+                if (existing.Loading && existing.Deferred is null)
                 {
                     Select(existing);
                     return;
                 }
 
-                if (!existing.Dirty && existing.Log?.HasPendingEdit != true && existing.Deferred?.DraftRef is null)
+                if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
+                    && existing.Deferred?.DraftRef is null)
                 {
+                    saved = ResolveReplacedFile(saved, existing, reopening: true);
                     existing.CustomTitle = saved.CustomTitle ?? existing.CustomTitle;
                     if (existing.Deferred is not null)
                     {
                         SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
-                        await ActivateDeferredAsync(existing);
                     }
                     else if (isLog)
                     {
@@ -1098,12 +1441,21 @@ public partial class MainWindow
                     }
                 }
 
-                if (_tabs.ContainsKey(existing.Id))
+                if (!IsOpenTab(existing) || existing.Closing) return;
+                // Select starts the deferred read, including a moved draft. Wait for that
+                // same read without selecting the tab again if the user has moved on.
+                Select(existing);
+                await existing.WaitForLoadAsync();
+                if (existing.Log is { } log)
                 {
-                    Select(existing);
-                    focusEditor(existing);
-                    RemoveClosedEntry(saved);
+                    await log.InitialPageLoad;
+                    if (!ReferenceEquals(existing.Log, log) || log.CurrentOffset is null) return;
                 }
+                if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
+                    || !SamePath(existing.Path, path)) return;
+                focusEditor(existing);
+                RemoveClosedEntry(saved, existing);
+                await RememberReopenedFileAsync(existing);
                 return;
             }
         }
@@ -1115,18 +1467,27 @@ public partial class MainWindow
             return;
         }
 
+        var collectAtStart = Settings.CollectStatistics;
         var tab = AddTab(saved.Id);
         SetDeferred(tab, saved);
         try
         {
             await OpenDeferredTabAsync(tab);
-            RemoveClosedEntry(saved);
+            RemoveClosedEntry(saved, tab);
         }
         catch
         {
             RemoveTab(tab);
             throw;
         }
+        if (collectAtStart && saved.DraftRef is null && saved.Path is not null && tab.Deferred is null)
+            Run(() => CountOpenedFileAsync(tab));
+        await RememberReopenedFileAsync(tab);
+    }
+
+    private async Task RememberReopenedFileAsync(WorkTab tab)
+    {
+        if (await RetryRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
     private async Task RestoreClosedEditorAsync(WorkTab tab, string path, SessionTab saved)
@@ -1151,36 +1512,198 @@ public partial class MainWindow
         ScheduleJsonValidation(tab);
     }
 
-    private void RemoveClosedEntry(SessionTab saved)
+    private void RemoveClosedEntry(SessionTab saved, WorkTab? reopened = null)
     {
-        _closedTabs.RemoveAll(item => item.Id == saved.Id);
+        // Publish the replacement before refreshing other windows' open Home pages.
+        if (reopened is { Deferred: null } && saved.Path is { } path && IsOpenTab(reopened)
+            && SamePath(path, reopened.Path) && !_workspace.PendingSaves.ContainsKey(path)
+            && !_recent.Any(entry => SamePath(entry.Path, path)))
+        {
+            // A live edit can use a different decoder from the disk hit. Never pair
+            // its offsets with another encoding or index the recovery preview.
+            var encoding = ClosedReadEncoding(saved);
+            var entry = reopened.Recovery is null ? CaptureRecent(reopened, path) : new RecentFileEntry(path, encoding);
+            if (RecentReadEncoding(entry) != encoding)
+            {
+                var bookmark = saved.Log is { } log ? log with { Encoding = encoding } : null;
+                entry = new RecentFileEntry(path, encoding, ViewAsLog: bookmark is not null || saved.LogOffset is not null,
+                    LogOffset: bookmark?.Offset ?? saved.LogOffset, Log: bookmark);
+            }
+            reopened.PendingRecent = new PendingRecentWrite(entry);
+        }
+        _closedTabs.RemoveAll(item => SameHistoryEntry(item, saved));
         RefreshHistoryMenus();
     }
 
-    private async Task<string?> RecordRecentAsync(WorkTab tab)
+    private Task<string?> RecordRecentAsync(WorkTab tab, bool afterSave = false, SessionTab? closed = null)
     {
         if (tab.Path is not { } path || tab.Recovery is not null)
         {
-            return null;
+            return Task.FromResult<string?>(null);
         }
 
+        if (!afterSave)
+        {
+            if (closed is null && tab.Log is { } opened)
+            {
+                var previous = _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
+                    ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
+                if (previous is not null && LogView.DiskRevision(previous) is { } revision && opened.ReplacesRevision(revision))
+                    return RetryRecentWriteAsync(QueueDiskRevision(tab, CaptureRecent(tab, path)), null);
+            }
+            if (_workspace.PendingSaves.TryGetValue(path, out var saved))
+            {
+                // The live reader may have navigated since the verified first
+                // read. Refresh its view, but never borrow an older tab's offsets.
+                if (tab.NewerDisk is null && tab.Log is not null && closed is { ClosedAtMs: not null, Log: { } latest }
+                    && saved.Entry.Log is { } queued && LogView.SameBookmarkRevision(latest, queued))
+                    _workspace.PendingSaves[path] = saved = new PendingRecentWrite(CaptureRecent(tab, path, closed));
+                return RetryRecentWriteAsync(saved, null);
+            }
+            // A paused view is stale, but a deferred close has just verified the
+            // file and must also correct Recent if the writer's file was rotated.
+            if (tab.NewerDisk is { } disk && SamePath(path, disk.Path)
+                && (closed is null || tab.Deferred?.Log?.Identity is null)) return Task.FromResult<string?>(null);
+            if (closed is { ClosedAtMs: null }) return Task.FromResult<string?>(null);
+            return WriteRecentAsync(CaptureRecent(tab, path, closed));
+        }
+
+        // A saved file outlives its tab. Replace the old decoder and bookmark
+        // in every window before queuing the write, even if the tab closes next.
+        tab.NewerDisk = null;
+        var entry = CaptureRecent(tab, path);
+        if (entry.Log is null && tab.Stamp is { } stamp)
+        {
+            SavedFileRevision? revision = null;
+            try { revision = LogView.CaptureSavedRevision(path, stamp); }
+            catch (Exception error) when (IsUserError(error)) { /* Optional evidence, not a failed save. */ }
+            entry = entry with { SavedRevision = revision };
+        }
+        return RetryRecentWriteAsync(QueueDiskRevision(tab, entry), null);
+    }
+
+    private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
+    {
+        var path = entry.Path;
+        CancelRecentRetries(path, tab, entry);
+        foreach (var history in _workspace.ClosedTabs.Values)
+        {
+            for (var i = 0; i < history.Count; i++)
+            {
+                var bookmark = history[i];
+                if (!SamePath(bookmark.Path, path)) continue;
+                var updated = WithDiskEncoding(bookmark, entry);
+                if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
+            }
+        }
+        var pending = new PendingRecentWrite(entry);
+        _workspace.PendingSaves[path] = pending;
+        return pending;
+    }
+
+    private RecentFileEntry CaptureRecent(WorkTab tab, string path, SessionTab? closed = null)
+    {
         // A tab can be closed before its editor has been loaded.
-        var view = CaptureTab(tab, includeEndings: false);
-        var entry = new RecentFileEntry(path, tab.ReadEncoding, tab.IsLog, view.SelectionStart,
+        var view = closed ?? CaptureTab(tab, includeEndings: false);
+        var encoding = closed is not null && tab.Deferred is not null ? ClosedReadEncoding(view) : tab.ReadEncoding;
+        var previous = _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        return new RecentFileEntry(path, encoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,
             Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,
             JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
-            SelectionUsesUtf8: view.SelectionUsesUtf8);
+            SelectionUsesUtf8: view.SelectionUsesUtf8)
+        {
+            SavedRevision = view.Log?.Identity is null && previous?.Encoding == encoding ? previous?.SavedRevision : null
+        };
+    }
+
+    private sealed class PendingRecentWrite(RecentFileEntry entry)
+    {
+        public RecentFileEntry Entry { get; } = entry;
+        public Task<string?>? InFlight { get; set; }
+        public bool Committed { get; set; }
+    }
+
+    private void CancelRecentRetries(string path, WorkTab? writer = null, RecentFileEntry? saved = null)
+    {
+        _workspace.PendingSaves.Remove(path);
+        foreach (var tab in AllLoadedTabs())
+        {
+            if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
+                tab.PendingRecent = null;
+            if (writer is null || !SamePath(tab.Path, path)) continue;
+            // Only views of the saved document share the new revision. Even a
+            // log with the same encoding can still have an obsolete bookmark.
+            tab.NewerDisk = ReferenceEquals(tab, writer) || writer.Editor is { } editor
+                && ReferenceEquals(editor.Document, tab.Editor?.Document) ? null : saved;
+        }
+    }
+
+    private async Task<string?> WriteRecentAsync(RecentFileEntry entry, PendingRecentWrite? pending = null)
+    {
         try
         {
             await _storage.AddRecentAsync(entry, _lifetime.Token);
+            if (pending is not null) pending.Committed = true;
             _recent = await _storage.GetRecentFilesAsync(_lifetime.Token);
         }
         catch (Exception error) when (IsUserError(error))
         {
+            // The file was saved even if updating the recent list failed. Rebuild
+            // existing menus and Home rows that captured the previous decoder.
+            if (pending is not null && ReferenceEquals(_workspace.PendingSaves.GetValueOrDefault(entry.Path), pending))
+                RefreshHistoryMenus();
             return FormatRecentUpdateError(error);
         }
         RefreshHistoryMenus();
+        return null;
+    }
+
+    private async Task<string?> RetryPendingRecentAsync(IEnumerable<WorkTab> tabs)
+    {
+        string? warning = null;
+        foreach (var pending in _workspace.PendingSaves.Values.ToArray())
+            warning = await RetryRecentWriteAsync(pending, null) ?? warning;
+        foreach (var tab in tabs.Where(tab => tab.PendingRecent is not null).ToArray())
+            warning = await RetryRecentAsync(tab) ?? warning;
+        return warning;
+    }
+
+    private Task<string?> RetryRecentAsync(WorkTab tab) => tab.PendingRecent is { } pending
+        ? RetryRecentWriteAsync(pending, tab) : Task.FromResult<string?>(null);
+
+    private async Task<string?> RetryRecentWriteAsync(PendingRecentWrite pending, WorkTab? tab)
+    {
+        var path = pending.Entry.Path;
+        bool IsCurrent() => tab is null
+            ? ReferenceEquals(_workspace.PendingSaves.GetValueOrDefault(path), pending)
+            : ReferenceEquals(tab.PendingRecent, pending) && SamePath(path, tab.Path)
+                && _workspace.Windows.Any(window => !window._closed && window.FindTabWorkspace(tab) is not null);
+
+        while (IsCurrent())
+        {
+            if (tab is not null && (pending.Committed || _recent.Any(item => SamePath(path, item.Path))))
+            {
+                tab.PendingRecent = null;
+                return null;
+            }
+            var borrowed = pending.InFlight is not null;
+            var write = pending.InFlight ??= WriteRecentAsync(pending.Entry, pending);
+            try { return await write; }
+            catch (OperationCanceledException) when (borrowed && !_lifetime.IsCancellationRequested)
+            {
+                // The old window closed during the handoff. Only a live owner can retry.
+            }
+            finally
+            {
+                if (ReferenceEquals(pending.InFlight, write)) pending.InFlight = null;
+                if (pending.Committed && IsCurrent())
+                {
+                    if (tab is null) _workspace.PendingSaves.Remove(path);
+                    else tab.PendingRecent = null;
+                }
+            }
+        }
         return null;
     }
 
@@ -1190,20 +1713,12 @@ public partial class MainWindow
     private async Task OpenRecentAsync(RecentFileEntry entry)
     {
         var encoding = RecentReadEncoding(entry);
-        var tab = entry.Log?.EditPages == true
-            ? await OpenSinglePathAsync(entry.Path, asLog: false, encoding, editPages: true)
-            : await OpenSinglePathCoreAsync(entry.Path, entry.ViewAsLog, encoding, editPages: false, RestoreRecentEditor);
-        if (tab?.Log is { } paged && _tabs.TryGetValue(tab.Id, out var current) && ReferenceEquals(current, tab))
-        {
-            if (paged.HasPendingEdit || tab.Recovery is not null || entry.Log is null && entry.LogOffset is null) return;
-            var log = (entry.Log ?? new LogTabState(entry.Encoding, entry.LogOffset ?? 0)) with
-            {
-                WordWrap = _wordWrap,
-                EditPages = paged.EditsPagesByDefault
-            };
-            AttachLog(tab, entry.Path, encoding, log);
-            if (paged.EditsPagesByDefault) FocusPagedEditorAfterLoad(tab, tab.Log!);
-        }
+        // Start the final page directly; a second attachment would invalidate the first
+        // load and race with both recording history and counting a successful open.
+        var log = entry.Log ?? (entry.LogOffset is { } offset ? new LogTabState(entry.Encoding, offset) : null);
+        var editPages = log?.EditPages == true;
+        await OpenSinglePathCoreAsync(entry.Path, !editPages && entry.ViewAsLog, encoding, editPages,
+            editPages ? null : RestoreRecentEditor, log);
 
         void RestoreRecentEditor(WorkTab opened)
         {
@@ -1229,6 +1744,10 @@ public partial class MainWindow
     private static TextEncodingKind? RecentReadEncoding(RecentFileEntry entry) =>
         entry.Log is { } bookmark ? bookmark.Encoding : entry.Encoding;
 
+    private IEnumerable<RecentFileEntry> RecentWithPendingSaves() => _workspace.PendingSaves.Count == 0 ? _recent
+        : _workspace.PendingSaves.Values.Where(write => !write.Committed).Select(write => write.Entry)
+            .Concat(_recent).DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);
+
     private void RefreshHistoryMenus()
     {
         foreach (var window in _workspace.Windows.ToArray())
@@ -1245,7 +1764,7 @@ public partial class MainWindow
         if (_recentMenu is { } recent)
         {
             recent.Items.Clear();
-            foreach (var item in _recent.Take(16))
+            foreach (var item in RecentWithPendingSaves().Take(16))
             {
                 var name = Path.GetFileName(item.Path);
                 recent.Items.Add(HistoryCommand(name + DescribeWork(item.LineCount, item.LastWorkedMs), name, item.Path,

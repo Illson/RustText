@@ -38,9 +38,11 @@ public partial class MainWindow
         public bool SettingsReady { get; set; }
         public List<MainWindow> Windows { get; } = [];
         public Dictionary<string, List<SessionTab>> ClosedTabs { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, PendingRecentWrite> PendingSaves { get; } = new(FilePathIdentity.Comparer);
         public Dictionary<(string WorkspaceId, string WindowId), StorageService> SessionStores { get; } = [];
         public HashSet<(string WorkspaceId, string WindowId)> SharedSessionAliases { get; } = [];
         public Dictionary<StorageService, DetachedDraftRecovery> DetachedDrafts { get; } = [];
+        public HashSet<string> ClosingAssignments { get; } = [];
         public HashSet<long> ClosedTabOperations { get; } = [];
         public Dictionary<string, Dictionary<long, SavedLiveDraft>> LiveDrafts { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, int?> LastCheckpoints { get; } = new(StringComparer.Ordinal);
@@ -48,13 +50,21 @@ public partial class MainWindow
         public long NextId;
         public TabDrag? Drag;
 
+        public WorkspaceSession()
+        {
+            // The profile store also owns the primary default checkpoint, even while parked.
+            SessionStores.Add((WorkspaceCatalogStore.DefaultWorkspaceId, WorkspaceCatalogStore.PrimaryWindowId), Storage);
+        }
+
         public StorageService GetStorage(string workspaceId, string windowId, bool shareDefaultSession = false)
         {
-            if (workspaceId == WorkspaceCatalogStore.DefaultWorkspaceId
-                && (windowId == WorkspaceCatalogStore.PrimaryWindowId || shareDefaultSession))
-                return Storage;
             var key = (workspaceId, windowId);
             if (SessionStores.TryGetValue(key, out var storage)) return storage;
+            if (shareDefaultSession && workspaceId == WorkspaceCatalogStore.DefaultWorkspaceId)
+            {
+                ShareSession(workspaceId, windowId, Storage);
+                return Storage;
+            }
             storage = StorageService.OpenWorkspace(Storage.ProfileBaseDirectory, workspaceId, windowId);
             SessionStores.Add(key, storage);
             return storage;
@@ -103,6 +113,89 @@ public partial class MainWindow
     private sealed record DetachedDraftRecovery(StorageService PrimaryStorage)
     {
         public Dictionary<long, long?> DestinationIds { get; } = [];
+        public Dictionary<long, SessionTab> Transferred { get; } = [];
+        public Dictionary<long, Guid> Branches { get; } = [];
+        public Dictionary<long, DraftHandoff> Handoffs { get; } = [];
+        public Dictionary<long, long> OutgoingDraftIds { get; } = [];
+
+        public bool RestoreLocalArchive(SessionTab archived, long id)
+        {
+            var old = archived.Id;
+            if (archived.SearchDraftId is null || old == id || OutgoingDraftIds.ContainsValue(old)
+                || Handoffs.TryGetValue(old, out var prior) && prior.DocumentId != archived.SearchDraftId
+                || Transferred.TryGetValue(old, out var sent) && (sent.Path != archived.Path || sent.SearchDraftId != archived.SearchDraftId)
+                || !DestinationIds.TryGetValue(old, out var destination)) return false;
+
+            // Only a verified local ZIP continues the original transfer. Keep the last
+            // sent hash, not the archived bytes: the archive can contain a subsequent edit.
+            DestinationIds[id] = destination;
+            if (Branches.TryGetValue(old, out var branch)) Branches[id] = branch;
+            if (prior is not null)
+            {
+                Handoffs[id] = prior;
+                Transferred[id] = archived with { Id = id, DraftSha256 = prior.SentSha256, LineEndingMap = null };
+            }
+            else if (sent is not null) Transferred[id] = sent with { Id = id };
+            OutgoingDraftIds[id] = OutgoingDraftIds.Remove(old, out var original) ? original : old;
+            return true;
+        }
+
+        // The ZIP can still be present after a failed session save or index replacement.
+        // Until removal succeeds it needs its own receipt too, including across restart.
+        public void CompleteLocalRestore(long old)
+        {
+            DestinationIds.Remove(old);
+            Branches.Remove(old);
+            Handoffs.Remove(old);
+            Transferred.Remove(old);
+        }
+
+        public SessionState Checkpoint(SessionState session)
+        {
+            var history = session.ClosedTabs ?? [];
+            var mappings = CheckpointDestinations(history);
+            return session with
+            {
+                DetachedDrafts = mappings,
+                OutgoingDraftIds = OutgoingDraftIds.Count == 0 ? null : OutgoingDraftIds.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary(),
+                ClosedDraftMappingsConfirmed = history.Any(tab => mappings.GetValueOrDefault(tab.Id) is not null),
+                DestinationBranches = CheckpointBranches(mappings),
+                DestinationHandoffs = CheckpointHandoffs(mappings, session.Tabs.Concat(history))
+            };
+        }
+
+        private Dictionary<long, DraftHandoff>? CheckpointHandoffs(Dictionary<long, long?> mappings,
+            IEnumerable<SessionTab> tabs)
+        {
+            // A null mapping means the new revision is pending. Keep the prior receipt so
+            // a retry after restart can replace only the exact copy it previously sent.
+            var receipts = Handoffs.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary();
+            // A Save As can keep the document ID. Never attribute a receipt from the
+            // original path to the new file, even if the bytes happen to match.
+            if (receipts.Count > 0)
+                foreach (var tab in tabs)
+                    if (Transferred.TryGetValue(tab.Id, out var sent)
+                        && (sent.Path != tab.Path || sent.SearchDraftId != tab.SearchDraftId))
+                        receipts.Remove(tab.Id);
+            return receipts.Count == 0 ? null : receipts;
+        }
+
+        private Dictionary<long, Guid>? CheckpointBranches(Dictionary<long, long?> mappings)
+        {
+            var branches = Branches.Where(pair => mappings.ContainsKey(pair.Key)).ToDictionary();
+            return branches.Count == 0 ? null : branches;
+        }
+
+        // A closed draft's destination acknowledges this exact revision, not future edits.
+        private Dictionary<long, long?> CheckpointDestinations(List<SessionTab> history)
+        {
+            var result = DestinationIds.OrderBy(pair => pair.Key).ToDictionary();
+            foreach (var tab in history)
+                if (result.GetValueOrDefault(tab.Id) is not null
+                    && (!Transferred.TryGetValue(tab.Id, out var sent) || !SameRevision(tab, sent)))
+                    result[tab.Id] = null;
+            return result;
+        }
     }
 
     private WorkspaceViewState CaptureWorkspaceView() => new(_tabs, _root, _active, _home,
@@ -123,13 +216,72 @@ public partial class MainWindow
     internal MainWindow? FindOtherWindow() =>
         _workspace.Windows.LastOrDefault(window => !ReferenceEquals(window, this) && !window._closed && window.IsVisible);
 
-    private MainWindow? FindOtherSessionWindow() =>
-        _workspace.Windows.LastOrDefault(window => !ReferenceEquals(window, this) && !window._closed
-            && window.IsVisible && SharesSessionWith(window));
-
     private bool SharesSessionWith(MainWindow window) =>
         ReferenceEquals(SessionStorage, window.SessionStorage)
         || string.Equals(SessionStorage.RootDirectory, window.SessionStorage.RootDirectory, StringComparison.OrdinalIgnoreCase);
+
+    private string? LiveOwnerAssignment(string ownerId)
+    {
+        var owner = _workspace.Windows.FirstOrDefault(window => window != this && !window._closed && window._windowId == ownerId);
+        if (owner is null) return null;
+        // Specific/empty startup overrides the primary view, not its saved assignment.
+        // In particular, the empty view uses the default ID but a different checkpoint.
+        return ownerId == WorkspaceCatalogStore.PrimaryWindowId
+            ? _workspace.Catalog?.WindowAssignments.GetValueOrDefault(ownerId) ?? owner._workspaceId
+            : owner._workspaceId;
+    }
+
+    private string[] BorrowedWorkspaces(string ownerId, string? activeId)
+    {
+        // A tab detached a second time still saves to the first window's directory.
+        // Never register the alias as an independent checkpoint.
+        return _workspace.SessionStores
+            .Where(pair => pair.Key.WindowId == ownerId && pair.Key.WorkspaceId != activeId
+                && !_workspace.SharedSessionAliases.Contains(pair.Key))
+            .SelectMany(pair => SessionViews(pair.Value, this)
+                .Where(view => view.Owner._windowId != ownerId)
+                .Select(view => (pair.Key.WorkspaceId, Active: ReferenceEquals(view.Owner.SessionStorage, pair.Value))))
+            .Where(view => view.Active || activeId is null)
+            .OrderByDescending(view => view.Active)
+            .Select(view => view.WorkspaceId).Distinct().ToArray();
+    }
+
+    private async Task PreserveBorrowedWindowAssignmentAsync()
+    {
+        if (_workspace.Catalog is not { } catalog) return;
+        // Re-evaluate the original owner as each borrower leaves, even after the
+        // owner has closed. Commit the new pointer before the closing window goes away.
+        foreach (var (ownerId, assigned) in catalog.WindowAssignments)
+        {
+            var primary = ownerId == WorkspaceCatalogStore.PrimaryWindowId;
+            if (primary && catalog.BorrowedWorkspaces?.ContainsKey(ownerId) != true) continue;
+            var active = LiveOwnerAssignment(ownerId);
+            var remaining = BorrowedWorkspaces(ownerId, active);
+            if (primary && remaining.Length == 0) active = assigned;
+            if (active is null && remaining.Length == 0) continue;
+            var selected = active ?? remaining[0];
+            var additional = active is null ? remaining[1..] : remaining;
+            if (selected == assigned && additional.SequenceEqual(catalog.BorrowedWorkspaces?.GetValueOrDefault(ownerId) ?? []))
+                continue;
+            await _workspace.CatalogStore.SetWindowWorkspaceAsync(ownerId, selected, _lifetime.Token, additional);
+            _workspace.Catalog = await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
+        }
+    }
+
+    private async Task ReleaseWindowAssignmentsAsync()
+    {
+        // A detached view borrows the owner's checkpoint, not its own window ID.
+        // Keep the owner discoverable on disk until the last borrower has closed.
+        _workspace.ClosingAssignments.Add(_windowId);
+        foreach (var id in _workspace.ClosingAssignments.ToArray())
+        {
+            if (_workspace.SessionStores.Any(pair => pair.Key.WindowId == id
+                && !_workspace.SharedSessionAliases.Contains(pair.Key) && SessionViews(pair.Value, null).Any()))
+                continue;
+            _workspace.Catalog = await _workspace.CatalogStore.RemoveWindowAsync(id);
+            _workspace.ClosingAssignments.Remove(id);
+        }
+    }
 
     private bool HasRestorableWindowAssignment() =>
         _workspace.Catalog?.WindowAssignments.GetValueOrDefault(_windowId) is { } assignedWorkspace
@@ -150,36 +302,107 @@ public partial class MainWindow
         if (state.DetachedDrafts is not { Count: > 0 } drafts) return;
         var primary = _workspace.GetStorage(workspaceId, WorkspaceCatalogStore.PrimaryWindowId);
         if (ReferenceEquals(storage, primary)) return;
+        // A rolled-back sender still knows which revision the receiver committed. As for
+        // ordinary receipts, ResolveHandoff must check the receiver's restored prefix.
+        var batch = state.ConfirmedOutgoing is { } sentBatch && sentBatch.Id == state.OutgoingHandoff
+            && sentBatch.Id != Guid.Empty && sentBatch.Branch != Guid.Empty ? sentBatch : null;
         foreach (var (id, destinationId) in drafts)
         {
-            RecordDetachedDraft(id, (storage, primary), destinationId);
-            _workspace.NextId = Math.Max(_workspace.NextId, Math.Max(id, destinationId ?? 0));
+            var original = state.OutgoingDraftIds?.GetValueOrDefault(id, id) ?? id;
+            var item = batch?.Drafts?.GetValueOrDefault(original);
+            var receipt = item?.Receipt ?? state.DestinationHandoffs?.GetValueOrDefault(id);
+            var branch = item is not null ? batch!.Branch : state.DestinationBranches?.GetValueOrDefault(id);
+            var mapped = receipt?.DestinationId ?? destinationId;
+            RecordDetachedDraft(id, (storage, primary), mapped);
+            if (original != id) _workspace.DetachedDrafts[storage].OutgoingDraftIds.TryAdd(id, original);
+            _workspace.NextId = Math.Max(_workspace.NextId, Math.Max(id, mapped ?? 0));
+            // The source may already be in the archive and absent from both tab lists.
+            if (receipt is { Sequence: > 0, DocumentId: not null, SentSha256: not null }
+                && branch is { } verifiedBranch && verifiedBranch != Guid.Empty)
+            {
+                var tracking = _workspace.DetachedDrafts[storage];
+                tracking.Handoffs.TryAdd(id, receipt);
+                tracking.Branches.TryAdd(id, verifiedBranch);
+                if (item is not null)
+                    tracking.Transferred.TryAdd(id, new SessionTab(id, item.Path, default, DraftSha256: receipt.SentSha256)
+                        { SearchDraftId = receipt.DocumentId });
+            }
         }
+        var recovery = _workspace.DetachedDrafts[storage];
+        foreach (var tab in state.Tabs.Concat(state.ClosedTabs ?? []))
+            if (recovery.Handoffs.TryGetValue(tab.Id, out var sent) && sent.DocumentId == tab.SearchDraftId)
+                recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null, DraftSha256 = sent.SentSha256 });
+        if (!state.ClosedDraftMappingsConfirmed) return;
+        // Earlier manifests only associated a sequence with a confirmed closed tab.
+        foreach (var tab in state.ClosedTabs ?? [])
+            if (drafts.GetValueOrDefault(tab.Id) is not null && !recovery.Handoffs.ContainsKey(tab.Id)
+                && recovery.Transferred.TryAdd(tab.Id, tab with { LineEndingMap = null })
+                && state.DestinationBranches?.TryGetValue(tab.Id, out var branch) == true)
+            {
+                recovery.Branches[tab.Id] = branch;
+                if (state.DestinationHandoffs?.GetValueOrDefault(tab.Id) is { Sequence: > 0 } receipt)
+                    recovery.Handoffs[tab.Id] = receipt with
+                    {
+                        DestinationId = drafts[tab.Id], DocumentId = tab.SearchDraftId, SentSha256 = tab.DraftSha256
+                    };
+            }
+    }
+
+    private void RestoreBorrowedWorkspaceOwner()
+    {
+        if (!_workspace.SharedSessionAliases.Contains((_workspaceId, _windowId))) return;
+        var storage = SessionStorage;
+        var owner = _workspace.Windows.FirstOrDefault(window => !window._closed && window != this
+            && !_workspace.SharedSessionAliases.Contains((_workspaceId, window._windowId))
+            && _workspace.SessionStores.GetValueOrDefault((_workspaceId, window._windowId)) == storage);
+        if (owner is null || ReferenceEquals(owner.SessionStorage, storage) || owner._workspaceViews.ContainsKey(_workspaceId)) return;
+
+        // The restored borrower mounted all tabs. Keep the owner's parked view empty
+        // but attached to the same history so either close order hands off drafts once.
+        var group = owner.MakeGroup();
+        owner._workspaceViews.Add(_workspaceId, CaptureWorkspaceViewForPersistence() with
+        {
+            Tabs = [], Root = group, Active = group, Home = true
+        });
     }
 
     private async Task RestoreAssignedWorkspaceWindowsAsync()
     {
         if (_windowId != WorkspaceCatalogStore.PrimaryWindowId) return;
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
-        foreach (var assignment in _workspace.Catalog.WindowAssignments.Where(item => item.Key != WorkspaceCatalogStore.PrimaryWindowId).ToArray())
+        foreach (var assignment in _workspace.Catalog.WindowAssignments)
         {
-            if (_workspace.Windows.Any(window => !window._closed && window._windowId == assignment.Key)) continue;
-            var window = new MainWindow([], _workspace, assignment.Value, assignment.Key)
+            if (assignment.Key != WorkspaceCatalogStore.PrimaryWindowId)
             {
-                _recent = _recent
-            };
-            App.TrackWindow(window);
-            window.Show();
+                if (_workspace.Windows.Any(window => !window._closed && window._windowId == assignment.Key)) continue;
+                var window = new MainWindow([], _workspace, assignment.Value, assignment.Key) { _recent = _recent };
+                App.TrackWindow(window);
+                window.Show();
+            }
+            foreach (var id in _workspace.Catalog.BorrowedWorkspaces?.GetValueOrDefault(assignment.Key) ?? [])
+            {
+                var storage = _workspace.GetStorage(id, assignment.Key);
+                // A specific startup workspace may have already mounted this checkpoint.
+                if (ReferenceEquals(storage, SessionStorage)) continue;
+                var alias = "window:" + Guid.NewGuid().ToString("N");
+                _workspace.ShareSession(id, alias, storage);
+                var detached = new MainWindow([], _workspace, id, alias) { _recent = _recent };
+                detached.Closed += (_, _) => _workspace.ReleaseSharedSession(id, alias, storage);
+                App.TrackWindow(detached);
+                detached.Show();
+            }
         }
     }
 
-    private IEnumerable<WorkTab> TabsInVisualOrder()
+    private IEnumerable<WorkTab> TabsInVisualOrder() => WorkspaceTabsInVisualOrder(_root, _tabs);
+
+    private IEnumerable<WorkTab> WorkspaceTabsInVisualOrder(Group root, Dictionary<long, WorkTab> tabs)
     {
-        var byItem = _tabs.Values.ToDictionary(tab => tab.Item);
-        return Groups().SelectMany(group => group.Tabs.Items.OfType<TabItem>()).Select(item => byItem[item]);
+        var byItem = tabs.Values.ToDictionary(tab => tab.Item);
+        return Groups(root).SelectMany(group => group.Tabs.Items.OfType<TabItem>()).Select(item => byItem[item]);
     }
 
-    private void OpenTabWindow(WorkTab tab, PixelPoint? dropPoint = null)
+    private async Task OpenTabWindow(WorkTab tab, PixelPoint? dropPoint = null)
     {
         if (!CanDragTab(tab)) return;
         if (_startEmpty && !CanTransferStoredDraft(tab, sharesStorage: false)) return;
@@ -188,19 +411,31 @@ public partial class MainWindow
         var windowId = "window:" + Guid.NewGuid().ToString("N");
         var sourceStorage = SessionStorage;
         var primaryStorage = _workspace.GetStorage(workspaceId, WorkspaceCatalogStore.PrimaryWindowId);
+        if (_startEmpty)
+        {
+            // The default checkpoint isn't mounted. Register an independent session for crash recovery.
+            await _workspace.CatalogStore.SetWindowWorkspaceAsync(windowId, workspaceId, _lifetime.Token);
+            _workspace.Catalog = await _workspace.CatalogStore.LoadAsync();
+            if (!CanDragTab(tab) || !IsOpenTab(tab) || _workspaceSwitchPending || !ReferenceEquals(sourceStorage, SessionStorage)
+                || !CanTransferStoredDraft(tab, sharesStorage: false))
+            {
+                _workspace.Catalog = await _workspace.CatalogStore.RemoveWindowAsync(windowId);
+                return;
+            }
+        }
         var independent = !_startEmpty && !ReferenceEquals(sourceStorage, primaryStorage);
         var sharedStorage = independent || workspaceId != WorkspaceCatalogStore.DefaultWorkspaceId ? sourceStorage : null;
         if (sharedStorage is not null)
             _workspace.ShareSession(workspaceId, windowId, sharedStorage);
         var window = new MainWindow([], _workspace, workspaceId, windowId,
-            shareDefaultSession: sharedStorage is null, restoreWorkspace: false)
+            shareDefaultSession: !_startEmpty && sharedStorage is null, restoreWorkspace: false)
         {
             _fontSize = _fontSize,
             _wordWrap = _wordWrap,
             _recent = _recent
         };
-        if (sharedStorage is not null)
-            window.Closed += (_, _) => _workspace.ReleaseSharedSession(workspaceId, windowId, sharedStorage);
+        if (!_startEmpty)
+            window.Closed += (_, _) => _workspace.ReleaseSharedSession(workspaceId, windowId, sourceStorage);
         if (dropPoint is { } point)
         {
             window.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -242,14 +477,24 @@ public partial class MainWindow
             MoveTab(tab, group, before);
             return;
         }
-        if (!CanTransferStoredDraft(tab, SharesSessionWith(destination))) return;
+        var shared = SharesSessionWith(destination);
+        if (!CanTransferStoredDraft(tab, shared)) return;
 
         var detachedRecovery = destination.PrepareDetachedDraftRecovery();
         var saved = CaptureTab(tab);
-        var copy = destination.AddTab(tab.Id, group, select: false);
+        if (!shared && saved.LocalArchiveOriginId.HasValue) saved = saved with { LocalArchiveOriginId = null };
+        // Independent sessions may have assigned this ID to another live or closed draft.
+        if (!shared && (destination._closedTabs.Any(item => item.Id == tab.Id)
+            || SessionViews(destination.SessionStorage, null).Any(pair => pair.View.Tabs.ContainsKey(tab.Id))))
+            saved = saved with { Id = NextId() };
+        var copy = destination.AddTab(saved.Id, group, select: false);
         copy.DraftOriginName = tab.DraftOriginName;
         try
         {
+            copy.DeferredMarkdownOffset = tab.DeferredMarkdownOffset;
+            copy.PendingRecent = tab.PendingRecent;
+            copy.NewerDisk = tab.NewerDisk;
+            copy.PendingLogOpenCount = tab.PendingLogOpenCount;
             destination.SetDeferred(copy, saved);
             copy.JsonValidationRequested = tab.JsonValidationRequested;
             copy.SyntaxHighlightingDisabled = tab.SyntaxHighlightingDisabled;
@@ -277,7 +522,7 @@ public partial class MainWindow
 
         RemoveTab(tab);
         if (detachedRecovery is { } recoveryTarget)
-            destination.RecordDetachedDraft(tab.Id, recoveryTarget);
+            destination.RecordDetachedDraft(copy.Id, recoveryTarget);
         if (_tabs.Count == 0 && !_closing && destination.IsVisible)
         {
             Close();

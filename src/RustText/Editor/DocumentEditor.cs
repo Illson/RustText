@@ -11,6 +11,20 @@ namespace RustText.Demo.Editor;
 internal sealed class DocumentEditor : TextEditor
 {
     protected override Type StyleKeyOverride => typeof(TextEditor);
+    private double? _normalLineSpacing;
+
+    // After a font change TextView.DefaultLineHeight can still describe the previous
+    // size, especially for a hidden source editor. Reserve the new line before layout.
+    internal static double RequiredLineHeight(TextEditor editor, bool minimumSpacing = false)
+    {
+        var metrics = new Typeface(editor.FontFamily).GlyphTypeface.Metrics;
+        var spacing = minimumSpacing ? 1 : (editor as DocumentEditor)?._normalLineSpacing ?? editor.Options.LineHeightFactor;
+        return Math.Ceiling(metrics.LineSpacing * editor.FontSize / metrics.DesignEmHeight * spacing);
+    }
+
+    internal const double MinimumWidthWithMinimap = 160;
+    internal GroupedLineNumberMargin? NumberMargin { private get; set; }
+    internal static bool RoomForNumbers(double width, double fontSize) => width >= fontSize * 4 + 32;
 
     internal Action<bool>? SlowHighlighting { get; set; }
 
@@ -26,6 +40,20 @@ internal sealed class DocumentEditor : TextEditor
             availableSize = availableSize.WithWidth(Math.Max(0, availableSize.Width - width));
         }
         InitialScrollBar = null;
+        // The grid has already deducted the actual minimap, scrollbar and any side filter.
+        if (NumberMargin is { } margin) margin.IsVisible = RoomForNumbers(availableSize.Width, FontSize);
+        // A caret occupies the entire line including leading. As on an editable
+        // log page, give up the leading only while the normal line cannot fit.
+        if (availableSize.Height > 0 && availableSize.Height < RequiredLineHeight(this))
+        {
+            _normalLineSpacing ??= Options.LineHeightFactor;
+            Options.LineHeightFactor = 1;
+        }
+        else if (_normalLineSpacing is { } spacing)
+        {
+            Options.LineHeightFactor = spacing;
+            _normalLineSpacing = null;
+        }
         return base.MeasureOverride(availableSize);
     }
 

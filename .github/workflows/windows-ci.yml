@@ -21,7 +21,8 @@ jobs:
   avalonia:
     name: Windows .NET checks
     runs-on: windows-2025
-    timeout-minutes: 20
+    # The sequential suite can take 17 minutes before Native AOT and the smoke checks.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +36,21 @@ jobs:
         run: dotnet build RustText.slnx -c Debug --nologo
 
       - name: Run .NET regression tests
-        run: dotnet test RustText.slnx -c Debug --no-build --nologo
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'rusttext-tests'
+          dotnet test RustText.slnx -c Debug --no-build --nologo --logger trx --results-directory $results
+          $code = $LASTEXITCODE
+          if ($code -ne 0 -and (Test-Path -LiteralPath $results)) {
+            # Report test methods in check annotations, without arguments or profile paths.
+            foreach ($file in Get-ChildItem -LiteralPath $results -Filter '*.trx' -File) {
+              [xml]$trx = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+              $failed = $trx.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Failed']")
+              foreach ($test in $failed) {
+                if ($test.testName -match '^([\w.]+)') { Write-Output "::error::Failed: $($Matches[1])" }
+              }
+            }
+          }
+          exit $code
 
       - name: Publish and check the standalone Native AOT executable
         run: |

@@ -51,7 +51,7 @@ public sealed class HistoryMenuTests
                 Assert.Equal(new[]
                 {
                     "Терминал", "Редактор и просмотр", "Форматирование и данные", "Шифрование", "История и черновики", "Удалить с диска",
-                    "Поиск процессов", "Прокси-чекер…", "Обновления", "Настройки…"
+                    "Поиск процессов", "Прокси-чекер…", "Статистика…", "Обновления", "Настройки…"
                 }, toolsGroups.Select(MenuHeader));
 
                 var terminalGroup = toolsGroups.Single(item => MenuHeader(item) == "Терминал");

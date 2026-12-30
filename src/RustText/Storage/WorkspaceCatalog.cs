@@ -25,6 +25,10 @@ internal sealed record WorkspaceCatalog(
     Dictionary<string, string> WindowAssignments,
     List<DeletedWorkspaceEntry>? DeletedWorkspaces = null)
 {
+    // Other visible workspaces can still use checkpoints keyed by this same window.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? BorrowedWorkspaces { get; init; }
+
     public static WorkspaceCatalog CreateDefault() => new(
         [new WorkspaceEntry(WorkspaceCatalogStore.DefaultWorkspaceId, "По умолчанию")],
         new Dictionary<string, string>(StringComparer.Ordinal) { [WorkspaceCatalogStore.PrimaryWindowId] = WorkspaceCatalogStore.DefaultWorkspaceId });
@@ -218,7 +222,8 @@ internal sealed class WorkspaceCatalogStore
         }
     }
 
-    public async Task SetWindowWorkspaceAsync(string windowId, string workspaceId, CancellationToken cancellationToken = default)
+    public async Task SetWindowWorkspaceAsync(string windowId, string workspaceId, CancellationToken cancellationToken = default,
+        string[]? borrowedWorkspaces = null, string? retireWindow = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(windowId);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -232,9 +237,18 @@ internal sealed class WorkspaceCatalogStore
             {
                 [windowId] = workspaceId
             };
+            var borrowed = catalog.BorrowedWorkspaces ?? new(StringComparer.Ordinal);
+            if (retireWindow is not null && retireWindow != PrimaryWindowId && retireWindow != windowId)
+            {
+                assignments.Remove(retireWindow);
+                borrowed.Remove(retireWindow);
+            }
+            if (borrowedWorkspaces is { Length: > 0 }) borrowed[windowId] = borrowedWorkspaces;
+            else borrowed.Remove(windowId);
             var updated = catalog with
             {
                 WindowAssignments = assignments,
+                BorrowedWorkspaces = borrowed.Count == 0 ? null : borrowed,
                 Workspaces = catalog.Workspaces.Select(item => item.Id == workspaceId
                     ? item with { LastUsedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
                     : item).ToList()
@@ -533,6 +547,13 @@ internal sealed class WorkspaceCatalogStore
         {
             return catalog with
             {
+                // Ignore stale references after removing an owner or deleting a workspace.
+                BorrowedWorkspaces = catalog.BorrowedWorkspaces?
+                    .Where(pair => pair.Value is not null && catalog.WindowAssignments.ContainsKey(pair.Key))
+                    .Select(pair => (pair.Key, Spaces: pair.Value.Where(id => ids.Contains(id)
+                        && id != catalog.WindowAssignments[pair.Key]).Distinct().ToArray()))
+                    .Where(pair => pair.Spaces.Length > 0)
+                    .ToDictionary(pair => pair.Key, pair => pair.Spaces, StringComparer.Ordinal),
                 Workspaces = catalog.Workspaces.Select(NormalizeAppearance).ToList(),
                 DeletedWorkspaces = catalog.DeletedWorkspaces?.Select(item => item with
                 {

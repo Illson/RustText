@@ -56,6 +56,10 @@ internal sealed class GroupedLineNumberMargin : LineNumberMargin
             MinWidth = existing.MinWidth,
         };
         replacement._defaultMinWidth = existing.MinWidth;
+        // AvaloniaEdit puts the gutter insets on a separate line. Leave room for
+        // the next wrapped cell (and the caret) when the numbers disappear.
+        if (index + 1 < margins.Count && DottedLineMargin.IsDottedLineMargin(margins[index + 1]))
+            margins[index + 1].Bind(IsVisibleProperty, replacement.GetObservable(IsVisibleProperty));
         replacement.Bind(TextBlock.FontFamilyProperty, editor.GetObservable(TextEditor.FontFamilyProperty));
         replacement.Bind(TextBlock.FontSizeProperty, editor.GetObservable(TextEditor.FontSizeProperty));
         replacement.SetValue(TextBlock.ForegroundProperty, editor.LineNumbersForeground);

@@ -32,6 +32,8 @@ public partial class MainWindow
     private WorkTab? _searchHistoryTab;
     private TextBlock _searchStatus = null!;
     private ListBox _searchResults = null!;
+    private SearchResultsPanel _searchPanel = null!;
+    private (Button Command, IPointer Pointer)? _searchHeightHold;
     private HashSet<long>? _unlistedResultTabs;
     private CancellationTokenSource? _searchCancellation;
     private (WorkTab Tab, SearchHit Hit)? _searchFocus;
@@ -66,7 +68,6 @@ public partial class MainWindow
         _allTabs = SearchBar.Option(Ui.Text("Все вкладки"), Ui.Text("Искать во всех вкладках"));
         _onlyCurrent = SearchBar.Option(Ui.Text("Только текущее"), Ui.Text("Подсвечивать только текущее совпадение"));
         _searchResults = new ListBox();
-        SizeChanged += (_, _) => UpdateSearchResultsHeight();
         _searchStatus = SearchBar.Status();
 
         var rows = SearchBar.MakeRows();
@@ -101,6 +102,7 @@ public partial class MainWindow
         var resultsToggle = SearchBar.ResultsToggle(_searchResults);
         resultsToggle.Click += (_, _) =>
         {
+            _navigationVersion++;
             if (_searchResults.IsVisible) RevealShellHitAfterLayout(onlyIfVisible: true);
         };
         var footer = SearchBar.Footer(_searchStatus,
@@ -110,7 +112,48 @@ public partial class MainWindow
             SearchBar.Icon("↑", Ui.Text("Предыдущее совпадение (Shift+F3)"), () => Run(() => NavigateSearchFromAsync(true, null))),
             SearchBar.Icon("↓", Ui.Text("Следующее совпадение (F3)"), () => Run(() => NavigateSearchFromAsync(false, null))),
             resultsToggle);
-        PanelHost.Child = new StackPanel { Spacing = 2, Children = { rows, footer, _searchResults } };
+        var commands = new ScrollViewer
+        {
+            Content = new StackPanel { Spacing = 2, Children = { rows, footer } },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var panelPadding = PanelHost.Padding;
+        var toolbarPadding = ToolbarHost.Padding;
+        _searchPanel = new SearchResultsPanel(commands, _searchResults, () => AvailableSearchHeight(compact: false),
+            () => ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112),
+            CommandBudget);
+        PanelHost.Child = _searchPanel;
+        PanelHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) _searchPanel.UpdateHeight();
+        };
+
+        double CommandBudget()
+        {
+            // Once commands and hits share their last row, reclaim outer insets for
+            // text. Decide against the normal padding so changing it cannot feed back.
+            var budget = AvailableSearchHeight(compact: true) + PanelHost.Padding.Bottom - panelPadding.Bottom;
+            if (ToolbarHost.IsVisible)
+                budget += ToolbarHost.Padding.Top + ToolbarHost.Padding.Bottom - toolbarPadding.Top - toolbarPadding.Bottom;
+            if (_searchHeightHold is null)
+            {
+                var tight = PanelHost.IsVisible && budget < SearchResultsPanel.MinimumCommandHeight;
+                PanelHost.Padding = tight ? new Thickness(panelPadding.Left, 0, panelPadding.Right, 0) : panelPadding;
+                ToolbarHost.Padding = tight ? new Thickness(toolbarPadding.Left, 0, toolbarPadding.Right, 0) : toolbarPadding;
+            }
+            return budget;
+        }
+
+        PanelHost.GotFocus += (_, _) => _navigationVersion++;
+        AddHandler(PointerReleasedEvent, (_, e) => ReleaseSearchHeight(e.Pointer), RoutingStrategies.Bubble, handledEventsToo: true);
+        Deactivated += (_, _) => ReleaseSearchHeight();
+        SizeChanged += (_, _) => _searchPanel.UpdateHeight();
+        ToolbarHost.SizeChanged += (_, _) => _searchPanel.UpdateHeight();
+        ToolbarHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) _searchPanel.UpdateHeight();
+        };
 
         // A held Enter can outlive the search panel. Don't let auto-repeat submit a terminal draft.
         var enterInSearch = false;
@@ -132,11 +175,19 @@ public partial class MainWindow
             e.Handled = true;
             Run(FindAsync);
         };
+        _replacement.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty && PanelHost.IsVisible) _navigationVersion++;
+        };
         _searchHistorySeries.Observe(_searchInput);
         _searchInput.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBox.TextProperty) ScheduleSearch();
+            if (e.Property != TextBox.TextProperty) return;
+            if (PanelHost.IsVisible) _navigationVersion++;
+            ScheduleSearch();
         };
+        foreach (var option in new[] { _regexOption, _caseOption, _wordOption, _allTabs, _onlyCurrent, _replaceMode })
+            option.IsCheckedChanged += (_, _) => { if (PanelHost.IsVisible) _navigationVersion++; };
         _regexOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch(caseChanged: true);
         _wordOption.IsCheckedChanged += (_, _) => ScheduleSearch();
@@ -215,6 +266,7 @@ public partial class MainWindow
 
     private void OpenSearchPanel(bool replace = false)
     {
+        _navigationVersion++;
         var preview = ActiveTab?.MarkdownPreview;
         var source = ActiveTab?.Editor;
         var previewVersion = preview is not null ? source?.Document.Version : null;
@@ -249,6 +301,7 @@ public partial class MainWindow
         if (replace) CloseFilterForReplacement();
         PanelHost.IsVisible = true;
         _replaceMode.IsChecked = replace;
+        PanelHost.UpdateLayout(); // Attach the command scroller before the first focus request.
         _searchInput.Focus();
         _searchInput.SelectAll();
         ScheduleSearch();
@@ -276,6 +329,29 @@ public partial class MainWindow
             ? selected with { Options = options } : null;
     }
 
+    private RowDefinition SearchRow => ((Grid)PanelHost.Parent!).RowDefinitions[Grid.GetRow(PanelHost)];
+
+    private void HoldSearchHeight(Button command, IPointer pointer)
+    {
+        // Activation can clear hits or hide the entire panel. Reserve its grid row
+        // so neither change moves the pressed command before the click completes.
+        ReleaseSearchHeight();
+        _searchHeightHold = (command, pointer);
+        SearchRow.Height = new GridLength(SearchRow.ActualHeight);
+        command.PointerCaptureLost += SearchCommandCaptureLost;
+    }
+
+    private void SearchCommandCaptureLost(object? sender, PointerCaptureLostEventArgs e) => ReleaseSearchHeight(e.Pointer);
+
+    private void ReleaseSearchHeight(IPointer? pointer = null)
+    {
+        if (_searchHeightHold is not { } hold || pointer is not null && pointer != hold.Pointer) return;
+        _searchHeightHold = null;
+        hold.Command.PointerCaptureLost -= SearchCommandCaptureLost;
+        SearchRow.Height = GridLength.Auto;
+        _searchPanel.UpdateHeight();
+    }
+
     private void CloseSearchPanel()
     {
         _searchHistorySeries.Reset();
@@ -294,7 +370,7 @@ public partial class MainWindow
         RefreshSearchHighlights();
         if (ActiveTab?.Shell is { } shell) shell.FocusInput();
         else if (ActiveTab?.MarkdownPreview is { } preview) preview.Focus();
-        else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.Focus();
+        else (ActiveTab?.EditorLogFilter?.VisibleEditor ?? ActiveTab?.SearchEditor)?.TextArea.Focus();
     }
 
     private void ClearWorkspaceSearchMatch()
@@ -442,10 +518,70 @@ public partial class MainWindow
             ScrollToSearchHit(editor, current.Hit.Offset);
     }
 
-    private void UpdateSearchResultsHeight()
+    private double AvailableSearchHeight(bool compact)
     {
-        // At minimum window height, reserve room for terminal output by showing one result row.
-        _searchResults.MaxHeight = ActiveTab?.Shell is null ? 112 : Math.Clamp(40 + Bounds.Height - MinHeight, 40, 112);
+        var height = Bounds.Height - TitleBar.Bounds.Height - StatusBar.Bounds.Height
+            - (ToolbarHost.IsVisible ? ToolbarHost.Bounds.Height : 0)
+            - PanelHost.Padding.Bottom - PanelHost.BorderThickness.Top;
+        return height - ReservedHeight(_root);
+
+        // Each stacked group needs its own tab strip and some visible text.
+        double ReservedHeight(Group group) => group.Axis switch
+        {
+            Orientation.Vertical => 5 + Math.Max(ReservedHeight(group.First!) / group.Ratio,
+                ReservedHeight(group.Second!) / (1 - group.Ratio)),
+            Orientation.Horizontal => Math.Max(ReservedHeight(group.First!), ReservedHeight(group.Second!)),
+            _ when compact => EditorHeight(group, compact: true),
+            _ when group.Tabs.SelectedItem is TabItem { Content: ProxyCheckerView } => 148, // commands, headers and one row
+            _ when group.Tabs.SelectedItem is TabItem { Content: ShellTab } => 152, // command input
+            _ when group.Tabs.SelectedItem is TabItem { Content: LogView } => 230, // header and navigation
+            _ => EditorHeight(group, compact: false),
+        };
+    }
+
+    private double EditorHeight(Group group, bool compact, bool minimumSpacing = false)
+    {
+        var tab = SelectedIn(group);
+        var filter = tab?.EditorLogFilter;
+        var editor = filter?.VisibleEditor ?? tab?.Editor;
+        var line = tab?.Log is { } log ? (minimumSpacing ? log.MinimumLineHeight : log.TextLineHeight)
+            : editor is null ? 17 : DocumentEditor.RequiredLineHeight(editor, minimumSpacing);
+        var notices = tab?.JsonBanner?.Parent is StackPanel panel ? panel.Bounds.Height : 0;
+        var header = group.Tabs.HeaderBar?.Bounds.Height ?? WorkspaceTabs.HeaderRowHeight;
+        if (compact) return header + Math.Max(30, line) + notices;
+        return Math.Max(80, header + line + 16) + notices + (filter?.SearchChromeHeight ?? 0);
+    }
+
+    // Once search reaches one row, unequal tab headers can leave the taller group
+    // short of a line even though the other group has space to spare. Constrain the
+    // actual star rows without changing the saved split ratio or overflowing the grid.
+    private sealed class VerticalSearchSplit(MainWindow window, Group group) : Grid
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var tight = window.PanelHost.IsVisible && window._searchPanel.AtMinimumHeight;
+            var first = tight ? MinimumHeight(group.First!) : 0;
+            var second = tight ? MinimumHeight(group.Second!) : 0;
+            var available = Math.Max(0, availableSize.Height - RowDefinitions[1].Height.Value);
+            if (first + second > available)
+            {
+                // A drag can expand one header before the rows are constrained.
+                // Protect the side that fits in its half and let the taller header
+                // compact again. Never lock the splitter if neither side can fit.
+                if (first > available / 2) first = 0;
+                if (second > available / 2) second = 0;
+            }
+            RowDefinitions[0].MinHeight = first;
+            RowDefinitions[2].MinHeight = second;
+            return base.MeasureOverride(availableSize);
+        }
+
+        private double MinimumHeight(Group node) => node.Axis switch
+        {
+            Orientation.Vertical => 5 + MinimumHeight(node.First!) + MinimumHeight(node.Second!),
+            Orientation.Horizontal => Math.Max(MinimumHeight(node.First!), MinimumHeight(node.Second!)),
+            _ => window.EditorHeight(node, compact: true, minimumSpacing: true),
+        };
     }
 
     private void RefreshSearchForActiveTab()
@@ -458,7 +594,7 @@ public partial class MainWindow
             _searchHistoryTab?.Log?.ResetSearchHistorySeries();
             _searchHistoryTab = active;
         }
-        UpdateSearchResultsHeight();
+        _searchPanel.UpdateHeight();
         if (PanelHost.IsVisible && !ReferenceEquals(_searchTab, ActiveTab) && _allTabs.IsChecked != true)
             ScheduleSearch();
         else
@@ -476,6 +612,7 @@ public partial class MainWindow
 
     private async Task FindMatchesAsync(bool selectAll = false, bool automatic = false)
     {
+        if (!automatic) _navigationVersion++;
         CancelSearch();
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
@@ -723,6 +860,7 @@ public partial class MainWindow
             return;
         }
 
+        _navigationVersion++;
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
         {
@@ -790,6 +928,8 @@ public partial class MainWindow
             return;
         }
 
+        // The click supersedes a pending preview even if replacement finds no next hit.
+        _navigationVersion++;
         ShowMarkdownSource(tab);
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);

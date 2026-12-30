@@ -159,23 +159,44 @@ public partial class MainWindow
         logMode.ToggleType = MenuItemToggleType.CheckBox;
         var preview = Command(Ui.Text("Просмотр Markdown"), () => Run(() => ToggleMarkdownAsync(tab)));
         preview.ToggleType = MenuItemToggleType.CheckBox;
+        var saveVersions = new MenuItem { Header = Ui.Text("Сохранять версии этого файла"), ToggleType = MenuItemToggleType.CheckBox };
+        saveVersions.Click += (_, _) => Run(async () =>
+        {
+            if (!_workspace.SettingsReady || !IsOpenTab(tab) || tab.IsTransient || tab.Path is not { } path) return;
+            var enabled = saveVersions.IsChecked;
+            try
+            {
+                await SaveWorkspaceSettingsAsync(current =>
+                {
+                    if (!current.FileVersionsEnabled) return current;
+                    var exclusions = new HashSet<string>(current.VersionExcludedPaths ?? [], FilePathIdentity.Comparer);
+                    if (!(enabled ? exclusions.Remove(path) : exclusions.Add(path))) return current;
+                    return current with { VersionExcludedPaths = exclusions.Count == 0 ? null : [.. exclusions] };
+                });
+            }
+            finally { RefreshVersionPolicy(); }
+        });
         var versions = Command(Ui.Text("Версии файла…"), () => Run(() => ShowTabVersionsAsync(tab)));
         var copyPath = Command(Ui.Text("Скопировать путь"), () => Run(() => CopyTextAsync(tab.Path)));
-        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => OpenTabWindow(tab));
+        var moveWorkspace = MenuGroup(Ui.Text("Рабочие пространства"));
+        var moveWindow = Command(Ui.Text("Переместить в новое окно"), () => Run(() => OpenTabWindow(tab)));
         context.Items.Add(new Separator());
-        foreach (var command in new[] { copyPath, versions, filter, saveCopy, preview, logMode, moveWindow })
+        foreach (var command in new[] { copyPath, versions, saveVersions, filter, saveCopy, preview, logMode, moveWorkspace, moveWindow })
             context.Items.Add(command);
         void Refresh()
         {
-            copyPath.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            copyPath.IsVisible = moveWorkspace.IsVisible = moveWindow.IsVisible = !tab.IsTransient;
+            if (moveWorkspace.IsVisible) PopulateTabWorkspaceMenu(moveWorkspace, tab);
             versions.IsVisible = tab.Path is not null && !tab.IsTransient;
             versions.IsEnabled = CanShowVersions(tab);
+            saveVersions.IsVisible = versions.IsVisible;
+            RefreshVersionPolicy();
             logMode.IsVisible = !tab.IsTransient || tab.Console is not null;
             logMode.IsChecked = tab.OpensAsLog || tab.Deferred?.DraftLogMode == true
                 || tab.Recovery is not null && tab.Log?.FileLength <= DocumentFiles.MaximumDocumentBytes;
             filter.IsEnabled = logMode.IsEnabled = !tab.Loading && !tab.Closing && !tab.Saving && !tab.CheckingSession;
             preview.IsVisible = tab.MarkdownButton is not null;
-            preview.IsChecked = tab.MarkdownPreview is not null;
+            preview.IsChecked = tab.IsMarkdownPreview;
             preview.IsEnabled = logMode.IsEnabled;
             filter.IsVisible = tab.Editor is not null || tab.Log is { CanFilterLevels: true }
                 || tab.Deferred is { DraftLogMode: not true, DraftOffset: null } saved
@@ -183,7 +204,21 @@ public partial class MainWindow
             saveCopy.IsVisible = tab.Recovery is not null;
             saveCopy.IsEnabled = tab.Log?.HasPendingEdit != true;
         }
-        context.Opening += (_, _) => Refresh();
+        void RefreshVersionPolicy()
+        {
+            saveVersions.IsEnabled = _workspace.SettingsReady && Settings.FileVersionsEnabled && !tab.Saving && !tab.Closing;
+            saveVersions.IsChecked = _workspace.SettingsReady && tab.Path is { } path && Settings.SavesVersionsFor(path);
+        }
+        context.Opening += (_, _) =>
+        {
+            Refresh();
+            if (!_workspace.SettingsReady && saveVersions.IsVisible)
+                Run(async () =>
+                {
+                    await ReadCommittedSettingsAsync(_lifetime.Token);
+                    if (IsOpenTab(tab)) RefreshVersionPolicy();
+                });
+        };
         context.Opened += (_, _) => Refresh();
         Refresh();
     }

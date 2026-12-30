@@ -65,6 +65,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly CancellationTokenSource _closing = new();
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private bool _submitOnTick;
     private readonly List<long> _previousOffsets = [];
     private readonly ObservableCollection<LogSearchHit> _searchResults = [];
     private LogSearchSnapshot? _searchSnapshot;
@@ -131,6 +132,16 @@ internal sealed partial class LogView : UserControl, IDisposable
         TextWrapping = TextWrapping.NoWrap,
         Foreground = FocusTheme.Gutter,
     };
+    private double _gutterWidth = 64;
+    private double _logLineHeight;
+    private double _pageTextWidth;
+    // Reserve normal spacing even when the current pane forced a tighter line.
+    internal double TextLineHeight => Math.Ceiling(_logLineHeight * (_pageEditor is { IsVisible: true } ? _pageLineSpacing : 1));
+    internal double MinimumLineHeight => Math.Ceiling(_logLineHeight);
+    // Narrowing the text column can make the horizontal scrollbar appear.
+    private double ScrollBarSize => this.FindResource("ScrollBarSize") is double size ? size : 0;
+    private double LineSpace() => TextLineHeight + (_wordWrap ? 0 : ScrollBarSize);
+    private Action? _updateSearchLayout;
     private readonly ScrollViewer _lineGutterScrollViewer = new()
     {
         Width = 64,
@@ -144,13 +155,16 @@ internal sealed partial class LogView : UserControl, IDisposable
     private readonly ViewportScrollBar _verticalLogScrollbar = new();
     private Grid? _contentViewport;
     private Grid? _levelFilterViewport;
-    private readonly StackPanel _searchPanel = new()
+    private readonly Border _searchPanel = new()
     {
-        Spacing = 2,
+        Padding = new Thickness(6, 0, 6, 3),
+        BorderThickness = new Thickness(0, 1, 0, 0),
+        BorderBrush = FocusTheme.Border,
         Background = FocusTheme.Panel,
         IsVisible = false,
     };
     private readonly StackPanel _searchResultButtons = new() { Spacing = 2 };
+    private bool _singleLineSearchHits;
     private readonly TextBlock _liveLabel = new()
     {
         VerticalAlignment = VerticalAlignment.Center,
@@ -171,6 +185,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private LogFileIdentity? _bookmarkIdentity;
     private LogFingerprint? _bookmarkFingerprint;
     private long _hiddenOffset;
+    private readonly long _initialOffset;
     private LogSearchCursor? _searchCursor;
     private long _indexedTo;
     private long _indexedLineCount;
@@ -250,7 +265,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _refreshTimer = new DispatcherTimer { Interval = RefreshInterval };
         _refreshTimer.Tick += OnRefreshTimerTick;
 
-        _levelBands = new LogLevelBands(_logText) { IsHitTestVisible = false, ClipToBounds = true };
+        _levelBands = new LogLevelBands(_logText, SupportsLevels) { IsHitTestVisible = false, ClipToBounds = true };
         Content = BuildLayout();
         ScrollViewer.SetVerticalScrollBarVisibility(_logText, ScrollBarVisibility.Hidden);
         _logSelection = new(_logText, () => _logScrollViewer, ContinueSelectionScroll, () => _busy);
@@ -267,7 +282,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _logText.LayoutUpdated += OnLogTextLayoutUpdated;
         RefreshButtons();
 
-        InitialPageLoad = LoadPageAsync(Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset), saveHistory: false,
+        _initialOffset = Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset);
+        InitialPageLoad = LoadPageAsync(_initialOffset, saveHistory: false,
             position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
         LoadMinimapSamples();
         if (_indexPaused && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
@@ -283,6 +299,12 @@ internal sealed partial class LogView : UserControl, IDisposable
     public event Action<string>? StatusChanged;
     internal event Action? TextPositionChanged;
     internal event Action? SearchLevelsChanged;
+    internal event Action? SearchNavigationRequested;
+    private long _searchNavigationRevision;
+
+    // Page editing selects its owner only when the editor actually receives focus after loading.
+    internal bool HasLocalNavigationFocus =>
+        _openSearchButton.IsFocused || _searchPanel.IsKeyboardFocusWithin || _percentBox.IsFocused;
 
     public string Path => _path;
     public Task InitialPageLoad { get; }
@@ -306,6 +328,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             ScrollViewer.SetHorizontalScrollBarVisibility(_logText, horizontalScroll);
             ScrollViewer.SetHorizontalScrollBarVisibility(_filteredLogText, horizontalScroll);
             _wrapCheckBox.IsChecked = value;
+            _updateSearchLayout?.Invoke();
         }
     }
 
@@ -313,7 +336,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         return new LogTabState(
             _encodingOverride,
-            _page?.StartOffset ?? _hiddenOffset,
+            // Before the first page, snapshots and transfers use the validated bookmark, not a loaded-page signal.
+            _page?.StartOffset ?? (InitialPageLoad is { IsCompleted: false } ? _initialOffset : _hiddenOffset),
             _hiddenOffset,
             _wordWrap,
             FollowEnd,
@@ -447,6 +471,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
+        SearchNavigationRequested?.Invoke();
         if (_searchResults.Count == 0)
         {
             await SearchAsync(false);
@@ -582,6 +607,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public void FocusSearch()
     {
         if (PageNavigationBlocked) return;
+        SearchNavigationRequested?.Invoke();
         if (!_searchBox.IsKeyboardFocusWithin)
         {
             var selection = _pageEdit is not null && SearchLevels == LogLevel.All
@@ -593,6 +619,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
         _searchPanel.IsVisible = true;
+        _searchPanel.UpdateLayout(); // Attach the command scroller's content before focusing it.
         _searchBox.Focus();
         _searchBox.SelectAll();
         if (_searchResults.Count == 0 && _searchCancellation is null) ScheduleSearch();
@@ -603,6 +630,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public bool CloseSearch()
     {
         if (!_searchPanel.IsVisible) return false;
+        SearchNavigationRequested?.Invoke();
         _searchPanel.IsVisible = false;
         _searchHistorySeries.Reset();
         StopSearch();
@@ -662,7 +690,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _closing.Dispose();
     }
 
-    internal bool CanFilterLevels => !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) && !HasPendingEdit;
+    private bool SupportsLevels => !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path));
+    internal bool CanFilterLevels => SupportsLevels && !HasPendingEdit;
 
     internal Task ShowLevelFilterAsync()
     {
@@ -679,6 +708,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var root = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,0"),
             Background = FocusTheme.Editor,
         };
 
@@ -689,15 +719,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _fileLabel.VerticalAlignment = VerticalAlignment.Center;
         _fileLabel.Foreground = FocusTheme.Text;
         var modeControls = BuildPageModeControls();
-        var titleGroup = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 10,
-            MinWidth = 0,
-        };
-        titleGroup.Children.Add(_fileLabel);
-        Grid.SetColumn(modeControls, 1);
-        titleGroup.Children.Add(modeControls);
+        const double slimBar = 8;
 
         SetButtonStyle(_pauseButton, "focus-quiet");
         var contextActions = new StackPanel
@@ -709,22 +731,30 @@ internal sealed partial class LogView : UserControl, IDisposable
         contextActions.Children.Add(_pauseButton);
         contextActions.Children.Add(_liveLabel);
 
-        var contextGrid = new Grid
+        // A tall pane can still be narrower than the page commands. Scroll the
+        // actions as one row, leaving the filename only the unused width.
+        var titleGroup = new StackPanel
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 12,
+            Orientation = Orientation.Horizontal, Spacing = 12, Children = { modeControls, contextActions },
         };
-        contextGrid.Children.Add(titleGroup);
-        Grid.SetColumn(contextActions, 1);
-        contextGrid.Children.Add(contextActions);
-        root.Children.Add(new Border
+        var headerActions = new ScrollViewer
+        {
+            Content = titleGroup,
+            Resources = { ["ScrollBarSize"] = slimBar }, // Keep the overlay below the button centers.
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        DockPanel.SetDock(headerActions, Dock.Right);
+        var contextGrid = new DockPanel { HorizontalSpacing = 10, Children = { headerActions, _fileLabel } };
+        var header = new Border
         {
             Padding = new Thickness(10, 5),
             Background = FocusTheme.Chrome,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = contextGrid,
-        });
+        };
+        root.Children.Add(header);
 
         var content = new Grid
         {
@@ -734,12 +764,13 @@ internal sealed partial class LogView : UserControl, IDisposable
             Background = FocusTheme.Editor,
         };
         Grid.SetRow(content, 1);
-        _lineGutterScrollViewer.Content = new Border
+        var gutter = new Border
         {
             Padding = new Thickness(5, 6, 11, 6),
             Background = FocusTheme.Chrome,
             Child = _lineGutterText,
         };
+        _lineGutterScrollViewer.Content = gutter;
         AutomationProperties.SetName(_lineGutterScrollViewer, Ui.Text("Номера строк лога"));
         AutomationProperties.SetAutomationId(_lineGutterScrollViewer, "LogLineNumbers");
         AutomationProperties.SetHelpText(_lineGutterScrollViewer, PageLineNumberHint);
@@ -774,38 +805,37 @@ internal sealed partial class LogView : UserControl, IDisposable
         root.Children.Add(logViewport);
 
         var searchRow = SearchBar.MakeRows();
+        var options = SearchBar.Options(_regexBox, _caseBox, _wholeWordBox);
         SearchBar.StyleInput(_searchBox);
         SearchBar.StyleCommand(_searchButton, primary: true);
         SearchBar.StyleCommand(_moreButton);
-        SearchBar.AddRow(searchRow, 0, SearchBar.Options(_regexBox, _caseBox, _wholeWordBox),
-            _searchBox, _searchButton, _moreButton, SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), () => CloseSearch()));
-        _searchPanel.Children.Add(searchRow);
+        var closeSearch = SearchBar.Icon("×", Ui.Text("Закрыть поиск (Esc)"), () => CloseSearch());
+        SearchBar.AddRow(searchRow, 0, options, _searchBox, _searchButton, _moreButton, closeSearch);
         var searchResults = new ScrollViewer
         {
-            MaxHeight = 48,
             Content = _searchResultButtons,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        root.SizeChanged += (_, e) => searchResults.MaxHeight = Math.Clamp(e.NewSize.Height / 8, 32, 48);
+
         _cancelSearchButton = SearchBar.Icon("■", Ui.Text("Остановить поиск"), StopSearch);
         var searchActions = new List<Control> { _cancelSearchButton, SearchBar.ResultsToggle(searchResults) };
         if (_showSearchHistory is not null)
             searchActions.Insert(0, SearchBar.Command(Ui.Text("История поиска"),
                 () => _showSearchHistory(_searchBox, _regexBox, _caseBox, _wholeWordBox, _searchHistorySeries.Reset)));
-        _searchPanel.Children.Add(SearchBar.Footer(_searchStatusText, searchActions.ToArray()));
-        _searchPanel.Children.Add(searchResults);
-        var searchFrame = new Border
+        var searchFooter = SearchBar.Footer(_searchStatusText, searchActions.ToArray());
+        var footerActions = (Panel)searchActions[0].Parent!;
+        var narrowSearchCommands = new WrapPanel { ItemSpacing = 4, IsVisible = false };
+        var commandStack = new StackPanel { Spacing = 2, Children = { searchRow, narrowSearchCommands, searchFooter } };
+        var searchCommands = new ScrollViewer
         {
-            Padding = new Thickness(6, 3),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = FocusTheme.Border,
-            Background = FocusTheme.Panel,
-            Child = _searchPanel,
-            [!IsVisibleProperty] = _searchPanel[!IsVisibleProperty],
+            Content = commandStack,
+            AllowAutoHide = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        Grid.SetRow(searchFrame, 2);
-        root.Children.Add(searchFrame);
+        Grid.SetRow(_searchPanel, 2);
+        root.Children.Add(_searchPanel);
 
         SetNavigationIcon(_startButton, Ui.Text("В начало лога"));
         SetNavigationIcon(_previousButton, Ui.Text("Предыдущая страница"));
@@ -896,11 +926,207 @@ internal sealed partial class LogView : UserControl, IDisposable
             Background = FocusTheme.Chrome,
             BorderBrush = FocusTheme.Border,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = footerContent,
+            Child = new ScrollViewer
+            {
+                Content = footerContent,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            },
         };
         Grid.SetRow(footer, 3);
         root.Children.Add(footer);
+
+        double PreferredTextHeight() => Math.Max(60, LineSpace());
+        var searchInsets = _searchPanel.Padding.Bottom + _searchPanel.BorderThickness.Top;
+        var sideBySide = false;
+        var panel = new SearchResultsPanel(searchCommands, searchResults,
+            () => (sideBySide ? root.Bounds.Height : StackedHeight() - PreferredTextHeight()) - searchInsets,
+            () => Math.Clamp(root.Bounds.Height / 8, 32, 48));
+        _searchPanel.Child = panel;
+        _updateSearchLayout = UpdateSearchLayout;
+        _logText.SizeChanged += (_, _) => UpdateTextInsets();
+        _filteredLogText.SizeChanged += (_, _) => UpdateTextInsets();
+        footer.SizeChanged += (_, _) => UpdateSearchLayout();
+        header.SizeChanged += (_, _) => UpdateSearchLayout();
+        root.SizeChanged += (_, _) => UpdateSearchLayout();
+        _levelFilter.SizeChanged += FilterSizeChanged;
+        _filterStatus.SizeChanged += FilterSizeChanged;
+        _filterStatus.PropertyChanged += VisibilityChanged;
+        _levelFilter.PropertyChanged += VisibilityChanged;
+        _searchPanel.PropertyChanged += VisibilityChanged;
+        searchResults.PropertyChanged += VisibilityChanged;
         return root;
+
+        static double VisibleHeight(Control control) => control.IsVisible ? control.Bounds.Height : 0;
+
+        double FilterHeight() => VisibleHeight(_levelFilter) + VisibleHeight(_filterStatus);
+
+        double AvailableHeight() => root.Bounds.Height - (_levelFilter.Parent == logViewport ? FilterHeight() : 0);
+
+        // On a visibility change the grid rows still have their old heights, and a
+        // returning toolbar of the same size won't raise another SizeChanged.
+        double StackedHeight() => AvailableHeight() - VisibleHeight(header) - VisibleHeight(footer);
+
+        void FilterSizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            // A wider command stack can unwrap the filter. Don't move it out while
+            // StackPanel.ArrangeOverride is still iterating its children.
+            if (_levelFilter.Parent == logViewport) UpdateSearchLayout();
+            else
+            {
+                root.LayoutUpdated -= FilterArranged;
+                root.LayoutUpdated += FilterArranged;
+            }
+        }
+
+        void FilterArranged(object? sender, EventArgs e)
+        {
+            root.LayoutUpdated -= FilterArranged;
+            UpdateSearchLayout();
+        }
+
+        void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == IsVisibleProperty) UpdateSearchLayout();
+        }
+
+        void UpdateTextInsets()
+        {
+            // The stacked list can also leave only a single text line. Use the actual
+            // row after layout, keeping the gutter and both projections aligned.
+            var surface = (Control?)VisiblePageEditor ?? VisibleLogText;
+            var vertical = Math.Clamp(Math.Floor((surface.Bounds.Height - LineSpace()) / 2), 0, 6);
+            var padding = new Thickness(_minimap.IsVisible ? 8 : 1, vertical);
+            _logText.Padding = _filteredLogText.Padding = padding;
+            if (_pageEditor is { } editor)
+            {
+                editor.Options.LineHeightFactor = editor.Bounds.Height < TextLineHeight ? 1 : _pageLineSpacing;
+                editor.Padding = editor.Bounds.Width < _pageTextWidth + 2 ? new Thickness(0, vertical) : padding;
+                // Hide the number margin and its separator together, without losing the page numbering.
+                var numbers = _minimap.IsVisible && DocumentEditor.RoomForNumbers(editor.Bounds.Width, editor.FontSize);
+                foreach (var margin in editor.TextArea.LeftMargins) margin.IsVisible = numbers;
+            }
+            gutter.Padding = new Thickness(5, vertical, 11, vertical);
+            UpdateScrollBarAutoHide();
+        }
+
+        void UpdateSearchLayout()
+        {
+            // Scroll wrapped navigation first. In a very short split, temporarily replace
+            // the log toolbars with search, leaving one text line and one hit visible.
+            const double minimumNavigation = 32, commandRows = 58, minimumCommandHeight = 28;
+            const double minimumResults = 48; // padding, grip and one hit
+            var oneLine = Math.Max(32, LineSpace());
+            var searchChrome = searchResults.IsVisible ? minimumResults : searchInsets;
+            var searching = _searchPanel.IsVisible;
+            var compactSearch = searching ? commandRows + searchChrome : 0;
+            var roomWithFilter = root.Bounds.Height - FilterHeight();
+            // A global Replace panel can leave only one row of height in a stacked log pane.
+            // Give the log, its commands and its hits separate columns rather than clipping a row.
+            var useSideBySide = root.Bounds.Height < oneLine + minimumCommandHeight + minimumResults;
+            // In the three-column layout both text and commands normally take two fifths.
+            var columnWidth = useSideBySide ? root.Bounds.Width * 0.4 : root.Bounds.Width;
+            // With a single wrapped cell the caret moves to the next row and scrolls the
+            // typed character out of view. Keep two cells and slim both scrollbars so
+            // the remaining columns can still show the query and a hit.
+            const double pageBar = 6, insets = 2;
+            var cramped = useSideBySide && _pageEditor is { IsVisible: true }
+                && columnWidth < _pageTextWidth + ScrollBarSize + insets;
+            // The command scroller needs its own bar in addition to the Close cell.
+            // A hit can share its column with an overlay bar and keep one em of text.
+            var commandWidth = closeSearch.MinWidth + slimBar;
+            var minimumSearchWidth = commandWidth + (searching && searchResults.IsVisible ? slimBar + _searchBox.FontSize : 0);
+            _verticalLogScrollbar.MaxWidth = cramped ? pageBar : double.PositiveInfinity;
+            root.ColumnDefinitions[0].MinWidth = cramped
+                ? Math.Min(_pageTextWidth + pageBar + insets, Math.Max(0, root.Bounds.Width - minimumSearchWidth)) : 0;
+            if (cramped != _searchPanel.Resources.ContainsKey("ScrollBarSize"))
+            {
+                if (cramped) _searchPanel.Resources["ScrollBarSize"] = slimBar;
+                else _searchPanel.Resources.Remove("ScrollBarSize");
+            }
+            var narrowColumns = columnWidth < _gutterWidth + _minimap.Width + 64;
+            if (sideBySide != useSideBySide)
+            {
+                sideBySide = useSideBySide;
+                root.ColumnDefinitions[0].Width = sideBySide ? new GridLength(2, GridUnitType.Star) : GridLength.Star;
+                root.ColumnDefinitions[1].Width = sideBySide ? new GridLength(3, GridUnitType.Star) : new GridLength(0);
+                Grid.SetRow(_searchPanel, sideBySide ? 1 : 2);
+                Grid.SetColumn(_searchPanel, sideBySide ? 1 : 0);
+                Grid.SetRow(footer, sideBySide ? 1 : 3);
+                Grid.SetColumn(footer, sideBySide ? 1 : 0);
+                _singleLineSearchHits = sideBySide;
+                foreach (var hit in _searchResultButtons.Children.OfType<Button>())
+                    SetSearchHitLayout(hit);
+            }
+            // In a narrow nested split the fixed gutter and minimap can take the entire text column.
+            _lineGutterScrollViewer.Width = narrowColumns ? 0 : _gutterWidth;
+            _minimap.IsVisible = !narrowColumns;
+            UpdateTextInsets();
+            panel.SetSideBySide(sideBySide, balanceColumns: narrowColumns, minimumCommandWidth: cramped ? commandWidth : 0);
+            // A taller pane can still be too narrow for a single row. Allow for the
+            // command scroller and insets, moving the three options off the row first.
+            var separateOptions = sideBySide || columnWidth < 360;
+            Grid.SetRow(options, separateOptions ? 1 : 0);
+            Grid.SetColumnSpan(options, separateOptions ? 5 : 1);
+            var wrapCommands = columnWidth < 260 || (sideBySide && narrowColumns);
+            if (narrowSearchCommands.IsVisible != wrapCommands)
+            {
+                // At the minimum split width the query needs the entire row, including the Close cell.
+                narrowSearchCommands.IsVisible = wrapCommands;
+                options.IsVisible = !wrapCommands;
+                searchRow.ColumnSpacing = wrapCommands ? 0 : 4;
+                Grid.SetColumn(_searchBox, wrapCommands ? 0 : 1);
+                Grid.SetColumnSpan(_searchBox, wrapCommands ? 5 : 1);
+                _searchPanel.Padding = new Thickness(wrapCommands ? 0 : 6, 0, wrapCommands ? 0 : 6, 3);
+                if (wrapCommands)
+                {
+                    _searchBox.MinWidth = 0;
+                    _searchBox.Padding = new Thickness(0, 2);
+                }
+                else
+                {
+                    _searchBox.ClearValue(MinWidthProperty);
+                    _searchBox.ClearValue(PaddingProperty);
+                }
+                MoveTo(closeSearch, wrapCommands ? narrowSearchCommands : searchRow);
+                MoveTo(_searchButton, wrapCommands ? narrowSearchCommands : searchRow);
+                MoveTo(_moreButton, wrapCommands ? narrowSearchCommands : searchRow);
+                MoveTo(_regexBox, wrapCommands ? narrowSearchCommands : options);
+                MoveTo(_caseBox, wrapCommands ? narrowSearchCommands : options);
+                MoveTo(_wholeWordBox, wrapCommands ? narrowSearchCommands : options);
+                foreach (var action in searchActions) MoveTo(action, wrapCommands ? narrowSearchCommands : footerActions);
+            }
+            var stackedCompact = !sideBySide && searching
+                && roomWithFilter < compactSearch + oneLine + 38 + minimumNavigation;
+            header.IsVisible = !sideBySide && !stackedCompact;
+            footer.IsVisible = !searching || header.IsVisible;
+            SetCompactPageModeControls(modeControls, !header.IsVisible);
+            var commands = searching ? commandStack : footerContent;
+            MoveTo(modeControls, header.IsVisible ? titleGroup : commands, !header.IsVisible && searching ? 1 : 0);
+
+            // Share the command scroller rather than letting the filter and its status
+            // consume the last line of the source or filtered viewport.
+            var minimumStack = oneLine + VisibleHeight(header) + (searching ? compactSearch : minimumNavigation);
+            var sharedCommands = sideBySide || (_levelFilter.IsVisible && roomWithFilter < minimumStack) ? commands : null;
+            MoveTo(_levelFilter, sharedCommands ?? (Panel)logViewport);
+            MoveTo(_filterStatus, sharedCommands ?? (Panel)content);
+            // Wrapped commands can still exceed two rows after the toolbars return.
+            // Reserve a line and a hit against the space left by the actual toolbar rows.
+            searchCommands.MaxHeight = sideBySide
+                ? Math.Max(0, root.Bounds.Height - searchInsets)
+                : Math.Max(minimumCommandHeight, StackedHeight() - oneLine - searchChrome);
+            footer.MaxHeight = !sideBySide
+                ? Math.Max(minimumNavigation, AvailableHeight() - VisibleHeight(header) - PreferredTextHeight() - compactSearch)
+                : double.PositiveInfinity;
+            panel.UpdateHeight();
+        }
+
+        static void MoveTo(Control control, Panel target, int? index = null)
+        {
+            if (control.Parent is not Panel parent || parent == target) return;
+            parent.Children.Remove(control);
+            target.Children.Insert(index ?? target.Children.Count, control);
+        }
     }
 
     private static void SetButtonStyle(Button button, string styleClass)
@@ -951,26 +1177,42 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         _trimButton.Click += async (_, _) => await TrimBeginningAsync();
         _cancelTrimButton.Click += (_, _) => _trimCancellation?.Cancel();
+        // A caret click, moving focus or invoking a command from the keyboard can
+        // supersede deferred navigation without changing the search query.
+        SearchNavigationRequested += () => _searchNavigationRevision++;
+        _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
+        // TextBox consumes selection and caret keys even when the query ends up
+        // unchanged. Window shortcuts (including the initiating Ctrl+S) run first.
+        _searchBox.AddHandler(KeyDownEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
+        _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
+        _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();
-            await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
+            await SubmitSearchAsync(false);
         };
-        _moreButton.Click += async (_, _) => await SearchAsync(true);
+        _moreButton.Click += async (_, _) => await SubmitSearchAsync(true);
         _searchHistorySeries.Observe(_searchBox);
+        void QueryChanged()
+        {
+            if (_searchPanel.IsVisible) SearchNavigationRequested?.Invoke();
+            ScheduleSearch();
+        }
         _searchBox.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBox.TextProperty) ScheduleSearch();
+            if (e.Property == TextBox.TextProperty) QueryChanged();
         };
-        _regexBox.IsCheckedChanged += (_, _) => ScheduleSearch();
-        _caseBox.IsCheckedChanged += (_, _) => ScheduleSearch();
-        _wholeWordBox.IsCheckedChanged += (_, _) => ScheduleSearch();
+        _regexBox.IsCheckedChanged += (_, _) => QueryChanged();
+        _caseBox.IsCheckedChanged += (_, _) => QueryChanged();
+        _wholeWordBox.IsCheckedChanged += (_, _) => QueryChanged();
         _searchDebounce.Tick += async (_, _) =>
         {
-            if (_busy) return;
-            _searchDebounce.Stop();
+            if (_busy || IsWritingPage || _reloadingSavedPage) return;
+            var submitted = _submitOnTick;
+            StopPendingSearch();
             if (!_searchPanel.IsVisible || PageNavigationBlocked) return;
-            if (_file.Length < TextOperations.AutomaticSearchMaxBytes) await SearchAsync(false, jumpToFirst: true);
+            if (submitted || _file.Length < TextOperations.AutomaticSearchMaxBytes)
+                await SearchCoreAsync(false, jumpToFirst: true, submitted);
             else ScheduleSearch();
         };
         _timeButton.Click += async (_, _) => await JumpToTimeAsync();
@@ -979,20 +1221,24 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await SearchCoreAsync(false, jumpToFirst: true, submitted: true);
+                await SubmitSearchAsync(false);
             }
         };
         _logText.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
         foreach (var text in new[] { _logText, _filteredLogText })
             text.AddHandler(PointerPressedEvent, StopFollowingOnSelection, RoutingStrategies.Tunnel, handledEventsToo: true);
-        _logText.PropertyChanged += (_, e) =>
+        _logText.PropertyChanged += OnTextPositionChanged;
+        _filteredLogText.PropertyChanged += OnTextPositionChanged;
+        void OnTextPositionChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property == TextBox.CaretIndexProperty || e.Property == TextBox.SelectionStartProperty
                 || e.Property == TextBox.SelectionEndProperty || e.Property == TextBox.TextProperty)
             {
+                if (GetValue(WhitespaceMarkers.ModeProperty) == WhitespaceMode.Selection)
+                    (ReferenceEquals(sender, _logText) ? _levelBands : _filteredLevelBands)?.InvalidateVisual();
                 TextPositionChanged?.Invoke();
             }
-        };
+        }
         AddHandler(PointerWheelChangedEvent, OnLogPointerWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ScrollGestureEvent, (_, e) =>
         {
@@ -1449,7 +1695,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         ToolTip.SetTip(_searchStatusText, null);
         RefreshButtons();
         if (!_searchPanel.IsVisible || string.IsNullOrEmpty(_searchBox.Text) || _closed) return;
-        if (_file.Length < TextOperations.AutomaticSearchMaxBytes)
+        // The replacement can cross the automatic search limit in either direction.
+        if (IsWritingPage || _file.Length < TextOperations.AutomaticSearchMaxBytes)
             _searchDebounce.Start();
         else
             _searchStatusText.Text = Ui.Text("Нажмите «Найти» для поиска по большому файлу");
@@ -1457,7 +1704,18 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void StopSearch()
     {
+        StopPendingSearch();
+        CancelSearchRead();
+    }
+
+    private void StopPendingSearch()
+    {
         _searchDebounce.Stop();
+        _submitOnTick = false;
+    }
+
+    private void CancelSearchRead()
+    {
         _searchCancellation?.Cancel();
         _localSearchNavigation?.Cancel();
     }
@@ -1486,6 +1744,16 @@ internal sealed partial class LogView : UserControl, IDisposable
     private static string SearchHitLabel(LogSearchHit hit) =>
         hit.LineNumber is { } line ? $"{LineNumbers.Format(line)} · {hit.Preview}" : hit.Preview;
 
+    private void SetSearchHitLayout(Button hit)
+    {
+        // In the narrow hit column the normal button insets can consume the whole preview.
+        if (_singleLineSearchHits) hit.Padding = new Thickness(1, 4);
+        else hit.ClearValue(PaddingProperty);
+        var label = (TextBlock)hit.Content!;
+        label.TextWrapping = _singleLineSearchHits ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        label.TextTrimming = _singleLineSearchHits ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+    }
+
     internal static string FormatSearchStatus(int count, bool hasMore, string? notice)
     {
         var status = count == 0 ? Ui.Text("Совпадений не найдено.") : Ui.Format($"Найдено {count:N0}");
@@ -1497,9 +1765,21 @@ internal sealed partial class LogView : UserControl, IDisposable
     private Task SearchAsync(bool continueSearch, bool jumpToFirst = false) =>
         SearchCoreAsync(continueSearch, jumpToFirst, submitted: false);
 
+    private Task SubmitSearchAsync(bool continueSearch)
+    {
+        SearchNavigationRequested?.Invoke();
+        if (!continueSearch && (IsWritingPage || _reloadingSavedPage) && !_closed
+            && _searchPanel.IsVisible && !string.IsNullOrEmpty(_searchBox.Text))
+        {
+            _submitOnTick = true;
+            _searchDebounce.Start();
+            return Task.CompletedTask;
+        }
+        return SearchCoreAsync(continueSearch, jumpToFirst: !continueSearch, submitted: true);
+    }
+
     private async Task SearchCoreAsync(bool continueSearch, bool jumpToFirst, bool submitted)
     {
-        _searchDebounce.Stop();
         var query = _searchBox.Text ?? string.Empty;
         if (query.Length == 0)
         {
@@ -1508,6 +1788,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
 
         if (_closed || _busy || PageNavigationBlocked) return;
+        StopPendingSearch();
         if (continueSearch && _searchSnapshot is { } previousSnapshot && !IsSearchSnapshotCurrent(previousSnapshot))
         {
             ClearSearchResults();
@@ -1550,23 +1831,21 @@ internal sealed partial class LogView : UserControl, IDisposable
             foreach (var hit in result.Hits)
             {
                 _searchResults.Add(hit);
+                var label = new TextBlock { Text = SearchHitLabel(hit), FontSize = 12, Foreground = FocusTheme.Text };
                 var button = new Button
                 {
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Background = FocusTheme.Panel,
-                    Content = new TextBlock
-                    {
-                        Text = SearchHitLabel(hit),
-                        TextWrapping = TextWrapping.Wrap,
-                        FontSize = 12,
-                        Foreground = FocusTheme.Text,
-                    }
+                    Content = label,
                 };
+                ToolTip.SetTip(button, label.Text);
                 SetButtonStyle(button, "focus-quiet");
+                SetSearchHitLayout(button);
                 button.Click += async (_, _) =>
                 {
-                    if (ReferenceEquals(_searchSnapshot, snapshot))
-                        await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
+                    if (!ReferenceEquals(_searchSnapshot, snapshot)) return;
+                    SearchNavigationRequested?.Invoke();
+                    await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
                 };
                 _searchResultButtons.Children.Add(button);
             }
@@ -2171,7 +2450,9 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void ClearRewrittenSearch()
     {
-        StopSearch();
+        // A query queued during the write has not read from the old handle.
+        if (IsWritingPage) CancelSearchRead();
+        else StopSearch();
         _skippedSearchLines.Clear();
         ClearSearchResults();
         _searchStatusText.Text = "";
@@ -2214,8 +2495,11 @@ internal sealed partial class LogView : UserControl, IDisposable
             var hit = _searchResults[i];
             if (!changes.TryGetValue(hit.Offset, out var line)) continue;
             hit.LineNumber = line;
-            if (_searchResultButtons.Children[i] is Button { Content: TextBlock label })
+            if (_searchResultButtons.Children[i] is Button { Content: TextBlock label } button)
+            {
                 label.Text = SearchHitLabel(hit);
+                ToolTip.SetTip(button, label.Text);
+            }
         }
 
         bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
@@ -2551,15 +2835,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                         if (witness is not null && !witness.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length)))
                             return ResumeCheck.ReloadFile;
                     }
-                    if (visible is { Rows.Count: > 0 })
-                    {
-                        // Growth can accompany a rewrite. Limit the comparison to the old window
-                        // so a pure append does not invalidate a partially displayed last line.
-                        var bytes = (int)Math.Clamp(visible.NextOffset - visible.StartOffset, 4, LogDataReader.MaximumPageBytes);
-                        var page = reader.ReadPage(visible.StartOffset, visible.Rows.Count,
-                            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token, visible.FileLength);
-                        reloadPage = !page.Rows.SequenceEqual(visible.Rows);
-                    }
+                    reloadPage = !PageStillMatches(reader, visible, token);
                     return verified ? ResumeCheck.Verified : ResumeCheck.Reindex;
                 }, token);
                 if (_closed || reader != _reader) return;
@@ -2807,26 +3083,34 @@ internal sealed partial class LogView : UserControl, IDisposable
         TextPositionChanged?.Invoke();
     }
 
-    internal (long Line, int Selected, bool IsPageLine)? TextPosition
+    internal (long Line, int Selected, int SelectedLines, bool IsPageLine)? TextPosition
     {
         get
         {
-            if (_page is null) return null;
-            if (_pageEdit is not null && _pageEditor is { } editor)
+            var filtered = _levelFilterViewport?.IsVisible == true;
+            if (!filtered && _page is null) return null;
+            if (!filtered && _pageEdit is not null && _pageEditor is { } editor)
             {
                 var line = editor.TextArea.Caret.Line;
                 var first = _displaySourceLineNumbers.FirstOrDefault();
-                return (first + line - 1 ?? line, editor.SelectionLength, first is null);
+                return (first + line - 1 ?? line, editor.SelectionLength, MultiCaretEditing.SelectedLineCount(editor.TextArea), first is null);
             }
-            var text = _logText.Text.AsSpan();
-            var caret = Math.Clamp(_logText.CaretIndex, 0, text.Length);
-            var start = Math.Clamp(_logText.SelectionStart, 0, text.Length);
-            var end = Math.Clamp(_logText.SelectionEnd, 0, text.Length);
+            var box = filtered ? _filteredLogText : _logText;
+            var length = box.Text?.Length ?? 0;
+            var caret = Math.Clamp(box.CaretIndex, 0, length);
+            var start = Math.Clamp(box.SelectionStart, 0, length);
+            var end = Math.Clamp(box.SelectionEnd, 0, length);
             var selected = Math.Abs(end - start);
-            var index = Array.BinarySearch(_displayRowStarts, caret);
-            var pageLine = index < 0 ? Math.Max(0, ~index - 1) : index;
-            var fileLine = _displaySourceLineNumbers.ElementAtOrDefault(pageLine);
-            return (fileLine ?? pageLine + 1, selected, fileLine is null);
+            int RowAt(int offset)
+            {
+                if (filtered) return Math.Max(0, _filteredLevelBands!.RowIndex(offset));
+                var index = Array.BinarySearch(_displayRowStarts, offset);
+                return index < 0 ? Math.Max(0, ~index - 1) : index;
+            }
+            var pageLine = RowAt(caret);
+            var fileLine = (filtered ? _filteredSourceLineNumbers : _displaySourceLineNumbers).ElementAtOrDefault(pageLine);
+            var lines = selected == 0 ? 0 : RowAt(Math.Max(start, end) - 1) - RowAt(Math.Min(start, end)) + 1;
+            return (fileLine ?? pageLine + 1, selected, lines, fileLine is null);
         }
     }
 
@@ -2849,13 +3133,21 @@ internal sealed partial class LogView : UserControl, IDisposable
             : string.Empty;
 
         var typeface = new Typeface(_lineGutterText.FontFamily);
-        double Measure(string label) => new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            typeface, _lineGutterText.FontSize, _lineGutterText.Foreground).Width;
+        FormattedText Measure(string label) => new(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, _lineGutterText.FontSize, _lineGutterText.Foreground);
         var lastKnown = last ?? sourceLineNumbers.LastOrDefault(value => value.HasValue) ?? 0;
-        var width = Measure(LineNumbers.Format(Math.Max(KnownLineCount ?? 0, lastKnown)));
+        var numbers = Measure(LineNumbers.Format(Math.Max(KnownLineCount ?? 0, lastKnown)));
+        var lineHeight = numbers.Height;
+        var width = numbers.Width;
         if (lastPageLine > 0)
-            width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)));
-        _lineGutterScrollViewer.Width = Math.Max(32, Math.Ceiling(width) + 16);
+            width = Math.Max(width, Measure(LineNumbers.FormatPageLine(lastPageLine)).Width);
+        var measured = Math.Max(32, Math.Ceiling(width) + 16);
+        var pageTextWidth = Math.Ceiling(Measure("00").Width);
+        if (_gutterWidth == measured && _logLineHeight == lineHeight && _pageTextWidth == pageTextWidth) return;
+        _pageTextWidth = pageTextWidth;
+        _logLineHeight = lineHeight;
+        _gutterWidth = measured;
+        _updateSearchLayout?.Invoke();
     }
 
     private void OnLogTextLayoutUpdated(object? sender, EventArgs e)
@@ -2889,10 +3181,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         _logScrollViewer = scrollViewer;
         if (_logScrollViewer is not null)
         {
-            _logScrollViewer.AllowAutoHide = false;
+            UpdateScrollBarAutoHide();
             _logScrollViewer.ScrollChanged += OnLogScrollChanged;
             _lineGutterScrollViewer.Offset = new Vector(0, _logScrollViewer.Offset.Y);
         }
+    }
+
+    private void UpdateScrollBarAutoHide()
+    {
+        // In the shortest split only the line itself fits. Overlay the scrollbar
+        // like the filtered viewport until it can have its own row again.
+        if (_logScrollViewer is { } viewer)
+            viewer.AllowAutoHide = !_wordWrap && ((Control?)VisiblePageEditor ?? _logText).Bounds.Height < LineSpace();
     }
 
     private void OnLogScrollChanged(object? sender, ScrollChangedEventArgs e)
@@ -3007,8 +3307,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_closed) return;
         var enabled = !_busy && !PageNavigationBlocked;
         UpdatePageModeControls();
-        _levelFilterButton.IsVisible = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path));
-        _levelBands.IsVisible = _levelFilterButton.IsVisible && _pageEdit is null && _levelFilterViewport?.IsVisible != true;
+        _levelFilterButton.IsVisible = SupportsLevels;
+        // The read-only text also uses this overlay for whitespace markers.
+        _levelBands.IsVisible = _pageEdit is null && _levelFilterViewport?.IsVisible != true;
         _levelFilterButton.IsEnabled = CanFilterLevels || _levelFilterOpen;
         _pauseButton.Content = _autoRefresh ? Ui.Text("Пауза") : Ui.Text("Продолжить");
         _liveLabel.Text = _isDraft ? "" : _consoleDisconnectMessage is not null ? Ui.Text("● Источник отключён")

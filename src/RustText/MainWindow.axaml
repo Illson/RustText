@@ -108,7 +108,7 @@
                 <TranslateTransform />
             </Path.RenderTransform>
         </Path>
-        <Border Grid.Row="3" x:Name="PanelHost" IsVisible="False" Padding="8,5"
+        <Border Grid.Row="3" x:Name="PanelHost" IsVisible="False" Padding="8,0,8,5"
                 Background="{x:Static local:FocusTheme.Panel}" BorderBrush="{x:Static local:FocusTheme.Border}"
                 BorderThickness="0,1,0,0" />
         <Border Grid.Row="4" x:Name="StatusBar" Padding="12,3" MinHeight="26" BorderBrush="{x:Static local:FocusTheme.StatusBorder}"

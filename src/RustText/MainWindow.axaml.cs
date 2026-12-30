@@ -27,6 +27,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _checkpoint;
     private Group _root;
     private Group _active;
+    private long _navigationVersion;
+    private bool _keyboardNavigationPending;
     private bool _home;
     private bool _closing;
     private Task _closeAttempt = Task.CompletedTask;
@@ -85,7 +87,7 @@ public partial class MainWindow : Window
             if (_windowId == WorkspaceCatalogStore.PrimaryWindowId || _restartingForUpdate && HasRestorableWindowAssignment()) return;
             try
             {
-                _workspace.Catalog = await _workspace.CatalogStore.RemoveWindowAsync(_windowId);
+                await ReleaseWindowAssignmentsAsync();
             }
             catch (Exception error) when (IsUserError(error))
             {
@@ -128,13 +130,41 @@ public partial class MainWindow : Window
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
+        // Record input before controls handle it: the preview command itself then reserves
+        // a newer version. Automatic search selections and queued focus are not input.
+        AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, (_, _) => RecordKeyboardInput(), RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            _keyboardNavigationPending = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+            if (_keyboardNavigationPending) _navigationVersion++;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, TabDragMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, TabDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // Track scroll input, not offset changes caused by search or layout.
         AddHandler(PointerWheelChangedEvent, OnWorkspacePointerWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(ScrollGestureEvent, (_, e) =>
+        {
+            if (e.Delta != default) _navigationVersion++;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         PointerCaptureLost += TabDragCaptureLost;
-        AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel);
         Closing += WindowClosing;
         ShowGroups();
+    }
+
+    private void RecordKeyboardInput()
+    {
+        _navigationVersion++;
+        // Tab can cross several controls. Only actual input in a peer log's local controls
+        // selects its owner, before either the control or a window shortcut handles the key.
+        if (!_keyboardNavigationPending || _home || _root.Axis is null || _active.View.IsKeyboardFocusWithin) return;
+        foreach (var group in Groups())
+        {
+            if (!group.View.IsKeyboardFocusWithin || SelectedIn(group) is not { } tab) continue;
+            if (tab.Log?.HasLocalNavigationFocus == true) ActivateTab(tab);
+            break;
+        }
     }
 
     protected override async void OnOpened(EventArgs e)
@@ -143,7 +173,7 @@ public partial class MainWindow : Window
         EnsureIdleUnloadTimer();
         if (!_restoreWorkspace)
         {
-            _wordWrapMenu.IsChecked = _wordWrap;
+            ApplyTextAppearance();
             ApplyToolbarVisibility();
             RefreshHistoryMenusLocal();
             _restoreFinished = true;
@@ -206,7 +236,7 @@ public partial class MainWindow : Window
         group.CloseButton = Button("×", () => CloseGroup(group));
         ToolTip.SetTip(group.CloseButton, Ui.Text("Закрыть группу"));
         AutomationProperties.SetName(group.CloseButton, Ui.Text("Закрыть группу"));
-        var tools = new WrapPanel { ItemSpacing = 2 };
+        var tools = new WrapPanel { ItemSpacing = 2, Classes = { "tab-actions" } };
         foreach (var button in new[] { add, restore, across, below, group.CloseButton })
         {
             button.Classes.Add("focus-icon");
@@ -214,6 +244,16 @@ public partial class MainWindow : Window
         }
 
         ApplyTabHeaderSettings(group);
+        group.Tabs.HeaderHeightChanged += () =>
+        {
+            if (!PanelHost.IsVisible) return;
+            _searchPanel.UpdateHeight();
+            // A wrapped tab strip can compact during arrange without changing
+            // the search panel's height. Refresh row limits before the next drag.
+            if (_searchPanel.AtMinimumHeight)
+                foreach (var split in group.Tabs.GetVisualAncestors().OfType<VerticalSearchSplit>())
+                    split.InvalidateMeasure();
+        };
         group.Tabs.HeaderActions = tools;
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
@@ -228,6 +268,12 @@ public partial class MainWindow : Window
                 }
             }
         };
+        group.View.AddHandler(GotFocusEvent, (_, _) =>
+        {
+            if (ReferenceEquals(group, _active) || SelectedIn(group) is not { } tab) return;
+            // Commands can return focus to the document via Focus(). Passing over buttons is not activation.
+            if (HasDocumentFocus(tab)) ActivateTab(tab);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (ReferenceEquals(_active, group)) return;
@@ -240,6 +286,9 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (kind == PointerUpdateKind.LeftButtonPressed && PanelHost.IsVisible
+                && e.Source is Visual target && target.FindAncestorOfType<Button>(includeSelf: true) is { } command)
+                HoldSearchHeight(command, e.Pointer);
             _active = group;
             if (SelectedIn(group) is { } tab) ActivateTab(tab);
             else RefreshToolbar(null);
@@ -545,7 +594,7 @@ public partial class MainWindow : Window
         var first = BuildGroupView(group.First);
         var second = BuildGroupView(group.Second);
         var horizontal = group.Axis == Orientation.Horizontal;
-        var split = new Grid();
+        var split = horizontal ? new Grid() : new VerticalSearchSplit(this, group);
         _splitGrids.Add(split);
         var splitter = new GridSplitter
         {
@@ -586,6 +635,7 @@ public partial class MainWindow : Window
             if (left + right > 0)
             {
                 group.Ratio = Math.Clamp(left / (left + right), .1, .9);
+                if (!horizontal && PanelHost.IsVisible) _searchPanel.UpdateHeight();
             }
         };
         split.Children.Add(first);
@@ -633,6 +683,9 @@ public partial class MainWindow : Window
 
     private void ActivateTab(WorkTab tab)
     {
+        // A newer selection wins even while the old group's field still has focus.
+        _keyboardNavigationPending = false;
+        _navigationVersion++;
         if (_home)
         {
             ShowGroups();
@@ -681,6 +734,35 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SetClosing(bool closing)
+    {
+        _closing = closing;
+        // A clipboard read may finish on a detached page, even when the window is disabled.
+        foreach (var tab in LoadedWorkspaceTabs())
+            tab.Log?.SetWindowCloseInputBlocked(closing);
+        if (closing)
+        {
+            CancelTabDrag();
+            _checkpoint.Stop();
+        }
+        else _checkpoint.Start();
+    }
+
+    private async Task SelectPendingPageAsync(WorkTab tab)
+    {
+        if (!IsOpenTab(tab))
+        {
+            // Use the owning view (including the empty startup workspace), not a window-local tab number.
+            var workspace = _workspaceViews.FirstOrDefault(pair =>
+                ReferenceEquals(pair.Value.Tabs.GetValueOrDefault(tab.Id), tab)).Key;
+            if (workspace is null) return;
+            await SwitchWorkspaceWithGateAsync(workspace);
+            if (!IsOpenTab(tab)) return;
+        }
+        Select(tab);
+        QueueTabFocus(tab, FocusManager?.GetFocusedElement(), () => tab.Log?.VisiblePageEditor?.TextArea);
+    }
+
     private async void WindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_closed)
@@ -691,7 +773,7 @@ public partial class MainWindow : Window
         if (_validatingStartupSession)
         {
             if (_windowId != WorkspaceCatalogStore.PrimaryWindowId && HasRestorableWindowAssignment()
-                || _tabs.Values.Any(tab => !tab.CheckingSession && (tab.Dirty || tab.Saving || tab.Log?.HasPendingEdit == true)))
+                || LoadedWorkspaceTabs().Any(tab => !tab.CheckingSession && (tab.Dirty || tab.Saving || tab.Log?.HasPendingEdit == true)))
             {
                 _closeAfterStartupValidation = true;
                 e.Cancel = true;
@@ -709,14 +791,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_tabs.Values.Any(tab => tab.Closing))
+        if (LoadedWorkspaceTabs().Any(tab => tab.Closing))
         {
             SetStatus(Ui.Text("Дождитесь сохранения закрываемой вкладки."));
             return;
         }
-        if (_tabs.Values.FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
+        if (LoadedWorkspaceTabs().FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
         {
-            Select(pending);
+            if (IsOpenTab(pending)) Select(pending);
             SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
             return;
         }
@@ -729,31 +811,26 @@ public partial class MainWindow : Window
         // A page prompt or a failed session save can still leave this window open.
         var closeAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _closeAttempt = closeAttempt.Task;
-        _closing = true;
-        foreach (var tab in _tabs.Values)
-            tab.Log?.SetWindowCloseInputBlocked(true);
-        CancelTabDrag();
-        _checkpoint.Stop();
+        SetClosing(true);
         var closeGateHeld = false;
         var switchGateHeld = false;
         var sessionSaved = false;
         (TextEditor Editor, bool WasEnabled)[] closingEditors = [];
-        WorkTab[] archivedTabs = [];
-        var priorHistory = new List<(int Index, SessionTab Tab)>();
+        var priorHistory = new List<ClosingSessionHistory>();
         try
         {
             _themeMenu.IsSubMenuOpen = false;
             await _glassMenuSave;
-            foreach (var tab in _tabs.Values.Where(tab => tab.Log?.HasPendingEdit == true).ToArray())
+            foreach (var tab in LoadedWorkspaceTabs().Where(tab => tab.Log?.HasPendingEdit == true).ToArray())
             {
-                if (!await ResolvePendingPageAsync(tab))
+                if (!IsOpenTab(tab))
                 {
-                    foreach (var openTab in _tabs.Values)
-                        openTab.Log?.SetWindowCloseInputBlocked(false);
-                    _closing = false;
-                    _checkpoint.Start();
+                    // A change of workspace needs a fresh close decision in the owning context.
+                    await SelectPendingPageAsync(tab);
+                    if (IsOpenTab(tab)) SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
                     return;
                 }
+                if (!await ResolvePendingPageAsync(tab)) return;
             }
             await _workspace.CloseGate.WaitAsync();
             closeGateHeld = true;
@@ -761,69 +838,42 @@ public partial class MainWindow : Window
             switchGateHeld = true;
             if (_closed) return;
 
-            closingEditors = _workspace.Windows
-                .Where(window => !window._closed && window.SharesSessionWith(this))
-                .SelectMany(window => window._tabs.Values)
+            var closingViews = _workspaceViews.Values.Prepend(CaptureWorkspaceView()).ToArray();
+            closingEditors = closingViews.Select(view => view.Storage).Distinct()
+                .SelectMany(storage => SessionViews(storage, null))
+                .SelectMany(pair => pair.View.Tabs.Values)
                 .Select(tab => tab.Editor)
                 .OfType<TextEditor>()
+                .Distinct()
                 .Select(editor => (editor, editor.IsEnabled))
                 .ToArray();
             foreach (var (editor, _) in closingEditors) editor.IsEnabled = false;
 
-            if (FindOtherSessionWindow() is not null)
-            {
-                archivedTabs = TabsInVisualOrder().ToArray();
-                var closingIds = archivedTabs.Select(tab => tab.Id).ToHashSet();
-                for (var index = 0; index < _closedTabs.Count; index++)
-                {
-                    if (closingIds.Contains(_closedTabs[index].Id))
-                    {
-                        priorHistory.Add((index, _closedTabs[index]));
-                    }
-                }
-
-                foreach (var tab in archivedTabs)
-                    await RememberClosedAsync(tab, preserveUnsavedText: true, deferHistoryLimit: true);
-
-                await SaveWorkspaceSessionAsync(excludeWindow: this);
-                if (!PreserveEmptyHistory(SessionStorage) && StorageService.TrimClosedBookmarks(_closedTabs) > 0)
-                    RefreshHistoryMenus();
-            }
-            else
-            {
-                await SaveSessionAsync();
-            }
+            await ArchiveClosingSharedViewsAsync(closingViews, priorHistory);
+            await SaveSessionAsync();
             await PreserveDetachedDraftsOnCloseAsync();
             await _storage.DrainSearchHistoryAsync(CancellationToken.None);
+            await PreserveBorrowedWindowAssignmentAsync();
+            foreach (var store in _archivedClosingStores)
+                if (!PreserveEmptyHistory(store)) StorageService.TrimClosedBookmarks(_workspace.GetClosedTabs(store));
             sessionSaved = true;
 
             CloseWorkspaceContents();
             Close();
+            if (priorHistory.Count > 0) RefreshHistoryMenus();
         }
         catch (Exception error) when (IsUserError(error) && !sessionSaved)
         {
-            if (archivedTabs.Length != 0)
-            {
-                var closingIds = archivedTabs.Select(tab => tab.Id).ToHashSet();
-                _closedTabs.RemoveAll(item => closingIds.Contains(item.Id));
-                foreach (var (index, tab) in priorHistory.OrderBy(entry => entry.Index))
-                {
-                    _closedTabs.Insert(Math.Clamp(index, 0, _closedTabs.Count), tab);
-                }
-                RefreshHistoryMenus();
-            }
+            RestoreClosingSessionHistory(priorHistory);
 
             SetStatus(Ui.Format($"Не удалось записать сессию. {error.Message}"));
-            foreach (var tab in _tabs.Values)
-                tab.Log?.SetWindowCloseInputBlocked(false);
-            _closing = false;
-            _checkpoint.Start();
         }
         finally
         {
             foreach (var (editor, wasEnabled) in closingEditors) editor.IsEnabled = wasEnabled;
             if (switchGateHeld) _workspace.WorkspaceSwitchGate.Release();
             if (closeGateHeld) _workspace.CloseGate.Release();
+            if (!_closed) SetClosing(false);
             closeAttempt.SetResult();
         }
     }

@@ -548,6 +548,60 @@ public sealed class UpdaterTests
     }
 
     [Fact]
+    public async Task BriefSharingViolationAfterParentExitDoesNotRollBackUpdate()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var directory = new TempDirectory();
+        var original = GetCurrentPeImage();
+        var updated = MutateUnusedPayloadByte(original);
+        var staged = await StagePackageAsync(directory.Path, original, updated, includeLegacyFiles: false);
+        await using var update = staged.Update;
+        var path = Path.Combine(directory.Path, "rusttext.exe");
+        using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(250);
+            reader.Dispose();
+        });
+        var started = false;
+        try
+        {
+            UpdateService.ApplyBundleTransactionForTesting(update, (exe, _) =>
+            {
+                Assert.Equal(updated, File.ReadAllBytes(exe));
+                started = true;
+            }, (_, _) => Assert.Fail("A transient sharing violation should not trigger rollback."));
+        }
+        finally { await release; }
+        Assert.True(started);
+        Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(update.StagingDirectory, "backup", "rusttext.exe")));
+    }
+
+    [Fact]
+    public async Task PersistentSharingViolationRestoresEarlierBundleFilesAndRestartsOriginal()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var directory = new TempDirectory();
+        var original = GetCurrentPeImage();
+        var updated = MutateUnusedPayloadByte(original);
+        var staged = await StagePackageAsync(directory.Path, original, updated, includeLegacyFiles: true);
+        await using var update = staged.Update;
+        var path = Path.Combine(directory.Path, "rusttext.exe");
+        using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var restarted = false;
+        var error = Assert.Throws<IOException>(() => UpdateService.ApplyBundleTransactionForTesting(update,
+            (_, _) => Assert.Fail("The locked executable must not be replaced."),
+            (exe, _) =>
+            {
+                Assert.Equal(original, File.ReadAllBytes(exe));
+                Assert.Equal(path, Assert.Single(Directory.GetFiles(directory.Path)));
+                restarted = true;
+            }));
+        Assert.True(restarted);
+        Assert.Equal(unchecked((int)0x80070020), error.InnerException?.HResult);
+    }
+
+    [Fact]
     public async Task FailedStartupRestoresPreviousExeAndInvokesRollbackRestart()
     {
         using var directory = new TempDirectory();
@@ -576,6 +630,7 @@ public sealed class UpdaterTests
     [InlineData(HttpStatusCode.ServiceUnavailable, true)]
     [InlineData(HttpStatusCode.NotFound, false)]
     [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.RequestTimeout, true)]
     [InlineData(HttpStatusCode.TooManyRequests, true)]
     public async Task MirrorIsConsultedOnlyForTransientGitHubStatus(HttpStatusCode status, bool usesMirror)
     {

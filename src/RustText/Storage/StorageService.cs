@@ -57,6 +57,9 @@ internal sealed class StorageService
     internal static StorageService OpenForTesting(string profileBaseDirectory) =>
         new(profileBaseDirectory, hasProfileOverride: false);
 
+    private UsageStatistics? _statistics;
+    internal UsageStatistics Statistics => _statistics ??= new(_root);
+
     private DraftArchiveService? _draftArchive;
     public DraftArchiveService DraftArchive => _draftArchive ??= new(_root);
     public IReadOnlyList<DraftArchiveEntry> ArchivedHistory => _draftArchive?.HistoryEntries ?? [];
@@ -232,7 +235,9 @@ internal sealed class StorageService
         SessionState state,
         IReadOnlyDictionary<long, Func<TextReader>>? drafts,
         CancellationToken cancellationToken = default,
-        bool preserveAllClosedTabs = false)
+        bool preserveAllClosedTabs = false,
+        DraftDelivery? delivery = null,
+        DraftDelivery? confirmation = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         using var writerLock = AcquireSessionLock();
@@ -293,7 +298,50 @@ internal sealed class StorageService
             foreach (var tab in closedTabs)
                 closed.Add(draftRefs.TryGetValue(tab.Id, out var draft) ? tab with { DraftRef = draft.Reference, DraftSha256 = draft.Hash }
                     : await PreserveDraftReferenceAsync(tab, fallbackDrafts.GetValueOrDefault(tab.Id), cancellationToken).ConfigureAwait(false));
-            var snapshot = state with { Tabs = tabs, ClosedTabs = closed };
+            // Only a handoff advances the receipt. Autosaves and explicit removals inherit
+            // the verified prefix, including after a rollback. A missing first pointer
+            // must not let an unrelated save recreate the original receipt.
+            var branch = !_cachedSessionWasLatest && fallbackState is not null
+                ? Guid.NewGuid() : fallbackState?.RecoveryBranch ?? Guid.Empty;
+            var accepted = fallbackState?.AcceptedHandoffs;
+            var pending = fallbackState?.PendingHandoffs;
+            if (delivery is not null)
+            {
+                if (branch == Guid.Empty) branch = Guid.NewGuid();
+                accepted = accepted is null ? [] : new(accepted);
+                var sequence = checked(accepted.GetValueOrDefault(branch) + 1);
+                accepted[branch] = sequence;
+                var received = closed.ToLookup(tab => tab.Id);
+                var confirmed = new Dictionary<long, IncomingDraft>();
+                foreach (var (sourceId, item) in delivery.Drafts)
+                {
+                    var receipt = item.Receipt;
+                    if (receipt.DestinationId is not { } id || !draftRefs.TryGetValue(id, out var draft)
+                        || receipt.SentSha256 is { } hash && !hash.Equals(draft.Hash, StringComparison.OrdinalIgnoreCase)
+                        || !received[id].Any(tab => tab.SearchDraftId == receipt.DocumentId && tab.Path == item.Path))
+                        throw new InvalidDataException(Ui.Text("Черновик изменился во время создания резервной копии."));
+                    confirmed.Add(sourceId, item with
+                    {
+                        Receipt = receipt with { Sequence = sequence, SentSha256 = draft.Hash }
+                    });
+                }
+                pending = pending is null ? [] : new(pending);
+                pending.Add(delivery.Id, delivery with { Branch = branch, Drafts = confirmed });
+            }
+            // Autosaves keep the sender's batch ID until the next transfer. Explicit
+            // workspace copies omit detached tracking and must not inherit the ID.
+            var outgoing = state.OutgoingHandoff != Guid.Empty ? state.OutgoingHandoff
+                : fallbackState?.OutgoingHandoff ?? Guid.Empty;
+            var snapshot = state with
+            {
+                Tabs = tabs, ClosedTabs = closed,
+                RecoveryBranch = branch, AcceptedHandoffs = accepted,
+                PendingHandoffs = pending, OutgoingHandoff = state.DetachedDrafts is null ? Guid.Empty : outgoing,
+                ConfirmedOutgoing = null,
+                OutgoingDraftIds = state.DetachedDrafts is null ? null : state.OutgoingDraftIds,
+                DestinationBranches = state.DetachedDrafts is null ? null : state.DestinationBranches,
+                DestinationHandoffs = state.DetachedDrafts is null ? null : state.DestinationHandoffs
+            };
             await using (var stream = new FileStream(Path.Combine(checkpoint, "manifest.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
                 await JsonSerializer.SerializeAsync(stream, snapshot, StorageJsonContext.Default.SessionState, cancellationToken).ConfigureAwait(false);
@@ -301,6 +349,17 @@ internal sealed class StorageService
             }
             var latest = Path.Combine(_checkpoints, "latest.json");
             var previous = Path.Combine(_checkpoints, "previous.json");
+            if (confirmation is not null)
+            {
+                // Seal the exact prepared batch before rotating it into the fallback. If either
+                // write fails the receiver still has its pending receipt for an idempotent retry.
+                if (fallbackState?.OutgoingHandoff != confirmation.Id || !CachedFilesAreUnchanged())
+                    throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
+                await UpdateHandoffManifestAsync(_cachedSessionWasLatest ? latest : previous,
+                    original => original.OutgoingHandoff == confirmation.Id ? original with { ConfirmedOutgoing = confirmation }
+                        : throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений.")),
+                    cancellationToken).ConfigureAwait(false);
+            }
             if (_cachedSessionWasLatest && File.Exists(latest))
             {
                 // The previous manifest can share immutable primary files with the next snapshot.
@@ -340,6 +399,44 @@ internal sealed class StorageService
             if (!committed) try { Directory.Delete(checkpoint, recursive: true); } catch { }
             throw;
         }
+    }
+
+    // Dropping a temporary receipt must not rotate away the pre-transfer fallback.
+    internal async Task ClearPendingHandoffAsync(Guid id, CancellationToken token)
+    {
+        using var writerLock = AcquireSessionLock();
+        if (_cachedSession is not { PendingHandoffs: { } receipts } state || !receipts.ContainsKey(id)
+            || !CachedFilesAreUnchanged())
+            throw new InvalidDataException(Ui.Text("Не удалось проверить сеанс. История оставлена без изменений."));
+        // An intervening save can have carried the batch into both checkpoints. Clear
+        // the fallback first, so a failed cleanup remains retryable via the active one.
+        var previous = Path.Combine(_checkpoints, "previous.json");
+        if (_cachedSessionWasLatest && File.Exists(previous))
+            await UpdateHandoffManifestAsync(previous, Clear, token).ConfigureAwait(false);
+        var pointer = _cachedSessionWasLatest ? Path.Combine(_checkpoints, "latest.json") : previous;
+        var cleared = await UpdateHandoffManifestAsync(pointer, Clear, token).ConfigureAwait(false);
+        CacheSession(state with { PendingHandoffs = cleared.PendingHandoffs }, _cachedSessionWasLatest);
+
+        SessionState Clear(SessionState original)
+        {
+            if (original.PendingHandoffs is not { } pending || !pending.ContainsKey(id)) return original;
+            var remaining = pending.Where(pair => pair.Key != id).ToDictionary();
+            return original with { PendingHandoffs = remaining.Count == 0 ? null : remaining };
+        }
+    }
+
+    private async Task<SessionState> UpdateHandoffManifestAsync(string pointer, Func<SessionState, SessionState> update,
+        CancellationToken token)
+    {
+        var manifest = await FindCheckpointManifestAsync(pointer, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException(Ui.Text("Не удалось найти контрольную точку для очистки истории."));
+        EnsureNoReparsePoints(manifest, Path.GetFullPath(_checkpoints));
+        var original = await ReadSessionManifestAsync(manifest, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException(Ui.Text("Не удалось прочитать контрольную точку для очистки истории."));
+        var updated = update(original);
+        if (!ReferenceEquals(updated, original))
+            await WriteJsonAsync(manifest, updated, StorageJsonContext.Default.SessionState, token).ConfigureAwait(false);
+        return updated;
     }
 
     internal static int TrimClosedBookmarks(List<SessionTab> tabs, IReadOnlyDictionary<long, Func<TextReader>>? drafts = null)
@@ -630,7 +727,7 @@ internal sealed class StorageService
         try
         {
             var entries = (await GetRecentFilesAsync(token).ConfigureAwait(false)).ToList();
-            entries.RemoveAll(entry => string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase));
+            entries.RemoveAll(entry => FilePathIdentity.Comparer.Equals(entry.Path, path));
             if (replacement is not null)
             {
                 entries.Insert(0, replacement with { LastWorkedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
@@ -844,7 +941,10 @@ internal sealed class StorageService
                 ClosedTabs = closed,
                 Active = Math.Clamp(active, 0, Math.Max(0, tabs.Count - 1)),
                 Layout = ForgetLayoutTabs(state.Layout),
-                DetachedDrafts = detached
+                DetachedDrafts = detached,
+                OutgoingDraftIds = state.OutgoingDraftIds?.Where(pair => !tabIds.Contains(pair.Key)).ToDictionary(),
+                DestinationBranches = state.DestinationBranches?.Where(pair => !tabIds.Contains(pair.Key)).ToDictionary(),
+                DestinationHandoffs = state.DestinationHandoffs?.Where(pair => !tabIds.Contains(pair.Key)).ToDictionary()
             };
             await WriteJsonAsync(manifest, cleaned, StorageJsonContext.Default.SessionState, token).ConfigureAwait(false);
             removedDrafts.AddRange(state.Tabs.Where(tab => tabIds.Contains(tab.Id) && tab.DraftSha256 is not null));
@@ -1405,6 +1505,8 @@ internal static class SettingsExtensions
         UntitledTabLimit = Math.Clamp(settings.UntitledTabLimit, 1, 200),
         MaxTabRows = settings.MaxTabRows == 0 ? 0 : Math.Max(UserSettings.MinimumTabRows, settings.MaxTabRows),
         RecentFileLimit = Math.Clamp(settings.RecentFileLimit, 1, 100),
+        VersionExcludedPaths = settings.VersionExcludedPaths is { Length: > 0 } paths
+            ? paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(FilePathIdentity.Comparer).ToArray() : null,
         VersionFileLimitBytes = Math.Clamp(settings.VersionFileLimitBytes, 0, 50 * 1024 * 1024),
         VersionTotalLimitBytes = Math.Clamp(settings.VersionTotalLimitBytes, 0, 1024L * 1024 * 1024),
         ArchiveClosedDraftAfterMinutes = Math.Clamp(settings.ArchiveClosedDraftAfterMinutes, 0, 525_600),

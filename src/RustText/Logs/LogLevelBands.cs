@@ -4,12 +4,15 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using RustText.Demo.Editor;
 
 namespace RustText.Demo.Logs;
 
 // Keep the native text box responsible for hit testing, selection and copying.
-internal sealed class LogLevelBands(TextBox textBox) : Control
+internal sealed class LogLevelBands(TextBox textBox, bool showLevels = true) : Control
 {
+    static LogLevelBands() => AffectsRender<LogLevelBands>(WhitespaceMarkers.ModeProperty);
+
     private readonly List<int> _starts = [];
     private readonly List<LogLevel> _levels = [];
     private readonly List<(long Start, long End)> _sourceOffsets = [];
@@ -130,6 +133,7 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
+        if (!showLevels && textBox.GetValue(WhitespaceMarkers.ModeProperty) == WhitespaceMode.Hidden) return;
         if (_starts.Count == 0 || FindTextPresenter() is not { } presenter
             || presenter.TranslatePoint(default, this) is not { } origin) return;
         var y = origin.Y;
@@ -138,7 +142,7 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
             if (y >= Bounds.Height) break;
             if (y + line.Height > 0)
             {
-                var index = RowIndex(line.FirstTextSourceIndex);
+                var index = showLevels ? RowIndex(line.FirstTextSourceIndex) : -1;
                 if (index >= 0 && _levels[index] != LogLevel.Other)
                 {
                     var brush = LogLevels.Brush(_levels[index]);
@@ -146,6 +150,7 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
                         context.FillRectangle(brush, new Rect(0, y, Bounds.Width, line.Height));
                     context.FillRectangle(brush, new Rect(0, y, 2, line.Height));
                 }
+                WhitespaceMarkers.DrawLogRow(context, textBox, line, origin.X, y, Bounds.Width);
             }
             y += line.Height;
         }
@@ -153,7 +158,7 @@ internal sealed class LogLevelBands(TextBox textBox) : Control
 
     private TextPresenter? FindTextPresenter() => textBox.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
 
-    private int RowIndex(int textIndex)
+    internal int RowIndex(int textIndex)
     {
         var index = _starts.BinarySearch(textIndex);
         return index < 0 ? ~index - 1 : index;

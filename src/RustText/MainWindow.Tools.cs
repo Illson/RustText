@@ -98,6 +98,7 @@ public partial class MainWindow
                 Command(Ui.Text("Выбрать папку…"), () => Run(() => RecycleFromPickerAsync(folder: true)))),
             Command(Ui.Text("Поиск процессов"), ShowProcessFinder),
             Command(Ui.Text("Прокси-чекер…"), ShowProxyChecker),
+            Command(Ui.Text("Статистика…"), () => Run(ShowStatisticsAsync)),
             new Separator(),
             MenuGroup(Ui.Text("Обновления"),
                 Command(Ui.Combine($"RustText {CurrentUpdateVersion}  ·  ", Ui.Text("Настройки…")),
@@ -128,6 +129,15 @@ public partial class MainWindow
 
     private void OnWorkspaceKey(object? sender, KeyEventArgs e)
     {
+        if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
+            or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
+
+        // Resolve the input owner in this handler, before a shortcut reads or changes it.
+        // A separate tunnel handler can run after F3 or reactivate the old tab after Ctrl+Shift+T.
+        if (e.Key == Key.Tab) _navigationVersion++;
+        else RecordKeyboardInput();
+        if (e.Handled) return;
+
         if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.Alt)
         {
             e.Handled = true;
@@ -189,6 +199,7 @@ public partial class MainWindow
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
+        if (e.Delta != default) _navigationVersion++;
         if (ScrollTabDrag(e))
         {
             e.Handled = true;
@@ -264,6 +275,8 @@ public partial class MainWindow
 
     private void ApplyTextAppearance(bool applyWrap = true, bool preserveScroll = false)
     {
+        SetValue(WhitespaceMarkers.ModeProperty, !Settings.ShowWhitespace ? WhitespaceMode.Hidden
+            : Settings.WhitespaceOnlyInSelection ? WhitespaceMode.Selection : WhitespaceMode.All);
         Action? restore = null;
         if (IsVisible && !_home)
         {
@@ -294,6 +307,7 @@ public partial class MainWindow
             if (tab.Editor is { } editor) ApplyEditorAppearance(editor);
             tab.MarkdownPreview?.SetZoom(_fontSize);
             if (tab.EditorLogFilter is { IsFiltering: true } filter) ApplyEditorAppearance(filter.VisibleEditor);
+            tab.EditorLogFilter?.UpdateGutters();
 
             tab.Log?.SetFont(font, _fontSize);
             tab.Shell?.SetAppearance(_fontSize, _wordWrap, font);
@@ -301,6 +315,7 @@ public partial class MainWindow
             if (tab.ConsoleText is { } console)
                 console.SetAppearance(_fontSize, applyWrap ? _wordWrap : console.Editor.WordWrap, font);
         }
+        if (PanelHost.IsVisible) _searchPanel.UpdateHeight();
         if (restore is not null)
         {
             UpdateLayout();
@@ -704,12 +719,30 @@ public partial class MainWindow
         dialog.Show(this);
     }
 
+    private async Task<UserSettings> ReadCommittedSettingsAsync(CancellationToken token)
+    {
+        await _workspace.SettingsGate.WaitAsync(token);
+        try { return await ReadSettingsUnderGateAsync(token); }
+        finally { _workspace.SettingsGate.Release(); }
+    }
+
+    private async Task<UserSettings> ReadSettingsUnderGateAsync(CancellationToken token)
+    {
+        if (!_workspace.SettingsReady)
+        {
+            _workspace.Settings = await _storage.LoadSettingsAsync(token);
+            _workspace.SettingsReady = true;
+            ApplyWorkspaceTheme();
+        }
+        return Settings;
+    }
+
     private async Task SaveWorkspaceSettingsAsync(Func<UserSettings, UserSettings> update)
     {
         await _workspace.SettingsGate.WaitAsync(_lifetime.Token);
         try
         {
-            var previous = Settings;
+            var previous = await ReadSettingsUnderGateAsync(_lifetime.Token);
             var settings = update(previous);
             if (settings == previous) return;
 

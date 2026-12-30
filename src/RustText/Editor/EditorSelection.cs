@@ -28,6 +28,10 @@ internal sealed class EditorSelection : Control
         _view.HasSelectionOverlay = true;
         area.AddHandler(KeyDownEvent, SelectWordRight, RoutingStrategies.Tunnel);
         _area.SelectionChanged += (_, _) => InvalidateVisual();
+        _area.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WhitespaceMarkers.ModeProperty) InvalidateVisual();
+        };
         _view.VisualLinesChanged += (_, _) => InvalidateVisual();
         _view.ScrollOffsetChanged += (_, _) => InvalidateVisual();
     }
@@ -100,6 +104,7 @@ internal sealed class EditorSelection : Control
 
         if (CreateGeometry() is { } geometry)
             drawingContext.DrawGeometry(_area.SelectionBrush, _area.SelectionBorder, geometry);
+        WhitespaceMarkers.DrawEditor(drawingContext, _area);
     }
 
     private Geometry? CreateGeometry()

@@ -30,6 +30,7 @@ internal sealed class WorkspaceTabs : TabControl
 
     public ScrollViewer? HeaderViewport { get; private set; }
     public Border? HeaderBar { get; private set; }
+    public event Action? HeaderHeightChanged;
 
     public int MaxTabRows
     {
@@ -57,7 +58,9 @@ internal sealed class WorkspaceTabs : TabControl
         CancelDraftTransfer();
         _visibleHeaderLayout = null;
         HeaderViewport = e.NameScope.Find<ScrollViewer>("TabHeaderScroll");
+        if (HeaderBar is not null) HeaderBar.SizeChanged -= OnHeaderSizeChanged;
         HeaderBar = e.NameScope.Find<Border>("TabBar");
+        if (HeaderBar is not null) HeaderBar.SizeChanged += OnHeaderSizeChanged;
         _overlay = e.NameScope.Find<Panel>("TabOverlay");
         _dropMarker = e.NameScope.Find<Border>("TabDropMarker");
         _headerLayout = e.NameScope.Find<TabHeaderLayout>("TabHeaderLayout");
@@ -70,6 +73,11 @@ internal sealed class WorkspaceTabs : TabControl
             viewport.LayoutUpdated += OnHeaderLayoutUpdated;
         }
         QueueSelectedHeaderReveal();
+    }
+
+    private void OnHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged) HeaderHeightChanged?.Invoke();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -116,6 +124,19 @@ internal sealed class WorkspaceTabs : TabControl
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        // Measure the actions for this pass, not the last arranged height. Otherwise
+        // search can alternate between reserving a one-row and a two-row header.
+        if (HeaderActions is WrapPanel tools && tools.Classes.Contains("tab-actions"))
+        {
+            var compact = availableSize.Height < 160; // up to 95 DIP of header plus a 65 DIP editor line
+            tools.Classes.Set("compact-tab-actions", compact);
+            // Give up the tab strip's side insets before wrapping the five compact buttons.
+            if (HeaderBar is { } bar)
+            {
+                if (compact) bar.Padding = new Thickness(availableSize.Width < 120 ? 0 : 8, 0);
+                else bar.ClearValue(Border.PaddingProperty);
+            }
+        }
         _headerLayout?.SetRowConstraints(availableSize.Height, MaxTabRows);
         return base.MeasureOverride(availableSize);
     }

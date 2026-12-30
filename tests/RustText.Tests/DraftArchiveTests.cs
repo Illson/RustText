@@ -107,6 +107,90 @@ public sealed class DraftArchiveTests
         Assert.Empty(Directory.GetFiles(Path.Combine(destinationStorage.RootDirectory, "drafts-archive"), "copy-*.tmp"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ArchivingLocalHistoryPreservesImportedRevisionWithSameTabAndTime(bool handoff)
+    {
+        using var directory = new TempDirectory();
+        var source = StorageService.OpenForTesting(Path.Combine(directory.Path, "source"));
+        var target = StorageService.OpenForTesting(Path.Combine(directory.Path, "target"));
+        var tab = new SessionTab(7, null, TextEncodingKind.Utf8) { SearchDraftId = Guid.NewGuid(), ClosedAtMs = 123 };
+        var sent = await source.SaveClosedDraftAsync(tab, "sent");
+        var copy = await source.DraftArchive.ArchiveAsync(sent, source.GetDraftPath(sent)!);
+        await source.DraftArchive.CopyEntryToAsync(copy, target.DraftArchive, handoff: handoff);
+        var local = await target.SaveClosedDraftAsync(tab, "independent");
+        await target.DraftArchive.ArchiveAsync(local, target.GetDraftPath(local)!);
+        var entries = await new DraftArchiveService(target.RootDirectory).GetEntriesAsync();
+        var texts = await Task.WhenAll(entries.Select(entry => target.DraftArchive.ReadPreviewAsync(entry, default)));
+        Assert.Equal(new[] { "independent", "sent" }, texts.Order());
+    }
+
+    [Fact]
+    public async Task HandoffReceiptAppliesOnlyToTheReceivingArchiveAndNotExplicitCopies()
+    {
+        using var directory = new TempDirectory();
+        var source = StorageService.OpenForTesting(Path.Combine(directory.Path, "source"));
+        var target = StorageService.OpenForTesting(Path.Combine(directory.Path, "target"));
+        var other = StorageService.OpenForTesting(Path.Combine(directory.Path, "other"));
+        var draft = await source.SaveClosedDraftAsync(new SessionTab(7, null, TextEncodingKind.Utf8), "only copy");
+        var entry = await source.DraftArchive.ArchiveAsync(draft, source.GetDraftPath(draft)!);
+        await source.DraftArchive.CopyEntryToAsync(entry, target.DraftArchive, handoff: true);
+        var sent = Assert.Single(await new DraftArchiveService(source.RootDirectory).GetEntriesAsync());
+        Assert.NotNull(sent.DeliveredTo);
+        Assert.Null(Assert.Single(await target.DraftArchive.GetEntriesAsync()).DeliveredTo);
+        await target.DraftArchive.RemoveAsync(entry);
+        await source.DraftArchive.CopyEntryToAsync(entry, new DraftArchiveService(target.RootDirectory), handoff: true);
+        Assert.Empty(await target.DraftArchive.GetEntriesAsync());
+
+        await source.DraftArchive.CopyEntryToAsync(sent, target.DraftArchive);
+        Assert.Equal(entry, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+        await target.DraftArchive.RemoveAsync(entry);
+        // A different index can have a higher sequence and still never have received this ZIP.
+        var unrelated = await other.SaveClosedDraftAsync(new SessionTab(7, null, TextEncodingKind.Utf8), "only copy");
+        var temporary = await other.DraftArchive.ArchiveAsync(unrelated, other.GetDraftPath(unrelated)!);
+        await other.DraftArchive.RemoveAsync(temporary);
+        await source.DraftArchive.CopyEntryToAsync(sent, other.DraftArchive, handoff: true);
+        Assert.Equal(entry, Assert.Single(await other.DraftArchive.GetEntriesAsync()));
+        Assert.Equal("only copy", await other.LoadDraftAsync(await other.DraftArchive.RestoreAsync(entry)));
+    }
+
+    [Fact]
+    public async Task OnlyCommittedHandoffsSurviveExpiryBeforeSourceAcknowledgement()
+    {
+        using var directory = new TempDirectory();
+        var source = StorageService.OpenForTesting(Path.Combine(directory.Path, "source"));
+        var target = StorageService.OpenForTesting(Path.Combine(directory.Path, "target"));
+        var sourceIndex = Path.Combine(source.RootDirectory, "drafts-archive", "index.json");
+        var targetIndex = Path.Combine(target.RootDirectory, "drafts-archive", "index.json");
+        var draft = await source.SaveClosedDraftAsync(new SessionTab(7, null, TextEncodingKind.Utf8), "only copy");
+        var entry = await source.DraftArchive.ArchiveAsync(draft, source.GetDraftPath(draft)!);
+        entry = entry with { ArchivedAtMs = DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds() };
+        await File.WriteAllBytesAsync(sourceIndex, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new DraftArchiveIndex([entry]), StorageJsonContext.Default.DraftArchiveIndex));
+        var other = await target.SaveClosedDraftAsync(new SessionTab(8, null, TextEncodingKind.Utf8), "unrelated");
+        var unrelated = await target.DraftArchive.ArchiveAsync(other, target.GetDraftPath(other)!);
+
+        Task SendAsync() => new DraftArchiveService(source.RootDirectory).CopyEntryToAsync(entry,
+            new DraftArchiveService(target.RootDirectory), handoff: true);
+        using (File.Open(targetIndex, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            Assert.True(await Record.ExceptionAsync(SendAsync) is IOException or UnauthorizedAccessException);
+        Assert.Equal(unrelated, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+        await target.DraftArchive.RemoveAsync(unrelated);
+        using (File.Open(sourceIndex, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            Assert.True(await Record.ExceptionAsync(SendAsync) is IOException or UnauthorizedAccessException);
+        Assert.Equal(entry, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+        Assert.Equal(1, await target.DraftArchive.PruneExpiredAsync(1));
+
+        await SendAsync();
+        await SendAsync();
+        Assert.Empty(await target.DraftArchive.GetEntriesAsync());
+        Assert.NotNull(Assert.Single(await source.DraftArchive.GetEntriesAsync()).DeliveredTo);
+        Assert.DoesNotContain(entry.Id, await File.ReadAllTextAsync(targetIndex));
+        await source.DraftArchive.CopyEntryToAsync(entry, target.DraftArchive);
+        Assert.Equal(entry, Assert.Single(await target.DraftArchive.GetEntriesAsync()));
+    }
+
     [Fact]
     public async Task CorruptArchiveLeavesEntryAvailableAndExpiryHonorsUnlimitedRetention()
     {

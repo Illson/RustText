@@ -30,9 +30,11 @@ internal sealed class MarkdownPreview : ScrollViewer
     private readonly LayoutTransformControl _page = new();
     private CancellationTokenSource? _pending;
     private ITextSourceVersion? _pageVersion;
+    private double? _initialOffset;
+    internal double ReadingOffset => _initialOffset ?? Offset.Y;
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
-    internal MarkdownPreview(double fontSize)
+    internal MarkdownPreview(double fontSize, double? initialOffset = null)
     {
         Background = FocusTheme.Editor;
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -40,6 +42,21 @@ internal sealed class MarkdownPreview : ScrollViewer
         Focusable = true;
         Content = _page;
         SetZoom(fontSize);
+        if (initialOffset is > 0)
+        {
+            _initialOffset = initialOffset;
+            LayoutUpdated += RestoreReadingOffset;
+        }
+    }
+
+    private void RestoreReadingOffset(object? sender, EventArgs e)
+    {
+        // A background tab may finish parsing before its first visible layout.
+        if (_pending is not null || _page.Child is not { IsArrangeValid: true } || Viewport.Height <= 0) return;
+        LayoutUpdated -= RestoreReadingOffset;
+        var y = Math.Clamp(ReadingOffset, 0, ScrollBarMaximum.Y);
+        _initialOffset = null;
+        SetCurrentValue(OffsetProperty, new Vector(0, y));
     }
 
     internal void SetZoom(double fontSize)

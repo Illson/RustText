@@ -16,6 +16,7 @@ namespace RustText.Demo.Logs;
 internal sealed partial class LogView
 {
     private TextEditor? _pageEditor;
+    private double _pageLineSpacing;
     private SelectionAutoScroll? _pageSelection;
     private GroupedLineNumberMargin? _pageLineNumbers;
     private Action? _unbindPagePaste;
@@ -32,11 +33,15 @@ internal sealed partial class LogView
     private readonly Button _cancelPageButton = new() { Content = Ui.Text("Отменить") };
     private PageEdit? _pageEdit;
     private CancellationTokenSource? _pageWrite;
+    private bool _reloadingSavedPage;
     private bool? _pageEditorEnabledBeforeWindowClose;
     private bool _windowCloseInputBlocked;
 
     internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
     internal Func<string, string, SavedPage, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
+    internal Func<Task<string?>>? RecordSavedPageAsync { get; init; }
+    internal Func<LogView, bool>? CanRestorePageFocus { get; init; }
+    internal Func<long>? WindowNavigationVersion { get; init; }
     internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
         SaveProtectedPage { get; init; }
@@ -87,9 +92,9 @@ internal sealed partial class LogView
     private bool PageNavigationBlocked => HasPendingEdit;
     private bool EditLoadedPages => EditsPagesByDefault || _pageEdit is not null;
 
-    private Control BuildPageModeControls()
+    private WrapPanel BuildPageModeControls()
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6 };
         SetButtonStyle(_editPageButton, "focus-quiet");
         SetButtonStyle(_savePageButton, "focus-primary");
         SetButtonStyle(_cancelPageButton, "focus-quiet");
@@ -113,6 +118,14 @@ internal sealed partial class LogView
         return panel;
     }
 
+    private void SetCompactPageModeControls(WrapPanel panel, bool compact)
+    {
+        if (compact == (panel.Children[0] == _cancelPageButton)) return;
+        _readModeLabel.IsVisible = !compact;
+        // Keep Cancel and Stop in the first row of the scroller when the other commands wrap.
+        panel.Children.Move(panel.Children.IndexOf(_cancelPageButton), compact ? 0 : panel.Children.Count - 1);
+    }
+
     private async Task TogglePageEditAsync()
     {
         if (_closed || _windowCloseInputBlocked || _busy || IsConsole || EditsPagesByDefault || _page is not { } page) return;
@@ -124,6 +137,8 @@ internal sealed partial class LogView
         }
 
         if (_levelFilterViewport?.IsVisible == true) CloseInlineLevelFilter();
+        // Keyboard Edit can activate a peer, but not after a newer selection in the window.
+        var navigation = WindowNavigationVersion?.Invoke();
         _busy = true;
         RefreshButtons();
         try
@@ -133,11 +148,15 @@ internal sealed partial class LogView
             var token = _closing.Token;
             var edit = await Task.Run(() => ReadPageEdit(page, reader, stamp, token), token);
             if (_closed || _windowCloseInputBlocked) return;
-            _searchPanel.IsVisible = false;
+            // Hiding a refocused search would clear its focus before the editor checks for a new target.
+            if (!_searchPanel.IsKeyboardFocusWithin) _searchPanel.IsVisible = false;
             BeginPageEdit(edit);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (!_closed && ReferenceEquals(_pageEdit, edit)) FocusPageEditor();
+                // Disabling Edit clears focus. Respect any new target chosen while the page was loading.
+                if (!_closed && ReferenceEquals(_pageEdit, edit) && WindowNavigationVersion?.Invoke() == navigation
+                    && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+                    && window.FocusManager?.GetFocusedElement() is null) FocusPageEditor();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
             SetStatus(PageEditHint);
         }
@@ -207,10 +226,14 @@ internal sealed partial class LogView
         _pageLineNumbers!.FirstLineNumber = _displaySourceLineNumbers.FirstOrDefault();
         var filtering = _levelFilterViewport?.IsVisible == true;
         _lineGutterScrollViewer.IsVisible = filtering;
+        // The viewer can gain focus while the page is loading. Hiding it clears that focus.
+        var viewerFocused = _logText.IsFocused;
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
         SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : edit.Caret);
+        if (viewerFocused && _pageEditor.IsEffectivelyVisible && PageFocusWindow is { } window
+            && window.FocusManager?.GetFocusedElement() is null) _pageEditor.TextArea.Focus();
     }
 
     private TextEditor CreatePageEditor()
@@ -219,14 +242,16 @@ internal sealed partial class LogView
         {
             FontFamily = _logText.FontFamily, FontSize = _logText.FontSize,
             Background = _logText.Background, Foreground = _logText.Foreground,
-            WordWrap = _wordWrap, Padding = _logText.Padding,
+            WordWrap = _wordWrap, IsVisible = false,
             ShowLineNumbers = true, LineNumbersForeground = _lineGutterText.Foreground,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         };
         _pageLineNumbers = GroupedLineNumberMargin.ReplaceExisting(editor);
+        _pageLineSpacing = editor.Options.LineHeightFactor;
         editor.Options.AllowScrollBelowDocument = false;
         _pageSelection = new(editor.TextArea, () => _logScrollViewer);
         EditorCaret.Attach(editor.TextArea);
+        var collector = MainWindow.TrackEditorStatistics(editor.TextArea);
         var levels = new LogLevelColorizer { Enabled = !_isDraft && (!EditsPagesByDefault || LogLevels.IsLogPath(_path)) };
         editor.TextArea.TextView.LineTransformers.Add(levels);
         editor.TextArea.TextView.BackgroundRenderers.Add(levels);
@@ -246,8 +271,13 @@ internal sealed partial class LogView
         editor.TextArea.SelectionChanged += (_, _) => TextPositionChanged?.Invoke();
         editor.TextArea.AddHandler(KeyDownEvent, OnLogKeyDown, RoutingStrategies.Tunnel);
         _unbindPagePaste = EditorClipboard.BindPaste(editor, () => !_closed && _pageEdit is not null && !IsWritingPage,
-            editor.TextArea.PerformTextInput, RunPageClipboard);
+            text => EditorClipboard.PasteInput(editor.TextArea, text), RunPageClipboard, collector);
 
+        editor.SizeChanged += (_, _) => _updateSearchLayout?.Invoke();
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) _updateSearchLayout?.Invoke();
+        };
         editor.LayoutUpdated += OnLogTextLayoutUpdated;
         AutomationProperties.SetAutomationId(editor, "LogPageEditor");
         Grid.SetColumn(editor, 1);
@@ -266,6 +296,10 @@ internal sealed partial class LogView
         UpdateDisplayedLineCount();
         TextPositionChanged?.Invoke();
     }
+
+    // A peer can already be selected while its keyboard focus is still queued for Loaded.
+    private Window? PageFocusWindow => TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+        && CanRestorePageFocus?.Invoke(this) != false ? window : null;
 
     internal void FocusPageEditor()
     {
@@ -300,13 +334,21 @@ internal sealed partial class LogView
 
         var caret = editor.CaretOffset;
         var hadFocus = IsKeyboardFocusWithin;
+        // Ctrl+S from an idle local query normally returns to the page. A new
+        // query or a new focus target chosen during the save takes precedence.
+        var fromQuery = _searchBox.IsFocused;
+        var navigation = _searchNavigationRevision;
         using var write = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _pageWrite = write;
+        // Only requests made during this save may follow the page to its new reader.
+        StopSearch();
+        _searchCancellation = null; // A late cancellation must not overwrite the save status.
         editor.IsReadOnly = true;
         RefreshButtons();
         SetStatus(Ui.Text("Сохранение страницы…"));
         var temporary = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_path)!, $".rusttext-page-{Guid.NewGuid():N}.pending");
         SavedPage? committedInPlace = null;
+        string? recentWarning = null;
         try
         {
             string? hash;
@@ -336,8 +378,12 @@ internal sealed partial class LogView
             }
             else
             {
+                if (_closed) return;
                 committedInPlace = saved;
                 ResetFileHandle();
+                // Publish the new bookmark while the write still owns the tab. The
+                // toolbar, Ctrl+S and the close prompt all commit through this path.
+                if (!_closed && RecordSavedPageAsync is { } record) recentWarning = await record();
             }
         }
         catch (OperationCanceledException) when (write.IsCancellationRequested)
@@ -353,6 +399,7 @@ internal sealed partial class LogView
         {
             try { File.Delete(temporary); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             _pageWrite = null;
+            if (committedInPlace is null) StopSearch();
             if (!_closed)
             {
                 editor.IsReadOnly = false;
@@ -362,11 +409,19 @@ internal sealed partial class LogView
 
         if (committedInPlace is { } page && !_closed)
         {
-            await EndPageEditAsync(EditsPagesByDefault ? page : null);
-            if (EditsPagesByDefault && hadFocus && IsKeyboardFocusWithin) FocusPageEditor();
+            // Hiding the old editor clears its focus, but not the search box's.
+            var restoreEditor = editor.IsKeyboardFocusWithin;
+            _reloadingSavedPage = true;
+            try { await EndPageEditAsync(EditsPagesByDefault ? page : null); }
+            finally { _reloadingSavedPage = false; }
+            if (_closed) return;
+            if (EditsPagesByDefault && editor.IsEffectivelyVisible && PageFocusWindow is { } window
+                && (restoreEditor && window.FocusManager?.GetFocusedElement() is null
+                    || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
-            SetStatus(Ui.Text("Страница сохранена."));
+            var status = Ui.Text("Страница сохранена.");
+            SetStatus(recentWarning is null ? status : Ui.Combine(status, " ", Ui.TranslateLabel(recentWarning)));
         }
     }
 

@@ -17,6 +17,9 @@ public partial class MainWindow
     internal static string FormatRecentReadError(Exception error) =>
         Ui.Format($"Не удалось прочитать список недавних файлов. {Ui.TranslateLabel(error.Message)}");
 
+    private IEnumerable<WorkTab> AllLoadedTabs() =>
+        _workspace.Windows.Where(window => !window._closed).SelectMany(window => window.LoadedWorkspaceTabs());
+
     private async Task ShowHomeAsync()
     {
         _home = true;
@@ -24,7 +27,7 @@ public partial class MainWindow
         WorkspaceHost.Background = FocusTheme.Editor;
         SetCaption(null);
         _workspace.Catalog ??= await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
-        string? recentWarning = null;
+        var recentWarning = await RetryPendingRecentAsync(AllLoadedTabs());
         try { _recent = await _storage.GetRecentFilesAsync(_lifetime.Token); }
         catch (Exception error) when (IsUserError(error))
         {
@@ -101,13 +104,26 @@ public partial class MainWindow
         SetStatus(_workspaceLoadWarning ?? recentWarning ?? Ui.Text("История файлов"));
         FormatText.Text = "";
 
+        // Another window can restore a file after this page opened. Read pending
+        // paths on every rebuild and search, independent of the initial warning.
+        IEnumerable<RecentFileEntry> RecentFiles()
+        {
+            var pending = AllLoadedTabs().Where(tab => tab.PendingRecent is { Committed: false } write
+                && SamePath(write.Entry.Path, tab.Path)).Select(tab => tab.PendingRecent!.Entry);
+            // A restoration only fills a missing path.
+            return RecentWithPendingSaves().Concat(pending)
+                .DistinctBy(entry => entry.Path, FilePathIdentity.Comparer);
+        }
+
         void Rebuild()
         {
             timedRows.Clear();
-            var recentFiles = _recent.Where(item => MatchesFile(item.Path, item.Path)
-                && (contentMatches?.Contains(item.Path) ?? true)).ToArray();
+            // Match the search order: prefer recent files, then the newest closed entry for each path.
+            var remaining = contentMatches is null ? null : new HashSet<string>(contentMatches, contentMatches.Comparer);
+            var recentFiles = RecentFiles().Where(item => MatchesFile(item.Path, item.Path)
+                && (remaining?.Remove(item.Path) ?? true)).ToArray();
             var closedFiles = _closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item))
-                && (contentMatches?.Contains(path) ?? true)).ToArray();
+                && (remaining?.Remove(path) ?? true)).ToArray();
             var storage = SessionStorage;
             var closedDrafts = string.IsNullOrWhiteSpace(extension.Text) && contentMatches is null
                 ? DraftHistory(storage).Where(item => MatchesName(item.Name)).ToArray() : [];
@@ -152,11 +168,11 @@ public partial class MainWindow
         {
             if (content.Text is not { Length: > 0 } query) return;
             contentSearch?.Cancel();
-            var paths = _recent.Where(item => MatchesFile(item.Path, item.Path))
+            var paths = RecentFiles().Where(item => MatchesFile(item.Path, item.Path))
                 .Select(item => (item.Path, Encoding: RecentReadEncoding(item)))
                 .Concat(_closedTabs.Where(item => item.Path is { } path && MatchesFile(path, ClosedTabDisplayName(item)))
-                    .Select(item => (Path: item.Path!, Encoding: item.Log is null ? SavedReadEncoding(item) : SavedLogReadEncoding(item))))
-                .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+                    .Select(item => (Path: item.Path!, Encoding: ClosedReadEncoding(item))))
+                .DistinctBy(item => item.Path, FilePathIdentity.Comparer).ToArray();
             using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             contentSearch = source;
             stopSearch.IsVisible = true;
@@ -165,7 +181,7 @@ public partial class MainWindow
             {
                 var (matches, skipped) = await Task.Run(() =>
                 {
-                    var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var found = new HashSet<string>(FilePathIdentity.Comparer);
                     var unread = 0;
                     foreach (var (path, encoding) in paths)
                     {
@@ -411,24 +427,33 @@ public partial class MainWindow
 
     private async Task ForgetRecentFileAsync(string path)
     {
-        _recent = await _storage.RemoveRecentAsync(path, _lifetime.Token);
+        await RemoveRecentAndCancelRetriesAsync(path, _lifetime.Token);
         RefreshHistoryMenus();
+    }
+
+    private async Task RemoveRecentAndCancelRetriesAsync(string path, CancellationToken token)
+    {
+        // Invalidate before queuing the removal. Any write already queued on the
+        // storage gate runs first; opening Home cannot enqueue a stale retry behind it.
+        CancelRecentRetries(path);
+        _recent = await _storage.RemoveRecentAsync(path, token);
     }
 
     private async Task ForgetClosedTabAsync(SessionTab saved)
     {
-        if (!_closedTabs.Any(item => item.Id == saved.Id) || !_workspace.ClosedTabOperations.Add(saved.Id)) return;
+        var storage = SessionStorage;
+        if (!_closedTabs.Any(item => SameHistoryEntry(item, saved)) || !_workspace.ClosedTabOperations.Add(saved.Id)) return;
         try
         {
             if (saved.DraftRef is not null && !await ConfirmForgetDraftAsync(ClosedTabDisplayName(saved))) return;
-            if (_closed || _closing) return;
+            if (_closed || _closing || !ReferenceEquals(storage, SessionStorage)) return;
 
             try
             {
-                await SaveWorkspaceSessionAsync(excludeWindow: null, forgetClosedTab: saved);
+                if (!await SaveWorkspaceSessionAsync(excludeWindow: null, forgetClosedTab: saved)) return;
                 var stillPresent = saved.DraftRef is { } reference && !reference.StartsWith("legacy/", StringComparison.Ordinal)
-                    && File.Exists(SessionStorage.GetDraftPath(saved));
-                if (stillPresent) _workspace.SetLastCheckpoint(WorkspaceCacheKey, null);
+                    && File.Exists(storage.GetDraftPath(saved));
+                if (stillPresent) _workspace.SetLastCheckpoint(StorageCacheKey(storage), null);
                 SetStatus(stillPresent ? Ui.Text("Запись удалена. Файл черновика пока остаётся в профиле.") : Ui.Text("Запись удалена."));
             }
             finally { RefreshHistoryMenus(); }

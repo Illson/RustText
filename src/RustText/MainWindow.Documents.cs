@@ -87,6 +87,8 @@ public partial class MainWindow
 
     private async Task OpenPathsAsync(IEnumerable<string> paths, bool? asLog = null, TextEncodingKind? encoding = null)
     {
+        // Mode detection or a prompt for the first file can suspend the whole command.
+        var collectAtStart = Settings.CollectStatistics;
         var pending = new List<OpenRequest>();
         WorkTab? last = null;
         foreach (var path in paths)
@@ -106,7 +108,8 @@ public partial class MainWindow
             focusEditor(last);
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         foreach (var request in pending)
-            await GuardAsync(() => LoadOpenRequestAsync(request, encoding, ReferenceEquals(request.Tab, last) ? focusEditor : null));
+            await GuardAsync(() => LoadOpenRequestAsync(request, encoding, collectAtStart,
+                ReferenceEquals(request.Tab, last) ? focusEditor : null));
     }
 
     private Task<WorkTab?> OpenPathAsync(string path, bool asLog = false, TextEncodingKind? encoding = null) =>
@@ -116,16 +119,17 @@ public partial class MainWindow
         OpenSinglePathCoreAsync(path, asLog, encoding, editPages, initializeEditor: null);
 
     private async Task<WorkTab?> OpenSinglePathCoreAsync(string path, bool asLog, TextEncodingKind? encoding, bool editPages,
-        Action<WorkTab>? initializeEditor)
+        Action<WorkTab>? initializeEditor, LogTabState? initialLog = null)
     {
+        var collectAtStart = Settings.CollectStatistics;
         if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
         var focusEditor = CaptureEditorFocusRequest();
         Select(request.Tab);
-        await LoadOpenRequestAsync(request, encoding, tab =>
+        await LoadOpenRequestAsync(request, encoding, collectAtStart, tab =>
         {
             initializeEditor?.Invoke(tab);
             focusEditor(tab);
-        });
+        }, initialLog);
         return request.Tab;
     }
 
@@ -218,13 +222,22 @@ public partial class MainWindow
         return useLog;
     }
 
-    private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, Action<WorkTab>? onEditorReady)
+    private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, bool collectAtStart,
+        Action<WorkTab>? onEditorReady, LogTabState? initialLog = null)
     {
         var tab = request.Tab;
         if (_closed || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)) return;
         if (!request.IsNew)
         {
-            if (encoding is not null && !tab.Loading && !tab.Dirty)
+            if (initialLog is not null && tab.Log is { HasPendingEdit: false } log && tab.Recovery is null
+                && !tab.Loading && !tab.Dirty && !tab.Saving && !tab.Closing)
+            {
+                var editPages = log.EditsPagesByDefault;
+                tab.AutoDetectEncoding = encoding is null;
+                AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
+                if (editPages) FocusPagedEditorAfterLoad(tab, tab.Log!);
+            }
+            else if (encoding is not null && !tab.Loading && !tab.Dirty && tab.Log?.HasPendingEdit != true)
                 await ReloadAsync(tab, encoding);
             onEditorReady?.Invoke(tab);
             return;
@@ -233,8 +246,8 @@ public partial class MainWindow
         {
             if (request.Mode != FileOpenMode.Editor)
             {
-                AttachLog(tab, tab.Path!, encoding, new LogTabState(encoding, WordWrap: _wordWrap,
-                    AutoRefresh: tab.AutoRefresh, EditPages: request.Mode == FileOpenMode.PagedEditor));
+                var state = initialLog ?? new LogTabState(encoding, AutoRefresh: tab.AutoRefresh);
+                AttachLog(tab, tab.Path!, encoding, state with { WordWrap = _wordWrap, EditPages = request.Mode == FileOpenMode.PagedEditor });
                 if (request.Mode == FileOpenMode.PagedEditor && ReferenceEquals(tab, ActiveTab))
                     FocusPagedEditorAfterLoad(tab, tab.Log!);
             }
@@ -254,6 +267,7 @@ public partial class MainWindow
             tab.PendingFileOpenMode = null;
             tab.Loading = false;
         }
+        if (collectAtStart) Run(() => CountOpenedFileAsync(tab));
         if (await RecordRecentAsync(tab) is { } warning && !_closed) SetStatus(warning);
     }
 
@@ -391,6 +405,7 @@ public partial class MainWindow
     private void AttachDiskSnapshot(WorkTab tab, TextDocument document, FileStamp stamp, EditorFileFormat format,
         TextEncodingKind? readEncoding)
     {
+        tab.NewerDisk = null;
         tab.Stamp = stamp;
         tab.DiskStatus = null;
         tab.DiskEncoding = format.Encoding;
@@ -417,13 +432,16 @@ public partial class MainWindow
     private void AttachEditor(WorkTab tab, TextDocument document, bool resetDirtyState)
     {
         EnsureIdleUnloadTimer();
+        // Reuse the scroll viewer: ShowAsync keeps its range until the new page is laid out.
+        var previewOffset = tab.DeferredMarkdownOffset;
+        var preview = tab.MarkdownPreview;
         // Keep listening across a replacement. WatchEditorFile below reconciles path and settings.
-        var wasPreview = tab.MarkdownPreview is not null;
         var replacedView = DetachEditor(tab, keepFileWatch: true) is not null || tab.Log is not null;
         tab.Log?.Close();
         tab.Log = null;
         tab.Recovery = null;
         tab.OpeningPage = false;
+        tab.PendingLogOpenCount = false;
         tab.LastWorked = DateTimeOffset.Now;
         var editor = new DocumentEditor
         {
@@ -440,11 +458,12 @@ public partial class MainWindow
             // Font changes remeasure the height tree for every line of the attached document.
             Document = document
         };
-        GroupedLineNumberMargin.ReplaceExisting(editor);
+        editor.NumberMargin = GroupedLineNumberMargin.ReplaceExisting(editor);
         // A restored selection is formatted before TextArea.Loaded.
         EditorSelection.Attach(editor.TextArea);
         SelectionAutoScroll.Attach(editor.TextArea);
         EditorCaret.Attach(editor.TextArea);
+        var collector = TrackEditorStatistics(editor.TextArea);
         editor.Options.ShowBoxForControlCharacters = true;
         var jsonColorizer = new JsonColorizer();
         editor.TextArea.TextView.LineTransformers.Add(jsonColorizer);
@@ -509,6 +528,7 @@ public partial class MainWindow
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         var notices = new StackPanel { Children = { banner } };
+        notices.SizeChanged += (_, _) => { if (PanelHost.IsVisible) _searchPanel.UpdateHeight(); };
         Grid.SetColumnSpan(notices, 2);
         grid.Children.Add(notices);
         Control? slowNotice = null;
@@ -554,6 +574,11 @@ public partial class MainWindow
         Grid.SetRow(minimapDock, 2);
         Grid.SetColumn(minimapDock, 1);
         grid.Children.Add(minimapDock);
+        grid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && editor.IsVisible && tab.EditorLogFilter is null)
+                minimapDock.IsVisible = e.NewSize.Width >= DocumentEditor.MinimumWidthWithMinimap;
+        };
         tab.Item.Content = grid;
         void UpdateDirtyState()
         {
@@ -599,9 +624,8 @@ public partial class MainWindow
         var unbindPaste = EditorClipboard.BindPaste(editor, CanEditClipboard, text =>
         {
             var normalized = NormalizePaste(editor, text);
-            if (multiCaret.IsActive) multiCaret.Paste(normalized);
-            else EditorClipboard.PasteText(editor, normalized);
-        }, Run);
+            return multiCaret.IsActive ? multiCaret.Paste(normalized) : EditorClipboard.PasteText(editor, normalized);
+        }, Run, collector);
         void CutLineKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key != Key.X || e.KeyModifiers != KeyModifiers.Control
@@ -644,7 +668,8 @@ public partial class MainWindow
         ];
         tab.Minimap = minimap;
         tab.MinimapDock = minimapDock;
-        if (wasPreview && tab.MarkdownButton is not null) ShowMarkdownPreview(tab);
+        if (tab.MarkdownButton is not null && (preview is not null || previewOffset.HasValue))
+            ShowMarkdownPreview(tab, preview, previewOffset);
         WatchEditorFile(tab);
         UpdateTab(tab);
         ScheduleJsonValidation(tab, updateFolding: true);
@@ -681,15 +706,20 @@ public partial class MainWindow
     {
         if (tab.Editor is not { Parent: Grid grid } editor || tab.EditorLogFilter is not null) return;
         ShowMarkdownSource(tab);
-        var filter = new EditorLogFilter(editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab),
-            () => RefreshSearchForLevelFilter(tab));
+        void UpdatePosition()
+        {
+            if (ReferenceEquals(tab, ActiveTab)) UpdateEditorPosition(tab, editor);
+        }
+        var filter = new EditorLogFilter(grid, editor, tab.MinimapDock, () => CloseEditorLevelFilter(tab), () =>
+        {
+            UpdatePosition();
+            RefreshSearchForLevelFilter(tab);
+        });
+        filter.TextPositionChanged += UpdatePosition;
+        filter.SearchChromeSizeChanged += _searchPanel.UpdateHeight;
         tab.EditorLogFilter = filter;
-        Grid.SetRow(filter.PanelControl, 1);
-        Grid.SetColumnSpan(filter.PanelControl, 2);
-        Grid.SetRow(filter.FilteredView, 2);
-        Grid.SetColumnSpan(filter.FilteredView, 2);
-        grid.Children.Add(filter.PanelControl);
-        grid.Children.Add(filter.FilteredView);
+        _searchPanel.UpdateHeight();
+        UpdateLayout();
         filter.PanelControl.Focus();
     }
 
@@ -697,10 +727,10 @@ public partial class MainWindow
     {
         if (tab.EditorLogFilter is not { } filter) return;
         tab.EditorLogFilter = null;
-        if (filter.PanelControl.Parent is Panel panelParent) panelParent.Children.Remove(filter.PanelControl);
-        if (filter.FilteredView.Parent is Panel viewParent) viewParent.Children.Remove(filter.FilteredView);
         filter.Dispose();
+        _searchPanel.UpdateHeight();
         if (filter.IsFiltering) RefreshSearchForLevelFilter(tab);
+        if (ReferenceEquals(tab, ActiveTab) && tab.Editor is { } editor) UpdateEditorPosition(tab, editor);
         if (!_closing && ReferenceEquals(tab, ActiveTab)) tab.Editor?.Focus();
     }
 
@@ -800,6 +830,7 @@ public partial class MainWindow
         tab.DecodedSnapshot = null;
         // An idle unload or mode switch preserves the draft. Only an edit invalidates its source.
         CloseEditorLevelFilter(tab);
+        tab.DeferredMarkdownOffset = null;
         SetMarkdownAvailable(tab, false);
         if (tab.Editor is not { } editor)
         {
@@ -847,7 +878,8 @@ public partial class MainWindow
         long? draftLineCount = null,
         bool preserveEditorChanges = false,
         ConsoleCapture? console = null,
-        LogView.SavedPage? savedPage = null)
+        LogView.SavedPage? savedPage = null,
+        LogReadPreference? originalLogRead = null)
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
             draftName, draftLineCount, console, savedPage,
@@ -856,10 +888,14 @@ public partial class MainWindow
                 Run(() => ShowSearchHistoryAsync(tab, input, regex, matchCase, word, startNewSeries)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
+            OriginalLogRead = originalLogRead,
+            CanRestorePageFocus = view => !_closing && !_closed && !tab.Closing && ReferenceEquals(ActiveTab?.Log, view),
+            WindowNavigationVersion = () => _navigationVersion,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
             AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
             CanOfferProtectedPageSave = CanOfferProtectedSave,
-            SaveProtectedPage = ConfirmElevatedPageSaveAsync
+            SaveProtectedPage = ConfirmElevatedPageSaveAsync,
+            RecordSavedPageAsync = draftName is null && console is null ? () => RecordRecentAsync(tab, afterSave: true) : null
         };
         var replacedEditor = tab.Editor is not null;
         var restoreFocus = tab.Editor?.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
@@ -875,9 +911,11 @@ public partial class MainWindow
         log.SetFont(SelectedFont, _fontSize);
         tab.Log = log;
         if (console is not null) tab.IsTransient = true;
+        else log.AddHandler(TextBox.CopyingToClipboardEvent, CountLogCopy);
         if (_closing || tab.Closing) log.SetWindowCloseInputBlocked(true);
         if (draftName is null)
         {
+            tab.NewerDisk = null;
             tab.Encoding = log.DetectedEncoding;
             if (encoding is not null) tab.DiskEncoding = encoding;
         }
@@ -910,8 +948,13 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab.Log, log)) RefreshSearchForLevelFilter(tab);
         };
+        log.SearchNavigationRequested += () =>
+        {
+            if (ReferenceEquals(tab.Log, log)) _navigationVersion++;
+        };
         tab.Item.Content = log;
         UpdateTab(tab);
+        if (tab.PendingLogOpenCount) Run(() => CountOpenedFileAsync(tab));
         if (replacedEditor) RefreshSearchAfterAttach(tab, replacedEditor: true);
         if (restoreFocus) QueueEditorFocus(tab, null);
     }
@@ -1249,7 +1292,7 @@ public partial class MainWindow
             owner.UpdateTab(savedTab);
         }
         if (textIsCurrent) editor.Document.UndoStack.MarkAsOriginalFile();
-        var recentWarning = await RecordRecentAsync(tab);
+        var recentWarning = await RecordRecentAsync(tab, afterSave: true);
         var postSaveVersionWarning = await CaptureVersionAsync(path, format.Encoding, stamp);
         var versionWarning = preSaveVersionWarning ?? postSaveVersionWarning;
         var status = Ui.Format($"Сохранено · {path}");
@@ -1356,7 +1399,8 @@ public partial class MainWindow
                     if (log.EditsPagesByDefault || new FileInfo(path).Length > DocumentFiles.MaximumDocumentBytes)
                     {
                         var encoding = tab.ReadEncoding;
-                        AttachLog(tab, path, encoding, log.CaptureState() with { Encoding = encoding, EditPages = !log.EditsPagesByDefault });
+                        AttachLog(tab, path, encoding, log.CaptureState() with { Encoding = encoding, EditPages = !log.EditsPagesByDefault },
+                            originalLogRead: log.OriginalLogRead);
                     }
                     else
                     {
@@ -1456,8 +1500,8 @@ public partial class MainWindow
 
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
-            await RememberClosedAsync(tab);
-            var recentWarning = await RecordRecentAsync(tab);
+            var closed = await RememberClosedAsync(tab);
+            var recentWarning = await RecordRecentAsync(tab, closed: closed);
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
             var tabs = tab.Group.Tabs;
@@ -1503,8 +1547,17 @@ public partial class MainWindow
         }
     }
 
+    private static bool HasDocumentFocus(WorkTab tab) =>
+        ToolbarEditor(tab)?.IsKeyboardFocusWithin == true || tab.Log?.VisibleLogText.IsFocused == true
+        || tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
+
     private void Select(WorkTab tab)
     {
+        // A visible peer can retain focus even if Tab reached its search without activating it.
+        var focused = FocusManager?.GetFocusedElement();
+        var moveFocus = !tab.Group.View.IsKeyboardFocusWithin &&
+            ((ActiveTab is { } previous && HasDocumentFocus(previous))
+             || (focused as Visual)?.FindAncestorOfType<LogView>()?.HasLocalNavigationFocus == true);
         if (_home)
         {
             ShowGroups();
@@ -1513,6 +1566,8 @@ public partial class MainWindow
         _active = tab.Group;
         tab.Group.Tabs.SelectedItem = tab.Item;
         ActivateTab(tab);
+        if (moveFocus && focused is not null)
+            QueueTabFocus(tab, focused, () => tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText);
     }
 
     private Action<WorkTab> CaptureEditorFocusRequest()
@@ -1680,10 +1735,13 @@ public partial class MainWindow
 
     private void UpdateEditorPosition(WorkTab tab, TextEditor editor)
     {
-        var area = editor.TextArea;
+        var filter = tab.EditorLogFilter;
+        var area = (filter?.VisibleEditor ?? editor).TextArea;
+        var line = area.Caret.Line;
+        if (filter?.SourceLines is { } source && line > 0 && line <= source.Count) line = source[line - 1];
         var count = MultiCaretEditing.Count(area);
         var carets = count > 1 ? Ui.Format($" · Курсоры: {LineNumbers.Format(count)}") : "";
-        var position = FormatCaretStatus(area.Caret.Line, area.Selection.Length);
+        var position = FormatCaretStatus(line, area.Selection.Length, MultiCaretEditing.SelectedLineCount(area));
         FormatText.Text = Ui.Format($"{position} · Стлб. {LineNumbers.Format(area.Caret.Column)} · {EncodingName(tab.Encoding)} · {tab.Format.Ending}{carets}");
     }
 
@@ -1693,12 +1751,15 @@ public partial class MainWindow
             ? tab.Recovery is null ? Ui.Text("Редактор по страницам") : Ui.Text("Редактирование черновика")
             : tab.IsLog ? Ui.Text("Просмотр лога") : "";
         FormatText.Text = tab.Log?.TextPosition is { } position
-            ? Ui.Format($"{FormatCaretStatus(position.Line, position.Selected, position.IsPageLine)} · {mode}")
+            ? Ui.Format($"{FormatCaretStatus(position.Line, position.Selected, position.SelectedLines, position.IsPageLine)} · {mode}")
             : mode;
     }
 
-    private static string FormatCaretStatus(long line, int selected, bool isPageLine = false) =>
-        Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
+    private static string FormatCaretStatus(long line, int selected, int selectedLines, bool isPageLine = false)
+    {
+        var position = Ui.Format($"Строка {LineNumbers.Format(line)}{(isPageLine ? Ui.Text(" на странице") : "")} · Выделено {LineNumbers.Format(selected)} симв.");
+        return selectedLines == 0 ? position : Ui.Combine(position, Ui.Format($", строк: {LineNumbers.Format(selectedLines)}"));
+    }
 
     private void SetSyntax(WorkTab tab)
     {
@@ -1735,7 +1796,7 @@ public partial class MainWindow
         _ => "UTF-8"
     };
 
-    private bool SamePath(string? left, string? right) => string.Equals(left, right, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    private bool SamePath(string? left, string? right) => FilePathIdentity.Comparer.Equals(left, right);
 
     private void ScheduleJsonValidation(WorkTab tab, bool updateFolding = false)
     {
@@ -1856,6 +1917,7 @@ public partial class MainWindow
     {
         public long Id { get; } = id;
         public Guid SearchDraftId { get; set; } = Guid.NewGuid();
+        public long? LocalArchiveOriginId { get; set; }
         public Group Group { get; set; } = group;
         public TabItem Item { get; } = new();
         public ProxyCheckerView? ProxyChecker => Item.Content as ProxyCheckerView;
@@ -1893,6 +1955,11 @@ public partial class MainWindow
         public TextEditor? Editor { get; set; }
         public Button? MarkdownButton { get; set; }
         public MarkdownPreview? MarkdownPreview { get; set; }
+        public double? DeferredMarkdownOffset { get; set; }
+        public PendingRecentWrite? PendingRecent { get; set; }
+        public RecentFileEntry? NewerDisk { get; set; }
+        public bool PendingLogOpenCount { get; set; }
+        public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }
         public TextEditor? SearchEditor => EditorLogFilter is { } filter
             ? filter.SearchEditor : Editor ?? ConsoleText?.Editor ?? Shell?.Output;
@@ -1934,7 +2001,25 @@ public partial class MainWindow
         public string? DiskStatus { get; set; }
         public bool Dirty { get; set; }
         public bool RestoredDirty { get; set; }
-        public bool Loading { get => field; set { field = value; RefreshHeaderMark(); } }
+        private TaskCompletionSource? _loadFinished;
+        public Task WaitForLoadAsync() => Loading
+            ? (_loadFinished ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task
+            : Task.CompletedTask;
+
+        public bool Loading
+        {
+            get => field;
+            set
+            {
+                field = value;
+                RefreshHeaderMark();
+                if (!value && _loadFinished is { } finished)
+                {
+                    _loadFinished = null;
+                    finished.SetResult();
+                }
+            }
+        }
         public bool CheckingSession { get => field; set { field = value; RefreshHeaderMark(); } }
         public bool OpeningPage { get => field; set { field = value; RefreshHeaderMark(); } }
         public bool Closing { get; set; }

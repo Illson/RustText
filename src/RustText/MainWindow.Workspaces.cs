@@ -188,9 +188,12 @@ public partial class MainWindow
         await dialog.ShowDialog(this);
     }
 
-    private async Task SwitchWorkspaceAsync(string workspaceId)
+    private Task SwitchWorkspaceAsync(string workspaceId) =>
+        _closing ? Task.CompletedTask : SwitchWorkspaceWithGateAsync(workspaceId);
+
+    private async Task SwitchWorkspaceWithGateAsync(string workspaceId)
     {
-        if (_workspaceSwitchPending || _closing || _closed) return;
+        if (_workspaceSwitchPending || _closed) return;
         _workspaceSwitchPending = true;
         (TextEditor Editor, bool WasEnabled)[] editorStates = [];
         var gateHeld = false;
@@ -207,7 +210,7 @@ public partial class MainWindow
         }
         finally
         {
-            if (!_closing && !_closed)
+            if (!_closed)
                 foreach (var (editor, wasEnabled) in editorStates) editor.IsEnabled = wasEnabled;
             _workspaceSwitchPending = false;
             if (gateHeld) _workspace.WorkspaceSwitchGate.Release();
@@ -261,6 +264,15 @@ public partial class MainWindow
         var targetStorage = enteringEmpty
             ? _workspace.GetStorage(WorkspaceCatalogStore.DefaultWorkspaceId, EmptyStartupWindowId)
             : _workspace.GetStorage(workspaceId, targetWindowId, _shareDefaultSession);
+        // After crash recovery a borrowed checkpoint may already be mounted in
+        // another window. Do not mount the same tabs and history twice.
+        if (cachedView is null && _workspace.Catalog.BorrowedWorkspaces?.GetValueOrDefault(targetWindowId)?.Contains(workspaceId) == true
+            && _workspace.Windows.FirstOrDefault(window => window != this && !window._closed
+                && ReferenceEquals(window.SessionStorage, targetStorage)) is { } restored)
+        {
+            restored.Activate();
+            return;
+        }
         var targetCacheKey = StorageCacheKey(targetStorage);
         var targetState = cachedView is null ? await targetStorage.LoadSessionAsync(_lifetime.Token) : null;
         if (cachedView is null && targetState is null && (targetStorage.HasSessionCheckpoint || targetStorage.CheckpointReadBlocked))
@@ -295,7 +307,26 @@ public partial class MainWindow
         await SaveWorkspaceSessionAsync(excludeWindow: null);
         if (!enteringEmpty)
         {
-            await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token);
+            // Returning from another workspace can reactivate an alias while the
+            // checkpoint owner is parked elsewhere. Never register the alias as a store.
+            var ownerId = _workspace.SharedSessionAliases.Contains((workspaceId, targetWindowId))
+                ? _workspace.SessionStores.First(pair => pair.Key.WorkspaceId == workspaceId
+                    && ReferenceEquals(pair.Value, targetStorage) && !_workspace.SharedSessionAliases.Contains(pair.Key)).Key.WindowId
+                : targetWindowId;
+            if (ownerId == targetWindowId)
+                await _workspace.CatalogStore.SetWindowWorkspaceAsync(targetWindowId, workspaceId, _lifetime.Token,
+                    BorrowedWorkspaces(targetWindowId, workspaceId));
+            else
+            {
+                var active = LiveOwnerAssignment(ownerId);
+                var selected = active ?? workspaceId;
+                var borrowed = BorrowedWorkspaces(ownerId, active).Append(workspaceId).Where(id => id != selected).Distinct().ToArray();
+                // Keep an independent parked workspace discoverable if it still has documents.
+                var empty = _tabs.Count == 0 && _closedTabs.Count == 0 && _workspaceViews.Values.All(view =>
+                    ReferenceEquals(view.Storage, targetStorage) || view.Tabs.Count == 0 && view.ClosedTabs.Count == 0);
+                await _workspace.CatalogStore.SetWindowWorkspaceAsync(ownerId, selected, _lifetime.Token, borrowed,
+                    retireWindow: empty ? targetWindowId : null);
+            }
             _workspace.Catalog = await _workspace.CatalogStore.LoadAsync(_lifetime.Token);
         }
         if (!_startEmpty || _tabs.Count > 0) _workspaceViews[sourceId] = CaptureWorkspaceViewForPersistence();
@@ -319,7 +350,12 @@ public partial class MainWindow
             _workspaceViews.Remove(workspaceId);
             RestoreWorkspaceWindowSize(view.Width, view.Height, view.Maximized);
             if (view.Home) await ShowHomeAsync();
-            else ShowGroups();
+            else
+            {
+                ShowGroups();
+                if (SelectedIn(_active) is { Deferred: not null } moved)
+                    await GuardAsync(() => ActivateDeferredDuringWorkspaceSwitchAsync(moved));
+            }
             ApplyTextAppearance();
             RefreshHistoryMenus();
             if (_workspaceLoadWarning is not null) SetStatus(_workspaceLoadWarning);

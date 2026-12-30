@@ -62,6 +62,34 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         _area.TextView.BackgroundRenderers.Remove(this);
     }
 
+    public static int SelectedLineCount(TextArea area)
+    {
+        var document = area.Document;
+        var lines = 0;
+        var last = 0;
+        // Both multi-caret and rectangular ranges are ordered by document offset.
+        // The delimiter belongs to its preceding line; the end offset is exclusive.
+        void Include(int start, int end)
+        {
+            // Replacing a document resets the caret before clearing the old selection.
+            if (start >= end || end > document.TextLength) return;
+            var first = document.GetLineByOffset(start).LineNumber;
+            var final = document.GetLineByOffset(end - 1).LineNumber;
+            lines += final - Math.Max(last, first - 1);
+            last = final;
+        }
+
+        if (area.Selection is MultiSelection multi)
+        {
+            foreach (var range in multi.Ranges) Include(range.Start, range.End);
+        }
+        else
+        {
+            foreach (var segment in area.Selection.Segments) Include(segment.StartOffset, segment.EndOffset);
+        }
+        return lines;
+    }
+
     public static CaretRange Primary(TextArea area)
     {
         if (area.Selection is MultiSelection multi) return multi.Primary;
@@ -95,9 +123,9 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         if (focusEditor) _area.Focus();
     }
 
-    public void Paste(string text)
+    public bool Paste(string text)
     {
-        if (Current is not { } selection) return;
+        if (Current is not { } selection) return false;
         // A clipboard with one line per selection is distributed in document order.
         // Count before splitting, so a large paste never allocates millions of fragments.
         var lineCount = 1;
@@ -108,12 +136,9 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         if (lineCount == selection.Ranges.Length)
         {
             var lines = text.Split('\n');
-            Apply(selection, selection.Ranges.Select((range, index) => new CaretEdit(range, lines[index])).ToArray());
+            return Apply(selection, selection.Ranges.Select((range, index) => new CaretEdit(range, lines[index])).ToArray());
         }
-        else
-        {
-            selection.ReplaceSelectionWithText(text);
-        }
+        return selection.TryReplaceWithText(text);
     }
 
     private void KeyDown(object? sender, KeyEventArgs e)
@@ -507,9 +532,9 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         return true;
     }
 
-    private void Apply(MultiSelection selection, CaretEdit[] edits)
+    private bool Apply(MultiSelection selection, CaretEdit[] edits)
     {
-        if (_area.IsReadOnly || !edits.Any(edit => edit.Text.Length > 0 || edit.Range.Length > 0)) return;
+        if (_area.IsReadOnly || !edits.Any(edit => edit.Text.Length > 0 || edit.Range.Length > 0)) return false;
         var primaryIndex = selection.PrimaryIndex;
         if (edits.All(edit => edit.Text.Length == 0))
         {
@@ -521,9 +546,10 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         if (!_canEdit(edits))
         {
             _status(Ui.Text("Операция с несколькими курсорами превышает лимит редактора."));
-            return;
+            return false;
         }
         Replace(edits, primaryIndex);
+        return true;
     }
 
     private void Replace(CaretEdit[] edits, int primaryIndex)
@@ -695,7 +721,8 @@ internal sealed class MultiCaretEditing : IDisposable, IBackgroundRenderer
         }
 
         public override string GetText() => string.Join('\n', Ranges.Select(range => owner.Document.GetText(range.Start, range.Length)));
-        public override void ReplaceSelectionWithText(string newText) =>
+        public override void ReplaceSelectionWithText(string newText) => TryReplaceWithText(newText);
+        public bool TryReplaceWithText(string newText) =>
             owner.Apply(this, Ranges.Select(range => new CaretEdit(range, newText)).ToArray());
 
         public override Selection SetEndpoint(TextViewPosition end) =>
