@@ -338,6 +338,8 @@ public partial class MainWindow
         if (saved.DraftRef is not null) return saved;
         var encoding = RecentReadEncoding(disk);
         var revision = saved.Log is null ? null : LogView.DiskRevision(disk);
+        // Never turn a writer's unverified decoder into a permanent choice for a log.
+        if (revision is null && (saved.Log is not null || saved.LogOffset is not null)) return saved;
         var original = ClosedReadEncoding(saved);
         if (original == encoding && (revision is null || LogView.MatchesRevision(saved.Log!, revision))) return saved;
         return saved with
@@ -1535,7 +1537,8 @@ public partial class MainWindow
         RefreshHistoryMenus();
     }
 
-    private Task<string?> RecordRecentAsync(WorkTab tab, bool afterSave = false, SessionTab? closed = null)
+    private Task<string?> RecordRecentAsync(WorkTab tab, bool afterSave = false, SessionTab? closed = null,
+        SavedFileRevision? savedRevision = null)
     {
         if (tab.Path is not { } path || tab.Recovery is not null)
         {
@@ -1572,13 +1575,7 @@ public partial class MainWindow
         // in every window before queuing the write, even if the tab closes next.
         tab.NewerDisk = null;
         var entry = CaptureRecent(tab, path);
-        if (entry.Log is null && tab.Stamp is { } stamp)
-        {
-            SavedFileRevision? revision = null;
-            try { revision = LogView.CaptureSavedRevision(path, stamp); }
-            catch (Exception error) when (IsUserError(error)) { /* Optional evidence, not a failed save. */ }
-            entry = entry with { SavedRevision = revision };
-        }
+        if (entry.Log is null) entry = entry with { SavedRevision = savedRevision };
         return RetryRecentWriteAsync(QueueDiskRevision(tab, entry), null);
     }
 

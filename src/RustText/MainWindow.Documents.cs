@@ -1222,6 +1222,13 @@ public partial class MainWindow
         var iconPosition = expected is null ? null : await DesktopIconPosition.CaptureAsync(path, _lifetime.Token);
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
         FileStamp stamp;
+        SavedFileRevision? savedRevision = null;
+        void CaptureStage(string staged, FileStamp candidate)
+        {
+            try { savedRevision = LogView.CaptureSavedRevision(staged, candidate); }
+            catch (Exception error) when (IsUserError(error)) { /* Optional evidence, not a failed save. */ }
+        }
+
         var validUtf8 = false;
         try
         {
@@ -1229,12 +1236,13 @@ public partial class MainWindow
             {
                 using var reader = savedText.CreateReader();
                 (stamp, validUtf8) = await DocumentFiles.SaveSnapshotAsync(path, reader, format.Encoding, format.Ending,
-                    expected, format.MixedEndings, _lifetime.Token);
+                    expected, format.MixedEndings, _lifetime.Token, CaptureStage);
             }
             else
             {
-                stamp = await DocumentFiles.SaveAsync(path, savedText.Text, format.Encoding, format.Ending, expected,
-                    format.MixedEndings?.ToImmutableArray() ?? default, _lifetime.Token);
+                var bytes = DocumentFiles.Encode(savedText.Text, format.Encoding, format.Ending,
+                    format.MixedEndings?.ToImmutableArray() ?? default);
+                stamp = await DocumentFiles.SaveBytesAsync(path, bytes, expected, _lifetime.Token, captureStage: CaptureStage);
             }
         }
         catch (Exception error) when (DocumentFiles.IsWriteAccessDenied(error)
@@ -1243,7 +1251,7 @@ public partial class MainWindow
             if (DocumentFiles.IsReadOnlyFile(path)) throw DocumentFiles.ReadOnlyFileError();
             var elevated = await ConfirmElevatedSaveAsync(tab, path, savedText, format, expected, revision);
             if (elevated is null) return;
-            stamp = elevated;
+            (stamp, savedRevision) = elevated.Value;
         }
         var views = DocumentViews(tab);
         if (changedPath)
@@ -1292,7 +1300,7 @@ public partial class MainWindow
             owner.UpdateTab(savedTab);
         }
         if (textIsCurrent) editor.Document.UndoStack.MarkAsOriginalFile();
-        var recentWarning = await RecordRecentAsync(tab, afterSave: true);
+        var recentWarning = await RecordRecentAsync(tab, afterSave: true, savedRevision: savedRevision);
         var postSaveVersionWarning = await CaptureVersionAsync(path, format.Encoding, stamp);
         var versionWarning = preSaveVersionWarning ?? postSaveVersionWarning;
         var status = Ui.Format($"Сохранено · {path}");

@@ -9,6 +9,11 @@ internal sealed partial class LogView
     internal static SavedFileRevision? CaptureSavedRevision(string path, RustText.Demo.FileStamp stamp)
     {
         using var file = DocumentFiles.OpenForRead(path);
+        return CaptureSavedRevision(file, stamp);
+    }
+
+    internal static SavedFileRevision? CaptureSavedRevision(FileStream file, RustText.Demo.FileStamp stamp)
+    {
         if (file.Length != stamp.Length || File.GetLastWriteTimeUtc(file.SafeFileHandle) != stamp.LastWriteUtc
             || ReadFileIdentity(file.SafeFileHandle) is not { } identity) return null;
         return new(identity, stamp.Length, Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, stamp.Length), b => (int)b));
