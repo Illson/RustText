@@ -40,6 +40,8 @@ internal sealed partial class LogView
     internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
     internal Func<string, string, SavedPage, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
     internal Func<Task<string?>>? RecordSavedPageAsync { get; init; }
+    internal Func<LogView, bool>? CanRestorePageFocus { get; init; }
+    internal Func<long>? WindowNavigationVersion { get; init; }
     internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
         SaveProtectedPage { get; init; }
@@ -135,6 +137,8 @@ internal sealed partial class LogView
         }
 
         if (_levelFilterViewport?.IsVisible == true) CloseInlineLevelFilter();
+        // Keyboard Edit can activate a peer, but not after a newer selection in the window.
+        var navigation = WindowNavigationVersion?.Invoke();
         _busy = true;
         RefreshButtons();
         try
@@ -150,7 +154,8 @@ internal sealed partial class LogView
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 // Disabling Edit clears focus. Respect any new target chosen while the page was loading.
-                if (!_closed && ReferenceEquals(_pageEdit, edit) && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+                if (!_closed && ReferenceEquals(_pageEdit, edit) && WindowNavigationVersion?.Invoke() == navigation
+                    && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
                     && window.FocusManager?.GetFocusedElement() is null) FocusPageEditor();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
             SetStatus(PageEditHint);
@@ -227,7 +232,7 @@ internal sealed partial class LogView
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
         SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : edit.Caret);
-        if (viewerFocused && _pageEditor.IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+        if (viewerFocused && _pageEditor.IsEffectivelyVisible && PageFocusWindow is { } window
             && window.FocusManager?.GetFocusedElement() is null) _pageEditor.TextArea.Focus();
     }
 
@@ -291,6 +296,10 @@ internal sealed partial class LogView
         UpdateDisplayedLineCount();
         TextPositionChanged?.Invoke();
     }
+
+    // A peer can already be selected while its keyboard focus is still queued for Loaded.
+    private Window? PageFocusWindow => TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+        && CanRestorePageFocus?.Invoke(this) != false ? window : null;
 
     internal void FocusPageEditor()
     {
@@ -406,8 +415,7 @@ internal sealed partial class LogView
             try { await EndPageEditAsync(EditsPagesByDefault ? page : null); }
             finally { _reloadingSavedPage = false; }
             if (_closed) return;
-            if (EditsPagesByDefault && editor.IsEffectivelyVisible
-                && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+            if (EditsPagesByDefault && editor.IsEffectivelyVisible && PageFocusWindow is { } window
                 && (restoreEditor && window.FocusManager?.GetFocusedElement() is null
                     || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();
             StartIndexIfNeeded();

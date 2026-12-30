@@ -887,6 +887,8 @@ public partial class MainWindow
                 Run(() => ShowSearchHistoryAsync(tab, input, regex, matchCase, word, startNewSeries)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
+            CanRestorePageFocus = view => !_closing && !_closed && !tab.Closing && ReferenceEquals(ActiveTab?.Log, view),
+            WindowNavigationVersion = () => _navigationVersion,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
             AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
             CanOfferProtectedPageSave = CanOfferProtectedSave,

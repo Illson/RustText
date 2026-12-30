@@ -2977,18 +2977,21 @@ public sealed class WorkspaceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task EditingNeighborLogPageRespectsFocusMovedWhileLoading(bool returnToSearch) => HeadlessTests.RunAsync(async profile =>
+    [InlineData(false, true)]
+    public Task EditingNeighborLogPageRespectsFocusMovedWhileLoading(bool returnToSearch, bool reselectPeer = false)
+        => HeadlessTests.RunAsync(async profile =>
     {
         Ui.Initialize("ru");
-        var path = Path.Combine(profile, "left.txt");
+        var path = Path.Combine(profile, reselectPeer ? "left.xml" : "left.txt");
         var file = Path.Combine(profile, "right.log");
         await File.WriteAllTextAsync(path, "left");
         await File.WriteAllTextAsync(file, "one\ntwo");
         var window = await OpenWorkspaceAsync(path, file);
+        LogView? log = null;
         try
         {
             var right = ActiveTab(window);
-            var log = Read<LogView>(right, "Log");
+            log = Read<LogView>(right, "Log");
             await log.InitialPageLoad;
             Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
             var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
@@ -3001,12 +3004,36 @@ public sealed class WorkspaceTests
             Assert.Same(left, ActiveTab(window));
             // Run after the command has started, before its queued focus request.
             if (returnToSearch) edit.Click += (_, _) => Assert.True(search.Focus());
+            Task? opening = null;
+            void SelectBeforeLoaded()
+            {
+                if (log.VisiblePageEditor is null) return;
+                log.TextPositionChanged -= SelectBeforeLoaded;
+                Dispatcher.UIThread.Post(() => opening = window.ReceivePathsAsync([path], activate: true), DispatcherPriority.Normal);
+            }
+            if (reselectPeer) log.TextPositionChanged += SelectBeforeLoaded;
             Press(window, Key.Space, RawInputModifiers.None, PhysicalKey.Space);
             await HeadlessTests.WaitForAsync(() => edit.IsEnabled && log.VisiblePageEditor is not null);
+            if (reselectPeer)
+            {
+                Assert.NotNull(opening);
+                await opening;
+                var editor = Read<TextEditor>(left, "Editor");
+                var offset = editor.CaretOffset;
+                window.KeyTextInput("Z");
+                Assert.Equal("left".Insert(offset, "Z"), editor.Text);
+                Assert.Same(left, ActiveTab(window));
+                Assert.False(log.HasPendingEdit);
+                return;
+            }
             Assert.True(returnToSearch ? search.IsFocused : log.VisiblePageEditor!.TextArea.IsKeyboardFocusWithin);
             Assert.Same(returnToSearch ? left : right, ActiveTab(window));
         }
-        finally { await CloseAsync(window); }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
     });
 
     [Theory]
@@ -3034,22 +3061,37 @@ public sealed class WorkspaceTests
 
     private sealed class DelayedSaveContext(SynchronizationContext ui, Task release) : SynchronizationContext
     {
+        public bool Queued { get; private set; }
+
         public override void Post(SendOrPostCallback callback, object? state) =>
-            ui.Post(async _ => { await release; callback(state); }, null);
+            ui.Post(async _ => { Queued = true; await release; callback(state); }, null);
     }
+
+    private enum ReloadTarget { Page, PeerSearch, PeerEditor }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task SelectingPeerDuringSavedPageReloadRoutesInputAndSaveToPeer(bool fromSearch, bool escape)
+        => CheckSavedPageReloadAsync(true, ReloadTarget.PeerEditor, fromSearch, escape);
 
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
     public Task ClosingSearchDuringSavedPageReloadRespectsLastInputTarget(bool split, bool searchInPeer)
+        => CheckSavedPageReloadAsync(split, searchInPeer ? ReloadTarget.PeerSearch : ReloadTarget.Page);
+
+    private static Task CheckSavedPageReloadAsync(bool split, ReloadTarget target, bool fromSearch = true, bool escape = true)
         => HeadlessTests.RunAsync(async profile =>
     {
         Ui.Initialize("ru");
         var file = Path.Combine(profile, "page.log");
         var text = string.Concat(Enumerable.Repeat(" sample text\r\n", 8192));
         await File.WriteAllTextAsync(file, text);
-        var peer = Path.Combine(profile, "peer.txt");
+        // Unlike .txt, .xml is selected synchronously without log detection.
+        var peer = Path.Combine(profile, target == ReloadTarget.PeerEditor ? "peer.xml" : "peer.txt");
         await File.WriteAllTextAsync(peer, "left");
         var window = await OpenWorkspaceAsync(peer);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -3065,37 +3107,59 @@ public sealed class WorkspaceTests
             await HeadlessTests.WaitForAsync(() => window.IsActive && log.VisiblePageEditor is not null);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             var editor = log.VisiblePageEditor!;
-            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
-            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
-            Assert.True(log.IsVisualAncestorOf(query));
+            TextBox? query = null;
+            if (fromSearch)
+            {
+                Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+                query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+                Assert.True(log.IsVisualAncestorOf(query));
+            }
             Assert.True(editor.TextArea.Focus());
             editor.Select(0, 0);
             window.KeyTextInput("Ж");
             var edited = editor.Text;
             Assert.StartsWith("Ж", edited);
-            Assert.True(query.Focus());
+            if (query is not null) Assert.True(query.Focus());
 
             // Hold the read continuation, not the dispatcher: KeyPress itself can drain UI jobs.
+            DelayedSaveContext? held = null;
             void HoldReload(object? sender, AvaloniaPropertyChangedEventArgs e)
             {
                 if (e.Property != Visual.IsVisibleProperty || editor.IsVisible) return;
                 editor.PropertyChanged -= HoldReload;
                 var ui = SynchronizationContext.Current!;
-                SynchronizationContext.SetSynchronizationContext(new DelayedSaveContext(ui, release.Task));
+                held = new DelayedSaveContext(ui, release.Task);
+                SynchronizationContext.SetSynchronizationContext(held);
                 Dispatcher.UIThread.Post(() => SynchronizationContext.SetSynchronizationContext(ui), DispatcherPriority.Send);
             }
             editor.PropertyChanged += HoldReload;
             Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
-            await HeadlessTests.WaitForAsync(() => !editor.IsVisible && log.VisibleLogText.IsEffectivelyVisible);
+            await HeadlessTests.WaitForAsync(() => held?.Queued == true && !editor.IsVisible && log.VisibleLogText.IsEffectivelyVisible);
             var read = Assert.IsType<TaskCompletionSource>(typeof(LogView).GetField("_pageLoadFinished", Private)!.GetValue(log));
             Assert.False(read.Task.IsCompleted);
-            Assert.True(query.IsFocused);
-            window.KeyTextInput("missing");
-            Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
-            Assert.False(query.IsEffectivelyVisible);
-            Assert.True(log.VisibleLogText.IsFocused);
+            if (query is not null) Assert.True(query.IsFocused);
+            if (target != ReloadTarget.PeerEditor) window.KeyTextInput("missing");
+            if (escape)
+            {
+                Press(window, Key.Escape, RawInputModifiers.None, PhysicalKey.Escape);
+                Assert.False(query!.IsEffectivelyVisible);
+                Assert.True(log.VisibleLogText.IsFocused);
+            }
+            var peerEditor = Read<TextEditor>(left, "Editor");
+            Task? opening = null;
+            bool? reloadedAtFirstFocus = null;
             var search = (TextBox)Field(window, "_searchInput");
-            if (searchInPeer)
+            if (target == ReloadTarget.PeerEditor)
+            {
+                // Select has changed the owner, but Loaded has not yet moved focus.
+                peerEditor.TextArea.GotFocus += (_, _) => reloadedAtFirstFocus ??= read.Task.IsCompleted;
+                opening = window.ReceivePathsAsync([peer], activate: true);
+                Assert.Same(left, ActiveTab(window));
+                Assert.False(peerEditor.TextArea.IsFocused);
+                Assert.Equal(escape, log.VisibleLogText.IsFocused);
+                Assert.Equal(fromSearch, log.IsKeyboardFocusWithin);
+            }
+            else if (target == ReloadTarget.PeerSearch)
             {
                 Invoke(window, "Select", left);
                 Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
@@ -3103,19 +3167,34 @@ public sealed class WorkspaceTests
             }
             Assert.False(read.Task.IsCompleted);
             release.SetResult();
+            if (opening is not null) await opening;
             await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.Same(editor, log.VisiblePageEditor);
             Assert.False(log.HasPendingEdit);
-            var focused = window.FocusManager.GetFocusedElement();
+            var focused = window.FocusManager!.GetFocusedElement();
             window.KeyTextInput("Z");
-            Assert.Equal(searchInPeer ? edited : edited.Insert(1, "Z"), editor.Text);
-            Assert.Same(searchInPeer ? (Control)search : editor.TextArea, focused);
-            Assert.Same(searchInPeer ? left : right, ActiveTab(window));
-            Assert.Equal(!searchInPeer, log.HasPendingEdit);
-            Assert.Equal("missing", query.Text);
-            if (searchInPeer) Assert.Equal("Z", search.Text);
-            Assert.Equal("left", Read<TextEditor>(left, "Editor").Text);
+            Assert.Equal(target == ReloadTarget.Page ? edited.Insert(1, "Z") : edited, editor.Text);
+            Assert.Same(target == ReloadTarget.Page ? right : left, ActiveTab(window));
+            Assert.Equal(target == ReloadTarget.Page, log.HasPendingEdit);
+            if (target == ReloadTarget.PeerEditor)
+            {
+                Assert.Equal("Zleft", peerEditor.Text);
+                Assert.True(reloadedAtFirstFocus);
+                Assert.Same(peerEditor.TextArea, focused);
+                Assert.True(peerEditor.TextArea.IsFocused);
+                Assert.True(Read<bool>(left, "Dirty"));
+                Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
+                await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Dirty") && !Read<bool>(left, "Saving"));
+                Assert.Equal("Zleft"u8.ToArray(), await File.ReadAllBytesAsync(peer));
+            }
+            else
+            {
+                Assert.Same(target == ReloadTarget.PeerSearch ? (Control)search : editor.TextArea, focused);
+                Assert.Equal("missing", query!.Text);
+                if (target == ReloadTarget.PeerSearch) Assert.Equal("Z", search.Text);
+                Assert.Equal("left", Read<TextEditor>(left, "Editor").Text);
+            }
             Assert.Equal(System.Text.Encoding.UTF8.GetBytes("Ж" + text), await File.ReadAllBytesAsync(file));
         }
         finally
