@@ -17,9 +17,9 @@ public partial class MainWindow
 
     private (MainWindow Owner, WorkTab Tab)[] DocumentViews(WorkTab tab)
     {
-        if (tab.Path is not { } path || tab.Editor?.Document is not { } document)
+        if (tab.Path is not { } path || tab.Session is not { } session)
             return [(this, tab)];
-        return FileViews(path).Where(view => ReferenceEquals(view.Tab.Editor?.Document, document)).ToArray();
+        return FileViews(path).Where(view => ReferenceEquals(view.Tab.Session, session)).ToArray();
     }
 
     private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding, bool allowAutoDetected,
