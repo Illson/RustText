@@ -1,9 +1,11 @@
 using System.Collections;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RustText.Demo;
 using RustText.Demo.Logs;
 using Xunit;
@@ -80,30 +82,57 @@ public sealed partial class EditorTransitions
                 Assert.Equal(before, await File.ReadAllBytesAsync(recent));
             }
 
-            // Queue an actual retry first, then optionally forget the path before allowing that write to finish.
-            await gate.WaitAsync();
+            // Queue the retry before removal, but deliver its UI response last. Otherwise the
+            // retry's read can hold recent-files.json open during removal on Windows.
+            var write = pending[path]!;
+            var ui = SynchronizationContext.Current!;
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var refresh = new HeldRead(ui, release.Task);
             Task retry, forget;
             try
             {
-                retry = CallAsync(window, "ShowHomeAsync");
+                await gate.WaitAsync();
+                try
+                {
+                    SynchronizationContext.SetSynchronizationContext(refresh);
+                    try { retry = CallAsync(window, "ShowHomeAsync"); }
+                    finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                    Assert.False(retry.IsCompleted);
+                    Assert.NotNull(Read<Task?>(write, "InFlight"));
+                    forget = forgetPath ? CallAsync(window, "ForgetRecentFileAsync", path) : Task.CompletedTask;
+                    Assert.Equal(!forgetPath, pending.Contains(path));
+                    Assert.Equal(!forgetPath, forget.IsCompleted);
+                }
+                finally { gate.Release(); }
+                await forget;
+                await HeadlessTests.WaitForAsync(() => refresh.Queued);
                 Assert.False(retry.IsCompleted);
-                Assert.NotNull(Read<Task?>(pending[path]!, "InFlight"));
-                forget = forgetPath ? CallAsync(window, "ForgetRecentFileAsync", path) : Task.CompletedTask;
-                Assert.Equal(!forgetPath, pending.Contains(path));
-                Assert.Equal(!forgetPath, forget.IsCompleted);
+                Assert.False(Read<bool>(write, "Committed"));
+                CheckRecent(await StorageService.OpenDefault().GetRecentFilesAsync());
             }
-            finally { gate.Release(); }
-            await Task.WhenAll(retry, forget);
+            finally { release.TrySetResult(); }
+            await retry;
+            Assert.True(Read<bool>(write, "Committed"));
             Assert.False(pending.Contains(path));
+            CheckRecent((IReadOnlyList<RecentFileEntry>)Field(window, "_recent")!);
+            window.UpdateLayout();
+            var rows = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
+                .Select(AutomationProperties.GetName).ToArray();
+            Assert.Single(rows, name => name == "Удалить из истории: query.log");
+            Assert.Equal(forgetPath ? 0 : 1, rows.Count(name => name == "Удалить из недавних: query.log"));
             await CallAsync(window, "ShowHomeAsync");
             await CallAsync(window, "SaveSessionAsync");
             await CallAsync(window, "SaveSessionAsync");
             var store = StorageService.OpenDefault();
-            var entries = await store.GetRecentFilesAsync();
-            if (forgetPath) Assert.Empty(entries);
-            else Assert.Equal(path, Assert.Single(entries).Path);
+            CheckRecent(await store.GetRecentFilesAsync());
             Assert.Single((await store.LoadSessionAsync())!.ClosedTabs!, tab => tab.Path == path);
             Assert.Equal(saved, await File.ReadAllBytesAsync(path));
+
+            void CheckRecent(IReadOnlyList<RecentFileEntry> entries)
+            {
+                if (forgetPath) Assert.Empty(entries);
+                else Assert.Equal(path, Assert.Single(entries).Path);
+            }
         }
         finally
         {
