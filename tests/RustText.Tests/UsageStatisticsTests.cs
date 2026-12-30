@@ -731,6 +731,25 @@ public sealed class UsageStatisticsTests
 
     private const long BookmarkOffset = 160_000;
 
+    // A cached page can finish before LoadPageAsync reaches await, bypassing DelayedContext.Post.
+    // Gate only workers spawned by this command until its synchronous part has returned to the UI.
+    private static readonly AsyncLocal<Lock?> OpeningGate = new(change =>
+    {
+        if (change.ThreadContextChanged && change.CurrentValue is { } gate && gate.TryEnter(TimeSpan.FromSeconds(8)))
+            gate.Exit();
+    });
+
+    private static Task StartWithPendingPage(Func<Task> start)
+    {
+        var gate = new Lock();
+        lock (gate)
+        {
+            OpeningGate.Value = gate;
+            try { return start(); }
+            finally { OpeningGate.Value = null; }
+        }
+    }
+
     private static async Task<RecentFileEntry> SeedBookmarkedLogAsync(StorageService storage, string profile)
     {
         var path = Path.Combine(profile, "bookmarked.log");
@@ -770,7 +789,9 @@ public sealed class UsageStatisticsTests
                 MenuItem Entry() => Assert.Single(recent.Items.OfType<MenuItem>(), item =>
                     item.Header is string title && title.StartsWith(Path.GetFileName(path), StringComparison.Ordinal));
                 var command = Entry();
-                command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                void Click() => command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if (waitForPage) Click();
+                else await StartWithPendingPage(() => { Click(); return Task.CompletedTask; });
                 var tab = typeof(MainWindow).GetProperty("ActiveTab", Private)!.GetValue(window)!;
                 var initial = Assert.IsType<LogView>(tab.GetType().GetProperty("Log")!.GetValue(tab));
                 if (waitForPage)
@@ -842,7 +863,8 @@ public sealed class UsageStatisticsTests
         {
             await ReadyAsync(window);
             var stats = WindowStorage(window).Statistics;
-            var opening = CallAsync(window, "OpenRecentAsync", entry);
+            Task Open() => CallAsync(window, "OpenRecentAsync", entry);
+            var opening = StartWithPendingPage(Open);
             var active = typeof(MainWindow).GetProperty("ActiveTab", Private)!;
             var tab = active.GetValue(window)!;
             var original = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
@@ -856,7 +878,7 @@ public sealed class UsageStatisticsTests
             {
                 var ui = SynchronizationContext.Current!;
                 SynchronizationContext.SetSynchronizationContext(new DelayedContext(ui, release.Task));
-                try { repeat = CallAsync(window, "OpenRecentAsync", entry); }
+                try { repeat = StartWithPendingPage(Open); }
                 finally { SynchronizationContext.SetSynchronizationContext(ui); }
                 Assert.Same(tab, active.GetValue(window));
                 log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
@@ -918,8 +940,9 @@ public sealed class UsageStatisticsTests
             {
                 await ReadyAsync(window);
                 var entry = new RecentFileEntry(path, null, ViewAsLog: true, Log: new LogTabState());
-                var opening = CallAsync(window, "OpenRecentAsync", entry);
-                await CallAsync(window, "OpenRecentAsync", entry);
+                Task Open() => CallAsync(window, "OpenRecentAsync", entry);
+                var opening = StartWithPendingPage(Open);
+                await StartWithPendingPage(Open);
                 var log = Assert.Single(window.GetVisualDescendants().OfType<LogView>());
                 Assert.False(log.InitialPageLoad.IsCompleted);
                 var workspace = typeof(MainWindow).GetField("_workspace", Private)!.GetValue(window)!;
