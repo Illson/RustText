@@ -49,19 +49,24 @@ public partial class MainWindow
             // Save uses the selection; it does not redirect an outstanding handoff to the old focus.
             if (key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false }) window._navigationVersion++;
             else Input();
-            // TextInput is already routed. Its actual editor must own subsequent commands even
-            // if it received the text between selection of a peer and Loaded.
-            var textInput = key is null;
-            if (key?.Key == Key.Tab || (!textInput && !_keyboardNavigationPending)
-                || window._home || window._root.Axis is null || window._active.View.IsKeyboardFocusWithin) return;
+            if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer() is { } tab
+                && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
+            if (key is null) ResolveDocumentInput();
+        }
+
+        // A key passed on to the editor can move the caret or edit without TextInput.
+        // Resolve its owner before the control checks whether it may execute the command.
+        public void ResolveDocumentInput()
+        {
+            if (FocusedPeer() is { } tab && HasDocumentFocus(tab)) window.ActivateTab(tab);
+        }
+
+        private WorkTab? FocusedPeer()
+        {
+            if (window._home || window._root.Axis is null || window._active.View.IsKeyboardFocusWithin) return null;
             foreach (var group in window.Groups())
-            {
-                if (!group.View.IsKeyboardFocusWithin || window.SelectedIn(group) is not { } tab) continue;
-                if ((textInput && HasDocumentFocus(tab))
-                    || (_keyboardNavigationPending && tab.Log?.HasLocalNavigationFocus == true))
-                    window.ActivateTab(tab);
-                break;
-            }
+                if (group.View.IsKeyboardFocusWithin) return window.SelectedIn(group);
+            return null;
         }
 
         public void DocumentFocused(Group group)

@@ -136,7 +136,12 @@ public partial class MainWindow
         // A separate tunnel handler can run after F3 or reactivate the old tab after Ctrl+Shift+T.
         _focus.RecordKeyboardInput(e);
         if (e.Handled) return;
+        HandleWindowShortcut(e);
+        if (!e.Handled) _focus.ResolveDocumentInput();
+    }
 
+    private void HandleWindowShortcut(KeyEventArgs e)
+    {
         if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.Alt)
         {
             e.Handled = true;
