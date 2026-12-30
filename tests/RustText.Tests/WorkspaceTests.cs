@@ -3016,6 +3016,16 @@ public sealed class WorkspaceTests
     [InlineData(true, true)]
     [InlineData(true, true, true)]
     public Task SavingPageRespectsInputTargetChosenWhileHistoryIsBusy(bool startInSearch, bool typeInSearch, bool erase = false)
+        => CheckInputDuringSaveAsync(startInSearch, typeInSearch, erase, Key.None);
+
+    [Theory]
+    [InlineData(Key.A)]
+    [InlineData(Key.Left)]
+    [InlineData(Key.Right)]
+    public Task KeyboardSelectionDuringPageSaveKeepsQueryFocus(Key navigation)
+        => CheckInputDuringSaveAsync(true, false, false, navigation);
+
+    private static Task CheckInputDuringSaveAsync(bool startInSearch, bool typeInSearch, bool erase, Key navigation)
         => HeadlessTests.RunAsync(async profile =>
     {
         Ui.Initialize("ru");
@@ -3038,6 +3048,7 @@ public sealed class WorkspaceTests
             window.KeyTextInput("Ж");
             Assert.Equal("Жone", editor.Text);
             if (startInSearch) Assert.True(query.Focus());
+            if (navigation != Key.None) window.KeyTextInput("abc");
             var gate = (SemaphoreSlim)typeof(StorageService).GetField("_recentGate", Private)!.GetValue(Field(window, "_storage"))!;
             var pending = Read<System.Collections.IDictionary>(Field(window, "_workspace"), "PendingSaves");
             await gate.WaitAsync();
@@ -3047,6 +3058,23 @@ public sealed class WorkspaceTests
                 await HeadlessTests.WaitForAsync(() => pending.Contains(file));
                 Assert.True(log.IsWritingPage);
                 Assert.Equal("Жone", await File.ReadAllTextAsync(file));
+                if (navigation == Key.A)
+                {
+                    Press(window, Key.A, RawInputModifiers.Control, PhysicalKey.A);
+                    Assert.Equal("abc", query.SelectedText);
+                }
+                else if (navigation == Key.Left)
+                {
+                    Press(window, Key.Left, RawInputModifiers.Shift, PhysicalKey.ArrowLeft);
+                    Assert.Equal("c", query.SelectedText);
+                }
+                else if (navigation == Key.Right)
+                {
+                    Press(window, Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft);
+                    Assert.Equal(2, query.CaretIndex);
+                    Press(window, Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight);
+                    Assert.Equal(3, query.CaretIndex);
+                }
                 if (typeInSearch)
                 {
                     Assert.True(query.Focus());
@@ -3062,13 +3090,18 @@ public sealed class WorkspaceTests
             finally { gate.Release(); }
             await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Assert.True(typeInSearch ? query.IsFocused : editor.TextArea.IsKeyboardFocusWithin,
+            var keepQuery = typeInSearch || navigation != Key.None;
+            Assert.True(keepQuery ? query.IsFocused : editor.TextArea.IsKeyboardFocusWithin,
                 $"Focus after save: {window.FocusManager.GetFocusedElement()}");
             window.KeyTextInput("b");
-            Assert.Equal(typeInSearch, query.IsFocused);
-            Assert.Equal(erase ? "b" : typeInSearch ? "ab" : "", query.Text ?? "");
-            Assert.Equal(typeInSearch ? "Жone" : "Жbone", log.VisiblePageEditor!.Text);
-            Assert.Equal(!typeInSearch, log.HasPendingEdit);
+            Assert.Equal(keepQuery, query.IsFocused);
+            Assert.Equal(navigation switch
+            {
+                Key.A => "b", Key.Left => "abb", Key.Right => "abcb",
+                _ => erase ? "b" : typeInSearch ? "ab" : ""
+            }, query.Text ?? "");
+            Assert.Equal(keepQuery ? "Жone" : "Жbone", log.VisiblePageEditor!.Text);
+            Assert.Equal(!keepQuery, log.HasPendingEdit);
             Assert.Equal("Жone", await File.ReadAllTextAsync(file));
         }
         finally

@@ -1180,6 +1180,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         // supersede deferred navigation without changing the search query.
         SearchNavigationRequested += () => _searchNavigationRevision++;
         _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
+        // TextBox consumes selection and caret keys even when the query ends up
+        // unchanged. Window shortcuts (including the initiating Ctrl+S) run first.
+        _searchBox.AddHandler(KeyDownEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
         _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
         _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>
