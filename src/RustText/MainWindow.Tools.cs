@@ -134,8 +134,7 @@ public partial class MainWindow
 
         // Resolve the input owner in this handler, before a shortcut reads or changes it.
         // A separate tunnel handler can run after F3 or reactivate the old tab after Ctrl+Shift+T.
-        if (e.Key == Key.Tab) _navigationVersion++;
-        else RecordKeyboardInput();
+        _focus.RecordKeyboardInput(e);
         if (e.Handled) return;
 
         if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.Alt)
@@ -199,7 +198,7 @@ public partial class MainWindow
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (e.Delta != default) _navigationVersion++;
+        if (e.Delta != default) _focus.Input();
         if (ScrollTabDrag(e))
         {
             e.Handled = true;

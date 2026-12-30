@@ -38,10 +38,10 @@ internal sealed partial class LogView
     private bool _windowCloseInputBlocked;
 
     internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
-    internal Func<string, string, SavedPage, bool, CancellationToken, Task>? CommitDraftPage { get; set; }
+    internal Func<string, string, SavedPage, Func<bool>, CancellationToken, Task>? CommitDraftPage { get; set; }
     internal Func<Task<string?>>? RecordSavedPageAsync { get; init; }
-    internal Func<LogView, bool>? CanRestorePageFocus { get; init; }
-    internal Func<long>? WindowNavigationVersion { get; init; }
+    internal enum FocusReason { Edit, Viewer, Save, Query, Draft }
+    internal Func<LogView, FocusReason, Func<bool>>? CaptureFocus { get; init; }
     internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
         SaveProtectedPage { get; init; }
@@ -138,7 +138,7 @@ internal sealed partial class LogView
 
         if (_levelFilterViewport?.IsVisible == true) CloseInlineLevelFilter();
         // Keyboard Edit can activate a peer, but not after a newer selection in the window.
-        var navigation = WindowNavigationVersion?.Invoke();
+        var focus = PageFocus(FocusReason.Edit);
         _busy = true;
         RefreshButtons();
         try
@@ -154,9 +154,7 @@ internal sealed partial class LogView
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 // Disabling Edit clears focus. Respect any new target chosen while the page was loading.
-                if (!_closed && ReferenceEquals(_pageEdit, edit) && WindowNavigationVersion?.Invoke() == navigation
-                    && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
-                    && window.FocusManager?.GetFocusedElement() is null) FocusPageEditor();
+                if (ReferenceEquals(_pageEdit, edit) && focus()) FocusPageEditor();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
             SetStatus(PageEditHint);
         }
@@ -227,13 +225,12 @@ internal sealed partial class LogView
         var filtering = _levelFilterViewport?.IsVisible == true;
         _lineGutterScrollViewer.IsVisible = filtering;
         // The viewer can gain focus while the page is loading. Hiding it clears that focus.
-        var viewerFocused = _logText.IsFocused;
+        var viewerFocus = _logText.IsFocused ? PageFocus(FocusReason.Viewer) : null;
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
         SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : edit.Caret);
-        if (viewerFocused && _pageEditor.IsEffectivelyVisible && PageFocusWindow is { } window
-            && window.FocusManager?.GetFocusedElement() is null) _pageEditor.TextArea.Focus();
+        if (viewerFocus?.Invoke() == true) _pageEditor.TextArea.Focus();
     }
 
     private TextEditor CreatePageEditor()
@@ -298,8 +295,14 @@ internal sealed partial class LogView
     }
 
     // A peer can already be selected while its keyboard focus is still queued for Loaded.
-    private Window? PageFocusWindow => TopLevel.GetTopLevel(this) is Window { IsActive: true } window
-        && CanRestorePageFocus?.Invoke(this) != false ? window : null;
+    private Func<bool> PageFocus(FocusReason reason)
+    {
+        var allowed = CaptureFocus?.Invoke(this, reason);
+        return () => !_closed && !_windowCloseInputBlocked
+            && (reason == FocusReason.Draft || VisiblePageEditor?.TextArea is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true })
+            && (allowed?.Invoke() ?? (TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+                && (reason is FocusReason.Query or FocusReason.Draft || window.FocusManager?.GetFocusedElement() is null)));
+    }
 
     internal void FocusPageEditor()
     {
@@ -333,11 +336,11 @@ internal sealed partial class LogView
         }
 
         var caret = editor.CaretOffset;
-        var hadFocus = IsKeyboardFocusWithin;
         // Ctrl+S from an idle local query normally returns to the page. A new
         // query or a new focus target chosen during the save takes precedence.
         var fromQuery = _searchBox.IsFocused;
         var navigation = _searchNavigationRevision;
+        var focus = PageFocus(_isDraft ? FocusReason.Draft : fromQuery ? FocusReason.Query : FocusReason.Save);
         using var write = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _pageWrite = write;
         // Only requests made during this save may follow the page to its new reader.
@@ -374,7 +377,7 @@ internal sealed partial class LogView
             {
                 write.Token.ThrowIfCancellationRequested();
                 var publish = CommitDraftPage ?? throw new IOException(Ui.Text("Черновик недоступен для сохранения."));
-                await publish(temporary, hash!, saved, hadFocus, write.Token);
+                await publish(temporary, hash!, saved, focus, write.Token);
             }
             else
             {
@@ -415,9 +418,8 @@ internal sealed partial class LogView
             try { await EndPageEditAsync(EditsPagesByDefault ? page : null); }
             finally { _reloadingSavedPage = false; }
             if (_closed) return;
-            if (EditsPagesByDefault && editor.IsEffectivelyVisible && PageFocusWindow is { } window
-                && (restoreEditor && window.FocusManager?.GetFocusedElement() is null
-                    || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();
+            if (EditsPagesByDefault && focus() && (restoreEditor
+                || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
             var status = Ui.Text("Страница сохранена.");
