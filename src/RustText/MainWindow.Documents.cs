@@ -1952,7 +1952,7 @@ public partial class MainWindow
         public MarkdownPreview? MarkdownPreview { get; set; }
         public double? DeferredMarkdownOffset { get; set; }
         public PendingRecentWrite? PendingRecent { get; set; }
-        public (string Path, TextEncodingKind? Encoding)? NewerDisk { get; set; }
+        public RecentFileEntry? NewerDisk { get; set; }
         public bool PendingLogOpenCount { get; set; }
         public bool IsMarkdownPreview => MarkdownPreview is not null || DeferredMarkdownOffset.HasValue;
         public Action? RestoreMarkdownSourceScroll { get; set; }

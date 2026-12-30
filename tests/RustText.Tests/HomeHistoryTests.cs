@@ -606,6 +606,22 @@ public sealed class HomeHistoryTests
     public Task DeferredLogUsesSavedEncodingOnlyForTheSavedFile(bool pageWriter, bool closeFirst, string change)
         => CheckMovedLogAsync(pageWriter, checkpoint: false, loadLater: true, save: true, closeFirst, change);
 
+    [Theory]
+    [InlineData(false, false, false, "rotate")]
+    [InlineData(true, false, false, "rewrite")]
+    [InlineData(false, true, false, "rewrite-close")]
+    [InlineData(true, true, false, "rotate")]
+    [InlineData(false, false, true, "rewrite")]
+    [InlineData(true, false, true, "rotate")]
+    [InlineData(false, true, true, "rotate")]
+    [InlineData(true, true, true, "rewrite-close")]
+    [InlineData(true, true, true, "append-close")]
+    [InlineData(false, false, true, "append")]
+    [InlineData(true, false, false, "append")]
+    [InlineData(false, true, true, "locked")]
+    public Task MountedLogChecksTheSavedRevisionAtFirstUse(bool pageWriter, bool checkpoint, bool closeFirst, string change)
+        => CheckMovedLogAsync(pageWriter, checkpoint, loadLater: false, save: true, closeFirst, change);
+
     private static Task CheckMovedLogAsync(bool pageWriter, bool checkpoint, bool loadLater, bool save,
         bool closeFirst = false, string change = "")
         => HeadlessTests.RunAsync(async profile =>
@@ -618,7 +634,7 @@ public sealed class HomeHistoryTests
         try
         {
             Invoke(window, "NewTab", "stay");
-            if (closeFirst)
+            if (loadLater && closeFirst)
             {
                 Invoke(window, "NewTab", "receiver");
                 await CallAsync(window, "MoveTabToWorkspaceAsync", ActiveTab(window), target.Id);
@@ -704,7 +720,7 @@ public sealed class HomeHistoryTests
                 using (change == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
                     await CallAsync(window, "CloseTabAsync", moved);
                 Assert.Null(Property(moved, "Log"));
-                await FindDiskTextAsync(peer, query: "сохранено");
+                await FindDiskTextAsync(peer, query: appended ? "сохранено" : expected);
                 await CallAsync(window, "SaveSessionAsync");
                 var store = StorageService.OpenWorkspace(profile, target.Id, WorkspaceCatalogStore.PrimaryWindowId);
                 var closed = Assert.Single((await store.LoadSessionAsync())!.ClosedTabs!, item => item.Path == path);
