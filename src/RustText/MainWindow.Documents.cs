@@ -878,7 +878,8 @@ public partial class MainWindow
         long? draftLineCount = null,
         bool preserveEditorChanges = false,
         ConsoleCapture? console = null,
-        LogView.SavedPage? savedPage = null)
+        LogView.SavedPage? savedPage = null,
+        LogReadPreference? originalLogRead = null)
     {
         var log = new LogView(path, encoding, state ?? new LogTabState(AutoRefresh: tab.AutoRefresh),
             draftName, draftLineCount, console, savedPage,
@@ -887,6 +888,7 @@ public partial class MainWindow
                 Run(() => ShowSearchHistoryAsync(tab, input, regex, matchCase, word, startNewSeries)))
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
+            OriginalLogRead = originalLogRead,
             CanRestorePageFocus = view => !_closing && !_closed && !tab.Closing && ReferenceEquals(ActiveTab?.Log, view),
             WindowNavigationVersion = () => _navigationVersion,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
@@ -1397,7 +1399,8 @@ public partial class MainWindow
                     if (log.EditsPagesByDefault || new FileInfo(path).Length > DocumentFiles.MaximumDocumentBytes)
                     {
                         var encoding = tab.ReadEncoding;
-                        AttachLog(tab, path, encoding, log.CaptureState() with { Encoding = encoding, EditPages = !log.EditsPagesByDefault });
+                        AttachLog(tab, path, encoding, log.CaptureState() with { Encoding = encoding, EditPages = !log.EditsPagesByDefault },
+                            originalLogRead: log.OriginalLogRead);
                     }
                     else
                     {

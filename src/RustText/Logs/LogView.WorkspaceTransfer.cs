@@ -2,6 +2,10 @@ namespace RustText.Demo.Logs;
 
 internal sealed partial class LogView
 {
+    // Keep the pre-save preference with this view, not with the path. Explicit
+    // reopens with a user-selected encoding create a view without this override.
+    internal LogReadPreference? OriginalLogRead { get; init; }
+
     internal static SavedFileRevision? CaptureSavedRevision(string path, RustText.Demo.FileStamp stamp)
     {
         using var file = DocumentFiles.OpenForRead(path);

@@ -846,8 +846,14 @@ public sealed class HomeHistoryTests
     [InlineData(false, true, "rotate", false, false, false, true)]
     [InlineData(true, false, "rewrite", true, false, false, true)]
     [InlineData(false, false, "append", false, false, false, true)]
+    [InlineData(false, false, "rewrite", true, false, false, false, true)]
+    [InlineData(true, true, "rotate", false, false, false, false, true)]
+    [InlineData(true, false, "rewrite", false, true, false, false, true)]
+    [InlineData(false, true, "append", false, false, false, false, true)]
+    [InlineData(false, false, "rotate", true, false, true, false, true)]
     public Task ClosedLogFollowsVerifiedReplacementAcrossPeerSave(bool pageWriter, bool closeBeforeSave,
-        string change, bool auto, bool verifyInPeer = true, bool blockHistory = false, bool reuse = false) => HeadlessTests.RunAsync(async profile =>
+        string change, bool auto, bool verifyInPeer = true, bool blockHistory = false, bool reuse = false,
+        bool readBeforeChange = false) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "only-closed.txt");
         await File.WriteAllTextAsync(path, "source");
@@ -894,6 +900,21 @@ public sealed class HomeHistoryTests
             Assert.Equal(auto ? null : TextEncodingKind.Utf8, Assert.IsType<LogReadPreference>(closed.OriginalLogRead).Encoding);
             var pending = Assert.IsAssignableFrom<System.Collections.IDictionary>(Property(Field(window, "_workspace")!, "PendingSaves"));
             Assert.Equal(blockHistory, pending.Contains(path));
+
+            if (readBeforeChange)
+            {
+                await CallAsync(window, "RestoreLastClosedAsync");
+                var first = Assert.IsType<LogView>(Property(ActiveTab(window), "Log"));
+                await first.InitialPageLoad;
+                Assert.Equal("сохранено", first.VisibleLogText.Text);
+                await CallAsync(window, "SaveSessionAsync");
+                var live = Assert.Single((await storage.LoadSessionAsync())!.Tabs, tab => tab.Path == path);
+                Assert.Equal(closed.OriginalLogRead, live.OriginalLogRead);
+                await CallAsync(window, "CloseTabAsync", ActiveTab(window));
+                await CallAsync(window, "SaveSessionAsync");
+                var again = Assert.Single((await storage.LoadSessionAsync())!.ClosedTabs!, tab => tab.Path == path);
+                Assert.Equal(closed.OriginalLogRead, again.OriginalLogRead);
+            }
 
             object? existing = null;
             if (reuse)

@@ -393,6 +393,7 @@ public partial class MainWindow
             LineEndingMap: lineEndings, Stamp: tab.Stamp, Log: log)
         {
             DiskEncoding = tab.DiskEncoding != tab.Encoding ? tab.DiskEncoding : null,
+            OriginalLogRead = tab.Log?.OriginalLogRead,
             AutoDetectEncoding = tab.AutoDetectEncoding,
             JsonValidationDisabled = tab.JsonDisabled,
             AutoRefresh = tab.AutoRefresh,
@@ -1200,7 +1201,7 @@ public partial class MainWindow
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
         var encoding = SavedLogReadEncoding(saved);
         if (state.Encoding != encoding) state = state with { Encoding = encoding };
-        AttachLog(tab, path, encoding, state);
+        AttachLog(tab, path, encoding, state, originalLogRead: saved.OriginalLogRead);
     }
 
     private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
