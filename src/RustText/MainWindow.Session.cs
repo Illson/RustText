@@ -333,26 +333,27 @@ public partial class MainWindow
         return saved.Log?.Identity is not null ? saved : WithDiskEncoding(saved, disk);
     }
 
-    private static SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
+    private SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
     {
         if (saved.DraftRef is not null) return saved;
         var encoding = RecentReadEncoding(disk);
-        var revision = saved.Log is null ? null : LogView.DiskRevision(disk);
+        var log = saved.Log is not null || saved.LogOffset is not null ? SavedLogState(saved) : null;
+        var revision = log is null ? null : LogView.DiskRevision(disk);
         // Never turn a writer's unverified decoder into a permanent choice for a log.
-        if (revision is null && (saved.Log is not null || saved.LogOffset is not null)) return saved;
+        if (log is not null && revision is null) return saved;
         var original = ClosedReadEncoding(saved);
-        if (original == encoding && (revision is null || LogView.MatchesRevision(saved.Log!, revision))) return saved;
+        if (original == encoding && (revision is null || LogView.MatchesRevision(log!, revision))) return saved;
         return saved with
         {
             OriginalLogRead = revision is null ? null : saved.OriginalLogRead ?? new(original),
             Encoding = encoding ?? saved.Encoding, DiskEncoding = encoding,
             AutoDetectEncoding = encoding is null,
             LogOffset = saved.LogOffset is null ? null : 0,
-            Log = saved.Log is { } log ? log with
+            Log = log is not null && revision is not null ? log with
             {
                 Encoding = encoding, Offset = 0, HiddenOffset = 0,
-                Identity = revision?.Identity, Size = revision?.Size ?? 0,
-                Fingerprint = revision is null ? null : new(disk.Log?.Fingerprint?.Modified, revision.Digest)
+                Identity = revision.Identity, Size = revision.Size,
+                Fingerprint = new(disk.Log?.Fingerprint?.Modified, revision.Digest)
             } : null
         };
     }
@@ -1152,8 +1153,9 @@ public partial class MainWindow
     // particular file revision, not every future file at the same path.
     private SessionTab ResolveReplacedFile(SessionTab saved, WorkTab source, bool reopening = false)
     {
-        if (saved.Path is not { } path || saved.DraftRef is not null
-            || saved.Log?.Identity is null && saved.Stamp is null) return saved;
+        if (saved.Path is not { } path || saved.DraftRef is not null) return saved;
+        var readingLog = (source.Deferred is not null || reopening) && (saved.Log is not null || saved.LogOffset is not null);
+        if (!readingLog && saved.Log?.Identity is null && saved.Stamp is null) return saved;
         var recent = source.NewerDisk is { } notified && SamePath(path, notified.Path) ? notified
             : _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
             ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
@@ -1161,14 +1163,13 @@ public partial class MainWindow
         if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
         // Even when the decoders agree, a previous writer can still overwrite
         // the new log's position and proof on close or on a delayed retry.
-        var readingLog = (source.Deferred is not null || reopening) && saved.Log?.Identity is not null;
         if (!readingLog && (recent is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved))) return saved;
         using var file = DocumentFiles.OpenForRead(path);
         var modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
         var modifiedLater = recent is null || recent.LastWorkedMs < new DateTimeOffset(modified).ToUnixTimeMilliseconds();
-        if (saved.Log is { Identity: not null } log)
+        if (readingLog || saved.Log?.Identity is not null)
         {
-            var (useRecent, replacement) = LogView.ResolveBookmark(file, log, recent, modifiedLater, readingLog, borrowed);
+            var (useRecent, replacement) = LogView.ResolveBookmark(file, SavedLogState(saved), recent, modifiedLater, readingLog, borrowed);
             if (replacement is null)
                 return useRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
 
@@ -1199,11 +1200,16 @@ public partial class MainWindow
 
     private void RestoreSavedLog(WorkTab tab, string path, SessionTab saved)
     {
-        var state = saved.Log ?? new LogTabState(saved.Encoding, saved.LogOffset ?? 0, WordWrap: _wordWrap);
+        var state = SavedLogState(saved);
         tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
+        AttachLog(tab, path, state.Encoding, state, originalLogRead: saved.OriginalLogRead);
+    }
+
+    private LogTabState SavedLogState(SessionTab saved)
+    {
         var encoding = SavedLogReadEncoding(saved);
-        if (state.Encoding != encoding) state = state with { Encoding = encoding };
-        AttachLog(tab, path, encoding, state, originalLogRead: saved.OriginalLogRead);
+        if (saved.Log is not { } state) return new LogTabState(encoding, saved.LogOffset ?? 0, WordWrap: _wordWrap);
+        return state.Encoding == encoding ? state : state with { Encoding = encoding };
     }
 
     private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>

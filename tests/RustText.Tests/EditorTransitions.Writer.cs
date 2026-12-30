@@ -44,12 +44,7 @@ public sealed partial class EditorTransitions
             await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished")!);
             var tab = Tab(window);
             Read<TextEditor>(tab, "Editor").Document.Text = "one";
-            var save = CallAsync(window, "SaveAsync", false);
-            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
-            var confirm = Assert.Single(Assert.Single(window.OwnedWindows).GetVisualDescendants().OfType<Button>(),
-                b => Equals(b.Content, "Сохранить от имени администратора"));
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await save;
+            await ConfirmSaveAsAdministratorAsync(window);
             Assert.True(called);
             var committed = Read<FileStamp>(tab, "Stamp");
             var now = await FileStamp.CaptureAsync(path);
@@ -65,6 +60,105 @@ public sealed partial class EditorTransitions
         {
             denied.Restore();
             await CloseAsync(window);
+        }
+    });
+
+    private static async Task ConfirmSaveAsAdministratorAsync(MainWindow window)
+    {
+        var save = CallAsync(window, "SaveAsync", false);
+        await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Count == 1);
+        var confirm = Assert.Single(Assert.Single(window.OwnedWindows).GetVisualDescendants().OfType<Button>(),
+            b => Equals(b.Content, "Сохранить от имени администратора"));
+        confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await save;
+    }
+
+    [Theory]
+    [InlineData("before", false)]
+    [InlineData("after", false)]
+    [InlineData("keep", false)]
+    [InlineData("before", true)]
+    [InlineData("after", true)]
+    [InlineData("keep", true)]
+    public Task ClosedLogMatchesProtectedSaveAndReplacement(string replace, bool offsetOnly)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(profile, "protected"));
+        var path = Path.Combine(folder.FullName, "moved.txt");
+        await File.WriteAllTextAsync(path, "original");
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        var previous = new LogTabState(TextEncodingKind.Utf8, Identity: proof.Identity, Size: proof.Size,
+            Fingerprint: new LogFingerprint(null, proof.Digest));
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { FileVersionsEnabled = false });
+        var closed = new SessionTab(117, path, TextEncodingKind.Utf8, LogOffset: 0, Log: offsetOnly ? null : previous);
+        await storage.SaveSessionAsync(new SessionState([], [closed]));
+        using var denied = new DeniedFolderWrite(folder.FullName);
+        const string saved = "сохранено123";
+        var window = new MainWindow([])
+        {
+            CanRequestUac = () => true,
+            SaveWithUac = async (request, token) =>
+            {
+                denied.Restore();
+                Assert.Equal(Revision.Legacy.GetBytes(saved), request.Payload);
+                var stamp = await DocumentFiles.SaveBytesAsync(path, request.Payload, request.Expected, token);
+                if (replace == "before") await ReplaceAsync(stamp);
+                return stamp;
+            }
+        };
+        MainWindow? peer = null;
+        window.Show();
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished")!);
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", Tab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
+            var writer = Tab(window);
+            Invoke(window, "SetTabAutoRefresh", writer, false);
+            Read<TextEditor>(writer, "Editor").Document.Text = saved;
+            await ConfirmSaveAsAdministratorAsync(window);
+            Assert.False(Read<bool>(writer, "Dirty"));
+            var written = Read<FileStamp>(writer, "Stamp");
+            var committed = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            Assert.Equal(replace == "before", committed.SavedRevision is null);
+            if (replace == "after") await ReplaceAsync(written);
+            await CallAsync(peer, "ShowHomeAsync");
+            await CallAsync(window, "RestoreLastClosedAsync");
+            var log = Read<LogView>(Tab(window), "Log");
+            await log.InitialPageLoad;
+            Assert.True(log.VisibleLogText.IsEffectivelyVisible);
+            var expected = replace == "keep" ? saved : "замена";
+            var first = log.VisibleLogText.Text;
+            var hits = await HistoryHitsAsync(peer, expected);
+            Assert.Equal(expected, first);
+            Assert.Equal(1, hits);
+            Assert.Equal(replace == "keep" ? Revision.Legacy.GetBytes(saved) : "замена"u8.ToArray(),
+                await File.ReadAllBytesAsync(path));
+            await CallAsync(window, "CloseTabAsync", writer);
+            var recent = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
+            if (replace == "keep") Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
+            else Assert.NotEqual(TextEncodingKind.Windows1251, recent.Encoding);
+        }
+        finally
+        {
+            denied.Restore();
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+
+        async Task ReplaceAsync(FileStamp stamp)
+        {
+            await File.WriteAllTextAsync(path, "замена");
+            File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
+            var now = await FileStamp.CaptureAsync(path);
+            Assert.Equal(stamp.Length, now.Length);
+            Assert.Equal(stamp.LastWriteUtc, now.LastWriteUtc);
+            Assert.NotEqual(stamp.Sha256, now.Sha256);
         }
     });
 

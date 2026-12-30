@@ -48,22 +48,23 @@ internal sealed partial class LogView
     internal static (bool UseRecent, LogTabState? Replacement) ResolveBookmark(FileStream file, LogTabState previous,
         RecentFileEntry? recent, bool modifiedLater, bool readingLog, bool borrowedDecoder)
     {
-        if (previous.Identity is null || ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
-        var sameFile = IdentityEquals(previous.Identity, current);
+        if (ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
+        var sameFile = previous.Identity is { } oldId && IdentityEquals(oldId, current);
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
         var revision = recent is null ? null : DiskRevision(recent);
-        if (revision is null && !borrowedDecoder && recent is not null)
-            return (!sameFile && !modifiedLater && (recent.Log?.Identity is not { } known
-                || IdentityEquals(known, current) && recent.Log.Size == file.Length), null);
         if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
             return (!sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest), null);
 
         // A paused view is not a new observation. Only a new read (including
         // reopening in an existing tab) can supersede the old disk revision.
         if (!readingLog) return default;
+        // An unverified entry cannot lend its decoder. On an unchanged file do not
+        // replace another reader's choice either. A fresh observation of a changed
+        // file, however, must update Home and any outstanding history retry too.
+        if (sameFile && previous.Fingerprint is null && revision is null) return default;
         if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
-            return (false, borrowedDecoder ? null : previous);
+            return (false, borrowedDecoder || revision is null ? null : previous);
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
         return (false, previous with
