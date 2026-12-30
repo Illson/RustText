@@ -221,10 +221,14 @@ internal sealed partial class LogView
         _pageLineNumbers!.FirstLineNumber = _displaySourceLineNumbers.FirstOrDefault();
         var filtering = _levelFilterViewport?.IsVisible == true;
         _lineGutterScrollViewer.IsVisible = filtering;
+        // The viewer can gain focus while the page is loading. Hiding it clears that focus.
+        var viewerFocused = _logText.IsFocused;
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
         SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : edit.Caret);
+        if (viewerFocused && _pageEditor.IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true } window
+            && window.FocusManager?.GetFocusedElement() is null) _pageEditor.TextArea.Focus();
     }
 
     private TextEditor CreatePageEditor()
