@@ -3019,6 +3019,64 @@ public sealed class WorkspaceTests
         => CheckInputDuringSaveAsync(startInSearch, typeInSearch, erase, Key.None);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PageSaveKeepsAutomaticSearchWhenDebounceExpiresDuringHistoryWrite(bool pressEnter)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var file = Path.Combine(profile, "page.log");
+        await File.WriteAllTextAsync(file, "one\r\ntwo");
+        var window = await OpenWorkspaceAsync();
+        LogView? log = null;
+        try
+        {
+            await CallAsync(window, "OpenSinglePathAsync", file, false, null, true);
+            log = Read<LogView>(ActiveTab(window), "Log");
+            await log.InitialPageLoad;
+            await HeadlessTests.WaitForAsync(() => window.IsActive && log.VisiblePageEditor is not null);
+            Press(window, Key.F, RawInputModifiers.Control, PhysicalKey.F);
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            Assert.True(log.IsVisualAncestorOf(query));
+            var editor = log.VisiblePageEditor!;
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            window.KeyTextInput("Ж");
+            var gate = (SemaphoreSlim)typeof(StorageService).GetField("_recentGate", Private)!.GetValue(Field(window, "_storage"))!;
+            var pending = Read<System.Collections.IDictionary>(Field(window, "_workspace"), "PendingSaves");
+            var timer = (DispatcherTimer)typeof(LogView).GetField("_searchDebounce", Private)!.GetValue(log)!;
+            var results = (StackPanel)typeof(LogView).GetField("_searchResultButtons", Private)!.GetValue(log)!;
+            var ticked = false;
+            timer.Tick += (_, _) => ticked = true;
+            await gate.WaitAsync();
+            try
+            {
+                Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
+                await HeadlessTests.WaitForAsync(() => pending.Contains(file));
+                Assert.True(query.Focus());
+                window.KeyTextInput("Жone");
+                await HeadlessTests.WaitForAsync(() => ticked);
+                if (pressEnter) Press(window, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+                Assert.True(log.IsWritingPage && pending.Contains(file));
+                Assert.Empty(results.Children);
+            }
+            finally { gate.Release(); }
+
+            await HeadlessTests.WaitForAsync(() => !log.HasPendingEdit && editor.IsEffectivelyVisible && !timer.IsEnabled
+                && typeof(LogView).GetField("_searchCancellation", Private)!.GetValue(log) is null);
+            Assert.True(Assert.Single(results.Children).IsEffectivelyVisible);
+            Assert.Equal("Жone", editor.SelectedText);
+            Assert.True(query.IsFocused);
+            Assert.Equal("Жone", query.Text);
+            Assert.Equal("Жone\r\ntwo"u8.ToArray(), await File.ReadAllBytesAsync(file));
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(Key.A)]
     [InlineData(Key.Left)]
     [InlineData(Key.Right)]

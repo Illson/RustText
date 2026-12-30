@@ -1206,7 +1206,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         _wholeWordBox.IsCheckedChanged += (_, _) => QueryChanged();
         _searchDebounce.Tick += async (_, _) =>
         {
-            if (_busy) return;
+            // A committed page still blocks navigation while its history is being written.
+            if (_busy || IsWritingPage) return;
             _searchDebounce.Stop();
             if (!_searchPanel.IsVisible || PageNavigationBlocked) return;
             if (_file.Length < TextOperations.AutomaticSearchMaxBytes) await SearchAsync(false, jumpToFirst: true);
@@ -1753,7 +1754,6 @@ internal sealed partial class LogView : UserControl, IDisposable
     private async Task SearchCoreAsync(bool continueSearch, bool jumpToFirst, bool submitted)
     {
         if (submitted) SearchNavigationRequested?.Invoke();
-        _searchDebounce.Stop();
         var query = _searchBox.Text ?? string.Empty;
         if (query.Length == 0)
         {
@@ -1762,6 +1762,8 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
 
         if (_closed || _busy || PageNavigationBlocked) return;
+        // Enter must not consume a pending automatic search until it can actually run.
+        _searchDebounce.Stop();
         if (continueSearch && _searchSnapshot is { } previousSnapshot && !IsSearchSnapshotCurrent(previousSnapshot))
         {
             ClearSearchResults();
