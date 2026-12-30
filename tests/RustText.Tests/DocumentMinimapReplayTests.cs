@@ -20,6 +20,72 @@ namespace RustText.Tests;
 public sealed class DocumentMinimapReplayTests
 {
     [Fact]
+    public Task OffscreenWrapsFollowReplacementWidthAndWrapMode() => HeadlessTests.RunAsync(async _ =>
+    {
+        const int lines = 80;
+        var editor = new TextEditor
+        {
+            Text = string.Join('\n', Enumerable.Repeat("short", lines)), WordWrap = true,
+            FontFamily = new FontFamily("Consolas"), FontSize = 14
+        };
+        using var minimap = new DocumentMinimap(editor);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(minimap, 1);
+        grid.Children.Add(editor);
+        grid.Children.Add(minimap);
+        var window = new Window { Content = grid, Width = 900, Height = 520 };
+        window.Show();
+        try
+        {
+            var view = editor.TextArea.TextView;
+            await Ready();
+            Assert.Equal(2 * lines, minimap.PreviewHeight);
+            var length = (int)(view.Bounds.Width / view.WideSpaceWidth * 1.6);
+            editor.Document.Text = string.Join('\n', Enumerable.Repeat(new string('x', length), lines));
+            await Ready();
+            Assert.Equal(4 * lines, minimap.PreviewHeight);
+            window.Width = 430;
+            await Ready();
+            Assert.Equal(minimap.Bounds.Height - 6, minimap.PreviewHeight);
+            Assert.Null(view.GetVisualLine(lines));
+            editor.WordWrap = false;
+            await Ready();
+            Assert.Equal(2 * lines, minimap.PreviewHeight);
+            editor.WordWrap = true;
+            await Ready();
+            Assert.Equal(minimap.Bounds.Height - 6, minimap.PreviewHeight);
+            window.Width = 900;
+            await Ready();
+            Assert.Equal(4 * lines, minimap.PreviewHeight);
+            var last = editor.Document.GetLineByNumber(lines);
+            editor.Document.Replace(last.Offset, last.Length, "short");
+            await Ready();
+            Assert.Equal(4 * lines - 2, minimap.PreviewHeight);
+            editor.Document.UndoStack.Undo();
+            await Ready();
+            Assert.Equal(4 * lines, minimap.PreviewHeight);
+            editor.Document.Insert(editor.Document.TextLength, new string('\n', 2049 - lines));
+            editor.WordWrap = false;
+            await Ready();
+            Assert.Equal(2049, Math.Round(view.DocumentHeight / view.DefaultLineHeight));
+            editor.WordWrap = true;
+            await Ready();
+            editor.Document.UndoStack.Undo();
+            await Ready();
+            Assert.Equal(4 * lines, minimap.PreviewHeight);
+
+            async Task Ready()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                await HeadlessTests.WaitForAsync(() => window.Bounds.Width == window.Width
+                    && view.IsMeasureValid && view.VisualLinesValid);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task LocalTypingReusesUnchangedRowsAndMatchesFullPreview() => HeadlessTests.RunAsync(async _ =>
     {
         var editor = new TextEditor { Text = string.Concat(Enumerable.Repeat("row \tline\n", 1200)), WordWrap = true };

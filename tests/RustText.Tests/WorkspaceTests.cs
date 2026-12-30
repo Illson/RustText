@@ -7652,6 +7652,204 @@ public sealed class WorkspaceTests
         }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TextMinimapPaintsOffscreenRowsBeforeScrolling(bool wrap) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 155;
+        var path = Path.Combine(profile, "wrapped-rows.txt");
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { WordWrap = wrap });
+        var text = string.Join('\n', Enumerable.Range(0, lines).Select(i => new string('x', 860 + i % 60)));
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            var view = editor.TextArea.TextView;
+            Assert.Equal(wrap, editor.WordWrap);
+            editor.Options.AllowScrollBelowDocument = false;
+            window.Width = 960;
+            window.Height = 720;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == 960 && window.Bounds.Height == 720
+                && view.IsMeasureValid && view.VisualLinesValid && minimap.Bounds.Height > 480);
+            Assert.Equal(0, scroll.Offset.Y);
+            Assert.True(view.VisualLines.Count < lines);
+            var first = LastMinimapInk(minimap);
+            var expected = wrap ? (int)minimap.Bounds.Height - 3 : 3 + lines * 2;
+            for (var page = 0; page < 6; page++)
+            {
+                scroll.Offset = new Vector(0, scroll.Offset.Y + scroll.Viewport.Height * .9);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+            }
+            Assert.True(scroll.Offset.Y > 0);
+            var later = LastMinimapInk(minimap);
+            Assert.True(Math.Abs(first - expected) <= 3 && Math.Abs(later - expected) <= 3,
+                $"Last ink before scrolling: {first}, after: {later}, expected near {expected}.");
+            if (wrap)
+            {
+                var middle = minimap.TranslatePoint(new Point(20, minimap.Bounds.Height / 2), window)!.Value;
+                await HeadlessTests.WaitForAsync(() => window.InputHitTest(middle) == minimap);
+                window.MouseMove(middle);
+                window.MouseDown(middle, MouseButton.Left);
+                window.MouseUp(middle, MouseButton.Left);
+                await HeadlessTests.WaitForAsync(() => scroll.Offset.Y > scroll.ScrollBarMaximum.Y * .4);
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                var center = view.GetDocumentLineByVisualTop(view.ScrollOffset.Y + view.Bounds.Height / 2);
+                Assert.InRange(center.LineNumber, 72, 84);
+                Assert.Equal(0, editor.CaretOffset);
+            }
+            Assert.Equal(text, await File.ReadAllTextAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    private static int LastMinimapInk(DocumentMinimap minimap)
+    {
+        var size = new PixelSize((int)minimap.Bounds.Width, (int)minimap.Bounds.Height);
+        using var bitmap = new RenderTargetBitmap(size);
+        using var pixels = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var frame = pixels.Lock();
+        bitmap.Render(minimap);
+        bitmap.CopyPixels(frame);
+        for (var y = size.Height - 1; y >= 0; y--)
+        {
+            var row = frame.Address + y * frame.RowBytes;
+            if (Marshal.ReadInt32(row, 5 * 4) != Marshal.ReadInt32(row, 70 * 4)) return y;
+        }
+        return -1;
+    }
+
+    [Theory]
+    [InlineData(12, 8, 1)]
+    [InlineData(8, 12, 2)]
+    public Task TextMinimapUsesNewFontBeforeFirstScroll(int initial, int size, int rowsPerLine) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 130;
+        var path = Path.Combine(profile, "font-rows.txt");
+        await File.WriteAllTextAsync(path, string.Join("\r\n", Enumerable.Repeat(new string('x', 166), lines)));
+        await StorageService.OpenDefault().SaveSettingsAsync(new UserSettings { WordWrap = true, FontSize = initial });
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
+            window.Width = 960;
+            window.Height = 720;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == 960 && window.Bounds.Height == 720);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Equal(initial, editor.FontSize);
+            Assert.NotEqual(rowsPerLine, view.VisualLines[0].TextLines.Count);
+
+            var show = CallAsync(window, "ShowSettingsAsync");
+            await HeadlessTests.WaitForAsync(() => window.OwnedWindows.Any(item => item.Title == "Настройки"));
+            var dialog = window.OwnedWindows.Single(item => item.Title == "Настройки");
+            await SelectSettingsSectionAsync(dialog, "SettingsSectionEditor");
+            DialogControl<TextBox>(dialog, "SettingsFontSize").Text = size.ToString();
+            Click(DialogControl<Button>(dialog, "SettingsSave"));
+            await show;
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.Equal(size, editor.FontSize);
+            Assert.Equal(0, view.ScrollOffset.Y);
+            Assert.Null(view.GetVisualLine(lines));
+            Assert.Equal(rowsPerLine, view.VisualLines[0].TextLines.Count);
+            var expected = lines * rowsPerLine * 2;
+            Assert.InRange(LastMinimapInk(minimap), expected, expected + 3);
+
+            var middle = minimap.TranslatePoint(new Point(20, 3 + minimap.PreviewHeight / 2), window)!.Value;
+            await HeadlessTests.WaitForAsync(() => window.InputHitTest(middle) == minimap);
+            window.MouseMove(middle);
+            window.MouseDown(middle, MouseButton.Left);
+            window.MouseUp(middle, MouseButton.Left);
+            window.UpdateLayout();
+            view.EnsureVisualLines();
+            Assert.InRange(view.VisualLines[0].FirstDocumentLine.LineNumber, lines / 2 - 3, lines / 2 + 3);
+            Assert.InRange(LastMinimapInk(minimap), expected, expected + 3);
+            Assert.Equal(0, editor.CaretOffset);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TextMinimapKeepsTheEditedRowVisibleAcrossTheWrapEstimateLimit(bool tallRow) => HeadlessTests.RunAsync(async profile =>
+    {
+        const int lines = 2048;
+        var path = Path.Combine(profile, "wrap-limit.txt");
+        var rows = Enumerable.Repeat(new string('x', 450), lines).ToArray();
+        if (tallRow) rows[lines / 2] = new string('x', 11_200);
+        var text = string.Join('\n', rows);
+        await File.WriteAllTextAsync(path, text);
+        var window = await OpenWorkspaceAsync(path);
+        try
+        {
+            var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+            var view = editor.TextArea.TextView;
+            var minimap = Assert.Single(window.GetVisualDescendants().OfType<DocumentMinimap>());
+            Assert.True(editor.WordWrap);
+            var width = tallRow ? 1100 : 960;
+            window.Width = width;
+            window.Height = 720;
+            await HeadlessTests.WaitForAsync(() => window.Bounds.Width == width && window.Bounds.Height == 720);
+            await ClickAt(minimap, tallRow ? .5 : .6);
+            await ClickAt(view, tallRow ? .4 : .6);
+            var line = editor.TextArea.Caret.Line;
+            if (tallRow)
+            {
+                Assert.Equal(lines / 2 + 1, line);
+                Assert.True(view.ScrollOffset.Y - view.GetVisualTopByDocumentLine(line) > view.DefaultLineHeight);
+            }
+            else Assert.InRange(line, 1100, 1300);
+            Assert.NotNull(view.GetVisualLine(line));
+
+            editor.TextArea.PerformTextInput("\n");
+            await Flush();
+            Assert.Equal(lines + 1, editor.Document.LineCount);
+            Assert.Equal(line + 1, editor.TextArea.Caret.Line);
+            var afterEnter = CaretInView();
+
+            editor.Undo();
+            await Flush();
+            Assert.Equal(text, editor.Text);
+            Assert.Equal(line, editor.TextArea.Caret.Line);
+            var afterUndo = CaretInView();
+            Assert.True(afterEnter && afterUndo, $"Edited row visible after Enter: {afterEnter}, after Undo: {afterUndo}");
+
+            bool CaretInView() => view.GetVisualLine(editor.TextArea.Caret.Line) != null
+                && new Rect(view.Bounds.Size).Contains(editor.TextArea.Caret.CalculateCaretRectangle().Center - view.ScrollOffset);
+
+            async Task ClickAt(Control control, double fraction)
+            {
+                var point = control.TranslatePoint(new Point(34, control.Bounds.Height * fraction), window)!.Value;
+                await HeadlessTests.WaitForAsync(() => window.InputHitTest(point) is Visual target
+                    && (target == control || control.IsVisualAncestorOf(target)));
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                await Flush();
+            }
+
+            async Task Flush()
+            {
+                window.UpdateLayout();
+                view.EnsureVisualLines();
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                view.EnsureVisualLines();
+            }
+        }
+        finally { await CloseAsync(window); }
+    });
+
     [Fact]
     public Task TextMinimapKeepsTheViewportOutlineOnTheWrappedPreview() => HeadlessTests.RunAsync(async profile =>
     {

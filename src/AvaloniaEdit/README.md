@@ -5,6 +5,13 @@ project keeps the changes to these classes in [layout.patch](layout.patch).
 The implementation lives in [LongLineLayout.cs](LongLineLayout.cs). Only RustText
 enables the selection shortcut, when it installs its own selection layer.
 
+[WrapEstimates.cs](WrapEstimates.cs) seeds the height tree for editors with a
+minimap before the first viewport is measured. For a bounded number of lines it
+uses line lengths and the current column width, without laying out hidden text.
+Before estimating, it checks that the cached metrics were measured with the
+current typeface and size, including after a change in the settings dialog.
+The normal formatter replaces estimates as lines enter the viewport.
+
 [AsciiLine.cs](AsciiLine.cs) stores row offsets for uniform printable ASCII
 lines of at least 65,536 characters in Cascadia Mono, Consolas or Lucida Console.
 It checks the font's glyphs and advances, then draws only the visible rows and
