@@ -328,15 +328,16 @@ public partial class MainWindow
     {
         // A paused view keeps displaying its own snapshot. A clean tab, however,
         // will read the replacement file when restored, not that old snapshot.
-        if (tab.NewerDisk is not { AfterSave: true, Entry: var disk } || !SamePath(saved.Path, disk.Path) || tab.Dirty
+        if (tab.NewerDisk is not { Write: { } write } notice || !SamePath(saved.Path, write.Entry.Path)
+            || !notice.AfterSave && !IsLogBookmark(saved) || tab.Dirty
             || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
-        return AfterDiskSave(saved, tab.NewerDisk);
+        return AfterDiskSave(saved, write);
     }
 
     // A direct save carries its own evidence, independent of the old bookmark's
     // completeness. Keep the first choice for a subsequent rotation in either case.
-    private SessionTab AfterDiskSave(SessionTab saved, DiskNotice notice) =>
-        notice.Unconfirmed?.Remember(saved) ?? WithDiskEncoding(saved, notice.Entry);
+    private SessionTab AfterDiskSave(SessionTab saved, DiskWrite write) =>
+        write.Unconfirmed?.Remember(saved) ?? WithDiskEncoding(saved, write.Entry);
 
     private SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
     {
@@ -1840,7 +1841,7 @@ public partial class MainWindow
             // The first successful restore can be the only observer of a rotation.
             // Its local retry must protect that observation just like a shared one.
             if (diskOnly is not null || HasDiskReading(reopened, entry))
-                CancelRecentRetries(path, diskOnly is null ? reopened : null, new DiskNotice(entry, AfterSave: false));
+                CancelRecentRetries(path, diskOnly is null ? reopened : null, new DiskNotice(entry));
             reopened.PendingRecent = new PendingRecentWrite(entry);
         }
         _closedTabs.RemoveAll(item => SameHistoryEntry(item, closed));
@@ -1938,26 +1939,44 @@ public partial class MainWindow
         var write = entry is { Log: null, SavedRevision: null } && tab.EditorEvidence is { Revision: null } editor
             && editor.Stamp == tab.Stamp && tab.DiskEncoding is { } format
             ? new UnconfirmedWrite(editor.Stamp, format) : null;
-        var notice = new DiskNotice(entry, AfterSave: true, write);
+        var saved = new DiskWrite(entry, write);
         foreach (var history in _workspace.ClosedTabs.Values)
         {
             for (var i = 0; i < history.Count; i++)
             {
                 var bookmark = history[i];
                 if (!SamePath(bookmark.Path, path)) continue;
-                var updated = AfterDiskSave(bookmark, notice);
+                var updated = AfterDiskSave(bookmark, saved);
                 if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }
-        return QueueRecentRevision(tab, notice);
+        return QueueRecentRevision(tab, new DiskNotice(saved));
     }
 
     // A verified read can retire a stale writer and correct search, but only
     // saving the file authorizes changing another view's decoder or position.
-    private sealed record DiskNotice(RecentFileEntry Entry, bool AfterSave, UnconfirmedWrite? Unconfirmed = null);
+    private sealed record DiskWrite(RecentFileEntry Entry, UnconfirmedWrite? Unconfirmed);
+
+    private sealed record DiskNotice(RecentFileEntry Entry)
+    {
+        public bool AfterSave { get; }
+        public DiskWrite? Write { get; private init; }
+
+        public DiskNotice(DiskWrite write) : this(write.Entry)
+        {
+            AfterSave = true;
+            Write = write;
+        }
+
+        // The latest reader owns search. A mounted log still displays its old
+        // handle, so its next checkpoint needs the last write, not that reader.
+        public DiskNotice ForPeer(WorkTab peer) =>
+            !AfterSave && peer.Log is not null && peer.NewerDisk?.Write is { } write
+                ? this with { Write = write } : this;
+    }
 
     private PendingRecentWrite QueueReadRevision(WorkTab? source, RecentFileEntry entry)
-        => QueueRecentRevision(source, new DiskNotice(entry, AfterSave: false));
+        => QueueRecentRevision(source, new DiskNotice(entry));
 
     private PendingRecentWrite QueueRecentRevision(WorkTab? source, DiskNotice notice)
     {
@@ -2018,7 +2037,7 @@ public partial class MainWindow
             var sharesRevision = source is not null && (notice.AfterSave || !HasUnsavedEdits(source))
                 && (ReferenceEquals(tab, source) || source.Editor is { } editor
                     && ReferenceEquals(editor.Document, tab.Editor?.Document));
-            tab.NewerDisk = sharesRevision ? null : notice;
+            tab.NewerDisk = sharesRevision ? null : notice.ForPeer(tab);
             // A later reader can replace the notification before the first load
             // or checkpoint. Carry the save on the dormant log itself, as in Closed.
             if (!sharesRevision && notice.AfterSave && tab.Deferred is { } deferred && IsLogBookmark(deferred))

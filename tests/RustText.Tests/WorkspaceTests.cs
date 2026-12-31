@@ -3320,6 +3320,10 @@ public sealed class WorkspaceTests
             Assert.Equal("Жone", editor.Text);
             if (startInSearch) Assert.True(query.Focus());
             if (navigation != Key.None) window.KeyTextInput("abc");
+            // The new query can replace the save message between dispatcher ticks.
+            // Observe the actual notification, not how long it remains visible.
+            var pageSaved = false;
+            log.StatusChanged += text => pageSaved |= text.StartsWith("Страница сохранена.", StringComparison.Ordinal);
             var gate = (SemaphoreSlim)typeof(StorageService).GetField("_recentGate", Private)!.GetValue(Field(window, "_storage"))!;
             var pending = Read<System.Collections.IDictionary>(Field(window, "_workspace"), "PendingSaves");
             await gate.WaitAsync();
@@ -3359,7 +3363,7 @@ public sealed class WorkspaceTests
                 }
             }
             finally { gate.Release(); }
-            await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
+            await HeadlessTests.WaitForAsync(() => pageSaved);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             var keepQuery = typeInSearch || navigation != Key.None;
             Assert.True(keepQuery ? query.IsFocused : editor.TextArea.IsKeyboardFocusWithin,

@@ -28,6 +28,25 @@ public sealed partial class EditorTransitions
     [InlineData("hidden", "restart")]
     [InlineData("hidden", "direct")]
     [InlineData("hidden", "alone")]
+    [InlineData("mounted", "direct")]
+    [InlineData("mounted", "direct", true)]
+    [InlineData("before-reader", "direct")]
+    [InlineData("mounted", "keep")]
+    [InlineData("mounted", "keep", true)]
+    [InlineData("before-reader", "keep")]
+    [InlineData("mounted", "page")]
+    [InlineData("before-reader", "page")]
+    [InlineData("mounted", "append", true)]
+    [InlineData("mounted", "alone")]
+    [InlineData("mounted", "restart")]
+    [InlineData("mounted", "restart", true)]
+    [InlineData("mounted", "inactive")]
+    [InlineData("mounted", "reload", true)]
+    [InlineData("mounted", "twice")]
+    [InlineData("mounted", "resave")]
+    [InlineData("mounted", "resave", true)]
+    [InlineData("mounted", "rewrite")]
+    [InlineData("mounted", "return", true)]
     public Task UnverifiedWriteBeforeAnotherReader(string state, string action, bool auto = false)
         => HeadlessTests.RunAsync(async profile =>
     {
@@ -45,10 +64,15 @@ public sealed partial class EditorTransitions
         var stay = Path.Combine(profile, "stay.txt");
         await File.WriteAllTextAsync(stay, "stay");
         var first = new SessionTab(116, stay, TextEncodingKind.Utf8);
-        await storage.SaveSessionAsync(state == "hidden" ? new SessionState([first, bookmark], [])
+        var mounted = state is "mounted" or "before-reader";
+        await storage.SaveSessionAsync(mounted || state == "hidden" ? new SessionState([first, bookmark], [])
             : new SessionState([first], [bookmark]));
-        File.Move(path, path + ".old");
-        File.Copy(path + ".old", path);
+        if (mounted) File.Copy(path, path + ".old");
+        else
+        {
+            File.Move(path, path + ".old");
+            File.Copy(path + ".old", path);
+        }
         const string saved = "Р°"; // D0 B0 reads as «а» in UTF-8. Both readings are valid.
         var window = await StartAsync();
         MainWindow? peer = null;
@@ -58,30 +82,50 @@ public sealed partial class EditorTransitions
             await CallAsync(window, "OpenTabWindow", Tab(window), null);
             peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
             await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
-            await CallAsync(peer, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
-            var writer = Tab(peer);
-            if (action == "direct")
+            object Paused() => ((IDictionary)Field(window, "_tabs")!)[bookmark.Id]!;
+            if (mounted)
             {
-                Read<TextEditor>(writer, "Editor").Document.Text = saved;
+                var tab = Paused();
+                Invoke(window, "Select", tab);
+                await HeadlessTests.WaitForAsync(() => Read<LogView?>(tab, "Log") is not null);
+                var paused = Read<LogView>(tab, "Log");
+                await paused.InitialPageLoad;
+                Invoke(window, "SetTabAutoRefresh", tab, false);
+                Assert.Equal("б", paused.VisibleLogText.Text);
+                Assert.Null(Read<SessionTab?>(tab, "Deferred"));
+            }
+            var page = action == "page";
+            if (page) await CallAsync(peer, "OpenSinglePathAsync", path, false, TextEncodingKind.Windows1251, true);
+            else await CallAsync(peer, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
+            var writer = Tab(peer);
+            if (action == "direct" || page)
+            {
+                var logWriter = page ? Read<LogView>(writer, "Log") : null;
+                if (logWriter is not null) await logWriter.InitialPageLoad;
+                var editor = logWriter?.VisiblePageEditor ?? Read<TextEditor>(writer, "Editor");
+                editor.Document.Text = saved;
                 await CallAsync(peer, "SaveAsync", false);
             }
             else (await SaveAndBlockConfirmationAsync(peer, path, saved)).Dispose();
             var entry = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
-            Assert.Equal(action == "direct", entry.SavedRevision is not null);
+            if (page) Assert.NotNull(entry.Log?.Fingerprint);
+            else Assert.Equal(action == "direct", entry.SavedRevision is not null);
             Assert.Equal(TextEncodingKind.Windows1251, entry.Encoding);
             Assert.Equal("а"u8.ToArray(), await File.ReadAllBytesAsync(path));
-            var stamp = Read<FileStamp>(writer, "Stamp");
+            if (mounted) Assert.Equal("б", Read<LogView>(Paused(), "Log").VisibleLogText.Text);
+            if (state == "before-reader") await CallAsync(window, "CloseTabAsync", Paused());
+            var stamp = action == "rewrite" ? Read<FileStamp>(writer, "Stamp") : null;
             await CallAsync(peer, "CloseTabAsync", writer);
             if (action == "append") await File.AppendAllTextAsync(path, "++");
             if (action == "rewrite")
             {
                 await File.WriteAllTextAsync(path, "я");
-                File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
+                File.SetLastWriteTimeUtc(path, stamp!.LastWriteUtc);
             }
             if (action == "return") File.Move(path + ".old", path, overwrite: true);
             var bytes = await File.ReadAllBytesAsync(path);
             var visible = System.Text.Encoding.UTF8.GetString(bytes);
-            if (action != "alone")
+            async Task ReadPeerAsync()
             {
                 await CallAsync(peer, "OpenPathAsync", path, true, TextEncodingKind.Utf8);
                 var reader = Read<LogView>(Tab(peer), "Log");
@@ -92,11 +136,51 @@ public sealed partial class EditorTransitions
                 Assert.NotNull(read.Log?.Identity);
                 Assert.NotNull(read.Log?.Fingerprint);
             }
-            if (action == "restart")
+            if (action != "alone") await ReadPeerAsync();
+            if (action is "twice" or "resave")
+            {
+                await CallAsync(peer, "CloseTabAsync", Tab(peer));
+                if (action == "resave")
+                {
+                    await CallAsync(peer, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
+                    visible = "д";
+                    bytes = "д"u8.ToArray();
+                    (await SaveAndBlockConfirmationAsync(peer, path, Revision.Legacy.GetString(bytes))).Dispose();
+                    await CallAsync(peer, "CloseTabAsync", Tab(peer));
+                    Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+                }
+                await ReadPeerAsync();
+            }
+            if (action == "inactive") Invoke(window, "Select", ((IDictionary)Field(window, "_tabs")!)[first.Id]!);
+            if (action is "restart" or "inactive")
             {
                 await CloseAsync(peer);
                 await CloseAsync(window);
                 window = await StartAsync();
+            }
+            if (state == "mounted")
+            {
+                if (action == "restart")
+                {
+                    // A loaded selection is a new read. Its next close may record that
+                    // reading; closing the still-dormant control must not do so.
+                    Assert.Same(Paused(), Tab(window));
+                    var active = Read<LogView>(Paused(), "Log");
+                    await active.InitialPageLoad;
+                    Assert.Equal(saved, active.VisibleLogText.Text);
+                    Assert.Equal(original, Assert.IsType<LogReadPreference>(active.OriginalLogRead).Encoding);
+                    Assert.Equal(TextEncodingKind.Utf8, Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path).Encoding);
+                }
+                else if (action == "inactive") Assert.NotNull(Read<SessionTab?>(Paused(), "Deferred"));
+                else Assert.Equal("б", Read<LogView>(Paused(), "Log").VisibleLogText.Text);
+                if (action == "reload")
+                {
+                    await CallAsync(window, "ReloadAsync", Paused(), TextEncodingKind.Utf8);
+                    var chosen = Read<LogView>(Paused(), "Log");
+                    await chosen.InitialPageLoad;
+                    Assert.Equal(visible, chosen.VisibleLogText.Text);
+                }
+                await CallAsync(window, "CloseTabAsync", Paused());
             }
             if (state == "hidden")
             {
@@ -108,14 +192,19 @@ public sealed partial class EditorTransitions
             await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == bookmark.Id));
             var restored = Read<LogView>(Tab(window), "Log");
             await restored.InitialPageLoad;
-            var same = action is not ("return" or "rewrite");
+            var same = action is not ("return" or "rewrite" or "reload");
             var restoredTab = Tab(window);
             var search = peer is { IsVisible: true } ? peer : window;
             await CallAsync(search, "ShowHomeAsync");
-            Assert.Equal(1, await HistoryHitsAsync(search, action == "alone" ? saved : visible));
+            var searchWriter = action == "alone" || state == "mounted" && action == "restart";
+            Assert.Equal(1, await HistoryHitsAsync(search, searchWriter ? saved : visible));
             Assert.Equal(same ? Revision.Legacy.GetString(bytes) : visible, restored.VisibleLogText.Text);
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
-            if (!same) return;
+            if (!same)
+            {
+                if (action == "reload") Assert.Null(restored.OriginalLogRead);
+                return;
+            }
             Assert.Equal(original, Assert.IsType<LogReadPreference>(restored.OriginalLogRead).Encoding);
             await CallAsync(window, "CloseTabAsync", restoredTab);
             var closedAgain = Assert.Single(history, item => item.Id == bookmark.Id);
