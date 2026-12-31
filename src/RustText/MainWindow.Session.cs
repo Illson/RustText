@@ -330,7 +330,10 @@ public partial class MainWindow
             || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
         // Keep the original bookmark through checkpoints and idle unload. A peer
         // save may be followed by rotation before this log is actually used.
-        return saved.Log?.Identity is not null ? saved : WithDiskEncoding(saved, disk);
+        if (tab.NewerDisk.Unconfirmed is { } write && saved is { Log: not null, DraftRef: null })
+            return write.Remember(saved);
+        if (saved.Log?.Identity is null) return WithDiskEncoding(saved, disk);
+        return saved.Stamp is null ? saved : saved with { Stamp = null };
     }
 
     private SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
@@ -348,6 +351,7 @@ public partial class MainWindow
         var remember = revision is not null || log is null && saved.Stamp is not null && LogView.DiskRevision(disk) is not null;
         return saved with
         {
+            Stamp = log is null ? saved.Stamp : null,
             OriginalLogRead = remember ? saved.OriginalLogRead ?? new(original) : null,
             Encoding = encoding ?? saved.Encoding, DiskEncoding = encoding,
             AutoDetectEncoding = encoding is null,
@@ -396,7 +400,7 @@ public partial class MainWindow
             caret < selectionStart + selectionLength, editor?.HorizontalOffset ?? 0, editor?.VerticalOffset ?? 0,
             LogOffset: log?.Offset, LineCount: editor?.Document.LineCount,
             LastWorkedMs: tab.LastWorked.ToUnixTimeMilliseconds(), LineEnding: tab.Format.Ending,
-            LineEndingMap: lineEndings, Stamp: tab.Stamp, Log: log)
+            LineEndingMap: lineEndings, Stamp: log is null || tab.Dirty ? tab.Stamp : null, Log: log)
         {
             DiskEncoding = tab.DiskEncoding != tab.Encoding ? tab.DiskEncoding : null,
             OriginalLogRead = tab.Log?.OriginalLogRead,
@@ -1271,12 +1275,15 @@ public partial class MainWindow
                 or { LogOffset: not null } or { SavedRevision: not null }))
             return await ResolveEditorReadAsync(saved, source, path, previous, recent, input, token);
 
+        var unconfirmed = UnconfirmedWrite.FromBookmark(saved);
+        // A passive close must leave the pre-save bookmark intact for the first reader.
+        if (unconfirmed is not null && purpose == FileReadPurpose.Close) return saved;
         var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
         // Closing a hidden tab can postdate a save without ever reading the file.
         // On explicit restore check the disk bookmark used by search, even if a
         // page edit keeps the old handle alive or Recent no longer has the path.
         var verifyReopenedLog = purpose == FileReadPurpose.Reopen && readingLog;
-        if (!borrowed && !verifyReopenedLog
+        if (!borrowed && !verifyReopenedLog && unconfirmed is null
             && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
         // Even when the decoders agree, a previous writer can still overwrite
         // the new log's position and proof on close or on a delayed retry.
@@ -1290,13 +1297,26 @@ public partial class MainWindow
             if (observation is null)
                 return action == LogView.BookmarkAction.UseRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
 
-            if (action == LogView.BookmarkAction.Replaced && saved.OriginalLogRead is { } original)
+            if (action == LogView.BookmarkAction.Replaced && unconfirmed is not null
+                && await ConfirmsWriteAsync(file, path, unconfirmed.Stamp, observation, source, token))
+            {
+                observation = observation with { Encoding = unconfirmed.Encoding };
+                saved = saved with
+                {
+                    OriginalLogRead = saved.OriginalLogRead ?? new(ClosedReadEncoding(saved)),
+                    Encoding = unconfirmed.Encoding, AutoDetectEncoding = false
+                };
+            }
+            else if (action == LogView.BookmarkAction.Replaced && saved.OriginalLogRead is { } original)
             {
                 observation = observation with { Encoding = original.Encoding };
                 saved = OriginalRead(saved, original);
             }
 
-            saved = saved with { Log = observation, LogOffset = observation.Offset };
+            saved = saved with
+            {
+                Log = observation, LogOffset = observation.Offset, Stamp = null, DiskEncoding = observation.Encoding
+            };
             // A passive close can disprove a recorded revision, not a reader's
             // choice without one. Live notices do not survive a restart.
             if (purpose == FileReadPurpose.Close && (recent is null || LogView.DiskRevision(recent) is null))
@@ -1308,13 +1328,48 @@ public partial class MainWindow
             {
                 // An edited page or ordinary editor may still own the old bytes.
                 var entry = CaptureRecent(source, path, saved) with { Encoding = observation.Encoding, ViewAsLog = true };
-                QueueRecentRevision(source, entry, afterSave: false);
+                QueueReadRevision(source, entry);
                 if (source.Loading) RefreshHistoryMenus();
             }
             return saved;
         }
         var replaced = !modifiedLater && saved.Stamp is { } stamp && (stamp.Length != file.Length || stamp.LastWriteUtc != modified);
         return replaced && recent is not null ? WithDiskEncoding(saved, recent) : saved;
+    }
+
+    // The helper could not return a handle. Only compare the editor-sized written
+    // extent; a log can have grown arbitrarily since then. A newer operation wins.
+    private async Task<bool> ConfirmsWriteAsync(FileStream file, string path, FileStamp stamp,
+        LogTabState observation, WorkTab source, CancellationToken token)
+    {
+        if (stamp.Length <= 0 || observation.Size < stamp.Length
+            || observation.Identity is not { } id || observation.Fingerprint is not { } proof) return false;
+        var version = source.RecentVersion;
+        var revision = new SavedFileRevision(id, observation.Size, proof.Digest);
+        var change = LogIndexVersion.ChangeTime(file.SafeFileHandle);
+        var matches = await OpenedFileText.MatchesPrefixAsync(file, stamp, token);
+        token.ThrowIfCancellationRequested();
+        using var current = DocumentFiles.OpenForRead(path);
+        CheckCurrent(current);
+        var now = LogIndexVersion.ChangeTime(current.SafeFileHandle);
+        if (change is null || change != now)
+        {
+            // Recheck the range, not just its edges: an append can coexist with
+            // a rewrite in the middle under the same ID and last-write time.
+            matches = await OpenedFileText.MatchesPrefixAsync(current, stamp, token);
+            token.ThrowIfCancellationRequested();
+            using var latest = DocumentFiles.OpenForRead(path);
+            CheckCurrent(latest);
+            if (now != LogIndexVersion.ChangeTime(latest.SafeFileHandle))
+                throw new IOException(Ui.Text("Файл изменился во время чтения."));
+        }
+        return matches == true;
+
+        void CheckCurrent(FileStream next)
+        {
+            if (version != source.RecentVersion || source.Closing || !IsOpenTab(source) || !SamePath(path, source.Path)
+                || LogView.MatchesFile(next, revision) != true) throw new IOException(Ui.Text("Файл изменился во время чтения."));
+        }
     }
 
     // A prior save can outlive its entry in Recent. That decoder is a fallback
@@ -1664,7 +1719,7 @@ public partial class MainWindow
                         // we checked the prefix. Never copy a live edit's position or proof.
                         diskOnly = new RecentFileEntry(path, SavedReadEncoding(disk));
                         if (input.Original is not null && EditorHistory(path) is not null)
-                            QueueRecentRevision(null, diskOnly, afterSave: false);
+                            QueueReadRevision(null, diskOnly);
                     }
                 }
                 RemoveClosedEntry(saved, recentVersion == existing.RecentVersion ? existing : null, disk, diskOnly);
@@ -1727,7 +1782,7 @@ public partial class MainWindow
             || !_workspace.PendingSaves.ContainsKey(path) && !_recent.Any(entry => SamePath(path, entry.Path))) return;
         var entry = CaptureRecent(tab, path);
         if (!HasDiskReading(tab, entry)) return;
-        QueueRecentRevision(tab, entry, afterSave: false);
+        QueueReadRevision(tab, entry);
         RefreshHistoryMenus();
     }
 
@@ -1781,7 +1836,7 @@ public partial class MainWindow
                 var previous = _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
                     ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
                 if (previous is not null && LogView.DiskRevision(previous) is { } revision && opened.ReplacesRevision(revision))
-                    return RetryRecentWriteAsync(QueueRecentRevision(tab, CaptureRecent(tab, path), afterSave: false), null);
+                    return RetryRecentWriteAsync(QueueReadRevision(tab, CaptureRecent(tab, path)), null);
             }
             if (_workspace.PendingSaves.TryGetValue(path, out var saved))
             {
@@ -1795,7 +1850,8 @@ public partial class MainWindow
             if (tab.NewerDisk?.Entry is { } disk && SamePath(path, disk.Path)
                 && (closed is null || !CanCheckLogOnClose(tab) || tab.Deferred?.Log?.Identity is null))
                 return Task.FromResult<string?>(null);
-            if (closed is { ClosedAtMs: null }) return Task.FromResult<string?>(null);
+            if (closed is not null && (closed.ClosedAtMs is null || UnconfirmedWrite.FromBookmark(closed) is not null))
+                return Task.FromResult<string?>(null);
             if (closed is not null && tab.Deferred is not null
                 && _recent.FirstOrDefault(item => SamePath(path, item.Path)) is { } recorded
                 && !CanRecordDeferredClose(closed, recorded)) return Task.FromResult<string?>(null);
@@ -1804,7 +1860,7 @@ public partial class MainWindow
             // bookmark to compare. Closing an older view isn't a fresh read.
             if (closed is null && HasDiskReading(tab, reading)
                 && AllLoadedTabs().Any(peer => !ReferenceEquals(peer, tab) && SamePath(path, peer.Path)))
-                return RetryRecentWriteAsync(QueueRecentRevision(tab, reading, afterSave: false), null);
+                return RetryRecentWriteAsync(QueueReadRevision(tab, reading), null);
             return WriteRecentAsync(reading);
         }
 
@@ -1838,29 +1894,48 @@ public partial class MainWindow
             && LogView.MatchesRevision(log, revision);
     }
 
+    // Stamp and DiskEncoding belong to the successful ordinary save. They are
+    // not proof of the current file ID or a new choice for the log's reader.
+    private sealed record UnconfirmedWrite(FileStamp Stamp, TextEncodingKind Encoding)
+    {
+        public SessionTab Remember(SessionTab saved) => saved with { Stamp = Stamp, DiskEncoding = Encoding };
+
+        public static UnconfirmedWrite? FromBookmark(SessionTab saved) =>
+            saved is { Log: not null, Stamp: { } stamp, DiskEncoding: { } encoding, DraftRef: null }
+                ? new(stamp, encoding) : null;
+    }
+
     private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
     {
         var path = entry.Path;
+        var write = entry is { Log: null, SavedRevision: null } && tab.EditorEvidence is { Revision: null } editor
+            && editor.Stamp == tab.Stamp && tab.DiskEncoding is { } format
+            ? new UnconfirmedWrite(editor.Stamp, format) : null;
         foreach (var history in _workspace.ClosedTabs.Values)
         {
             for (var i = 0; i < history.Count; i++)
             {
                 var bookmark = history[i];
                 if (!SamePath(bookmark.Path, path)) continue;
-                var updated = WithDiskEncoding(bookmark, entry);
+                var updated = write is not null && bookmark is { Log: not null, DraftRef: null }
+                    ? write.Remember(bookmark) : WithDiskEncoding(bookmark, entry);
                 if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }
-        return QueueRecentRevision(tab, entry, afterSave: true);
+        return QueueRecentRevision(tab, new DiskNotice(entry, AfterSave: true, write));
     }
 
     // A verified read can retire a stale writer and correct search, but only
     // saving the file authorizes changing another view's decoder or position.
-    private sealed record DiskNotice(RecentFileEntry Entry, bool AfterSave);
+    private sealed record DiskNotice(RecentFileEntry Entry, bool AfterSave, UnconfirmedWrite? Unconfirmed = null);
 
-    private PendingRecentWrite QueueRecentRevision(WorkTab? source, RecentFileEntry entry, bool afterSave)
+    private PendingRecentWrite QueueReadRevision(WorkTab? source, RecentFileEntry entry)
+        => QueueRecentRevision(source, new DiskNotice(entry, AfterSave: false));
+
+    private PendingRecentWrite QueueRecentRevision(WorkTab? source, DiskNotice notice)
     {
-        CancelRecentRetries(entry.Path, source, new DiskNotice(entry, afterSave));
+        var entry = notice.Entry;
+        CancelRecentRetries(entry.Path, source, notice);
         var pending = new PendingRecentWrite(entry);
         _workspace.PendingSaves[entry.Path] = pending;
         return pending;

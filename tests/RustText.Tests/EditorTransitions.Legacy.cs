@@ -243,7 +243,7 @@ public sealed partial class EditorTransitions
                     await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
                     owner = Tab(window);
                     Invoke(window, "SetTabAutoRefresh", owner, false);
-                    Invoke(window, "QueueRecentRevision", owner, entry, false);
+                    Invoke(window, "QueueReadRevision", owner, entry);
                 }
                 else if (change is "saved-before-return" or "unverified-before-return")
                 {
@@ -251,7 +251,7 @@ public sealed partial class EditorTransitions
                     owner = Tab(window);
                     await Read<LogView>(owner, "Log").InitialPageLoad;
                     Invoke(window, "SetTabAutoRefresh", owner, false);
-                    Invoke(window, "QueueRecentRevision", owner, entry, false);
+                    Invoke(window, "QueueReadRevision", owner, entry);
                 }
                 var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var ui = SynchronizationContext.Current!;
