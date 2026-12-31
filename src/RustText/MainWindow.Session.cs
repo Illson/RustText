@@ -1296,8 +1296,16 @@ public partial class MainWindow
         if (readingLog || saved.Log?.Identity is not null)
         {
             var (action, observation) = LogView.ResolveBookmark(file, SavedLogState(saved), recent, modifiedLater, readingLog);
-            if (observation is null)
-                return action == LogView.BookmarkAction.UseRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
+            if (action == LogView.BookmarkAction.UseRecent && recent is not null)
+            {
+                // Recent proves which file the other view read, not how it was
+                // written. Use its proof without publishing over its choice.
+                saved = WithDiskEncoding(saved, recent);
+                if (unconfirmed is null) return saved;
+                observation = saved.Log;
+                action = LogView.BookmarkAction.VerifyOnly;
+            }
+            if (observation is null) return saved;
 
             // An incomplete bookmark cannot prove a replacement. A successful
             // write can still prove its own bytes, never by its timestamp alone.
