@@ -330,13 +330,13 @@ public partial class MainWindow
         // will read the replacement file when restored, not that old snapshot.
         if (tab.NewerDisk is not { AfterSave: true, Entry: var disk } || !SamePath(saved.Path, disk.Path) || tab.Dirty
             || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
-        // Keep the original bookmark through checkpoints and idle unload. A peer
-        // save may be followed by rotation before this log is actually used.
-        if (tab.NewerDisk.Unconfirmed?.Remember(saved) is { } pending)
-            return pending;
-        if (saved.Log?.Identity is null) return WithDiskEncoding(saved, disk);
-        return saved.Stamp is null ? saved : saved with { Stamp = null };
+        return AfterDiskSave(saved, tab.NewerDisk);
     }
+
+    // A direct save carries its own evidence, independent of the old bookmark's
+    // completeness. Keep the first choice for a subsequent rotation in either case.
+    private SessionTab AfterDiskSave(SessionTab saved, DiskNotice notice) =>
+        notice.Unconfirmed?.Remember(saved) ?? WithDiskEncoding(saved, notice.Entry);
 
     private SessionTab WithDiskEncoding(SessionTab saved, RecentFileEntry disk)
     {
@@ -1435,8 +1435,16 @@ public partial class MainWindow
         return state.Encoding == encoding ? state : state with { Encoding = encoding };
     }
 
-    private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved) =>
-        SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
+    private static TextEncodingKind? SavedLogReadEncoding(SessionTab saved)
+    {
+        if (SavedAutoDetectEncoding(saved)) return null;
+        if (saved.Log is not { } log) return saved.Encoding;
+        // After an unread close Log can still show the original choice. The
+        // borrowed decoder belongs to the revision checked by ResolveBookmark,
+        // not to a later, unconfirmed write in DiskEncoding.
+        return saved.OriginalLogRead is { } choice && log.Encoding == choice.Encoding
+            ? saved.Encoding : log.Encoding;
+    }
 
     private static TextEncodingKind? ClosedReadEncoding(SessionTab saved) =>
         IsLogBookmark(saved) ? SavedLogReadEncoding(saved) : SavedReadEncoding(saved);
@@ -1589,6 +1597,10 @@ public partial class MainWindow
             {
                 // Leave this snapshot undated and out of Recent. A later reopen
                 // can retry against the saved revision once the file is readable.
+                // No page was read. Keep the view's preference in Log and
+                // the temporary decoder with the save receipt for the retry.
+                if (tab.Deferred is not null && saved is { Stamp: null, OriginalLogRead: { } choice, Log: { } paused })
+                    saved = saved with { Log = paused with { Encoding = choice.Encoding } };
                 return saved with { ClosedAtMs = null };
             }
         }
@@ -1918,17 +1930,18 @@ public partial class MainWindow
         var write = entry is { Log: null, SavedRevision: null } && tab.EditorEvidence is { Revision: null } editor
             && editor.Stamp == tab.Stamp && tab.DiskEncoding is { } format
             ? new UnconfirmedWrite(editor.Stamp, format) : null;
+        var notice = new DiskNotice(entry, AfterSave: true, write);
         foreach (var history in _workspace.ClosedTabs.Values)
         {
             for (var i = 0; i < history.Count; i++)
             {
                 var bookmark = history[i];
                 if (!SamePath(bookmark.Path, path)) continue;
-                var updated = write?.Remember(bookmark) ?? WithDiskEncoding(bookmark, entry);
+                var updated = AfterDiskSave(bookmark, notice);
                 if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }
-        return QueueRecentRevision(tab, new DiskNotice(entry, AfterSave: true, write));
+        return QueueRecentRevision(tab, notice);
     }
 
     // A verified read can retire a stale writer and correct search, but only
@@ -1998,6 +2011,13 @@ public partial class MainWindow
                 && (ReferenceEquals(tab, source) || source.Editor is { } editor
                     && ReferenceEquals(editor.Document, tab.Editor?.Document));
             tab.NewerDisk = sharesRevision ? null : notice;
+            // A later reader can replace the notification before the first load
+            // or checkpoint. Carry the save on the dormant log itself, as in Closed.
+            if (!sharesRevision && notice.AfterSave && tab.Deferred is { } deferred && IsLogBookmark(deferred))
+            {
+                var updated = ForCurrentFile(tab, deferred);
+                if (!ReferenceEquals(updated, deferred)) tab.Deferred = updated;
+            }
         }
     }
 
