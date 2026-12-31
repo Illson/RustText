@@ -1,6 +1,7 @@
 using System.Collections;
 using AvaloniaEdit;
 using RustText.Demo;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -48,6 +49,124 @@ public sealed partial class EditorTransitions
     [InlineData("mounted", "rewrite")]
     [InlineData("mounted", "return", true)]
     public Task UnverifiedWriteBeforeAnotherReader(string state, string action, bool auto = false)
+        => CheckWriterAndReaderAsync(state, action, auto, editorReader: false);
+
+    [Theory]
+    [InlineData("full", "direct")]
+    [InlineData("full", "direct", true)]
+    [InlineData("full", "page")]
+    [InlineData("full", "keep")]
+    [InlineData("full", "keep", true)]
+    [InlineData("full", "append")]
+    [InlineData("full", "restart", true)]
+    [InlineData("full", "rewrite")]
+    [InlineData("full", "return", true)]
+    [InlineData("full", "twice")]
+    [InlineData("full", "resave")]
+    [InlineData("offset", "keep")]
+    [InlineData("offset", "direct")]
+    [InlineData("short-id", "direct")]
+    [InlineData("short-id", "keep")]
+    [InlineData("hidden", "keep")]
+    [InlineData("hidden", "direct")]
+    [InlineData("hidden", "restart")]
+    [InlineData("mounted", "direct")]
+    [InlineData("mounted", "keep")]
+    [InlineData("mounted", "page")]
+    [InlineData("mounted", "append", true)]
+    [InlineData("mounted", "restart")]
+    [InlineData("mounted", "inactive")]
+    [InlineData("mounted", "rewrite")]
+    [InlineData("mounted", "return", true)]
+    [InlineData("before-reader", "direct")]
+    [InlineData("before-reader", "keep")]
+    public Task UnverifiedWriteBeforeEditorRead(string state, string action, bool auto = false)
+        => CheckWriterAndReaderAsync(state, action, auto, editorReader: true);
+
+    [Theory]
+    [InlineData("full", "direct", "forgotten")]
+    [InlineData("full", "page", "forgotten")]
+    [InlineData("full", "keep", "forgotten")]
+    [InlineData("full", "restart", "forgotten")]
+    [InlineData("hidden", "direct", "forgotten")]
+    [InlineData("hidden", "keep", "forgotten")]
+    [InlineData("mounted", "direct", "forgotten")]
+    [InlineData("mounted", "keep", "forgotten")]
+    [InlineData("full", "direct", "closed")]
+    [InlineData("full", "keep", "closed")]
+    [InlineData("full", "direct", "auto")]
+    [InlineData("full", "keep", "auto")]
+    [InlineData("full", "direct", "removed")]
+    [InlineData("full", "keep", "removed")]
+    [InlineData("full", "direct", "reloaded")]
+    [InlineData("full", "keep", "reloaded")]
+    [InlineData("full", "keep", "changed")]
+    [InlineData("full", "direct", "changed")]
+    public Task UnverifiedWriteBeforeIndependentReader(string state, string action, string route)
+        => CheckWriterAndReaderAsync(state, action, auto: false, editorReader: true, route);
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task UnverifiedWriteBeforeStartupEditor(bool prepare, bool recent) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "moved.txt");
+        var text = "а\n" + string.Concat(Enumerable.Repeat(new string('x', 127) + "\n", 32768));
+        await File.WriteAllTextAsync(path, text);
+        var stamp = await FileStamp.CaptureAsync(path);
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, stamp));
+        var log = new LogTabState(TextEncodingKind.Windows1251, AutoRefresh: false, Size: proof.Size,
+            Fingerprint: new(null, proof.Digest), Identity: proof.Identity);
+        var saved = new SessionTab(117, path, TextEncodingKind.Windows1251, LogOffset: 0, Log: log)
+            { OriginalLogRead = new(TextEncodingKind.Utf8), AutoDetectEncoding = false, AutoRefresh = false };
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSessionAsync(new SessionState([], [saved]));
+        if (recent) await storage.AddRecentAsync(new RecentFileEntry(path, TextEncodingKind.Windows1251)
+            { SavedRevision = proof });
+
+        using var startup = prepare ? StartupDocument.Start([path]) : null;
+        if (prepare) Assert.NotNull(startup);
+        var window = new MainWindow([path]) { Startup = startup };
+        try
+        {
+            window.Show();
+            await HeadlessTests.WaitForAsync(() => (bool)Field(window, "_restoreFinished")!);
+            Assert.StartsWith("а", Read<TextEditor>(Tab(window), "Editor").Text);
+            var reader = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
+            Assert.False(reader.ViewAsLog);
+            Assert.Null(reader.Encoding);
+            var history = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
+            await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == saved.Id));
+            var restored = Read<LogView>(Tab(window), "Log");
+            await restored.InitialPageLoad;
+            Assert.StartsWith("Р°", restored.VisibleLogText.Text);
+            await CallAsync(window, "ShowHomeAsync");
+            Assert.Equal(1, await HistoryHitsAsync(window, "а"));
+            Assert.Equal(stamp, await FileStamp.CaptureAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(true, "direct", "legacy-rotation")]
+    [InlineData(false, "direct", "legacy-rotation")]
+    [InlineData(true, "direct", "legacy-rewrite")]
+    [InlineData(false, "direct", "legacy-rewrite")]
+    [InlineData(true, "page", "legacy-rotation")]
+    [InlineData(false, "page", "legacy-rotation")]
+    [InlineData(true, "keep", "legacy-rotation")]
+    [InlineData(false, "keep", "legacy-rotation")]
+    [InlineData(true, "direct", "legacy-reload")]
+    [InlineData(true, "keep", "legacy-reload")]
+    [InlineData(false, "direct", "switched")]
+    [InlineData(false, "keep", "switched")]
+    public Task UnverifiedWriteBeforeAnotherRevision(bool editor, string action, string route)
+        => CheckWriterAndReaderAsync("full", action, auto: false, editor, route);
+
+    private static Task CheckWriterAndReaderAsync(string state, string action, bool auto, bool editorReader,
+        string? route = null)
         => HeadlessTests.RunAsync(async profile =>
     {
         var folder = Directory.CreateDirectory(Path.Combine(profile, "protected"));
@@ -115,6 +234,19 @@ public sealed partial class EditorTransitions
             if (mounted) Assert.Equal("б", Read<LogView>(Paused(), "Log").VisibleLogText.Text);
             if (state == "before-reader") await CallAsync(window, "CloseTabAsync", Paused());
             var stamp = action == "rewrite" ? Read<FileStamp>(writer, "Stamp") : null;
+            if (route == "legacy-reload")
+            {
+                Invoke(peer, "SetTabAutoRefresh", writer, false);
+                File.Move(path, path + ".previous");
+                await File.WriteAllTextAsync(path, "я");
+                await CallAsync(peer, "ReloadAsync", writer, TextEncodingKind.Windows1251);
+                Assert.Equal(Revision.Legacy.GetString("я"u8.ToArray()), Read<TextEditor>(writer, "Editor").Text);
+            }
+            if (route == "reloaded")
+            {
+                await CallAsync(peer, "ReloadAsync", writer, TextEncodingKind.Utf8);
+                Assert.Equal("а", Read<TextEditor>(writer, "Editor").Text);
+            }
             await CallAsync(peer, "CloseTabAsync", writer);
             if (action == "append") await File.AppendAllTextAsync(path, "++");
             if (action == "rewrite")
@@ -123,20 +255,61 @@ public sealed partial class EditorTransitions
                 File.SetLastWriteTimeUtc(path, stamp!.LastWriteUtc);
             }
             if (action == "return") File.Move(path + ".old", path, overwrite: true);
+            var newReader = route is "legacy-rotation" or "legacy-rewrite" or "legacy-reload";
+            if (newReader && route != "legacy-reload")
+            {
+                if (route == "legacy-rotation") File.Move(path, path + ".previous");
+                await File.WriteAllTextAsync(path, "я");
+            }
             var bytes = await File.ReadAllBytesAsync(path);
             var visible = System.Text.Encoding.UTF8.GetString(bytes);
+            TextEncodingKind? readerChoice = route == "auto" ? null : TextEncodingKind.Utf8;
+            if (newReader)
+            {
+                readerChoice = TextEncodingKind.Windows1251;
+                visible = Revision.Legacy.GetString(bytes);
+            }
+            async Task RemoveAsync()
+            {
+                await CallAsync(peer, "ForgetRecentFileAsync", path);
+                Assert.DoesNotContain(await StorageService.OpenDefault().GetRecentFilesAsync(), item => item.Path == path);
+            }
             async Task ReadPeerAsync()
             {
-                await CallAsync(peer, "OpenPathAsync", path, true, TextEncodingKind.Utf8);
+                await CallAsync(peer, "OpenPathAsync", path, !editorReader, readerChoice);
+                if (editorReader)
+                {
+                    Assert.Equal(visible, Read<TextEditor>(Tab(peer), "Editor").Text);
+                    var recent = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
+                    Assert.False(recent.ViewAsLog);
+                    Assert.Equal(readerChoice, recent.Encoding);
+                    return;
+                }
                 var reader = Read<LogView>(Tab(peer), "Log");
                 await reader.InitialPageLoad;
                 Assert.Equal(visible, reader.VisibleLogText.Text);
                 var read = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
-                Assert.Equal(TextEncodingKind.Utf8, read.Log?.Encoding);
+                Assert.Equal(readerChoice, read.Log?.Encoding);
                 Assert.NotNull(read.Log?.Identity);
                 Assert.NotNull(read.Log?.Fingerprint);
             }
-            if (action != "alone") await ReadPeerAsync();
+            if (route == "forgotten") await RemoveAsync();
+            if (action != "alone" && route is not ("reloaded" or "legacy-reload")) await ReadPeerAsync();
+            if (route == "switched")
+            {
+                await CallAsync(peer, "ToggleLogModeAsync", Tab(peer));
+                Assert.Equal(visible, Read<TextEditor>(Tab(peer), "Editor").Text);
+                await CallAsync(peer, "CloseTabAsync", Tab(peer));
+            }
+            if (route == "changed")
+            {
+                File.Move(path, path + ".previous");
+                await File.WriteAllTextAsync(path, "проверка");
+                visible = "проверка";
+                bytes = "проверка"u8.ToArray();
+            }
+            if (route == "closed") await CallAsync(peer, "CloseTabAsync", Tab(peer));
+            if (route == "removed") await RemoveAsync();
             if (action is "twice" or "resave")
             {
                 await CallAsync(peer, "CloseTabAsync", Tab(peer));
@@ -192,11 +365,11 @@ public sealed partial class EditorTransitions
             await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == bookmark.Id));
             var restored = Read<LogView>(Tab(window), "Log");
             await restored.InitialPageLoad;
-            var same = action is not ("return" or "rewrite" or "reload");
+            var same = !newReader && route != "changed" && action is not ("return" or "rewrite" or "reload");
             var restoredTab = Tab(window);
             var search = peer is { IsVisible: true } ? peer : window;
             await CallAsync(search, "ShowHomeAsync");
-            var searchWriter = action == "alone" || state == "mounted" && action == "restart";
+            var searchWriter = route == "removed" || action == "alone" || state == "mounted" && action == "restart";
             Assert.Equal(1, await HistoryHitsAsync(search, searchWriter ? saved : visible));
             Assert.Equal(same ? Revision.Legacy.GetString(bytes) : visible, restored.VisibleLogText.Text);
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path));

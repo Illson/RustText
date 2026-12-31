@@ -1136,9 +1136,9 @@ public partial class MainWindow
                             new LogTabState(encoding, WordWrap: _wordWrap, AutoRefresh: tab.AutoRefresh, EditPages: true));
                     else
                     {
-                        var (loaded, prepared, verified) = await ReadEditorFileAsync(path, encoding, token, input);
+                        var (loaded, prepared, evidence) = await ReadEditorFileAsync(path, encoding, token, input);
                         if (!IsCurrentTab()) return null;
-                        await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared, verified);
+                        await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared, evidence);
                     }
                 }
             }
@@ -1176,6 +1176,28 @@ public partial class MainWindow
         }
     }
 
+    private readonly record struct EditorReadCheck(SavedFileRevision? Previous, bool Observe);
+
+    private readonly record struct EditorReadEvidence(FileStamp Stamp, SavedFileRevision? Revision,
+        SavedFileRevision? Replaced = null);
+
+    private EditorReadCheck CheckEditorHistory(string path)
+    {
+        var previous = EditorHistory(path) is { } recent ? LogView.DiskRevision(recent) : null;
+
+        // The writer's entry can be absent, or confirmation may still be pending.
+        // A log carrying that write can later verify it for its own view. Preserve
+        // this independent reader's choice for search, not its position in that log.
+        var observe = _workspace.ClosedTabs.Values.Any(history => history.Any(HasWrite))
+            || AllLoadedTabs().Any(tab => tab.Deferred is { } saved ? HasWrite(saved)
+                : tab.Log is { } log && (log.OriginalLogRead is not null || tab.NewerDisk?.Write is not null)
+                    && SamePath(path, tab.Path));
+        return new(previous, observe);
+
+        bool HasWrite(SessionTab saved) => IsLogBookmark(saved) && SamePath(path, saved.Path)
+            && (saved.OriginalLogRead is not null || UnconfirmedWrite.FromBookmark(saved) is not null);
+    }
+
     // A rename need not notify any window. Validate the proposed decoder on
     // the handle used for the actual read, not the one used before the await.
     private sealed class EditorRestoreInput(long recentVersion = 0) : IDisposable
@@ -1184,7 +1206,7 @@ public partial class MainWindow
 
         private string? _digest;
         public long RecentVersion { get; } = recentVersion;
-        public (FileStamp Stamp, SavedFileRevision? Revision)? Evidence { get; private set; }
+        public EditorReadEvidence? Evidence { get; private set; }
         public FileStamp? Original { get; private set; }
         public FileStamp? Repair { get; private set; }
 
@@ -1216,7 +1238,7 @@ public partial class MainWindow
             }
         }
 
-        public async Task<OpenedFileText> ReadAsync(string path, TextEncodingKind? encoding, RecentFileEntry? previous,
+        public async Task<OpenedFileText> ReadAsync(string path, TextEncodingKind? encoding, EditorReadCheck check,
             CancellationToken token, bool useBlocks = false)
         {
             token.ThrowIfCancellationRequested();
@@ -1230,13 +1252,16 @@ public partial class MainWindow
             // Check the earlier extent on the handle we actually decoded. An append
             // preserves it. A mismatch must not survive until a future tab close.
             SavedFileRevision? verified = null;
-            if (previous is not null && LogView.DiskRevision(previous) is { } revision)
+            if (check.Previous is { } revision)
             {
                 var matches = LogView.MatchesFile(stream, revision);
                 if (matches == false) Repair = loaded.Stamp;
-                if (matches == true && RecentReadEncoding(previous) == encoding) verified = revision;
+                if (matches == true) verified = revision;
             }
-            Evidence = (loaded.Stamp, verified);
+            // With a competing log the reader also needs its own observation if
+            // the old proof belongs to a different file, not just when absent.
+            if (verified is null && check.Observe) verified = LogView.CaptureSavedRevision(stream, loaded.Stamp);
+            Evidence = new(loaded.Stamp, verified, Repair is null ? null : check.Previous);
             // A rename can invalidate the bookmark before the prefix check. Then
             // only an exact match of the entire document proves the return.
             if (Original is { } original && (_digest is not null || original.Length > 0
@@ -1793,7 +1818,7 @@ public partial class MainWindow
         var encoding = SavedReadEncoding(saved);
         // The decoder can agree with a live editor whose bytes are obsolete. Use the same
         // path verification and shared-document guards as an explicit reload.
-        var read = input.ReadAsync(path, encoding, EditorHistory(path), _lifetime.Token, useBlocks: true);
+        var read = input.ReadAsync(path, encoding, CheckEditorHistory(path), _lifetime.Token, useBlocks: true);
         if (!await ApplyEditorReadAsync(tab, tab.Editor!, read, encoding is null, (saved, navigationVersion))) return false;
         tab.EditorEvidence = input.Evidence;
         tab.JsonDisabled = saved.JsonValidationDisabled;
@@ -1993,17 +2018,19 @@ public partial class MainWindow
         var view = closed ?? CaptureTab(tab, includeEndings: false);
         var encoding = closed is not null && tab.Deferred is not null ? ClosedReadEncoding(view) : tab.ReadEncoding;
         var previous = _recent.FirstOrDefault(item => SamePath(path, item.Path));
-        // The same disk decoder may have been confirmed by a log. Keep its file evidence
-        // even when recording an editor position; never copy offsets or mix two decoders.
+        // The revision describes bytes, not a decoder. Retain the reader's own
+        // choice and position. A passive close cannot invent or reassign proof.
         SavedFileRevision? proof = null;
-        if (!tab.IsLog && view is { Log: null, LogOffset: null } && previous is not null && RecentReadEncoding(previous) == encoding
-            && LogView.DiskRevision(previous) is { } recorded)
+        if (!tab.IsLog && view is { Log: null, LogOffset: null })
         {
-            // A passive close can retain evidence already in Recent. A reader
-            // can only carry the revision confirmed by its own decoded snapshot.
-            var passive = tab.Deferred is not null && closed is not null;
-            if (passive || tab.EditorEvidence is { Revision: { } verified } read && read.Stamp == tab.Stamp
-                && LogView.SameRevision(verified, recorded)) proof = recorded;
+            var recorded = previous is null ? null : LogView.DiskRevision(previous);
+            if (tab.Deferred is not null && closed is not null)
+            {
+                if (previous is not null && RecentReadEncoding(previous) == encoding) proof = recorded;
+            }
+            else if (tab.EditorEvidence is { Revision: { } verified } read && read.Stamp == tab.Stamp
+                && (recorded is null || LogView.SameRevision(verified, recorded)
+                    || read.Replaced is { } old && LogView.SameRevision(old, recorded))) proof = verified;
         }
         return new RecentFileEntry(path, encoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,

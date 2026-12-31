@@ -286,8 +286,8 @@ public partial class MainWindow
         UpdateTab(tab);
         try
         {
-            var (file, prepared, verified) = await ReadEditorFileAsync(path, encoding, source.Token);
-            await AttachOpenedEditorAsync(tab, file, encoding, source.Token, prepared, verified);
+            var (file, prepared, evidence) = await ReadEditorFileAsync(path, encoding, source.Token);
+            await AttachOpenedEditorAsync(tab, file, encoding, source.Token, prepared, evidence);
         }
         finally
         {
@@ -299,23 +299,23 @@ public partial class MainWindow
     private RecentFileEntry? EditorHistory(string path) => _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
         ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
 
-    private async Task<(OpenedFileText File, TextDocument? Prepared, SavedFileRevision? Verified)> ReadEditorFileAsync(
+    private async Task<(OpenedFileText File, TextDocument? Prepared, EditorReadEvidence? Evidence)> ReadEditorFileAsync(
         string path, TextEncodingKind? encoding, CancellationToken token, EditorRestoreInput? input = null)
     {
-        var previous = EditorHistory(path);
-        if (input?.File is null && encoding is null
-            && (input is null || previous is null || LogView.DiskRevision(previous) is null)
+        var check = CheckEditorHistory(path);
+        if (input?.File is null && encoding is null && !check.Observe
+            && (input is null || check.Previous is null)
             && Startup is { } startup && await startup.TakeAsync(path, token) is { } ready)
             return (ready.File, ready.Document, null);
 
         using var local = input is null ? new EditorRestoreInput() : null;
         var reader = input ?? local!;
-        var loaded = await reader.ReadAsync(path, encoding, previous, token).ConfigureAwait(false);
-        return (loaded, null, reader.Evidence?.Revision);
+        var loaded = await reader.ReadAsync(path, encoding, check, token).ConfigureAwait(false);
+        return (loaded, null, reader.Evidence);
     }
 
     private async Task AttachOpenedEditorAsync(WorkTab tab, OpenedFileText loaded,
-        TextEncodingKind? readEncoding, CancellationToken token, TextDocument? prepared, SavedFileRevision? verified = null)
+        TextEncodingKind? readEncoding, CancellationToken token, TextDocument? prepared, EditorReadEvidence? evidence)
     {
         token.ThrowIfCancellationRequested();
         var path = tab.Path!;
@@ -351,7 +351,7 @@ public partial class MainWindow
                     owner.ReplaceDiskView(view, snapshot, loaded.Stamp, loaded.Format, view.ReadEncoding, null);
         }
         AttachDiskSnapshot(tab, snapshot, loaded.Stamp, loaded.Format, readEncoding);
-        tab.EditorEvidence = (loaded.Stamp, verified);
+        tab.EditorEvidence = evidence;
 
         WorkTab? FindPeer() => FindSharedFileEditor(tab, loaded.Format.Encoding, loaded.MatchesAutoDetection, loaded.Stamp);
 
@@ -362,7 +362,7 @@ public partial class MainWindow
             if (tab.Stamp == loaded.Stamp)
             {
                 tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
-                tab.EditorEvidence = (loaded.Stamp, verified);
+                tab.EditorEvidence = evidence;
             }
             return true;
         }
@@ -994,12 +994,14 @@ public partial class MainWindow
 
         if (tab.Editor is { } editor)
         {
-            var read = OpenedFileText.ReadForPreparationAsync(path, encoding, _lifetime.Token, useBlocks: true);
-            await ApplyEditorReloadAsync(tab, editor, read, autoDetectEncoding: encoding is null);
+            using var input = new EditorRestoreInput();
+            var read = input.ReadAsync(path, encoding, CheckEditorHistory(path), _lifetime.Token, useBlocks: true);
+            if (await ApplyEditorReloadAsync(tab, editor, read, autoDetectEncoding: encoding is null))
+                tab.EditorEvidence = input.Evidence;
         }
     }
 
-    private Task ApplyEditorReloadAsync(WorkTab tab, TextEditor editor, Task<OpenedFileText> read,
+    private Task<bool> ApplyEditorReloadAsync(WorkTab tab, TextEditor editor, Task<OpenedFileText> read,
         bool autoDetectEncoding) => ApplyEditorReadAsync(tab, editor, read, autoDetectEncoding, restore: null);
 
     private async Task<bool> ApplyEditorReadAsync(WorkTab tab, TextEditor editor, Task<OpenedFileText> read,
@@ -1324,7 +1326,7 @@ public partial class MainWindow
         foreach (var (owner, savedTab) in savedViews)
         {
             savedTab.Stamp = stamp;
-            savedTab.EditorEvidence = (stamp, savedRevision);
+            savedTab.EditorEvidence = new(stamp, savedRevision);
             savedTab.DiskEncoding = format.Encoding;
             // Strict UTF-8 output without NUL can be verified by hash on our own watcher event.
             if (validUtf8) savedTab.DecodedSnapshot = (stamp, savedTab.ReadEncoding);
@@ -1450,9 +1452,10 @@ public partial class MainWindow
                         try
                         {
                             var encoding = tab.ReadEncoding;
-                            var loaded = await OpenedFileText.ReadForPreparationAsync(path, encoding, source.Token);
+                            using var input = new EditorRestoreInput();
+                            var loaded = await input.ReadAsync(path, encoding, CheckEditorHistory(path), source.Token);
                             if (!IsCurrent() || !ReferenceEquals(tab.Log, log)) return;
-                            await AttachOpenedEditorAsync(tab, loaded, encoding, source.Token, prepared: null);
+                            await AttachOpenedEditorAsync(tab, loaded, encoding, source.Token, prepared: null, evidence: input.Evidence);
                         }
                         finally
                         {
@@ -2040,7 +2043,7 @@ public partial class MainWindow
             }
         }
         public (FileStamp Stamp, TextEncodingKind? Encoding)? DecodedSnapshot { get; set; }
-        public (FileStamp Stamp, SavedFileRevision? Revision)? EditorEvidence { get; set; }
+        public EditorReadEvidence? EditorEvidence { get; set; }
         public WeakReference<ITextSourceVersion>? ExternalDraftSource { get; set; }
         public string? DiskStatus { get; set; }
         public bool Dirty { get; set; }
