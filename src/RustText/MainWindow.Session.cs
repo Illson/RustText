@@ -1021,7 +1021,8 @@ public partial class MainWindow
     private Task ActivateDeferredDuringWorkspaceSwitchAsync(WorkTab tab) =>
         ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: true, focusEditor: true);
 
-    private async Task<SessionTab?> ActivateDeferredCoreAsync(WorkTab tab, bool allowDuringWorkspaceSwitch, bool focusEditor)
+    private async Task<SessionTab?> ActivateDeferredCoreAsync(WorkTab tab, bool allowDuringWorkspaceSwitch,
+        bool focusEditor, FileReadPurpose purpose = FileReadPurpose.Activate)
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
             || tab.Closing || tab.Deferred is not { } saved || tab.Loading || tab.CheckingSession || _closed)
@@ -1059,7 +1060,7 @@ public partial class MainWindow
             // Keep the editor's original decoder until even a previously delivered save
             // notice has been checked against the file being opened.
             if (saved is not { Log: null, LogOffset: null, Stamp: not null }) saved = ForCurrentFile(tab, saved);
-            saved = await ResolveReplacedFileAsync(saved, tab, token, input, FileReadPurpose.Activate);
+            saved = await ResolveReplacedFileAsync(saved, tab, token, input, purpose);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return null;
             if (input.File is null && ReferenceEquals(tab.Deferred, previousDeferred))
@@ -1271,10 +1272,11 @@ public partial class MainWindow
             return await ResolveEditorReadAsync(saved, source, path, previous, recent, input, token);
 
         var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
-        // An explicitly reopened log may have to recreate a missing Recent. Even
-        // when a page edit keeps the old handle alive, search needs a disk bookmark.
-        var verifyMissingLog = purpose == FileReadPurpose.Reopen && readingLog && recent is null;
-        if (!borrowed && !verifyMissingLog
+        // Closing a hidden tab can postdate a save without ever reading the file.
+        // On explicit restore check the disk bookmark used by search, even if a
+        // page edit keeps the old handle alive or Recent no longer has the path.
+        var verifyReopenedLog = purpose == FileReadPurpose.Reopen && readingLog;
+        if (!borrowed && !verifyReopenedLog
             && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
         // Even when the decoders agree, a previous writer can still overwrite
         // the new log's position and proof on close or on a delayed retry.
@@ -1684,7 +1686,8 @@ public partial class MainWindow
         try
         {
             var recentVersion = tab.RecentVersion;
-            var opened = await OpenDeferredTabAsync(tab);
+            var opened = await ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: false,
+                focusEditor: true, purpose: FileReadPurpose.Reopen);
             RemoveClosedEntry(saved, recentVersion == tab.RecentVersion ? tab : null, opened);
         }
         catch
