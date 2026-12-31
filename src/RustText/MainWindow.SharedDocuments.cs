@@ -82,5 +82,6 @@ public partial class MainWindow
         tab.DiskStatus = status;
         AttachEditor(tab, editor.Document);
         tab.DecodedSnapshot = other.DecodedSnapshot;
+        tab.EditorEvidence = other.EditorEvidence;
     }
 }

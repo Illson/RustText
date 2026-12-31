@@ -757,7 +757,7 @@ public sealed class EditorRefreshTests
             File.SetLastWriteTimeUtc(path, stale.Stamp.LastWriteUtc);
             await (Task)typeof(MainWindow).GetMethod("ReloadAsync", Hidden)!.Invoke(first, [one, null])!;
             var opening = (Task)typeof(MainWindow).GetMethod("AttachOpenedEditorAsync", Hidden)!
-                .Invoke(second, [two, stale, null, CancellationToken.None, null])!;
+                .Invoke(second, [two, stale, null, CancellationToken.None, null, null])!;
             await Assert.ThrowsAsync<IOException>(() => opening);
             Assert.Equal("replaced", Editor(one).Text);
             Assert.Equal(await DocumentFiles.GetStampAsync(path), Property(one, "Stamp"));
@@ -785,7 +785,7 @@ public sealed class EditorRefreshTests
             try
             {
                 opening = (Task)typeof(MainWindow).GetMethod("AttachOpenedEditorAsync", Hidden)!
-                    .Invoke(second, [two, loaded, null, CancellationToken.None, null])!;
+                    .Invoke(second, [two, loaded, null, CancellationToken.None, null, null])!;
                 Assert.False(opening.IsCompleted);
                 File.Move(replacement, path, overwrite: true);
             }

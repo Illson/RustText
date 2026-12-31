@@ -1128,9 +1128,9 @@ public partial class MainWindow
                             new LogTabState(encoding, WordWrap: _wordWrap, AutoRefresh: tab.AutoRefresh, EditPages: true));
                     else
                     {
-                        var (loaded, prepared) = await ReadEditorFileAsync(path, encoding, token, input);
+                        var (loaded, prepared, verified) = await ReadEditorFileAsync(path, encoding, token, input);
                         if (!IsCurrentTab()) return null;
-                        await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared);
+                        await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared, verified);
                     }
                 }
             }
@@ -1751,9 +1751,10 @@ public partial class MainWindow
         if (LogView.DiskRevision(recorded) is not { } revision)
             return newer && (closed.Log is not null || closed.LogOffset is not null) == recorded.ViewAsLog;
         if (closed.Log is not { } log) return newer && closed.LogOffset is null;
-        // A log checked against the writer's saved revision can supply the
-        // missing bookmark. Never replace a newer log's position this way.
-        return (newer || recorded.SavedRevision is not null) && LogView.MatchesRevision(log, revision);
+        // A log that borrowed the writer's saved revision can supply the missing
+        // bookmark. An editor may itself have inherited valid proof from a log.
+        return (newer || recorded.SavedRevision is not null && closed.OriginalLogRead is not null)
+            && LogView.MatchesRevision(log, revision);
     }
 
     private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
@@ -1793,8 +1794,15 @@ public partial class MainWindow
         // The same disk decoder may have been confirmed by a log. Keep its file evidence
         // even when recording an editor position; never copy offsets or mix two decoders.
         SavedFileRevision? proof = null;
-        if (!tab.IsLog && view is { Log: null, LogOffset: null } && previous is not null && RecentReadEncoding(previous) == encoding)
-            proof = previous is { Log: null, ViewAsLog: false, LogOffset: null } ? previous.SavedRevision : LogView.DiskRevision(previous);
+        if (!tab.IsLog && view is { Log: null, LogOffset: null } && previous is not null && RecentReadEncoding(previous) == encoding
+            && LogView.DiskRevision(previous) is { } recorded)
+        {
+            // A passive close can retain evidence already in Recent. A reader
+            // can only carry the revision confirmed by its own decoded snapshot.
+            var passive = tab.Deferred is not null && closed is not null;
+            if (passive || tab.EditorEvidence is { Revision: { } verified } read && read.Stamp == tab.Stamp
+                && LogView.SameRevision(verified, recorded)) proof = recorded;
+        }
         return new RecentFileEntry(path, encoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,
             Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,

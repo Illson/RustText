@@ -242,6 +242,34 @@ public sealed partial class EditorTransitions
     public Task RestoredDiskAfterRestartBeforePassiveClose(bool oldLog, bool newLog, string change, string option = "")
         => CheckUnloadedReaderAsync(oldLog, newLog, change, restart: true, option);
 
+    [Theory]
+    [InlineData("rotate", "log")]
+    [InlineData("rewrite", "log")]
+    [InlineData("append", "log")]
+    [InlineData("same", "log")]
+    [InlineData("rotate", "save")]
+    [InlineData("rewrite", "save")]
+    [InlineData("append", "save")]
+    [InlineData("same", "save")]
+    [InlineData("rotate", "log", false)]
+    [InlineData("rewrite", "save", false)]
+    [InlineData("rotate", "log-auto")]
+    [InlineData("rewrite", "log-auto")]
+    [InlineData("rotate", "log-locked")]
+    [InlineData("rotate", "save-locked")]
+    [InlineData("rotate", "log-restored")]
+    [InlineData("rewrite", "save-restored")]
+    [InlineData("append", "log-restored")]
+    [InlineData("same", "save-restored")]
+    [InlineData("rotate", "save-close")]
+    [InlineData("rewrite", "log-close")]
+    [InlineData("append", "log-match")]
+    [InlineData("same", "save-match")]
+    [InlineData("rotate", "log-match")]
+    [InlineData("rewrite", "save-match")]
+    public Task RestoredDiskWhenAnEditorFollowsEarlierEvidence(string change, string option, bool restart = true)
+        => CheckUnloadedReaderAsync(true, false, change, restart, option);
+
     private static Task CheckUnloadedReaderAsync(bool oldLog, bool newLog, string change, bool restart, string option = "")
         => HeadlessTests.RunAsync(async profile =>
     {
@@ -252,8 +280,13 @@ public sealed partial class EditorTransitions
         await File.WriteAllTextAsync(path, replace ? "оригин" : "замена");
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
         var stamp = await FileStamp.CaptureAsync(path);
-        var legacy = option == "matching" ? TextEncodingKind.Utf8 : TextEncodingKind.Windows1251;
-        TextEncodingKind? next = option == "auto" ? null : TextEncodingKind.Utf8;
+        var legacy = option == "matching" || option.EndsWith("-match", StringComparison.Ordinal)
+            ? TextEncodingKind.Utf8 : TextEncodingKind.Windows1251;
+        var restore = option.EndsWith("-restored", StringComparison.Ordinal);
+        TextEncodingKind? next = option.EndsWith("auto", StringComparison.Ordinal) ? null : TextEncodingKind.Utf8;
+        var locked = option.EndsWith("locked", StringComparison.Ordinal);
+        var priorLog = option.StartsWith("log", StringComparison.Ordinal);
+        var priorSave = option.StartsWith("save", StringComparison.Ordinal);
         var pending = new SessionTab(117, path, legacy, SelectionStart: oldLog ? 0 : 3, Stamp: stamp, LastWorkedMs: 1)
             { AutoDetectEncoding = false, AutoRefresh = false };
         if (oldLog)
@@ -266,6 +299,8 @@ public sealed partial class EditorTransitions
             };
         }
         var storage = StorageService.OpenDefault();
+        if (priorSave)
+            await storage.AddRecentAsync(new RecentFileEntry(path, next) { SavedRevision = LogView.CaptureSavedRevision(path, stamp) });
         await storage.SaveSessionAsync(new SessionState([new SessionTab(116, other, TextEncodingKind.Utf8), pending], []));
         var window = await StartAsync();
         MainWindow? peer = null;
@@ -277,6 +312,23 @@ public sealed partial class EditorTransitions
             await CallAsync(window, "OpenTabWindow", Tab(window), null);
             peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
             await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            if (priorLog)
+            {
+                await CallAsync(peer, "OpenPathAsync", path, true, next);
+                await Read<LogView>(Tab(peer), "Log").InitialPageLoad;
+                await CallAsync(peer, "CloseTabAsync", Tab(peer));
+            }
+            if (priorLog || priorSave)
+            {
+                var before = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync(), item => item.Path == path);
+                Assert.Equal(next, before.Encoding);
+                Assert.NotNull(priorLog ? before.Log?.Fingerprint?.Digest : before.SavedRevision?.Digest);
+            }
+            if (restore)
+            {
+                await CallAsync(peer, "OpenPathAsync", path, false, next);
+                await CallAsync(peer, "CloseTabAsync", Tab(peer));
+            }
             if (replace)
             {
                 if (change == "rotate") File.Move(path, path + ".old");
@@ -286,9 +338,12 @@ public sealed partial class EditorTransitions
             File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
             var disk = await FileStamp.CaptureAsync(path);
             Assert.Equal(change != "same", stamp.Sha256 != disk.Sha256);
-            await CallAsync(peer, "OpenPathAsync", path, newLog, next);
+            if (restore) await CallAsync(peer, "RestoreLastClosedAsync");
+            else await CallAsync(peer, "OpenPathAsync", path, newLog, next);
             if (newLog) await Read<LogView>(Tab(peer), "Log").InitialPageLoad;
             else Assert.StartsWith("замена", Read<TextEditor>(Tab(peer), "Editor").Text);
+            if (restore || option.EndsWith("-close", StringComparison.Ordinal))
+                await CallAsync(peer, "CloseTabAsync", Tab(peer));
             await CallAsync(peer, "ShowHomeAsync");
             Assert.Equal(1, await HistoryHitsAsync(peer, "замена"));
             if (restart)
@@ -305,17 +360,17 @@ public sealed partial class EditorTransitions
             Assert.True(recent.LastWorkedMs > new DateTimeOffset(disk.LastWriteUtc).ToUnixTimeMilliseconds());
             Assert.Equal(next, recent.Encoding);
             Assert.Equal(newLog, recent.ViewAsLog);
-            Assert.Null(recent.SavedRevision);
+            var keepProof = (priorLog || priorSave) && !replace;
             var deferred = Read<SessionTab>(old, "Deferred");
             Assert.NotNull(deferred);
             Assert.Equal(legacy, deferred.Encoding);
             Assert.Null(deferred.OriginalLogRead);
             Assert.NotSame(old, Tab(window));
-            using (option == "locked" ? File.Open(Path.Combine(storage.RootDirectory, "recent-files.json"),
+            using (locked ? File.Open(Path.Combine(storage.RootDirectory, "recent-files.json"),
                        FileMode.Open, FileAccess.Read, FileShare.Read) : null)
             {
                 await CallAsync(window, "CloseTabAsync", old);
-                if (option == "locked")
+                if (locked)
                 {
                     await CallAsync(window, "ShowHomeAsync");
                     Assert.Equal(1, await HistoryHitsAsync(window, "замена"));
@@ -330,6 +385,8 @@ public sealed partial class EditorTransitions
             Assert.Equal(disk, await FileStamp.CaptureAsync(path));
             Assert.Multiple(
                 () => Assert.Equal(1, hits),
+                () => Assert.Equal(keepProof, recent.SavedRevision is not null),
+                () => Assert.Equal(keepProof, last.SavedRevision is not null),
                 () => Assert.Equal(next, last.Encoding),
                 () => Assert.Equal(newLog, last.ViewAsLog),
                 () => Assert.Equal(recent.SelectionStart, last.SelectionStart),

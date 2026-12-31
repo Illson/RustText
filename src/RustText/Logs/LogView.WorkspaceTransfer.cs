@@ -42,6 +42,10 @@ internal sealed partial class LogView
     private static bool HasBytes(int[]? bytes, int length) =>
         bytes?.Length == length && Array.TrueForAll(bytes, value => (uint)value <= byte.MaxValue);
 
+    internal static bool SameRevision(SavedFileRevision left, SavedFileRevision right) =>
+        left.Size == right.Size && IdentityEquals(left.Identity, right.Identity)
+        && left.Digest.AsSpan().SequenceEqual(right.Digest);
+
     internal static bool MatchesRevision(LogTabState log, SavedFileRevision revision) =>
         log.Size == revision.Size && log.Identity is { } id && IdentityEquals(id, revision.Identity)
         && log.Fingerprint is { } proof && proof.Digest.AsSpan().SequenceEqual(revision.Digest);

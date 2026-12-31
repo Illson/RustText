@@ -286,8 +286,8 @@ public partial class MainWindow
         UpdateTab(tab);
         try
         {
-            var (file, prepared) = await ReadEditorFileAsync(path, encoding, source.Token);
-            await AttachOpenedEditorAsync(tab, file, encoding, source.Token, prepared);
+            var (file, prepared, verified) = await ReadEditorFileAsync(path, encoding, source.Token);
+            await AttachOpenedEditorAsync(tab, file, encoding, source.Token, prepared, verified);
         }
         finally
         {
@@ -296,17 +296,35 @@ public partial class MainWindow
         }
     }
 
-    private async Task<(OpenedFileText File, TextDocument? Prepared)> ReadEditorFileAsync(string path,
-        TextEncodingKind? encoding, CancellationToken token, EditorRestoreInput? input = null)
+    private async Task<(OpenedFileText File, TextDocument? Prepared, SavedFileRevision? Verified)> ReadEditorFileAsync(
+        string path, TextEncodingKind? encoding, CancellationToken token, EditorRestoreInput? input = null)
     {
-        if (input?.File is not null) return (await input.ReadAsync(encoding, token), null);
-        if (encoding is null && Startup is { } startup && await startup.TakeAsync(path, token) is { } ready)
-            return ready;
-        return (await OpenedFileText.ReadForPreparationAsync(path, encoding, token), null);
+        if (input?.File is null && encoding is null && Startup is { } startup && await startup.TakeAsync(path, token) is { } ready)
+            return (ready.File, ready.Document, null);
+
+        // Confirm the earlier extent on the actual read handle, not a path
+        // reopened later at close. An append preserves the earlier proof.
+        var previous = _workspace.PendingSaves.GetValueOrDefault(path)?.Entry
+            ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        var revision = previous is not null && RecentReadEncoding(previous) == encoding ? LogView.DiskRevision(previous) : null;
+        if (input?.File is { } borrowed)
+            return (await input.ReadAsync(encoding, token).ConfigureAwait(false), null, Check(borrowed));
+        if (revision is null) return (await OpenedFileText.ReadForPreparationAsync(path, encoding, token), null, null);
+
+        token.ThrowIfCancellationRequested();
+        await using var stream = DocumentFiles.OpenForRead(path);
+        var loaded = await OpenedFileText.ReadForPreparationAsync(stream, encoding, token).ConfigureAwait(false);
+        return (loaded, null, Check(stream));
+
+        SavedFileRevision? Check(FileStream file)
+        {
+            token.ThrowIfCancellationRequested();
+            return revision is not null && LogView.MatchesFile(file, revision) ? revision : null;
+        }
     }
 
     private async Task AttachOpenedEditorAsync(WorkTab tab, OpenedFileText loaded,
-        TextEncodingKind? readEncoding, CancellationToken token, TextDocument? prepared)
+        TextEncodingKind? readEncoding, CancellationToken token, TextDocument? prepared, SavedFileRevision? verified = null)
     {
         token.ThrowIfCancellationRequested();
         var path = tab.Path!;
@@ -342,6 +360,7 @@ public partial class MainWindow
                     owner.ReplaceDiskView(view, snapshot, loaded.Stamp, loaded.Format, view.ReadEncoding, null);
         }
         AttachDiskSnapshot(tab, snapshot, loaded.Stamp, loaded.Format, readEncoding);
+        tab.EditorEvidence = (loaded.Stamp, verified);
 
         WorkTab? FindPeer() => FindSharedFileEditor(tab, loaded.Format.Encoding, loaded.MatchesAutoDetection, loaded.Stamp);
 
@@ -349,7 +368,11 @@ public partial class MainWindow
         {
             if (FindPeer() is not { } shared || !CanReuseEditor(shared, loaded.Stamp, readEncoding)) return false;
             ShareFileEditor(tab, shared);
-            if (tab.Stamp == loaded.Stamp) tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
+            if (tab.Stamp == loaded.Stamp)
+            {
+                tab.DecodedSnapshot = (loaded.Stamp, readEncoding);
+                tab.EditorEvidence = (loaded.Stamp, verified);
+            }
             return true;
         }
 
@@ -606,6 +629,8 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab, ActiveTab))
             {
+                // A selection made after opening is newer than the initial Recent position.
+                if (tab.Path is not null && !tab.Loading && !tab.Closing) tab.LastWorked = DateTimeOffset.Now;
                 UpdateEditorPosition(tab, editor);
             }
         };
@@ -1299,6 +1324,7 @@ public partial class MainWindow
         foreach (var (owner, savedTab) in savedViews)
         {
             savedTab.Stamp = stamp;
+            savedTab.EditorEvidence = (stamp, savedRevision);
             savedTab.DiskEncoding = format.Encoding;
             // Strict UTF-8 output without NUL can be verified by hash on our own watcher event.
             if (validUtf8) savedTab.DecodedSnapshot = (stamp, savedTab.ReadEncoding);
@@ -2013,6 +2039,7 @@ public partial class MainWindow
             }
         }
         public (FileStamp Stamp, TextEncodingKind? Encoding)? DecodedSnapshot { get; set; }
+        public (FileStamp Stamp, SavedFileRevision? Revision)? EditorEvidence { get; set; }
         public WeakReference<ITextSourceVersion>? ExternalDraftSource { get; set; }
         public string? DiskStatus { get; set; }
         public bool Dirty { get; set; }
