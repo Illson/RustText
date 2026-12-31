@@ -130,10 +130,33 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
         return hash.Equals(previous.Sha256, StringComparison.OrdinalIgnoreCase);
     }
 
+    // The old prefix and the complete read must describe one byte sequence, including appends.
+    internal static Task<(bool Matches, string Digest)> CheckEditorInputAsync(FileStream file, FileStamp previous,
+        CancellationToken token) => Task.Run(async () =>
+    {
+        var length = DocumentFiles.DocumentLength(file);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        file.Position = 0;
+        var prefix = Math.Min(previous.Length, length);
+        await AppendBlocksAsync(file, prefix, hash, null, token).ConfigureAwait(false);
+        var matches = prefix > 0 && prefix == previous.Length
+            && Convert.ToHexString(hash.GetCurrentHash()).Equals(previous.Sha256, StringComparison.OrdinalIgnoreCase);
+        if (length > prefix) await AppendBlocksAsync(file, length - prefix, hash, null, token).ConfigureAwait(false);
+        file.Position = 0;
+        return (matches, Convert.ToHexString(hash.GetHashAndReset()));
+    }, token);
+
     private static async Task<string> ReadBlocksAsync(Stream stream, long length,
         Action<ReadOnlySpan<byte>, bool>? decode, CancellationToken token)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await AppendBlocksAsync(stream, length, hash, decode, token).ConfigureAwait(false);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static async Task AppendBlocksAsync(Stream stream, long length, IncrementalHash hash,
+        Action<ReadOnlySpan<byte>, bool>? decode, CancellationToken token)
+    {
         // Amortize file I/O and hashing across multiple decoder blocks. Keep cancellation
         // and the char buffer at the decoder's original granularity.
         var request = stream is FileStream && length >= StreamingThresholdBytes ? 8 * ByteBlockSize : ByteBlockSize;
@@ -157,7 +180,6 @@ internal sealed record OpenedFileText(IEnumerable<char> Text, int Length, Editor
                 }
             }
             token.ThrowIfCancellationRequested();
-            return Convert.ToHexString(hash.GetHashAndReset());
         }
         finally { ArrayPool<byte>.Shared.Return(bytes, clearArray: true); }
     }

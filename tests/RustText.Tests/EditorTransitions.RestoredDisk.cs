@@ -1,3 +1,4 @@
+using System.Collections;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
@@ -101,6 +102,185 @@ public sealed partial class EditorTransitions
     [InlineData(false, true, false, false, true, true)]
     public Task RestoredDiskWhileEditingPage(bool recent, bool edit, bool auto, bool locked,
         bool append = false, bool ordinary = false)
+        => CheckRestoredDiskAsync(recent, edit, auto, locked, append, ordinary, readFirst: false, restore: true);
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, false, true, true)]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(false, false, false, false, true)]
+    [InlineData(true, false, true, false, true)]
+    public Task RestoredDiskWhenPeerReadsFirst(bool ordinary, bool restore, bool auto,
+        bool recent = false, bool locked = false)
+        => CheckRestoredDiskAsync(recent, true, auto, locked, false, ordinary, readFirst: true, restore);
+
+    [Theory]
+    [InlineData(true, true, "rotate")]
+    [InlineData(true, false, "rotate")]
+    [InlineData(false, true, "rotate")]
+    [InlineData(false, false, "rotate")]
+    [InlineData(true, true, "rewrite")]
+    [InlineData(true, false, "rewrite")]
+    [InlineData(true, true, "same")]
+    [InlineData(true, false, "same")]
+    [InlineData(false, true, "same")]
+    [InlineData(false, false, "same")]
+    [InlineData(true, true, "rotate", true)]
+    [InlineData(true, false, "rotate", true)]
+    [InlineData(false, true, "rotate", true)]
+    [InlineData(false, false, "rotate", true)]
+    public Task RestoredDiskAfterClosingAnOlderReader(bool oldLog, bool newLog, string change, bool fromClosed = false)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "moved.txt");
+        var bytes = "замена"u8.ToArray();
+        var same = change == "same";
+        // A closed editor must first read valid UTF-8. Both versions have equal length.
+        var originalBytes = same ? bytes : fromClosed ? "оригин"u8.ToArray() : Revision.Legacy.GetBytes("сохранено123");
+        await File.WriteAllBytesAsync(path, originalBytes);
+        var before = await FileStamp.CaptureAsync(path);
+        var window = await StartAsync();
+        MainWindow? peer = null;
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", Tab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            if (fromClosed)
+            {
+                await CallAsync(peer, "OpenPathAsync", path, newLog, TextEncodingKind.Utf8);
+                if (newLog) await Read<LogView>(Tab(peer), "Log").InitialPageLoad;
+                await CallAsync(peer, "CloseTabAsync", Tab(peer));
+            }
+            await CallAsync(window, "OpenPathAsync", path, oldLog, TextEncodingKind.Windows1251);
+            var old = Tab(window);
+            if (oldLog) await Read<LogView>(old, "Log").InitialPageLoad;
+            Invoke(window, "SetTabAutoRefresh", old, false);
+            Assert.Equal(before, await FileStamp.CaptureAsync(path));
+            await CallAsync(window, "ForgetRecentFileAsync", path);
+            if (!same)
+            {
+                if (change == "rotate") File.Move(path, path + ".old");
+                await File.WriteAllBytesAsync(path, bytes);
+                File.SetLastWriteTimeUtc(path, before.LastWriteUtc);
+            }
+            var now = await FileStamp.CaptureAsync(path);
+            Assert.Equal(before.Length, now.Length);
+            Assert.Equal(before.LastWriteUtc, now.LastWriteUtc);
+            Assert.Equal(same, before.Sha256 == now.Sha256);
+            if (fromClosed) await CallAsync(peer, "RestoreLastClosedAsync");
+            else await CallAsync(peer, "OpenPathAsync", path, newLog, TextEncodingKind.Utf8);
+            var opened = Tab(peer);
+            if (newLog) await Read<LogView>(opened, "Log").InitialPageLoad;
+            string? Visible(object tab, bool log) => log ? Read<LogView>(tab, "Log").VisibleLogText.Text
+                : Read<TextEditor>(tab, "Editor").Text;
+            Assert.Equal("замена", Visible(opened, newLog));
+            Assert.Equal(Revision.Legacy.GetString(originalBytes), Visible(old, oldLog));
+            await CallAsync(peer, "ShowHomeAsync");
+            Assert.Equal(1, await HistoryHitsAsync(peer, "замена"));
+            await CallAsync(window, "CloseTabAsync", old);
+            await CallAsync(peer, "ShowHomeAsync");
+            var after = await HistoryHitsAsync(peer, "замена");
+            var last = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync(), item => item.Path == path);
+            if (same)
+            {
+                await CallAsync(window, "RestoreLastClosedAsync");
+                if (oldLog) await Read<LogView>(Tab(window), "Log").InitialPageLoad;
+                Assert.Equal(Revision.Legacy.GetString(bytes), Visible(Tab(window), oldLog));
+            }
+            Assert.Equal(now, await FileStamp.CaptureAsync(path));
+            Assert.Multiple(
+                () => Assert.Equal(1, after),
+                () => Assert.Equal(TextEncodingKind.Utf8, last.Encoding),
+                () => Assert.Equal(newLog, last.ViewAsLog));
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    public Task RestoredDiskAfterClosingAnUnloadedPeer(bool oldLog, bool newLog, bool replace)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "moved.txt");
+        var other = Path.Combine(profile, "other.txt");
+        await File.WriteAllTextAsync(other, "stay");
+        await File.WriteAllTextAsync(path, replace ? "оригин" : "замена");
+        var stamp = await FileStamp.CaptureAsync(path);
+        var legacy = TextEncodingKind.Windows1251;
+        var pending = new SessionTab(117, path, legacy, Stamp: stamp, LastWorkedMs: 1)
+            { AutoDetectEncoding = false, AutoRefresh = false };
+        if (oldLog)
+        {
+            var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, stamp));
+            pending = pending with
+            {
+                LogOffset = 0, Stamp = null,
+                Log = new LogTabState(legacy, Identity: proof.Identity, Size: stamp.Length, Fingerprint: new(null, proof.Digest))
+            };
+        }
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSessionAsync(new SessionState([new SessionTab(116, other, TextEncodingKind.Utf8), pending], []));
+        var window = await StartAsync();
+        MainWindow? peer = null;
+        try
+        {
+            var tabs = (IDictionary)Field(window, "_tabs")!;
+            var old = Assert.Single(tabs.Values.Cast<object>(), tab => Read<string?>(tab, "Path") == path);
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", Tab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            if (replace)
+            {
+                File.Move(path, path + ".old");
+                await File.WriteAllTextAsync(path, "замена");
+                File.SetLastWriteTimeUtc(path, stamp.LastWriteUtc);
+            }
+            var disk = await FileStamp.CaptureAsync(path);
+            Assert.Equal(replace, stamp.Sha256 != disk.Sha256);
+            await CallAsync(peer, "OpenPathAsync", path, newLog, TextEncodingKind.Utf8);
+            if (newLog) await Read<LogView>(Tab(peer), "Log").InitialPageLoad;
+            await CallAsync(peer, "ShowHomeAsync");
+            Assert.Equal(1, await HistoryHitsAsync(peer, "замена"));
+            Assert.NotNull(Read<SessionTab>(old, "Deferred"));
+            await CallAsync(window, "CloseTabAsync", old);
+            await CallAsync(peer, "ShowHomeAsync");
+            var hits = await HistoryHitsAsync(peer, "замена");
+            var last = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync(), item => item.Path == path);
+            Assert.Equal(disk, await FileStamp.CaptureAsync(path));
+            Assert.Multiple(
+                () => Assert.Equal(1, hits),
+                () => Assert.Equal(TextEncodingKind.Utf8, last.Encoding),
+                () => Assert.Equal(newLog, last.ViewAsLog));
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    private static Task CheckRestoredDiskAsync(bool recent, bool edit, bool auto, bool locked, bool append,
+        bool ordinary, bool readFirst, bool restore)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "moved.txt");
@@ -166,7 +346,21 @@ public sealed partial class EditorTransitions
             using (locked ? File.Open(Path.Combine(storage.RootDirectory, "recent-files.json"),
                 FileMode.Open, FileAccess.Read, FileShare.Read) : null)
             {
-                await CallAsync(window, "RestoreLastClosedAsync");
+                if (readFirst)
+                {
+                    await CallAsync(peer, "OpenPathAsync", path, true, decoder);
+                    var first = Read<LogView>(Tab(peer), "Log");
+                    await first.InitialPageLoad;
+                    Assert.Equal(expected, first.VisibleLogText.Text);
+                    await CallAsync(peer, "ShowHomeAsync");
+                    if (!locked)
+                    {
+                        var published = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
+                        Assert.Equal(verified.Identity.Id, published.Log?.Identity?.Id);
+                    }
+                }
+                if (restore) await CallAsync(window, "RestoreLastClosedAsync");
+                else Invoke(window, "Select", target);
                 Assert.Same(target, Tab(window));
                 if (ordinary)
                 {
@@ -200,6 +394,15 @@ public sealed partial class EditorTransitions
             await CallAsync(window, "CloseTabAsync", target);
             await CallAsync(peer, "ShowHomeAsync");
             var again = await HistoryHitsAsync(peer, expected);
+            if (readFirst)
+            {
+                var last = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync(), item => item.Path == path);
+                Assert.Multiple(
+                    () => Assert.Equal(1, again),
+                    () => Assert.Equal(decoder, last.Encoding),
+                    () => Assert.Equal(verified.Identity.Id, last.Log?.Identity?.Id),
+                    () => Assert.Equal(verified.Digest, last.Log?.Fingerprint?.Digest));
+            }
             Assert.Equal(stamp, await FileStamp.CaptureAsync(path));
             Assert.Multiple(
                 () => Assert.Equal(1, hits),

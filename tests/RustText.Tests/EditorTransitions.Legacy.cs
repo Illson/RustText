@@ -138,20 +138,66 @@ public sealed partial class EditorTransitions
     [InlineData("saved-before-return", true)]
     [InlineData("unverified-before-return", false)]
     public Task EditorHistoryFollowsTheFileOpenedAfterThePrefixCheck(string change, bool log)
+        => CheckEditorHistoryAsync(change, log, auto: false, padded: false);
+
+    [Theory]
+    [InlineData("rewrite", false, false)]
+    [InlineData("rewrite", true, false)]
+    [InlineData("rewrite", false, true)]
+    [InlineData("rewrite", true, true)]
+    [InlineData("edge", false, false)]
+    [InlineData("edge", true, true)]
+    [InlineData("append", false, true)]
+    [InlineData("append", true, false)]
+    [InlineData("existing", false, false)]
+    [InlineData("saved-before-return", true, true)]
+    [InlineData("same", true, true)]
+    [InlineData("reverse", false, true)]
+    [InlineData("reverse", true, false)]
+    [InlineData("notified", false, false)]
+    [InlineData("notified", true, true)]
+    [InlineData("cancel", false, false)]
+    [InlineData("missing", true, true)]
+    [InlineData("next-rename", false, false)]
+    [InlineData("next-rename", true, true)]
+    [InlineData("next-rewrite", false, false)]
+    [InlineData("next-rewrite", true, true)]
+    [InlineData("next-same", false, false)]
+    [InlineData("next-same", true, true)]
+    public Task EditorHistoryChecksTheMiddleOfTheReadDocument(string change, bool log, bool auto)
+        => CheckEditorHistoryAsync(change, log, auto, padded: true);
+
+    // Route the continuation of the first comparison normally, but hold the next
+    // background check before the editor starts to decode the returned handle.
+    private sealed class HoldNextCheck(SynchronizationContext ui, HeldRead next) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) => ui.Post(_ =>
+        {
+            next.Install();
+            try { callback(state); }
+            finally { SetSynchronizationContext(ui); }
+        }, null);
+    }
+
+    private static Task CheckEditorHistoryAsync(string change, bool log, bool auto, bool padded)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "moved.txt");
         var storage = StorageService.OpenDefault();
-        await File.WriteAllTextAsync(path, "замена");
+        var edge = padded ? new string('a', 256) : "";
+        var first = edge + "замена" + edge;
+        var second = (change == "edge" ? new string('b', 256) : edge) + "сохранено123" + edge;
+        await File.WriteAllTextAsync(path, first);
         var original = await FileStamp.CaptureAsync(path);
         await storage.SaveSessionAsync(new SessionState([], [new SessionTab(117, path, TextEncodingKind.Utf8,
-            Stamp: original) { AutoDetectEncoding = false }]));
+            Stamp: original) { AutoDetectEncoding = auto }]));
         File.Move(path, path + ".old");
-        await File.WriteAllTextAsync(path, "сохранено123", Revision.Legacy);
+        await File.WriteAllTextAsync(path, second, Revision.Legacy);
         File.SetLastWriteTimeUtc(path, original.LastWriteUtc);
         var stamp = await FileStamp.CaptureAsync(path);
         Assert.Equal(original.Length, stamp.Length);
         Assert.Equal(original.LastWriteUtc, stamp.LastWriteUtc);
+        Assert.NotEqual(original.Sha256, stamp.Sha256);
         var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, stamp));
         var bookmark = new LogTabState(TextEncodingKind.Windows1251, Identity: proof.Identity, Size: proof.Size,
             Fingerprint: new(null, proof.Digest));
@@ -161,13 +207,36 @@ public sealed partial class EditorTransitions
         var window = await StartAsync();
         try
         {
-            if (change == "before")
+            if (change == "notified")
+            {
+                await CallAsync(window, "OpenPathAsync", path, true, TextEncodingKind.Windows1251);
+                var writer = Tab(window);
+                await Read<LogView>(writer, "Log").InitialPageLoad;
+                Invoke(window, "SetTabAutoRefresh", writer, false);
+                var reader = Invoke(window, "AddTab", 118L, null, false)!;
+                Invoke(window, "SetDeferred", reader, new SessionTab(118, path, TextEncodingKind.Utf8,
+                    Stamp: original) { AutoDetectEncoding = auto });
+                Invoke(window, "QueueDiskRevision", writer, entry);
+                Assert.NotNull(Read<object?>(reader, "NewerDisk"));
+                await File.WriteAllTextAsync(path, first);
+                File.SetLastWriteTimeUtc(path, original.LastWriteUtc);
+                Invoke(window, "Select", reader);
+                await HeadlessTests.WaitForAsync(() => !Read<bool>(reader, "Loading"));
+                Assert.Same(reader, Tab(window));
+            }
+            else if (change == "before")
             {
                 File.Move(path + ".old", path, overwrite: true);
                 await CallAsync(window, "RestoreLastClosedAsync");
             }
             else
             {
+                if (change == "reverse")
+                {
+                    await File.WriteAllTextAsync(path, first);
+                    File.SetLastWriteTimeUtc(path, original.LastWriteUtc);
+                    Assert.Equal(original, await FileStamp.CaptureAsync(path));
+                }
                 object? owner = null;
                 if (change == "existing")
                 {
@@ -190,7 +259,9 @@ public sealed partial class EditorTransitions
                 Task reopen;
                 try
                 {
-                    held.Install();
+                    if (change.StartsWith("next-", StringComparison.Ordinal))
+                        new HeldRead(new HoldNextCheck(ui, held), Task.CompletedTask).Install();
+                    else held.Install();
                     try { reopen = CallAsync(window, "RestoreLastClosedAsync"); }
                     finally { SynchronizationContext.SetSynchronizationContext(ui); }
                     await HeadlessTests.WaitForAsync(() => held.Queued);
@@ -209,25 +280,54 @@ public sealed partial class EditorTransitions
                             : new RecentFileEntry(path, TextEncodingKind.Windows1251));
                         Assert.NotNull(Read<object?>(tab, "NewerDisk"));
                     }
-                    if (change is "return" or "existing" or "saved-before-return" or "unverified-before-return")
+                    if (change == "reverse")
+                    {
+                        await File.WriteAllTextAsync(path, second, Revision.Legacy);
+                        File.SetLastWriteTimeUtc(path, original.LastWriteUtc);
+                    }
+                    if (change == "cancel") Read<CancellationTokenSource>(tab, "LoadCancellation").Cancel();
+                    if (change == "missing") File.Move(path, path + ".paused");
+                    var restore = change is "existing" or "saved-before-return";
+                    if (change is "return" or "next-rename" or "unverified-before-return" || !padded && restore)
                     {
                         File.Move(path, path + ".paused");
                         File.Move(path + ".old", path);
                     }
-                    if (change == "rewrite")
+                    if (change is "rewrite" or "next-rewrite" or "edge" or "append" || padded && restore)
                     {
-                        await File.WriteAllTextAsync(path, "замена");
+                        await File.WriteAllTextAsync(path, first + (change == "append" ? "!" : ""));
                         File.SetLastWriteTimeUtc(path, original.LastWriteUtc);
+                        var current = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+                        Assert.Equal(proof.Identity.Id, current.Identity.Id);
+                        if (change != "append") Assert.Equal(padded && change != "edge", proof.Digest.SequenceEqual(current.Digest));
                     }
                 }
                 finally { release.TrySetResult(); }
-                await reopen;
+                if (change is "cancel" or "missing")
+                {
+                    if (change == "cancel") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reopen);
+                    else await Assert.ThrowsAsync<FileNotFoundException>(() => reopen);
+                    File.Move(path + ".old", path, overwrite: true);
+                    await CallAsync(window, "RestoreLastClosedAsync");
+                }
+                else if (change == "next-rewrite")
+                {
+                    await Assert.ThrowsAsync<IOException>(() => reopen);
+                    await CallAsync(window, "RestoreLastClosedAsync");
+                }
+                else await reopen;
             }
-            var expected = change == "same" ? "сохранено123" : "замена";
-            Assert.Equal(expected, Read<TextEditor>(Tab(window), "Editor").Text);
-            Assert.Equal(change == "same" ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8,
+            var replacement = change is "same" or "next-same" or "reverse";
+            var expected = replacement ? second : first + (change == "append" ? "!" : "");
+            var editor = Read<TextEditor>(Tab(window), "Editor");
+            Assert.True(editor.IsEffectivelyVisible);
+            Assert.Equal(expected, editor.Text);
+            Assert.Equal(replacement ? TextEncodingKind.Windows1251 : TextEncodingKind.Utf8,
                 Read<TextEncodingKind>(Tab(window), "Encoding"));
-            Assert.Equal(change == "same" ? stamp : original, await FileStamp.CaptureAsync(path));
+            Assert.Equal(!replacement && auto, Read<bool>(Tab(window), "AutoDetectEncoding"));
+            var bytes = (replacement ? Revision.Legacy : System.Text.Encoding.UTF8).GetBytes(expected);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+            if (change != "append") Assert.Equal(replacement ? stamp : original, await FileStamp.CaptureAsync(path));
         }
         finally { await CloseAsync(window); }
     });
