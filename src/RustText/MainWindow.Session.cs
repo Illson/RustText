@@ -322,6 +322,8 @@ public partial class MainWindow
     private SessionTab CaptureTab(WorkTab tab, bool includeEndings = true)
         => ForCurrentFile(tab, CaptureView(tab, includeEndings));
 
+    private static bool IsLogBookmark(SessionTab saved) => saved.Log is not null || saved.LogOffset is not null;
+
     private SessionTab ForCurrentFile(WorkTab tab, SessionTab saved)
     {
         // A paused view keeps displaying its own snapshot. A clean tab, however,
@@ -330,8 +332,8 @@ public partial class MainWindow
             || tab.Recovery is not null || tab.Log?.HasPendingEdit == true) return saved;
         // Keep the original bookmark through checkpoints and idle unload. A peer
         // save may be followed by rotation before this log is actually used.
-        if (tab.NewerDisk.Unconfirmed is { } write && saved is { Log: not null, DraftRef: null })
-            return write.Remember(saved);
+        if (tab.NewerDisk.Unconfirmed?.Remember(saved) is { } pending)
+            return pending;
         if (saved.Log?.Identity is null) return WithDiskEncoding(saved, disk);
         return saved.Stamp is null ? saved : saved with { Stamp = null };
     }
@@ -340,7 +342,7 @@ public partial class MainWindow
     {
         if (saved.DraftRef is not null) return saved;
         var encoding = RecentReadEncoding(disk);
-        var log = saved.Log is not null || saved.LogOffset is not null ? SavedLogState(saved) : null;
+        var log = IsLogBookmark(saved) ? SavedLogState(saved) : null;
         var revision = log is null ? null : LogView.DiskRevision(disk);
         // Never turn a writer's unverified decoder into a permanent choice for a log.
         if (log is not null && revision is null) return saved;
@@ -1071,7 +1073,7 @@ public partial class MainWindow
             {
                 tab.Deferred = saved;
             }
-            if ((saved.Log is not null || saved.LogOffset is not null) && saved.Path is { } logPath)
+            if (IsLogBookmark(saved) && saved.Path is { } logPath)
             {
                 RestoreSavedLog(tab, logPath, saved);
             }
@@ -1264,7 +1266,7 @@ public partial class MainWindow
         CancellationToken token, EditorRestoreInput input, FileReadPurpose purpose)
     {
         if (saved.Path is not { } path || saved.DraftRef is not null) return saved;
-        var readingLog = (saved.Log is not null || saved.LogOffset is not null)
+        var readingLog = IsLogBookmark(saved)
             && (purpose != FileReadPurpose.Close || CanCheckLogOnClose(source));
         if (!readingLog && saved.Log?.Identity is null && saved.Stamp is null) return saved;
         var recent = source.NewerDisk?.Entry is { } notified && SamePath(path, notified.Path) ? notified
@@ -1297,7 +1299,9 @@ public partial class MainWindow
             if (observation is null)
                 return action == LogView.BookmarkAction.UseRecent && recent is not null ? WithDiskEncoding(saved, recent) : saved;
 
-            if (action == LogView.BookmarkAction.Replaced && unconfirmed is not null
+            // An incomplete bookmark cannot prove a replacement. A successful
+            // write can still prove its own bytes, never by its timestamp alone.
+            if (action != LogView.BookmarkAction.PublishCurrent && unconfirmed is not null
                 && await ConfirmsWriteAsync(file, path, unconfirmed.Stamp, observation, source, token))
             {
                 observation = observation with { Encoding = unconfirmed.Encoding };
@@ -1307,6 +1311,7 @@ public partial class MainWindow
                     Encoding = unconfirmed.Encoding, AutoDetectEncoding = false
                 };
             }
+            else if (action == LogView.BookmarkAction.VerifyOnly) return saved;
             else if (action == LogView.BookmarkAction.Replaced && saved.OriginalLogRead is { } original)
             {
                 observation = observation with { Encoding = original.Encoding };
@@ -1317,6 +1322,7 @@ public partial class MainWindow
             {
                 Log = observation, LogOffset = observation.Offset, Stamp = null, DiskEncoding = observation.Encoding
             };
+            if (action == LogView.BookmarkAction.VerifyOnly) return saved;
             // A passive close can disprove a recorded revision, not a reader's
             // choice without one. Live notices do not survive a restart.
             if (purpose == FileReadPurpose.Close && (recent is null || LogView.DiskRevision(recent) is null))
@@ -1433,7 +1439,7 @@ public partial class MainWindow
         SavedAutoDetectEncoding(saved) ? null : saved.Log is { } log ? log.Encoding : saved.Encoding;
 
     private static TextEncodingKind? ClosedReadEncoding(SessionTab saved) =>
-        saved.Log is not null || saved.LogOffset is not null ? SavedLogReadEncoding(saved) : SavedReadEncoding(saved);
+        IsLogBookmark(saved) ? SavedLogReadEncoding(saved) : SavedReadEncoding(saved);
 
     private static bool SavedAutoDetectEncoding(SessionTab saved) =>
         saved.AutoDetectEncoding ?? (saved.Log?.Encoding is null && saved.Encoding != TextEncodingKind.Windows1251);
@@ -1643,7 +1649,7 @@ public partial class MainWindow
         var focusEditor = CaptureEditorFocusRequest();
         if (saved is { Path: { } path, DraftRef: null })
         {
-            var isLog = saved.Log is not null || saved.LogOffset is not null;
+            var isLog = IsLogBookmark(saved);
             var opensAsLog = isLog && saved.Log?.EditPages != true;
             var existing = _tabs.Values.FirstOrDefault(tab =>
                 tab.OpensAsLog == opensAsLog && tab.Recovery is null && SamePath(tab.Path, path));
@@ -1886,7 +1892,7 @@ public partial class MainWindow
         if (ClosedReadEncoding(closed) != RecentReadEncoding(recorded)) return false;
         var newer = closed.LastWorkedMs > recorded.LastWorkedMs;
         if (LogView.DiskRevision(recorded) is not { } revision)
-            return newer && (closed.Log is not null || closed.LogOffset is not null) == recorded.ViewAsLog;
+            return newer && IsLogBookmark(closed) == recorded.ViewAsLog;
         if (closed.Log is not { } log) return newer && closed.LogOffset is null;
         // A log that borrowed the writer's saved revision can supply the missing
         // bookmark. An editor may itself have inherited valid proof from a log.
@@ -1898,10 +1904,11 @@ public partial class MainWindow
     // not proof of the current file ID or a new choice for the log's reader.
     private sealed record UnconfirmedWrite(FileStamp Stamp, TextEncodingKind Encoding)
     {
-        public SessionTab Remember(SessionTab saved) => saved with { Stamp = Stamp, DiskEncoding = Encoding };
+        public SessionTab? Remember(SessionTab saved) =>
+            saved.DraftRef is null && IsLogBookmark(saved) ? saved with { Stamp = Stamp, DiskEncoding = Encoding } : null;
 
         public static UnconfirmedWrite? FromBookmark(SessionTab saved) =>
-            saved is { Log: not null, Stamp: { } stamp, DiskEncoding: { } encoding, DraftRef: null }
+            IsLogBookmark(saved) && saved is { Stamp: { } stamp, DiskEncoding: { } encoding, DraftRef: null }
                 ? new(stamp, encoding) : null;
     }
 
@@ -1917,8 +1924,7 @@ public partial class MainWindow
             {
                 var bookmark = history[i];
                 if (!SamePath(bookmark.Path, path)) continue;
-                var updated = write is not null && bookmark is { Log: not null, DraftRef: null }
-                    ? write.Remember(bookmark) : WithDiskEncoding(bookmark, entry);
+                var updated = write?.Remember(bookmark) ?? WithDiskEncoding(bookmark, entry);
                 if (!ReferenceEquals(updated, bookmark)) history[i] = updated;
             }
         }

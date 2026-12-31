@@ -71,7 +71,7 @@ internal sealed partial class LogView
             && LogDataReader.ComputeBookmarkDigest(file, revision.Size).Select(b => (int)b).SequenceEqual(revision.Digest);
     }
 
-    internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced }
+    internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced, Reanchor, VerifyOnly }
 
     internal static (BookmarkAction Action, LogTabState? Observation) ResolveBookmark(FileStream file,
         LogTabState previous, RecentFileEntry? recent, bool modifiedLater, bool readingLog)
@@ -83,7 +83,9 @@ internal sealed partial class LogView
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
         var revision = recent is null ? null : DiskRevision(recent);
-        if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
+        var recentMatches = revision is not null && IdentityEquals(revision.Identity, current)
+            && MatchesExtent(revision.Size, revision.Digest);
+        if (recentMatches && matches is not null)
             return matches == false ? (BookmarkAction.UseRecent, null) : default;
 
         // A paused view is not a new observation. Only a new read (including
@@ -97,7 +99,11 @@ internal sealed partial class LogView
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
         // An incomplete old bookmark needs a fresh position and proof, but
         // only a known mismatch can end a borrowed decoding preference.
-        return (matches == false ? BookmarkAction.Replaced : BookmarkAction.PublishCurrent, previous with
+        // A second view can still verify its own pending save independently
+        // without replacing a valid bookmark already published by the first.
+        var action = recentMatches ? BookmarkAction.VerifyOnly
+            : matches == false ? BookmarkAction.Replaced : BookmarkAction.Reanchor;
+        return (action, previous with
         {
             Offset = 0, HiddenOffset = 0, Identity = current, Size = length,
             Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)

@@ -269,18 +269,58 @@ public sealed partial class EditorTransitions
     [InlineData("rotate", true)]
     [InlineData("rewrite", false)]
     [InlineData("rewrite", true)]
-    public Task UnverifiedSaveAfterRestart(string change, bool forget) => HeadlessTests.RunAsync(async profile =>
+    public Task UnverifiedSaveAfterRestart(string change, bool forget)
+        => RestoreUnverifiedSaveAfterRestart(change, forget, "complete", false);
+
+    [Theory]
+    [InlineData("offset", false, "keep", false)]
+    [InlineData("offset", false, "append", true)]
+    [InlineData("offset", false, "rotate", false)]
+    [InlineData("offset", false, "rewrite", true)]
+    [InlineData("offset", true, "keep", true)]
+    [InlineData("offset", true, "rotate", false)]
+    [InlineData("legacy", true, "keep", false)]
+    [InlineData("legacy", true, "append", true)]
+    [InlineData("legacy", true, "rewrite", false)]
+    [InlineData("second", false, "keep", false)]
+    [InlineData("second", true, "append", true)]
+    [InlineData("second", false, "rotate", false)]
+    [InlineData("no-id", false, "keep", false)]
+    [InlineData("no-id", true, "append", true)]
+    [InlineData("no-id", false, "rotate", true)]
+    [InlineData("short-id", false, "keep", true)]
+    [InlineData("short-id", true, "rewrite", false)]
+    [InlineData("no-digest", false, "keep", false)]
+    [InlineData("no-digest", true, "rotate", true)]
+    public Task UnverifiedSaveWithLegacyBookmark(string mode, bool auto, string change, bool forget)
+        => RestoreUnverifiedSaveAfterRestart(change, forget, mode, auto);
+
+    private static Task RestoreUnverifiedSaveAfterRestart(string change, bool forget, string mode, bool auto)
+        => HeadlessTests.RunAsync(async profile =>
     {
         var folder = Directory.CreateDirectory(Path.Combine(profile, "protected"));
         var path = Path.Combine(folder.FullName, "moved.txt");
         await File.WriteAllTextAsync(path, "замена");
         var before = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
-        var original = new LogTabState(TextEncodingKind.Utf8, Identity: before.Identity, Size: before.Size,
+        TextEncodingKind? choice = auto ? null : TextEncodingKind.Utf8;
+        var original = new LogTabState(choice, Identity: before.Identity, Size: before.Size,
             Fingerprint: new LogFingerprint(null, before.Digest));
-        var closed = new SessionTab(117, path, TextEncodingKind.Utf8, LogOffset: 0, Log: original) { AutoDetectEncoding = false };
+        var state = mode switch
+        {
+            "offset" or "legacy" or "second" => null,
+            "no-id" => original with { Identity = null },
+            "short-id" => original with { Identity = before.Identity with { Id = [1] } },
+            "no-digest" => original with { Fingerprint = null },
+            _ => original
+        };
+        var closed = new SessionTab(117, path, TextEncodingKind.Utf8, LogOffset: 0, Log: state)
+        {
+            AutoDetectEncoding = mode == "legacy" ? null : auto
+        };
         var storage = StorageService.OpenDefault();
         await storage.SaveSettingsAsync(new UserSettings { FileVersionsEnabled = false });
-        await storage.SaveSessionAsync(new SessionState([], [closed]));
+        var other = closed with { Id = 118, Log = original };
+        await storage.SaveSessionAsync(new SessionState([], mode == "second" ? [closed, other] : [closed]));
         File.Move(path, path + ".old");
         File.Copy(path + ".old", path);
         const string saved = "сохранено123";
@@ -301,10 +341,8 @@ public sealed partial class EditorTransitions
             if (forget) await storage.RemoveRecentAsync(path);
             var checkpoint = Assert.IsType<SessionState>(await StorageService.OpenDefault().LoadSessionAsync());
             var bookmark = Assert.Single(checkpoint.ClosedTabs!, item => item.Id == closed.Id);
-            Assert.Equal(TextEncodingKind.Utf8, bookmark.Log?.Encoding);
+            Assert.Equal(state?.Encoding, bookmark.Log?.Encoding);
             Assert.Null(bookmark.OriginalLogRead);
-            Assert.Equal(committed, bookmark.Stamp);
-            Assert.Equal(TextEncodingKind.Windows1251, bookmark.DiskEncoding);
             if (change == "empty") await File.WriteAllBytesAsync(path, []);
             if (change == "append") await File.AppendAllTextAsync(path, "дописано", Revision.Legacy);
             if (change == "rotate") File.Move(path + ".old", path, overwrite: true);
@@ -318,21 +356,49 @@ public sealed partial class EditorTransitions
             var expected = !same ? "замена" : change == "keep" ? saved : saved + "дописано";
             window = await StartAsync();
             var history = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
+            if (mode == "second")
+            {
+                await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == other.Id));
+                var reader = Read<LogView>(Tab(window), "Log");
+                await reader.InitialPageLoad;
+                Assert.Equal(expected, reader.VisibleLogText.Text);
+                await CallAsync(window, "CloseTabAsync", Tab(window));
+                var entry = Assert.Single(await storage.GetRecentFilesAsync(), item => item.Path == path);
+                Assert.NotNull(entry.Log?.Identity);
+            }
             await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == closed.Id));
-            var log = Read<LogView>(Tab(window), "Log");
+            var restored = Tab(window);
+            var log = Read<LogView>(restored, "Log");
             await log.InitialPageLoad;
             if (change == "empty")
             {
                 Assert.Null(log.OriginalLogRead);
+                Assert.Equal(committed, bookmark.Stamp);
+                Assert.Equal(TextEncodingKind.Windows1251, bookmark.DiskEncoding);
                 Assert.Empty(await File.ReadAllBytesAsync(path));
                 return;
             }
             Assert.Equal(expected, log.VisibleLogText.Text);
             await CallAsync(window, "ShowHomeAsync");
             Assert.Equal(1, await HistoryHitsAsync(window, expected));
-            if (same) Assert.Equal(TextEncodingKind.Utf8, Assert.IsType<LogReadPreference>(log.OriginalLogRead).Encoding);
+            Assert.Equal(committed, bookmark.Stamp);
+            Assert.Equal(TextEncodingKind.Windows1251, bookmark.DiskEncoding);
+            if (same) Assert.Equal(choice, Assert.IsType<LogReadPreference>(log.OriginalLogRead).Encoding);
             else Assert.Null(log.OriginalLogRead);
             Assert.Equal(same ? Revision.Legacy.GetBytes(expected) : "замена"u8.ToArray(), await File.ReadAllBytesAsync(path));
+            if (!same) return;
+
+            await CallAsync(window, "CloseTabAsync", restored);
+            File.Move(path + ".old", path, overwrite: true);
+            await CallAsync(window, "RestoreLastClosedAsync");
+            var returned = Read<LogView>(Tab(window), "Log");
+            await returned.InitialPageLoad;
+            Assert.Equal("замена", returned.VisibleLogText.Text);
+            Assert.Null(returned.OriginalLogRead);
+            Assert.Equal(auto, Read<bool>(Tab(window), "AutoDetectEncoding"));
+            await CallAsync(window, "ShowHomeAsync");
+            Assert.Equal(1, await HistoryHitsAsync(window, "замена"));
+            Assert.Equal("замена"u8.ToArray(), await File.ReadAllBytesAsync(path));
         }
         finally { if (window.IsVisible) await CloseAsync(window); }
     });
@@ -534,13 +600,17 @@ public sealed partial class EditorTransitions
     [InlineData("before", true)]
     [InlineData("after", true)]
     [InlineData("keep", true)]
+    [InlineData("blocked", false)]
+    [InlineData("blocked", true)]
     public Task ClosedLogMatchesProtectedSaveAndReplacement(string replace, bool offsetOnly)
         => HeadlessTests.RunAsync(async profile =>
     {
         var folder = Directory.CreateDirectory(Path.Combine(profile, "protected"));
         var path = Path.Combine(folder.FullName, "moved.txt");
         var restoreOriginal = replace.StartsWith("return", StringComparison.Ordinal) || replace == "copy";
-        var beforeVerification = replace is not ("after" or "return-after" or "keep");
+        var keep = replace is "keep" or "blocked";
+        var beforeVerification = !keep && replace is not ("after" or "return-after");
+        FileStream? blocked = null;
         await File.WriteAllTextAsync(path, restoreOriginal ? "замена" : "original");
         var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
         var previous = new LogTabState(TextEncodingKind.Utf8, Identity: proof.Identity, Size: proof.Size,
@@ -565,6 +635,7 @@ public sealed partial class EditorTransitions
                 Assert.Equal(Revision.Legacy.GetBytes(saved), request.Payload);
                 var stamp = await DocumentFiles.SaveBytesAsync(path, request.Payload, request.Expected, token);
                 if (beforeVerification) await ReplaceAsync(stamp);
+                if (replace == "blocked") blocked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
                 return stamp;
             }
         };
@@ -586,10 +657,11 @@ public sealed partial class EditorTransitions
                 ? File.Open(Path.Combine(storage.RootDirectory, "recent-files.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
                 : null;
             await ConfirmSaveAsAdministratorAsync(window);
+            blocked?.Dispose();
             Assert.False(Read<bool>(writer, "Dirty"));
             var written = Read<FileStamp>(writer, "Stamp");
             var committed = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
-            Assert.Equal(beforeVerification, committed.SavedRevision is null);
+            Assert.Equal(beforeVerification || replace == "blocked", committed.SavedRevision is null);
             if (replace is "after" or "return-after") await ReplaceAsync(written);
             await CallAsync(peer, "ShowHomeAsync");
             if (replace == "return-closed")
@@ -603,12 +675,12 @@ public sealed partial class EditorTransitions
             var log = Read<LogView>(Tab(window), "Log");
             await log.InitialPageLoad;
             Assert.True(log.VisibleLogText.IsEffectivelyVisible);
-            var expected = replace == "keep" ? saved : "замена";
+            var expected = keep ? saved : "замена";
             var first = log.VisibleLogText.Text;
             var hits = await HistoryHitsAsync(peer, expected);
             Assert.Equal(expected, first);
             Assert.Equal(1, hits);
-            Assert.Equal(replace == "keep" ? Revision.Legacy.GetBytes(saved) : "замена"u8.ToArray(),
+            Assert.Equal(keep ? Revision.Legacy.GetBytes(saved) : "замена"u8.ToArray(),
                 await File.ReadAllBytesAsync(path));
             if (replace != "return-closed") await CallAsync(window, "CloseTabAsync", writer);
             if (historyLock is not null || replace == "return-closed")
@@ -621,13 +693,14 @@ public sealed partial class EditorTransitions
                 Assert.Equal(1, await HistoryHitsAsync(peer, expected));
             }
             var recent = Assert.Single(await StorageService.OpenDefault().GetRecentFilesAsync());
-            if (replace == "keep") Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
+            if (keep) Assert.Equal(TextEncodingKind.Windows1251, recent.Encoding);
             else Assert.NotEqual(TextEncodingKind.Windows1251, recent.Encoding);
             await CallAsync(window, "RestoreLastClosedAsync");
             Assert.Equal(expected, Read<TextEditor>(Tab(window), "Editor").Text);
         }
         finally
         {
+            blocked?.Dispose();
             denied.Restore();
             if (peer is { IsVisible: true }) await CloseAsync(peer);
             if (window.IsVisible) await CloseAsync(window);
