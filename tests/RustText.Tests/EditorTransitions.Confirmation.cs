@@ -399,4 +399,139 @@ public sealed partial class EditorTransitions
             await CloseAsync(window);
         }
     });
+
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("before")]
+    [InlineData("after")]
+    [InlineData("utf8")]
+    [InlineData("auto")]
+    [InlineData("legacy")]
+    [InlineData("editor")]
+    [InlineData("roundtrip")]
+    [InlineData("switching")]
+    public Task UnverifiedSaveRespectsNewerViewDuringConfirmation(string change) => HeadlessTests.RunAsync(async profile =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(profile, "protected"));
+        var path = Path.Combine(folder.FullName, "paused.txt");
+        await File.WriteAllTextAsync(path, "б");
+        const TextEncodingKind utf8 = TextEncodingKind.Utf8;
+        const string saved = "Р°"; // D0 B0 reads as «а» in UTF-8.
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        var state = new LogTabState(utf8, AutoRefresh: false, Size: proof.Size, Fingerprint: new(null, proof.Digest),
+            Identity: proof.Identity);
+        var closed = new SessionTab(117, path, utf8, LogOffset: 0, Log: state) { AutoDetectEncoding = false, AutoRefresh = false };
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSettingsAsync(new UserSettings { FileVersionsEnabled = false });
+        await storage.SaveSessionAsync(new SessionState([closed with { Id = 116 }], [closed]));
+        var window = await StartAsync();
+        MainWindow? peer = null;
+        try
+        {
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", Tab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            var tab = ((IDictionary)Field(window, "_tabs")!)[116L]!;
+            Invoke(window, "Select", tab);
+            await HeadlessTests.WaitForAsync(() => Read<LogView?>(tab, "Log") is not null);
+            var paused = Read<LogView>(tab, "Log");
+            await paused.InitialPageLoad;
+            Invoke(window, "SetTabAutoRefresh", tab, false);
+            Assert.Equal("б", paused.VisibleLogText.Text);
+            await CallAsync(peer, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
+            (await SaveAndBlockConfirmationAsync(peer, path, saved)).Dispose();
+            var history = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
+            var pending = Assert.Single(history, item => item.Id == closed.Id);
+            Assert.NotNull(pending.Stamp);
+            async Task<LogView> Reload(TextEncodingKind? encoding)
+            {
+                var previous = Read<LogView>(tab, "Log");
+                Invoke(window, "ReloadActive", encoding);
+                var next = Read<LogView>(tab, "Log");
+                Assert.NotSame(previous, next);
+                await next.InitialPageLoad;
+                Assert.Equal(encoding == TextEncodingKind.Windows1251 ? saved : "а", next.VisibleLogText.Text);
+                return next;
+            }
+            if (change == "before") await Reload(utf8);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ui = SynchronizationContext.Current!;
+            var held = new HeldRead(ui, release.Task);
+            Task reopen;
+            LogView? chosen = null;
+            TextEditor? editor = null;
+            var version = Read<long>(tab, "RecentVersion");
+            try
+            {
+                held.Install();
+                try { reopen = CallAsync(window, "RestoreClosedAsync", pending); }
+                finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                await HeadlessTests.WaitForAsync(() => held.Queued);
+                Assert.False(reopen.IsCompleted);
+                Assert.Same(tab, Tab(window));
+                if (change is "utf8" or "legacy" or "auto")
+                    chosen = await Reload(change == "utf8" ? utf8 : change == "auto" ? null : TextEncodingKind.Windows1251);
+                if (change is "editor" or "roundtrip" or "switching")
+                {
+                    if (change == "switching")
+                    {
+                        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        var switching = new HeldRead(ui, resume.Task);
+                        Task convert;
+                        try
+                        {
+                            switching.Install();
+                            try { convert = CallAsync(window, "ToggleLogModeAsync", tab); }
+                            finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                            await HeadlessTests.WaitForAsync(() => switching.Queued);
+                            Assert.True(Read<bool>(tab, "Loading"));
+                            release.TrySetResult();
+                            // A stale restore can replace the view and then wait for this
+                            // very conversion. Release it in either order.
+                            await HeadlessTests.WaitForAsync(() => reopen.IsCompleted || !ReferenceEquals(paused, Read<LogView?>(tab, "Log")));
+                        }
+                        finally { resume.TrySetResult(); }
+                        await convert;
+                    }
+                    else await CallAsync(window, "ToggleLogModeAsync", tab);
+                    editor = Assert.IsAssignableFrom<TextEditor>(Read<TextEditor?>(tab, "Editor"));
+                    Assert.Equal("а", editor.Text);
+                    if (change == "roundtrip")
+                    {
+                        await CallAsync(window, "ToggleLogModeAsync", tab);
+                        editor = null;
+                        chosen = Read<LogView>(tab, "Log");
+                        await chosen.InitialPageLoad;
+                    }
+                }
+            }
+            finally { release.TrySetResult(); }
+            await reopen;
+            Assert.Same(tab, Tab(window));
+            if (chosen is not null || editor is not null)
+            {
+                var current = Read<LogView?>(tab, "Log");
+                if (current is not null) await current.InitialPageLoad;
+                Assert.Equal(change == "legacy" ? saved : "а", current?.VisibleLogText.Text ?? Read<TextEditor>(tab, "Editor").Text);
+                Assert.Same(chosen, current);
+                Assert.Same(editor, Read<TextEditor?>(tab, "Editor"));
+                Assert.Equal(change == "auto", Read<bool>(tab, "AutoDetectEncoding"));
+                Assert.Equal(version, Read<long>(tab, "RecentVersion"));
+                Assert.Contains(history, item => item.Id == closed.Id);
+                await CallAsync(window, "RestoreClosedAsync", pending);
+            }
+            Assert.DoesNotContain(history, item => item.Id == closed.Id);
+            var restored = Read<LogView>(Tab(window), "Log");
+            await restored.InitialPageLoad;
+            Assert.Equal(saved, restored.VisibleLogText.Text);
+            if (change == "after") await Reload(utf8);
+            Assert.Equal(Revision.Legacy.GetBytes(saved), await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            await CloseAsync(window);
+        }
+    });
 }

@@ -1335,14 +1335,19 @@ public partial class MainWindow
 
             // An incomplete bookmark cannot prove a replacement. A successful
             // write can still prove its own bytes, never by its timestamp alone.
-            if (action != LogView.BookmarkAction.PublishCurrent && unconfirmed is not null
-                && await ConfirmsWriteAsync(file, path, unconfirmed.Stamp, observation, source, token))
+            var target = RestoreTarget(source);
+            TextEncodingKind? confirmed = action != LogView.BookmarkAction.PublishCurrent && unconfirmed is not null
+                && await ConfirmsWriteAsync(file, path, unconfirmed.Stamp, observation, source, token)
+                ? unconfirmed.Encoding : null;
+            // Do not publish a superseded restore over a newer reader either.
+            if (target != RestoreTarget(source)) return saved;
+            if (confirmed is { } writtenEncoding)
             {
-                observation = observation with { Encoding = unconfirmed.Encoding };
+                observation = observation with { Encoding = writtenEncoding };
                 saved = saved with
                 {
                     OriginalLogRead = saved.OriginalLogRead ?? new(ClosedReadEncoding(saved)),
-                    Encoding = unconfirmed.Encoding, AutoDetectEncoding = false
+                    Encoding = writtenEncoding, AutoDetectEncoding = false
                 };
             }
             else if (action == LogView.BookmarkAction.VerifyOnly) return saved;
@@ -1688,6 +1693,11 @@ public partial class MainWindow
         }
     }
 
+    // A reload can keep both the text revision and the history generation.
+    // Bind a pending restore to the actual view, including a mode change in progress.
+    private static (Control? Editor, LogView? Log, bool Deferred, bool Loading) RestoreTarget(WorkTab tab) =>
+        (tab.Editor, tab.Log, tab.Deferred is not null, tab.Loading);
+
     private static bool HasUnsavedEdits(WorkTab tab) => tab.Dirty || tab.Log?.HasPendingEdit == true;
 
     private async Task RestoreClosedCoreAsync(SessionTab saved)
@@ -1713,6 +1723,7 @@ public partial class MainWindow
                 if (selectedEditor) Select(existing);
                 if (!existing.Loading && !HasUnsavedEdits(existing) && existing.Deferred?.DraftRef is null)
                 {
+                    var target = RestoreTarget(existing);
                     var revision = existing.Revision;
                     var navigationVersion = existing.EditorNavigationVersion;
                     var originalTitle = existing.CustomTitle;
@@ -1721,7 +1732,8 @@ public partial class MainWindow
                     if (existing.Deferred is null || isLog)
                         saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, FileReadPurpose.Reopen);
                     if (!IsOpenTab(existing) || existing.Closing || HasUnsavedEdits(existing)
-                        || existing.Revision != revision || !SamePath(path, existing.Path)) return;
+                        || existing.Revision != revision || target != RestoreTarget(existing)
+                        || !SamePath(path, existing.Path)) return;
                     if (existing.Deferred is not null)
                     {
                         SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
@@ -1762,9 +1774,11 @@ public partial class MainWindow
                 if (recentVersion == existing.RecentVersion && HasUnsavedEdits(existing)
                     && (isLog || saved is { OriginalLogRead: not null, Stamp: not null }))
                 {
+                    var target = RestoreTarget(existing);
                     using var input = new EditorRestoreInput(recentVersion);
                     disk = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, FileReadPurpose.Reopen);
-                    if (!IsOpenTab(existing) || existing.Closing || !SamePath(path, existing.Path)) return;
+                    if (!IsOpenTab(existing) || existing.Closing || target != RestoreTarget(existing)
+                        || !SamePath(path, existing.Path)) return;
                     if (!isLog && input.File is not null && recentVersion == existing.RecentVersion)
                     {
                         // No view adopted this reading, even if the user pressed Undo while
