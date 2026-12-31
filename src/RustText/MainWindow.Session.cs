@@ -987,8 +987,7 @@ public partial class MainWindow
         tab.Path = saved.Path;
         tab.Format = EditorFileFormat.From(saved.Encoding, saved.LineEnding,
             saved.LineEndingMap?.Select(value => (LineEndingKind)value));
-        tab.DiskEncoding = saved.DiskEncoding ?? saved.Encoding;
-        tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
+        ApplyDeferredReadMode(tab, saved);
         tab.Stamp = saved.Stamp;
         tab.JsonDisabled = saved.JsonValidationDisabled;
         tab.AutoRefresh = saved.AutoRefresh ?? true;
@@ -998,6 +997,12 @@ public partial class MainWindow
         SetMarkdownAvailable(tab, !tab.IsLog && saved.DraftOffset is null && saved.DraftLogMode != true
             && MarkdownFormat.IsExtension(Path.GetExtension(saved.Path)));
         UpdateTab(tab);
+    }
+
+    private static void ApplyDeferredReadMode(WorkTab tab, SessionTab saved)
+    {
+        tab.DiskEncoding = saved.DiskEncoding ?? saved.Encoding;
+        tab.AutoDetectEncoding = SavedAutoDetectEncoding(saved);
     }
 
     private Control DeferredContent(WorkTab tab) => tab.CheckingSession
@@ -1106,6 +1111,9 @@ public partial class MainWindow
             }
             else if (saved.Path is { } path)
             {
+                // Resolution may have changed even just the auto/explicit mode since SetDeferred.
+                // The live view must remember the decision used to read or share the document.
+                ApplyDeferredReadMode(tab, saved);
                 var encoding = SavedReadEncoding(saved);
                 if (encoding is null || !TrySharePendingEditor(tab, encoding.Value))
                 {
@@ -1170,7 +1178,7 @@ public partial class MainWindow
     // Both a live notification and an entry recovered from Recent describe a
     // particular file revision, not every future file at the same path.
     private async ValueTask<SessionTab> ResolveReplacedFileAsync(SessionTab saved, WorkTab source,
-        CancellationToken token, EditorRestoreInput? input, bool reopening = false)
+        CancellationToken token, EditorRestoreInput input, bool reopening = false)
     {
         if (saved.Path is not { } path || saved.DraftRef is not null) return saved;
         var readingLog = (source.Deferred is not null || reopening) && (saved.Log is not null || saved.LogOffset is not null);
@@ -1180,11 +1188,11 @@ public partial class MainWindow
             ?? _recent.FirstOrDefault(item => SamePath(path, item.Path));
         // An observer can correct search without changing other views. A late
         // retry can postdate their close, or a stale writer can close last.
-        // Decide from the bytes, not from either timestamp, when actually opening.
+        // Decide from the bytes before reading or closing an unloaded editor.
         if (saved is { Log: null, LogOffset: null, Stamp: { } previous } && recent is not null
             && (recent.Log is not null || recent.ViewAsLog || recent.LogOffset is not null || recent.SavedRevision is not null))
         {
-            if (input is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved)
+            if (RecentReadEncoding(recent) == ClosedReadEncoding(saved)
                 || LogView.DiskRevision(recent) is not { } observed) return saved;
             using var stream = DocumentFiles.OpenForRead(path);
             var notice = source.NewerDisk;
@@ -1397,7 +1405,8 @@ public partial class MainWindow
         if ((tab.Deferred is not null || tab.NewerDisk is not null && saved.Log?.Identity is not null)
             && !tab.Dirty && tab.Recovery is null && tab.Log?.HasPendingEdit != true)
         {
-            try { saved = await ResolveReplacedFileAsync(saved, tab, _lifetime.Token, input: null); }
+            using var input = new EditorRestoreInput();
+            try { saved = await ResolveReplacedFileAsync(saved, tab, _lifetime.Token, input); }
             catch (Exception error) when (IsUserError(error))
             {
                 // Leave this snapshot undated and out of Recent. A later reopen
@@ -1481,8 +1490,9 @@ public partial class MainWindow
                     var revision = existing.Revision;
                     var originalTitle = existing.CustomTitle;
                     // A deferred editor will resolve its encoding when selection starts its read.
-                    using var input = existing.Deferred is null ? new EditorRestoreInput() : null;
-                    saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, reopening: true);
+                    using var input = new EditorRestoreInput();
+                    if (existing.Deferred is null || isLog)
+                        saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, reopening: true);
                     if (!IsOpenTab(existing) || existing.Closing || existing.Dirty || existing.Revision != revision
                         || !SamePath(path, existing.Path) || existing.Log?.HasPendingEdit == true) return;
                     if (existing.Deferred is not null)
@@ -1493,7 +1503,7 @@ public partial class MainWindow
                     {
                         RestoreSavedLog(existing, path, saved);
                     }
-                    else if (existing.Editor is not null && !await RestoreClosedEditorAsync(existing, path, saved, input?.File))
+                    else if (existing.Editor is not null && !await RestoreClosedEditorAsync(existing, path, saved, input.File))
                     {
                         return;
                     }
@@ -1621,6 +1631,9 @@ public partial class MainWindow
             if (tab.NewerDisk?.Entry is { } disk && SamePath(path, disk.Path)
                 && (closed is null || tab.Deferred?.Log?.Identity is null)) return Task.FromResult<string?>(null);
             if (closed is { ClosedAtMs: null }) return Task.FromResult<string?>(null);
+            if (closed is not null && tab.Deferred is not null
+                && _recent.FirstOrDefault(item => SamePath(path, item.Path)) is { } recorded
+                && !CanRecordDeferredClose(closed, recorded)) return Task.FromResult<string?>(null);
             return WriteRecentAsync(CaptureRecent(tab, path, closed));
         }
 
@@ -1630,6 +1643,15 @@ public partial class MainWindow
         var entry = CaptureRecent(tab, path);
         if (entry.Log is null) entry = entry with { SavedRevision = savedRevision };
         return RetryRecentWriteAsync(QueueDiskRevision(tab, entry), null);
+    }
+
+    // Closing a snapshot is not a new read. Keep its own preference in Closed,
+    // but do not displace a verified Recent with another decoder or a bare offset.
+    private static bool CanRecordDeferredClose(SessionTab closed, RecentFileEntry recorded)
+    {
+        if (LogView.DiskRevision(recorded) is not { } revision) return true;
+        if (ClosedReadEncoding(closed) != RecentReadEncoding(recorded)) return false;
+        return closed.Log is { } log ? LogView.MatchesRevision(log, revision) : closed.LogOffset is null;
     }
 
     private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
@@ -1666,14 +1688,18 @@ public partial class MainWindow
         var view = closed ?? CaptureTab(tab, includeEndings: false);
         var encoding = closed is not null && tab.Deferred is not null ? ClosedReadEncoding(view) : tab.ReadEncoding;
         var previous = _recent.FirstOrDefault(item => SamePath(path, item.Path));
+        // The same disk decoder may have been confirmed by a log. Keep its file evidence
+        // even when recording an editor position; never copy offsets or mix two decoders.
+        SavedFileRevision? proof = null;
+        if (!tab.IsLog && view is { Log: null, LogOffset: null } && previous is not null && RecentReadEncoding(previous) == encoding)
+            proof = previous is { Log: null, ViewAsLog: false, LogOffset: null } ? previous.SavedRevision : LogView.DiskRevision(previous);
         return new RecentFileEntry(path, encoding, tab.IsLog, view.SelectionStart,
             view.SelectionLength, view.LogOffset, view.LineCount,
             Reversed: view.Reversed, ScrollX: view.ScrollX, ScrollY: view.ScrollY,
             JsonValidationDisabled: view.JsonValidationDisabled, Log: view.Log,
             SelectionUsesUtf8: view.SelectionUsesUtf8)
         {
-            SavedRevision = !tab.IsLog && view is { Log: null, LogOffset: null } && previous?.Encoding == encoding
-                ? previous?.SavedRevision : null
+            SavedRevision = proof
         };
     }
 

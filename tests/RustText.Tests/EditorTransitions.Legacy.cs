@@ -8,6 +8,124 @@ namespace RustText.Tests;
 public sealed partial class EditorTransitions
 {
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    public Task ClosingRestoredEditorKeepsEvidenceForTheNextReader(bool log, bool locked, bool activate = false,
+        bool offsetOnly = false)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "paired.txt");
+        var stay = Path.Combine(profile, "stay.txt");
+        await File.WriteAllTextAsync(stay, "stay");
+        await File.WriteAllTextAsync(path, "начало");
+        var before = await FileStamp.CaptureAsync(path);
+        var deferred = new SessionTab(117, path, TextEncodingKind.Utf8, Stamp: before) { AutoDetectEncoding = false };
+        var sibling = deferred with { Id = 118 };
+        const TextEncodingKind decoder = TextEncodingKind.Windows1251;
+        if (offsetOnly) deferred = deferred with { Encoding = decoder, LogOffset = 0, Stamp = null };
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSessionAsync(new SessionState([new(116, stay, TextEncodingKind.Utf8), deferred], [sibling]));
+        const string text = "сохранено123";
+        await File.WriteAllBytesAsync(path, Revision.Legacy.GetBytes(text));
+        File.SetLastWriteTimeUtc(path, before.LastWriteUtc);
+        var stamp = await FileStamp.CaptureAsync(path);
+        Assert.Equal(before.Length, stamp.Length);
+        Assert.NotEqual(before.Sha256, stamp.Sha256);
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, stamp));
+        var bookmark = new LogTabState(decoder, Identity: proof.Identity, Size: stamp.Length,
+            Fingerprint: new(null, proof.Digest));
+        await storage.AddRecentAsync(log ? new RecentFileEntry(path, decoder, true, Log: bookmark)
+            : new RecentFileEntry(path, decoder) { SavedRevision = proof });
+        var window = await StartAsync();
+        try
+        {
+            var tab = ((System.Collections.IDictionary)Field(window, "_tabs")!)[deferred.Id]!;
+            Assert.NotSame(Tab(window), tab);
+            Assert.NotNull(Read<SessionTab?>(tab, "Deferred"));
+            if (activate)
+            {
+                await CallAsync(window, "ActivateDeferredAsync", tab);
+                Assert.Equal(text, Read<TextEditor>(tab, "Editor").Text);
+            }
+            using (locked ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                await CallAsync(window, "CloseTabAsync", tab);
+            await CallAsync(window, "SaveSessionAsync");
+            var fresh = StorageService.OpenDefault();
+            var history = (await fresh.LoadSessionAsync())!.ClosedTabs!;
+            var closed = Assert.Single(history, item => item.Id == deferred.Id);
+            Assert.Equal(locked, closed.ClosedAtMs is null);
+            var recent = Assert.Single(await fresh.GetRecentFilesAsync(), item => item.Path == path);
+            Assert.Equal(decoder, recent.Encoding);
+            // No fresh choice by this view. The other bookmark still needs the actual evidence,
+            // not just a last writer and a filename with the right length and time.
+            await CallAsync(window, "RestoreClosedAsync", Assert.Single(history, item => item.Id == sibling.Id));
+            Assert.Equal(text, Read<TextEditor>(Tab(window), "Editor").Text);
+            Assert.Equal(proof.Digest, recent.Log?.Fingerprint?.Digest ?? recent.SavedRevision?.Digest);
+            Assert.Equal(stamp, await FileStamp.CaptureAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    public Task ResolvedDecoderModeSurvivesFirstReadAndNextCheckpoint(bool auto, bool log, bool unchanged)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "resolved.txt");
+        var storage = StorageService.OpenDefault();
+        await File.WriteAllTextAsync(path, "исходный");
+        var previous = await FileStamp.CaptureAsync(path);
+        var closed = new SessionTab(117, path, TextEncodingKind.Utf8, Stamp: previous) { AutoDetectEncoding = !auto };
+        await storage.SaveSessionAsync(new SessionState([], [closed]));
+        // Both views have the same actual decoder. Only the choice of automatic vs explicit differs.
+        if (!unchanged) await File.WriteAllTextAsync(path, "заменено");
+        File.SetLastWriteTimeUtc(path, previous.LastWriteUtc);
+        var actual = await FileStamp.CaptureAsync(path);
+        Assert.Equal(previous.Length, actual.Length);
+        Assert.Equal(unchanged, previous.Sha256 == actual.Sha256);
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, actual));
+        TextEncodingKind? choice = auto ? null : TextEncodingKind.Utf8;
+        var bookmark = new LogTabState(choice, Identity: proof.Identity, Size: actual.Length,
+            Fingerprint: new(null, proof.Digest));
+        await storage.AddRecentAsync(log ? new RecentFileEntry(path, choice, true, Log: bookmark)
+            : new RecentFileEntry(path, choice) { SavedRevision = proof });
+        var window = await StartAsync();
+        try
+        {
+            Invoke(window, "NewTab", "stay");
+            await CallAsync(window, "RestoreLastClosedAsync");
+            var tab = Tab(window);
+            Assert.Equal(unchanged ? "исходный" : "заменено", Read<TextEditor>(tab, "Editor").Text);
+            var expectedAuto = unchanged ? !auto : auto;
+            Assert.Equal(expectedAuto, Read<bool>(tab, "AutoDetectEncoding"));
+            Assert.Equal(expectedAuto ? null : TextEncodingKind.Utf8, Read<TextEncodingKind?>(tab, "ReadEncoding"));
+            await CallAsync(window, "SaveSessionAsync");
+            var opened = Assert.Single((await StorageService.OpenDefault().LoadSessionAsync())!.Tabs, item => item.Path == path);
+            Assert.Equal(expectedAuto, opened.AutoDetectEncoding);
+            await CallAsync(window, "CloseTabAsync", tab);
+            await CallAsync(window, "SaveSessionAsync");
+            var fresh = StorageService.OpenDefault();
+            var saved = Assert.Single((await fresh.LoadSessionAsync())!.ClosedTabs!, item => item.Path == path);
+            Assert.Equal(expectedAuto, saved.AutoDetectEncoding);
+            Assert.Equal(expectedAuto ? null : TextEncodingKind.Utf8, Assert.Single(await fresh.GetRecentFilesAsync()).Encoding);
+            Assert.Equal(actual, await FileStamp.CaptureAsync(path));
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
     [InlineData("before", false)]
     [InlineData("same", false)]
     [InlineData("return", false)]
