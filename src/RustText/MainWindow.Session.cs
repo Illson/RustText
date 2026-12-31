@@ -1262,9 +1262,14 @@ public partial class MainWindow
                 saved = OriginalRead(saved, original);
             }
 
+            saved = saved with { Log = observation, LogOffset = observation.Offset };
+            // A passive close can disprove a recorded revision, not a reader's
+            // choice without one. Live notices do not survive a restart.
+            if (purpose == FileReadPurpose.Close && (recent is null || LogView.DiskRevision(recent) is null))
+                return saved;
+
             // Supersede both the pending retry and the old writer before either
             // can publish its decoder again. Do not resurrect a forgotten path.
-            saved = saved with { Log = observation, LogOffset = observation.Offset };
             if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
             {
                 // An edited page or ordinary editor may still own the old bytes.
@@ -1737,13 +1742,18 @@ public partial class MainWindow
         : !entry.ViewAsLog && entry.LogOffset is null && tab is { Editor: not null, Dirty: false, Recovery: null }
             && tab.DecodedSnapshot is { } read && read.Stamp == tab.Stamp && read.Encoding == RecentReadEncoding(entry);
 
-    // Closing a snapshot is not a new read. Keep its own preference in Closed,
-    // but do not displace a verified Recent with another decoder or a bare offset.
+    // Closing a snapshot is not a new read. Its own choice stays in Closed.
+    // Use the last interaction (not the close time) only to order positions.
     private static bool CanRecordDeferredClose(SessionTab closed, RecentFileEntry recorded)
     {
-        if (LogView.DiskRevision(recorded) is not { } revision) return true;
         if (ClosedReadEncoding(closed) != RecentReadEncoding(recorded)) return false;
-        return closed.Log is { } log ? LogView.MatchesRevision(log, revision) : closed.LogOffset is null;
+        var newer = closed.LastWorkedMs > recorded.LastWorkedMs;
+        if (LogView.DiskRevision(recorded) is not { } revision)
+            return newer && (closed.Log is not null || closed.LogOffset is not null) == recorded.ViewAsLog;
+        if (closed.Log is not { } log) return newer && closed.LogOffset is null;
+        // A log checked against the writer's saved revision can supply the
+        // missing bookmark. Never replace a newer log's position this way.
+        return (newer || recorded.SavedRevision is not null) && LogView.MatchesRevision(log, revision);
     }
 
     private PendingRecentWrite QueueDiskRevision(WorkTab tab, RecentFileEntry entry)
