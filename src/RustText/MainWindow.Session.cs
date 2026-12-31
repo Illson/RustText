@@ -1012,25 +1012,25 @@ public partial class MainWindow
     private Task ActivateDeferredAsync(WorkTab tab) =>
         ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: false, focusEditor: false);
 
-    private Task OpenDeferredTabAsync(WorkTab tab) =>
+    private Task<SessionTab?> OpenDeferredTabAsync(WorkTab tab) =>
         ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: false, focusEditor: true);
 
     private Task ActivateDeferredDuringWorkspaceSwitchAsync(WorkTab tab) =>
         ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: true, focusEditor: true);
 
-    private async Task ActivateDeferredCoreAsync(WorkTab tab, bool allowDuringWorkspaceSwitch, bool focusEditor)
+    private async Task<SessionTab?> ActivateDeferredCoreAsync(WorkTab tab, bool allowDuringWorkspaceSwitch, bool focusEditor)
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
             || tab.Closing || tab.Deferred is not { } saved || tab.Loading || tab.CheckingSession || _closed)
         {
-            return;
+            return null;
         }
         if (saved is { Path: { } encryptedPath, DraftRef: null } && EncryptedTabFile.HasExtension(encryptedPath))
         {
             RemoveTab(tab);
             if (_restoreFinished && _tabs.Count == 0) await ShowHomeAsync();
             await DecryptTabPathAsync(encryptedPath);
-            return;
+            return null;
         }
 
         var focus = focusEditor ? CaptureEditorFocusRequest() : null;
@@ -1050,12 +1050,12 @@ public partial class MainWindow
             var previousDeferred = saved;
             saved = await storage.ResolveCurrentDraftAsync(saved, token);
             token.ThrowIfCancellationRequested();
-            if (!IsCurrentTab()) return;
+            if (!IsCurrentTab()) return null;
             // A moved tab can be activated before its first destination checkpoint.
             using var input = new EditorRestoreInput();
             saved = await ResolveReplacedFileAsync(ForCurrentFile(tab, saved), tab, token, input);
             token.ThrowIfCancellationRequested();
-            if (!IsCurrentTab()) return;
+            if (!IsCurrentTab()) return null;
             if (ReferenceEquals(tab.Deferred, previousDeferred))
             {
                 tab.Deferred = saved;
@@ -1075,7 +1075,7 @@ public partial class MainWindow
                 else
                 {
                     var draft = await storage.LoadDraftAsync(saved, token, fullEditor: saved.DraftLogMode == false) ?? "";
-                    if (!IsCurrentTab()) return;
+                    if (!IsCurrentTab()) return null;
                     if (!TryShareFileEditor(tab, saved.Encoding, draft, stamp: saved.Stamp))
                     {
                         AttachEditor(tab, draft);
@@ -1089,7 +1089,7 @@ public partial class MainWindow
                             if (saved.LegacyStamp is { } legacy)
                             {
                                 var stamp = await DocumentFiles.GetStampAsync(original, token);
-                                if (!IsCurrentTab()) return;
+                                if (!IsCurrentTab()) return null;
                                 if (stamp.Length == legacy.Length && stamp.LastWriteUtc == legacy.LastWriteUtc
                                     && (legacy.CreatedUtc is null || File.GetCreationTimeUtc(original) == legacy.CreatedUtc))
                                 {
@@ -1123,7 +1123,7 @@ public partial class MainWindow
                     else
                     {
                         var (loaded, prepared) = await ReadEditorFileAsync(path, encoding, token, input.File);
-                        if (!IsCurrentTab()) return;
+                        if (!IsCurrentTab()) return null;
                         await AttachOpenedEditorAsync(tab, loaded, encoding, token, prepared);
                     }
                 }
@@ -1138,6 +1138,7 @@ public partial class MainWindow
             tab.Deferred = null;
             UpdateTab(tab);
             focus?.Invoke(tab);
+            return saved;
         }
         catch (Exception error)
         {
@@ -1545,8 +1546,8 @@ public partial class MainWindow
         SetDeferred(tab, saved);
         try
         {
-            await OpenDeferredTabAsync(tab);
-            RemoveClosedEntry(saved, tab);
+            var opened = await OpenDeferredTabAsync(tab);
+            RemoveClosedEntry(saved, tab, opened);
         }
         catch
         {
@@ -1577,8 +1578,11 @@ public partial class MainWindow
         return true;
     }
 
-    private void RemoveClosedEntry(SessionTab saved, WorkTab? reopened = null)
+    private void RemoveClosedEntry(SessionTab closed, WorkTab? reopened = null, SessionTab? opened = null)
     {
+        // Remove the original history item, but use the decoder resolved for this read.
+        // Rotation can end a borrowed encoding even when Recent no longer has the path.
+        var saved = opened ?? closed;
         // Publish the replacement before refreshing other windows' open Home pages.
         if (reopened is { Deferred: null } && saved.Path is { } path && IsOpenTab(reopened)
             && SamePath(path, reopened.Path) && !_workspace.PendingSaves.ContainsKey(path)
@@ -1596,7 +1600,7 @@ public partial class MainWindow
             }
             reopened.PendingRecent = new PendingRecentWrite(entry);
         }
-        _closedTabs.RemoveAll(item => SameHistoryEntry(item, saved));
+        _closedTabs.RemoveAll(item => SameHistoryEntry(item, closed));
         RefreshHistoryMenus();
     }
 

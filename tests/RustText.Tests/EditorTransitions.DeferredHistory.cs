@@ -9,6 +9,101 @@ namespace RustText.Tests;
 public sealed partial class EditorTransitions
 {
     [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false, "append")]
+    [InlineData(false, true, true, "append")]
+    [InlineData(false, false, false, "reuse")]
+    [InlineData(false, true, true, "reuse")]
+    public Task FirstSearchAfterRestoringBorrowedLog(bool recent, bool auto, bool locked, string action = "rotate")
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "moved.txt");
+        const TextEncodingKind legacy = TextEncodingKind.Windows1251;
+        await File.WriteAllTextAsync(path, "сохранено", Revision.Legacy);
+        var proof = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        var before = new LogTabState(legacy, AutoRefresh: false, Identity: proof.Identity, Size: proof.Size,
+            Fingerprint: new(null, proof.Digest));
+        var original = new LogReadPreference(auto ? null : TextEncodingKind.Utf8);
+        var saved = new SessionTab(117, path, legacy, LogOffset: 0, Log: before)
+            { OriginalLogRead = original, AutoDetectEncoding = false, AutoRefresh = false, ClosedAtMs = 1 };
+        var storage = StorageService.OpenDefault();
+        await storage.SaveSessionAsync(new SessionState(
+            action == "reuse" ? [saved with { Id = 116, ClosedAtMs = null }] : [], [saved]));
+        if (recent) await storage.AddRecentAsync(new RecentFileEntry(path, legacy) { SavedRevision = proof });
+        else await storage.RemoveRecentAsync(path);
+        var window = await StartAsync();
+        MainWindow? peer = null;
+        try
+        {
+            if (action == "reuse") await Read<LogView>(Tab(window), "Log").InitialPageLoad;
+            Invoke(window, "NewTab", "stay");
+            Invoke(window, "NewTab", "other");
+            await CallAsync(window, "OpenTabWindow", Tab(window), null);
+            peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+            await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+            await CallAsync(peer, "ShowHomeAsync");
+            Assert.Equal(recent, (await storage.GetRecentFilesAsync()).Any(item => item.Path == path));
+            var append = action == "append";
+            var expected = append ? "сохранено ещё" : "замена";
+            var decoder = append ? legacy : original.Encoding;
+            if (append) await File.AppendAllTextAsync(path, " ещё", Revision.Legacy);
+            else
+            {
+                File.Move(path, path + ".old");
+                await File.WriteAllTextAsync(path, expected);
+            }
+            var stamp = await FileStamp.CaptureAsync(path);
+            var current = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, stamp));
+            int hits;
+            using (locked ? File.Open(Path.Combine(storage.RootDirectory, "recent-files.json"),
+                FileMode.Open, FileAccess.Read, FileShare.Read) : null)
+            {
+                await CallAsync(window, "RestoreLastClosedAsync");
+                var log = Read<LogView>(Tab(window), "Log");
+                await log.InitialPageLoad;
+                Assert.Equal(expected, log.VisibleLogText.Text);
+                Assert.Equal(decoder, log.CaptureState().Encoding);
+                Assert.Equal(append ? original : null, log.OriginalLogRead);
+                hits = await HistoryHitsAsync(peer, expected);
+                if (locked)
+                {
+                    var previous = await storage.GetRecentFilesAsync();
+                    if (recent) Assert.Equal(legacy, Assert.Single(previous).Encoding);
+                    else Assert.Empty(previous);
+                }
+            }
+            // Retry in the other window only after observing the first search result.
+            await CallAsync(peer, "ShowHomeAsync");
+            await CallAsync(window, "SaveSessionAsync");
+            var fresh = StorageService.OpenDefault();
+            var state = (await fresh.LoadSessionAsync())!;
+            Assert.DoesNotContain(state.ClosedTabs!, tab => tab.Path == path);
+            var live = Assert.Single(state.Tabs, tab => tab.Path == path);
+            var entry = Assert.Single(await fresh.GetRecentFilesAsync(), item => item.Path == path);
+            Assert.Equal(stamp, await FileStamp.CaptureAsync(path));
+            Assert.Multiple(
+                () => Assert.Equal(1, hits),
+                () => Assert.Equal(decoder, live.Log?.Encoding),
+                () => Assert.Equal(decoder, entry.Encoding),
+                () => Assert.Equal(decoder, entry.Log?.Encoding),
+                () => Assert.Equal(current.Identity.Id, entry.Log?.Identity?.Id),
+                () => Assert.Equal(current.Digest, entry.Log?.Fingerprint?.Digest));
+        }
+        finally
+        {
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            if (window.IsVisible) await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
