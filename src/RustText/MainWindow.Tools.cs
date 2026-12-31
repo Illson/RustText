@@ -129,8 +129,7 @@ public partial class MainWindow
 
     private void OnWorkspaceKey(object? sender, KeyEventArgs e)
     {
-        if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
-            or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
+        if (IsModifierKey(e.Key)) return;
 
         // Resolve the input owner in this handler, before a shortcut reads or changes it.
         // A separate tunnel handler can run after F3 or reactivate the old tab after Ctrl+Shift+T.

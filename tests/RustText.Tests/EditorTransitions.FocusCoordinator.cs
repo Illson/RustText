@@ -12,6 +12,168 @@ namespace RustText.Tests;
 
 public sealed partial class EditorTransitions
 {
+    private static async Task<(LogView Log, TextBox Query)> OpenSplitQueryAsync(RustText.Demo.MainWindow window, string path)
+    {
+        await CallAsync(window, "OpenSinglePathAsync", path, false, null, true);
+        var right = Tab(window);
+        var log = Read<LogView>(right, "Log");
+        await log.InitialPageLoad;
+        var group = Assert.Single(((IEnumerable)Invoke(window, "Groups", [null])!).Cast<object>());
+        Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+        await HeadlessTests.WaitForAsync(() => window.IsActive && log.VisiblePageEditor is not null);
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        Press(window, Key.F, PhysicalKey.F);
+        var query = Assert.IsType<TextBox>(Field(log, "_searchBox"));
+        Assert.True(query.IsFocused);
+        return (log, query);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public Task EscapeDuringPageSave(bool beforeHide, bool choosePeer) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "right.log");
+        var peer = Path.Combine(profile, "left.xml");
+        await File.WriteAllTextAsync(path, "right");
+        await File.WriteAllTextAsync(peer, "left");
+        var window = await StartAsync(peer);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        LogView? log = null;
+        try
+        {
+            var left = Tab(window);
+            var other = Read<TextEditor>(left, "Editor");
+            TextBox query;
+            (log, query) = await OpenSplitQueryAsync(window, path);
+            var right = Tab(window);
+            var editor = log.VisiblePageEditor!;
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            window.KeyTextInput("Ж");
+            Assert.True(query.Focus());
+            Assert.True(query.IsFocused);
+            var pending = Read<IDictionary>(Field(window, "_workspace")!, "PendingSaves");
+            var gate = (SemaphoreSlim)Field(Field(window, "_storage")!, "_recentGate")!;
+            HeldRead? hold = null;
+            void HoldReload(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property != Avalonia.Visual.IsVisibleProperty || editor.IsVisible) return;
+                editor.PropertyChanged -= HoldReload;
+                hold = new HeldRead(SynchronizationContext.Current!, release.Task);
+                hold.Install();
+            }
+            editor.PropertyChanged += HoldReload;
+            await gate.WaitAsync();
+            try
+            {
+                Press(window, Key.S, PhysicalKey.S);
+                await HeadlessTests.WaitForAsync(() => pending.Contains(path));
+                Assert.True(log.IsWritingPage);
+                Assert.Equal("Жright"u8.ToArray(), await File.ReadAllBytesAsync(path));
+                if (beforeHide)
+                {
+                    Press(window, Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                    Assert.True(editor.TextArea.IsFocused);
+                }
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(() => hold?.Queued == true && !editor.IsVisible);
+            if (!beforeHide)
+            {
+                Assert.True(query.IsFocused);
+                Press(window, Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                Assert.True(log.VisibleLogText.IsFocused);
+            }
+            Assert.False(query.IsEffectivelyVisible);
+            if (choosePeer) await window.ReceivePathsAsync([peer], activate: true);
+            release.SetResult();
+            await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Same(choosePeer ? left : right, Tab(window));
+            var focused = window.FocusManager!.GetFocusedElement();
+            window.KeyTextInput("Z");
+            var dirty = log.HasPendingEdit;
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving") && !log.HasPendingEdit && editor.IsEffectivelyVisible);
+            Assert.Equal(choosePeer ? "Zleft"u8.ToArray() : "left"u8.ToArray(), await File.ReadAllBytesAsync(peer));
+            Assert.Equal(choosePeer ? "Жright"u8.ToArray() : "ЖZright"u8.ToArray(), await File.ReadAllBytesAsync(path));
+            Assert.Same(choosePeer ? other.TextArea : editor.TextArea, focused);
+            Assert.Equal(!choosePeer, dirty);
+        }
+        finally
+        {
+            release.TrySetResult();
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task SaveFromQueryDuringXmlHandoff(bool beforeLoaded, bool pressControl) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "right.log");
+        var peer = Path.Combine(profile, "left.xml");
+        await File.WriteAllTextAsync(path, "right");
+        await File.WriteAllTextAsync(peer, "left");
+        var window = await StartAsync(peer);
+        LogView? log = null;
+        try
+        {
+            var left = Tab(window);
+            var other = Read<TextEditor>(left, "Editor");
+            UseLocalBindings(other);
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
+            Assert.True(other.TextArea.Focus());
+            other.Select(0, 0);
+            window.KeyTextInput("L");
+            Assert.True(Read<bool>(left, "Dirty"));
+            TextBox query;
+            (log, query) = await OpenSplitQueryAsync(window, path);
+            var opening = window.ReceivePathsAsync([peer], activate: true);
+            Assert.Same(left, Tab(window));
+            Assert.True(query.IsFocused);
+            if (!beforeLoaded) await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Same(beforeLoaded ? query : other.TextArea, window.FocusManager!.GetFocusedElement());
+
+            // KeyPress drains Loaded. Route each key from the current focus without pumping the dispatcher.
+            bool Down(Key key, PhysicalKey physical)
+            {
+                var input = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = key, PhysicalKey = physical, KeyModifiers = KeyModifiers.Control
+                };
+                Assert.IsAssignableFrom<InputElement>(window.FocusManager.GetFocusedElement()).RaiseEvent(input);
+                return input.Handled;
+            }
+            if (pressControl) Down(Key.LeftCtrl, PhysicalKey.ControlLeft);
+            Assert.True(Down(Key.S, PhysicalKey.S));
+            Assert.Same(left, Tab(window));
+            await opening;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving"));
+            Assert.Equal("Lleft"u8.ToArray(), await File.ReadAllBytesAsync(peer));
+            var focused = window.FocusManager.GetFocusedElement();
+            window.KeyTextInput("Z");
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving"));
+            Assert.Equal("right"u8.ToArray(), await File.ReadAllBytesAsync(path));
+            Assert.Equal("LZleft"u8.ToArray(), await File.ReadAllBytesAsync(peer));
+            Assert.Same(other.TextArea, focused);
+            Assert.Empty(query.Text ?? "");
+            Assert.False(log.HasPendingEdit);
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
     [Theory]
     [InlineData("once")]
     [InlineData("during")]

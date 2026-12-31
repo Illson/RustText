@@ -11,6 +11,9 @@ public partial class MainWindow
 {
     private readonly FocusCoordinator _focus;
 
+    internal static bool IsModifierKey(Key key) => key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
+        or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin;
+
     private sealed class FocusCoordinator(MainWindow window)
     {
         private long _intent;

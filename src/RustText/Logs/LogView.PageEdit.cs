@@ -33,6 +33,7 @@ internal sealed partial class LogView
     private readonly Button _cancelPageButton = new() { Content = Ui.Text("Отменить") };
     private PageEdit? _pageEdit;
     private CancellationTokenSource? _pageWrite;
+    private Func<bool>? _returnFromSearch;
     private bool _reloadingSavedPage;
     private bool? _pageEditorEnabledBeforeWindowClose;
     private bool _windowCloseInputBlocked;
@@ -401,6 +402,8 @@ internal sealed partial class LogView
         finally
         {
             try { File.Delete(temporary); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            if (_returnFromSearch is { } returned) focus = returned;
+            _returnFromSearch = null;
             _pageWrite = null;
             if (committedInPlace is null) StopSearch();
             if (!_closed)

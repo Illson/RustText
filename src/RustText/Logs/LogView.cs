@@ -635,6 +635,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchHistorySeries.Reset();
         StopSearch();
         FocusPageEditor();
+        // Esc can return to the editor before the saved page switches to the viewer.
+        if (IsWritingPage && !_isDraft && _pageEditor?.IsKeyboardFocusWithin == true)
+            _returnFromSearch = PageFocus(FocusReason.Save);
         return true;
     }
 
@@ -1183,7 +1186,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
         // TextBox consumes selection and caret keys even when the query ends up
         // unchanged. Window shortcuts (including the initiating Ctrl+S) run first.
-        _searchBox.AddHandler(KeyDownEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
+        _searchBox.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!MainWindow.IsModifierKey(e.Key)) SearchNavigationRequested?.Invoke();
+        }, RoutingStrategies.Tunnel);
         _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
         _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>
