@@ -1210,7 +1210,11 @@ public partial class MainWindow
             return unchanged == false && input.Matches(path, observed) ? WithDiskEncoding(saved, recent) : saved;
         }
         var borrowed = saved.OriginalLogRead is not null && saved.Log?.Identity is not null;
-        if (!borrowed && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
+        // An explicitly reopened log may have to recreate a missing Recent. Even
+        // when a page edit keeps the old handle alive, search needs a disk bookmark.
+        var verifyMissingLog = reopening && readingLog && recent is null;
+        if (!borrowed && !verifyMissingLog
+            && (recent is null || recent.LastWorkedMs < (saved.ClosedAtMs ?? saved.LastWorkedMs))) return saved;
         // Even when the decoders agree, a previous writer can still overwrite
         // the new log's position and proof on close or on a delayed retry.
         if (!readingLog && (recent is null || RecentReadEncoding(recent) == ClosedReadEncoding(saved))) return saved;
@@ -1238,8 +1242,8 @@ public partial class MainWindow
             saved = saved with { Log = observation, LogOffset = observation.Offset };
             if (_workspace.PendingSaves.ContainsKey(path) || _recent.Any(item => SamePath(path, item.Path)))
             {
-                // Reusing an existing tab: its live decoder still belongs to the old handle.
-                var entry = CaptureRecent(source, path, saved) with { Encoding = observation.Encoding };
+                // An edited page or ordinary editor may still own the old bytes.
+                var entry = CaptureRecent(source, path, saved) with { Encoding = observation.Encoding, ViewAsLog = true };
                 QueueRecentRevision(source, entry, afterSave: false);
                 if (source.Loading) RefreshHistoryMenus();
             }
@@ -1465,6 +1469,8 @@ public partial class MainWindow
         }
     }
 
+    private static bool HasUnsavedEdits(WorkTab tab) => tab.Dirty || tab.Log?.HasPendingEdit == true;
+
     private async Task RestoreClosedCoreAsync(SessionTab saved)
     {
         var focusEditor = CaptureEditorFocusRequest();
@@ -1485,8 +1491,7 @@ public partial class MainWindow
                 // Select a live editor before its asynchronous read, never over a later user choice.
                 var selectedEditor = !isLog && existing.Deferred is null && existing.Editor is not null;
                 if (selectedEditor) Select(existing);
-                if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
-                    && existing.Deferred?.DraftRef is null)
+                if (!existing.Loading && !HasUnsavedEdits(existing) && existing.Deferred?.DraftRef is null)
                 {
                     var revision = existing.Revision;
                     var originalTitle = existing.CustomTitle;
@@ -1494,8 +1499,8 @@ public partial class MainWindow
                     using var input = new EditorRestoreInput();
                     if (existing.Deferred is null || isLog)
                         saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, reopening: true);
-                    if (!IsOpenTab(existing) || existing.Closing || existing.Dirty || existing.Revision != revision
-                        || !SamePath(path, existing.Path) || existing.Log?.HasPendingEdit == true) return;
+                    if (!IsOpenTab(existing) || existing.Closing || HasUnsavedEdits(existing)
+                        || existing.Revision != revision || !SamePath(path, existing.Path)) return;
                     if (existing.Deferred is not null)
                     {
                         SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
@@ -1528,7 +1533,15 @@ public partial class MainWindow
                 if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
                     || !SamePath(existing.Path, path)) return;
                 focusEditor(existing);
-                RemoveClosedEntry(saved, existing);
+                // Preserving an edit prevents reattaching the view, not checking
+                // which bytes Home will search. Keep the closed key until success.
+                if (isLog && HasUnsavedEdits(existing))
+                {
+                    using var input = new EditorRestoreInput();
+                    var disk = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, reopening: true);
+                    RemoveClosedEntry(saved, existing, disk);
+                }
+                else RemoveClosedEntry(saved, existing);
                 await RememberReopenedFileAsync(existing);
                 return;
             }
@@ -1592,12 +1605,16 @@ public partial class MainWindow
             // its offsets with another encoding or index the recovery preview.
             var encoding = ClosedReadEncoding(saved);
             var entry = reopened.Recovery is null ? CaptureRecent(reopened, path) : new RecentFileEntry(path, encoding);
-            if (RecentReadEncoding(entry) != encoding)
+            if (RecentReadEncoding(entry) != encoding || saved.Log is not null && HasUnsavedEdits(reopened))
             {
                 var bookmark = saved.Log is { } log ? log with { Encoding = encoding } : null;
                 entry = new RecentFileEntry(path, encoding, ViewAsLog: bookmark is not null || saved.LogOffset is not null,
                     LogOffset: bookmark?.Offset ?? saved.LogOffset, Log: bookmark);
             }
+            // The first successful restore can be the only observer of a rotation.
+            // Its local retry must protect that observation just like a shared one.
+            if (entry.Log is not null && LogView.DiskRevision(entry) is not null)
+                CancelRecentRetries(path, reopened, new DiskNotice(entry, AfterSave: false));
             reopened.PendingRecent = new PendingRecentWrite(entry);
         }
         _closedTabs.RemoveAll(item => SameHistoryEntry(item, closed));
@@ -1721,10 +1738,12 @@ public partial class MainWindow
         {
             if (tab.PendingRecent is { } pending && SamePath(pending.Entry.Path, path))
                 tab.PendingRecent = null;
-            if (source is null || !SamePath(tab.Path, path)) continue;
-            // Only the source and views of the same editor share the revision.
-            tab.NewerDisk = ReferenceEquals(tab, source) || source.Editor is { } editor
-                && ReferenceEquals(editor.Document, tab.Editor?.Document) ? null : notice;
+            if (source is null || notice is null || !SamePath(tab.Path, path)) continue;
+            // A disk-only observer hasn't replaced its edited document. It too
+            // must leave the bookmark alone if the user later discards the edit.
+            var sharesRevision = ReferenceEquals(tab, source) || source.Editor is { } editor
+                && ReferenceEquals(editor.Document, tab.Editor?.Document);
+            tab.NewerDisk = sharesRevision && (notice.AfterSave || !HasUnsavedEdits(source)) ? null : notice;
         }
     }
 
