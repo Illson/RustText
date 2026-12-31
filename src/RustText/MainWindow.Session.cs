@@ -1648,13 +1648,24 @@ public partial class MainWindow
                 focusEditor(existing);
                 // Preserving an edit prevents reattaching the view, not checking
                 // which bytes Home will search. Keep the closed key until success.
-                if (isLog && HasUnsavedEdits(existing))
+                SessionTab? disk = null;
+                RecentFileEntry? diskOnly = null;
+                if (recentVersion == existing.RecentVersion && HasUnsavedEdits(existing)
+                    && (isLog || saved is { OriginalLogRead: not null, Stamp: not null }))
                 {
-                    using var input = new EditorRestoreInput();
-                    var disk = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, FileReadPurpose.Reopen);
-                    RemoveClosedEntry(saved, existing, disk);
+                    using var input = new EditorRestoreInput(recentVersion);
+                    disk = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, FileReadPurpose.Reopen);
+                    if (!IsOpenTab(existing) || existing.Closing || !SamePath(path, existing.Path)) return;
+                    if (!isLog && input.File is not null && recentVersion == existing.RecentVersion)
+                    {
+                        // No view adopted this reading, even if the user pressed Undo while
+                        // we checked the prefix. Never copy a live edit's position or proof.
+                        diskOnly = new RecentFileEntry(path, SavedReadEncoding(disk));
+                        if (input.Original is not null && EditorHistory(path) is not null)
+                            QueueRecentRevision(null, diskOnly, afterSave: false);
+                    }
                 }
-                else RemoveClosedEntry(saved, recentVersion == existing.RecentVersion ? existing : null);
+                RemoveClosedEntry(saved, recentVersion == existing.RecentVersion ? existing : null, disk, diskOnly);
                 await RememberReopenedFileAsync(existing);
                 return;
             }
@@ -1717,7 +1728,8 @@ public partial class MainWindow
         RefreshHistoryMenus();
     }
 
-    private void RemoveClosedEntry(SessionTab closed, WorkTab? reopened = null, SessionTab? opened = null)
+    private void RemoveClosedEntry(SessionTab closed, WorkTab? reopened = null, SessionTab? opened = null,
+        RecentFileEntry? diskOnly = null)
     {
         // Remove the original history item, but use the decoder resolved for this read.
         // Rotation can end a borrowed encoding even when Recent no longer has the path.
@@ -1730,8 +1742,12 @@ public partial class MainWindow
             // A live edit can use a different decoder from the disk hit. Never pair
             // its offsets with another encoding or index the recovery preview.
             var encoding = ClosedReadEncoding(saved);
-            var entry = reopened.Recovery is null ? CaptureRecent(reopened, path) : new RecentFileEntry(path, encoding);
-            if (RecentReadEncoding(entry) != encoding || saved.Log is not null && HasUnsavedEdits(reopened))
+            var entry = diskOnly ?? (reopened.Recovery is null
+                ? CaptureRecent(reopened, path) : new RecentFileEntry(path, encoding));
+            // Select can start the deferred read itself. In that case the caller still
+            // has the old snapshot, but the live editor has the accepted decoder.
+            var decoded = reopened.Editor is not null && HasDiskReading(reopened, entry);
+            if ((!decoded && RecentReadEncoding(entry) != encoding) || (saved.Log is not null && HasUnsavedEdits(reopened)))
             {
                 var bookmark = saved.Log is { } log ? log with { Encoding = encoding } : null;
                 entry = new RecentFileEntry(path, encoding, ViewAsLog: bookmark is not null || saved.LogOffset is not null,
@@ -1739,8 +1755,8 @@ public partial class MainWindow
             }
             // The first successful restore can be the only observer of a rotation.
             // Its local retry must protect that observation just like a shared one.
-            if (HasDiskReading(reopened, entry))
-                CancelRecentRetries(path, reopened, new DiskNotice(entry, AfterSave: false));
+            if (diskOnly is not null || HasDiskReading(reopened, entry))
+                CancelRecentRetries(path, diskOnly is null ? reopened : null, new DiskNotice(entry, AfterSave: false));
             reopened.PendingRecent = new PendingRecentWrite(entry);
         }
         _closedTabs.RemoveAll(item => SameHistoryEntry(item, closed));
@@ -1839,7 +1855,7 @@ public partial class MainWindow
     // saving the file authorizes changing another view's decoder or position.
     private sealed record DiskNotice(RecentFileEntry Entry, bool AfterSave);
 
-    private PendingRecentWrite QueueRecentRevision(WorkTab source, RecentFileEntry entry, bool afterSave)
+    private PendingRecentWrite QueueRecentRevision(WorkTab? source, RecentFileEntry entry, bool afterSave)
     {
         CancelRecentRetries(entry.Path, source, new DiskNotice(entry, afterSave));
         var pending = new PendingRecentWrite(entry);
@@ -1891,12 +1907,13 @@ public partial class MainWindow
                 tab.PendingRecent = null;
             if (!SamePath(tab.Path, path)) continue;
             tab.RecentVersion++;
-            if (source is null || notice is null) continue;
-            // A disk-only observer hasn't replaced its edited document. It too
-            // must leave the bookmark alone if the user later discards the edit.
-            var sharesRevision = ReferenceEquals(tab, source) || source.Editor is { } editor
-                && ReferenceEquals(editor.Document, tab.Editor?.Document);
-            tab.NewerDisk = sharesRevision && (notice.AfterSave || !HasUnsavedEdits(source)) ? null : notice;
+            if (notice is null) continue;
+            // Disk-only observations have no owner. No previous view, including
+            // one whose edit was discarded during the read, can publish over them.
+            var sharesRevision = source is not null && (notice.AfterSave || !HasUnsavedEdits(source))
+                && (ReferenceEquals(tab, source) || source.Editor is { } editor
+                    && ReferenceEquals(editor.Document, tab.Editor?.Document));
+            tab.NewerDisk = sharesRevision ? null : notice;
         }
     }
 
