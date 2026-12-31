@@ -62,10 +62,14 @@ internal sealed partial class LogView
             && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
     }
 
-    internal static bool MatchesFile(FileStream file, SavedFileRevision revision) =>
-        revision.Size > 0 && file.Length >= revision.Size
-        && ReadFileIdentity(file.SafeFileHandle) is { } current && IdentityEquals(revision.Identity, current)
-        && LogDataReader.ComputeBookmarkDigest(file, revision.Size).Select(b => (int)b).SequenceEqual(revision.Digest);
+    // No evidence is not a mismatch. Only a known difference can retire
+    // another reader's bookmark; only a known match can authorize borrowing.
+    internal static bool? MatchesFile(FileStream file, SavedFileRevision revision)
+    {
+        if (revision.Size <= 0 || ReadFileIdentity(file.SafeFileHandle) is not { } current) return null;
+        return file.Length >= revision.Size && IdentityEquals(revision.Identity, current)
+            && LogDataReader.ComputeBookmarkDigest(file, revision.Size).Select(b => (int)b).SequenceEqual(revision.Digest);
+    }
 
     internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced }
 

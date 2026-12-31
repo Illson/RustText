@@ -270,7 +270,36 @@ public sealed partial class EditorTransitions
     public Task RestoredDiskWhenAnEditorFollowsEarlierEvidence(string change, string option, bool restart = true)
         => CheckUnloadedReaderAsync(true, false, change, restart, option);
 
-    private static Task CheckUnloadedReaderAsync(bool oldLog, bool newLog, string change, bool restart, string option = "")
+    [Theory]
+    [InlineData("rotate", "log")]
+    [InlineData("rewrite", "log")]
+    [InlineData("same", "log")]
+    [InlineData("append", "log")]
+    [InlineData("rotate", "save")]
+    [InlineData("rewrite", "save")]
+    [InlineData("same", "save")]
+    [InlineData("append", "save")]
+    [InlineData("rotate", "log-auto")]
+    [InlineData("rewrite", "save-auto")]
+    [InlineData("rotate", "log", false)]
+    [InlineData("rewrite", "save", false)]
+    public Task RestoredDiskWhenRestoredEditorStaysOpen(string change, string option, bool restart = true)
+        => CheckUnloadedReaderAsync(true, false, change, restart, option, RestoredEditor.KeepOpen);
+
+    [Theory]
+    [InlineData("rotate", "log")]
+    [InlineData("rewrite", "save")]
+    [InlineData("same", "log")]
+    [InlineData("append", "save")]
+    [InlineData("rotate", "log-auto")]
+    [InlineData("rewrite", "save-auto")]
+    public Task RestoredDiskWhenAnExistingEditorStaysOpen(string change, string option)
+        => CheckUnloadedReaderAsync(true, false, change, true, option, RestoredEditor.Reuse);
+
+    private enum RestoredEditor { None, KeepOpen, Reuse }
+
+    private static Task CheckUnloadedReaderAsync(bool oldLog, bool newLog, string change, bool restart,
+        string option = "", RestoredEditor restored = RestoredEditor.None)
         => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "moved.txt");
@@ -282,7 +311,8 @@ public sealed partial class EditorTransitions
         var stamp = await FileStamp.CaptureAsync(path);
         var legacy = option == "matching" || option.EndsWith("-match", StringComparison.Ordinal)
             ? TextEncodingKind.Utf8 : TextEncodingKind.Windows1251;
-        var restore = option.EndsWith("-restored", StringComparison.Ordinal);
+        var keepRestored = restored != RestoredEditor.None;
+        var restore = keepRestored || option.EndsWith("-restored", StringComparison.Ordinal);
         TextEncodingKind? next = option.EndsWith("auto", StringComparison.Ordinal) ? null : TextEncodingKind.Utf8;
         var locked = option.EndsWith("locked", StringComparison.Ordinal);
         var priorLog = option.StartsWith("log", StringComparison.Ordinal);
@@ -324,10 +354,17 @@ public sealed partial class EditorTransitions
                 Assert.Equal(next, before.Encoding);
                 Assert.NotNull(priorLog ? before.Log?.Fingerprint?.Digest : before.SavedRevision?.Digest);
             }
+            object? reused = null;
             if (restore)
             {
                 await CallAsync(peer, "OpenPathAsync", path, false, next);
                 await CallAsync(peer, "CloseTabAsync", Tab(peer));
+                if (restored == RestoredEditor.Reuse)
+                {
+                    await CallAsync(peer, "OpenPathAsync", path, false, next);
+                    Invoke(peer, "SetTabAutoRefresh", Tab(peer), false);
+                    reused = Tab(peer);
+                }
             }
             if (replace)
             {
@@ -342,7 +379,8 @@ public sealed partial class EditorTransitions
             else await CallAsync(peer, "OpenPathAsync", path, newLog, next);
             if (newLog) await Read<LogView>(Tab(peer), "Log").InitialPageLoad;
             else Assert.StartsWith("замена", Read<TextEditor>(Tab(peer), "Editor").Text);
-            if (restore || option.EndsWith("-close", StringComparison.Ordinal))
+            if (reused is not null) Assert.Same(reused, Tab(peer));
+            if (restore && !keepRestored || option.EndsWith("-close", StringComparison.Ordinal))
                 await CallAsync(peer, "CloseTabAsync", Tab(peer));
             await CallAsync(peer, "ShowHomeAsync");
             Assert.Equal(1, await HistoryHitsAsync(peer, "замена"));

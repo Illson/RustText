@@ -124,6 +124,110 @@ public sealed partial class EditorTransitions
     });
 
     [Theory]
+    [InlineData("before", false, false)]
+    [InlineData("during", false, false)]
+    [InlineData("after", false, false)]
+    [InlineData("roundtrip", true, false)]
+    [InlineData("during", true, false)]
+    [InlineData("after", true, false)]
+    [InlineData("before", false, true)]
+    [InlineData("during", false, true)]
+    [InlineData("after", false, true)]
+    [InlineData("during", true, true)]
+    [InlineData("after", true, true)]
+    public Task ReusingAnEditorKeepsNewerNavigation(string when, bool caretOnly, bool replaceShared) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "navigation.txt");
+        const string initial = "old abc";
+        await File.WriteAllTextAsync(path, initial);
+        var original = await FileStamp.CaptureAsync(path);
+        var closed = new SessionTab(117, path, TextEncodingKind.Utf8, Stamp: original,
+            SelectionStart: 1, SelectionLength: caretOnly ? 0 : 1) { AutoDetectEncoding = false };
+        await StorageService.OpenDefault().SaveSessionAsync(new SessionState([], [closed]));
+        var window = await StartAsync();
+        MainWindow? peer = null;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await CallAsync(window, "OpenPathAsync", path, false, TextEncodingKind.Utf8);
+            var owner = Tab(window);
+            Invoke(window, "SetTabAutoRefresh", owner, false);
+            var editor = Read<TextEditor>(owner, "Editor");
+            var disk = replaceShared ? "new xyz" : initial;
+            if (replaceShared)
+            {
+                Invoke(window, "NewTab", "other");
+                await CallAsync(window, "OpenTabWindow", Tab(window), null);
+                peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
+                await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
+                await CallAsync(peer, "OpenPathAsync", path, false, TextEncodingKind.Utf8);
+                Invoke(peer, "SetTabAutoRefresh", Tab(peer), false);
+                var other = Read<TextEditor>(Tab(peer), "Editor");
+                Assert.Same(editor.Document, other.Document);
+                other.Select(0, 3);
+                other.CaretOffset = 3;
+                await File.WriteAllTextAsync(path, disk);
+                File.SetLastWriteTimeUtc(path, original.LastWriteUtc);
+                window.Activate();
+            }
+            Assert.True(editor.TextArea.Focus());
+            editor.CaretOffset = 0;
+            if (when == "before") Navigate(editor);
+            var ui = SynchronizationContext.Current!;
+            var held = new HeldRead(ui, release.Task);
+            held.Install();
+            Task reopen;
+            try { reopen = CallAsync(window, "RestoreLastClosedAsync"); }
+            finally { SynchronizationContext.SetSynchronizationContext(ui); }
+            await HeadlessTests.WaitForAsync(() => held.Queued || reopen.IsCompleted);
+            Assert.True(held.Queued);
+            Assert.False(reopen.IsCompleted);
+            Assert.Same(owner, Tab(window));
+            Assert.Equal(initial, editor.Text);
+            if (when is "during" or "roundtrip") Navigate(editor);
+            if (when == "roundtrip") editor.CaretOffset = 0;
+            release.TrySetResult();
+            await reopen;
+            Assert.Same(owner, Tab(window));
+            var current = Read<TextEditor>(owner, "Editor");
+            Assert.Equal(disk, current.Text);
+            if (peer is not null)
+            {
+                var other = Read<TextEditor>(Tab(peer), "Editor");
+                Assert.Same(current.Document, other.Document);
+                Assert.Equal("new", other.SelectedText);
+            }
+            else Assert.Same(editor, current);
+            if (when == "after") Navigate(current);
+            var start = when switch { "before" => 1, "roundtrip" => 0, _ => 4 };
+            var length = when == "before" ? 1 : caretOnly ? 0 : 2;
+            Assert.Equal(disk.Substring(start, length), current.SelectedText);
+            Assert.Equal(start + length, current.CaretOffset);
+            window.KeyTextInput("Ж");
+            Assert.Equal(disk.Remove(start, length).Insert(start, "Ж"), current.Text);
+            current.Undo();
+            Assert.Equal(disk, current.Text);
+            Assert.False(Read<bool>(owner, "Dirty"));
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(disk), await File.ReadAllBytesAsync(path));
+
+            void Navigate(TextEditor target)
+            {
+                if (!caretOnly) target.Select(4, 2);
+                target.CaretOffset = caretOnly ? 4 : 6;
+                Assert.Equal(caretOnly ? "" : target.Text.Substring(4, 2), target.SelectedText);
+                Assert.Equal(caretOnly ? 4 : 6, target.CaretOffset);
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (peer is { IsVisible: true }) await CloseAsync(peer);
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData("read")]
     [InlineData("edit")]
     [InlineData("another")]
