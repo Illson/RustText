@@ -408,7 +408,21 @@ public sealed partial class EditorTransitions
     [InlineData(false)]
     [InlineData(true)]
     [InlineData(true, true)]
-    public Task BusyCloseSelectionKeepsSaveAndTypingTogether(bool beforeLoaded, bool editPeer = false) => HeadlessTests.RunAsync(async profile =>
+    public Task BusyCloseSelectionKeepsSaveAndTypingTogether(bool beforeLoaded, bool editPeer = false) =>
+        CheckBusyCloseAsync(beforeLoaded, editPeer);
+
+    [Theory]
+    [InlineData("once")]
+    [InlineData("twice")]
+    [InlineData("three")]
+    [InlineData("after")]
+    [InlineData("open-first")]
+    [InlineData("choose-peer")]
+    [InlineData("type-peer")]
+    public Task BusyCloseWhileSelectionIsInTransit(string order) =>
+        CheckBusyCloseAsync(beforeLoaded: true, editPeer: order == "type-peer", order);
+
+    private static Task CheckBusyCloseAsync(bool beforeLoaded, bool editPeer, string? order = null) => HeadlessTests.RunAsync(async profile =>
     {
         var x = Path.Combine(profile, "x.xml");
         var y = Path.Combine(profile, "y.xml");
@@ -441,20 +455,35 @@ public sealed partial class EditorTransitions
             other.Select(0, 0);
             window.KeyTextInput("Y");
             Assert.Same(peer, Tab(window));
-            window.Close();
+            Task? opening = null;
+            if (order == "open-first") opening = window.ReceivePathsAsync([x], activate: true);
+            else window.Close();
             Assert.Same(busy, Tab(window));
             Assert.True(other.TextArea.IsFocused);
-            if (!beforeLoaded) await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Assert.Equal(beforeLoaded, other.TextArea.IsFocused);
-            // Headless KeyPress drains Loaded first. Route the key directly from the actual focus.
-            var save = new KeyEventArgs
+            if (!beforeLoaded || order == "after")
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            if (order is null)
             {
-                RoutedEvent = InputElement.KeyDownEvent, Key = Key.S, PhysicalKey = PhysicalKey.S, KeyModifiers = KeyModifiers.Control
-            };
-            Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement()).RaiseEvent(save);
-            Assert.True(save.Handled);
-            Assert.True(Read<bool>(busy, "Saving"));
-            Assert.False(Read<bool>(peer, "Saving"));
+                Assert.Equal(beforeLoaded, other.TextArea.IsFocused);
+                // Headless KeyPress drains Loaded first. Route the key directly from the actual focus.
+                var save = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.S, PhysicalKey = PhysicalKey.S, KeyModifiers = KeyModifiers.Control
+                };
+                Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement()).RaiseEvent(save);
+                Assert.True(save.Handled);
+                Assert.True(Read<bool>(busy, "Saving"));
+                Assert.False(Read<bool>(peer, "Saving"));
+            }
+            else if (order != "once")
+            {
+                Assert.Equal(order != "after", other.TextArea.IsFocused);
+                window.Close();
+                if (order == "three") window.Close();
+                Assert.Same(busy, Tab(window));
+                if (order == "choose-peer") await window.ReceivePathsAsync([y], activate: true);
+                if (opening is not null) await opening;
+            }
             if (editPeer)
             {
                 Assert.True(other.TextArea.IsFocused);
@@ -465,18 +494,22 @@ public sealed partial class EditorTransitions
             await saving;
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.Equal("Xx"u8.ToArray(), await File.ReadAllBytesAsync(x));
+            var focused = window.FocusManager!.GetFocusedElement();
             window.KeyTextInput("Z");
             Press(window, Key.S, PhysicalKey.S);
             await HeadlessTests.WaitForAsync(() => !Read<bool>(busy, "Saving") && !Read<bool>(peer, "Saving"));
             var savedX = await File.ReadAllBytesAsync(x);
             var savedY = await File.ReadAllBytesAsync(y);
-            Assert.Equal(editPeer ? "YPZy" : "Yy", other.Text);
-            Assert.Equal(editPeer ? "Xx" : "XZx", target.Text);
-            Assert.Same(editPeer ? peer : busy, Tab(window));
-            Assert.True((editPeer ? other : target).TextArea.IsFocused);
-            Assert.Equal(!editPeer, Read<bool>(peer, "Dirty"));
-            Assert.Equal(editPeer ? "Xx"u8.ToArray() : "XZx"u8.ToArray(), savedX);
-            Assert.Equal(editPeer ? "YPZy"u8.ToArray() : "y"u8.ToArray(), savedY);
+            var toPeer = editPeer || order == "choose-peer";
+            var expectedY = editPeer ? "YPZy" : "YZy";
+            Assert.Equal(toPeer ? System.Text.Encoding.UTF8.GetBytes(expectedY) : "y"u8.ToArray(), savedY);
+            Assert.Equal(toPeer ? "Xx"u8.ToArray() : "XZx"u8.ToArray(), savedX);
+            Assert.Equal(toPeer ? expectedY : "Yy", other.Text);
+            Assert.Equal(toPeer ? "Xx" : "XZx", target.Text);
+            Assert.Same(toPeer ? peer : busy, Tab(window));
+            Assert.Same((toPeer ? other : target).TextArea, focused);
+            Assert.True((toPeer ? other : target).TextArea.IsFocused);
+            Assert.Equal(!toPeer, Read<bool>(peer, "Dirty"));
         }
         finally
         {

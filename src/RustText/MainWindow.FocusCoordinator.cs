@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo.Logs;
 
@@ -61,7 +60,7 @@ public partial class MainWindow
             if (restore || zoom || key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false })
                 Navigate();
             else Input();
-            if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer() is { } tab
+            if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer(window._active) is { } tab
                 && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
             if (key is null) ResolveDocumentInput();
         }
@@ -70,12 +69,12 @@ public partial class MainWindow
         // Resolve its owner before the control checks whether it may execute the command.
         public void ResolveDocumentInput()
         {
-            if (FocusedPeer() is { } tab && HasDocumentFocus(tab)) window.ActivateTab(tab);
+            if (FocusedPeer(window._active) is { } tab && HasDocumentFocus(tab)) window.ActivateTab(tab);
         }
 
-        private WorkTab? FocusedPeer()
+        private WorkTab? FocusedPeer(Group relativeTo)
         {
-            if (window._home || window._root.Axis is null || window._active.View.IsKeyboardFocusWithin) return null;
+            if (window._home || window._root.Axis is null || relativeTo.View.IsKeyboardFocusWithin) return null;
             foreach (var group in window.Groups())
                 if (group.View.IsKeyboardFocusWithin) return window.SelectedIn(group);
             return null;
@@ -114,9 +113,10 @@ public partial class MainWindow
         public IInputElement? Select(WorkTab tab, bool opening = false)
         {
             var focused = window.FocusManager?.GetFocusedElement();
-            var moveFocus = !tab.Group.View.IsKeyboardFocusWithin &&
-                ((Selected is { } previous && HasDocumentFocus(previous))
-                 || (focused as Visual)?.FindAncestorOfType<LogView>()?.HasLocalNavigationFocus == true);
+            // A previous selection may already name this tab while its handoff is pending.
+            // Resolve the sender from the actual focus, just as for editor input.
+            var moveFocus = FocusedPeer(tab.Group) is { } source
+                && (HasDocumentFocus(source) || source.Log?.HasLocalNavigationFocus == true);
             if (window._home) window.ShowGroups();
             window._active = tab.Group;
             // SelectionChanged activates a changed item and can start its deferred read synchronously.
