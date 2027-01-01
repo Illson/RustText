@@ -1377,7 +1377,7 @@ public partial class MainWindow
                     if (log.FileLength > DocumentFiles.MaximumDocumentBytes)
                     {
                         AttachPagedDraftEditor(tab, recovery with { DraftLogMode = log.EditsPagesByDefault, DraftOffset = log.CurrentOffset },
-                            storage.GetDraftPath(recovery)!, focus: true);
+                            storage.GetDraftPath(recovery)!, focus: new LogView.DraftFocus());
                     }
                     else
                     {

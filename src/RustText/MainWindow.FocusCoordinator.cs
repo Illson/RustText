@@ -285,7 +285,7 @@ public partial class MainWindow
                 var focused = window.FocusManager?.GetFocusedElement();
                 return reason switch
                 {
-                    LogView.FocusReason.Query => ReferenceEquals(request.Previous, focused),
+                    LogView.FocusReason.Field => ReferenceEquals(request.Previous, focused),
                     LogView.FocusReason.Draft => log.IsKeyboardFocusWithin,
                     _ => focused is null
                 };

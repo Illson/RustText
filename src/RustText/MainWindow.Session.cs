@@ -1264,7 +1264,7 @@ public partial class MainWindow
         return index;
     }
 
-    private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, bool focus = false,
+    private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, LogView.DraftFocus? focus = null,
         LogView.SavedPage? savedPage = null)
     {
         var name = saved.Path is { } path ? Path.GetFileName(path) : saved.UntitledName;
@@ -1276,8 +1276,9 @@ public partial class MainWindow
         tab.Recovery = saved;
         UpdateTab(tab);
         var editor = tab.Log!;
-        if (focus) QueueEditorFocus(tab, null);
-        editor.CommitDraftPage = async (temporary, hash, page, focusEditor, token) =>
+        if (focus?.RestoreField(editor) is { } field) QueueTabFocus(tab, null, () => field);
+        else if (focus.HasValue) QueueEditorFocus(tab, null);
+        editor.CommitDraftPage = async (temporary, hash, page, transferFocus, token) =>
         {
             await _workspace.SaveGate.WaitAsync(token);
             try
@@ -1287,7 +1288,7 @@ public partial class MainWindow
                 var current = tab.Recovery ?? throw new IOException(Ui.Text("Черновик недоступен."));
                 var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = page.Offset, LineCount = null };
                 tab.ExternalDraftSource = null;
-                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, focusEditor(), page);
+                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, transferFocus(), page);
             }
             finally { _workspace.SaveGate.Release(); }
             await GuardAsync(async () =>

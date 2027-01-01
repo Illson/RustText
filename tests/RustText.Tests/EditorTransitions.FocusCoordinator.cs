@@ -34,9 +34,33 @@ public sealed partial class EditorTransitions
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task DraftPageSaveKeepsTheCurrentKeyboardOwner(bool navigate) => HeadlessTests.RunAsync(async profile =>
+    public Task DraftPageSaveKeepsTheCurrentKeyboardOwner(bool navigate)
+        => CheckDraftReplacementAsync(navigate ? "left" : "idle", split: false);
+
+    [Theory]
+    [InlineData("percent", false)]
+    [InlineData("idle", true)]
+    [InlineData("percent", true)]
+    [InlineData("percent-peer", true)]
+    [InlineData("query", false)]
+    [InlineData("query-input", false)]
+    [InlineData("query-select", true)]
+    [InlineData("percent-input", false)]
+    [InlineData("percent-late", true)]
+    [InlineData("global", true)]
+    public Task DraftPageSaveFromLocalField(string action, bool split) => CheckDraftReplacementAsync(action, split);
+
+    private static Task CheckDraftReplacementAsync(string action, bool split) => HeadlessTests.RunAsync(async profile =>
     {
-        var window = await StartAsync();
+        var percent = action is "percent" or "percent-peer" or "percent-input";
+        var choosePeer = action == "percent-peer";
+        var fromQuery = action is "query" or "query-input" or "query-select";
+        var path = Path.Combine(profile, "left.xml");
+        if (split) await File.WriteAllTextAsync(path, "left");
+        var window = split ? await StartAsync(path) : await StartAsync();
+        var peer = split ? Tab(window) : null;
+        var other = split ? Read<TextEditor>(peer!, "Editor") : null;
+        other?.Select(0, 0);
         var tab = Invoke(window, "AddTab", null, null, true)!;
         try
         {
@@ -47,19 +71,71 @@ public sealed partial class EditorTransitions
             await CallAsync(window, "OpenDeferredTabAsync", tab);
             var log = Read<LogView>(tab, "Log");
             await log.InitialPageLoad;
+            if (split)
+            {
+                var group = Assert.Single(((IEnumerable)Invoke(window, "Groups", [null])!).Cast<object>());
+                Invoke(window, "SplitGroup", group, Orientation.Vertical);
+            }
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             var editor = log.VisiblePageEditor!;
+            if (fromQuery) Press(window, Key.F, PhysicalKey.F);
             Assert.True(editor.TextArea.Focus());
             editor.Select(0, 0);
             window.KeyTextInput("Ж");
             Assert.Equal("Жright", editor.Text);
+            Assert.True(log.HasPendingEdit);
+            var box = Assert.IsType<TextBox>(Field(log, "_percentBox"));
+            var query = Assert.IsType<TextBox>(Field(log, "_searchBox"));
+            if (fromQuery) Assert.True(query.Focus());
+            if (percent)
+            {
+                Assert.True(box.IsEffectivelyVisible && box.IsEffectivelyEnabled && !box.IsReadOnly);
+                var point = box.TranslatePoint(new Rect(box.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Assert.True(box.IsFocused);
+                box.SelectAll();
+                window.KeyTextInput("42");
+                Assert.Equal("42", box.Text);
+                Assert.True(box.IsFocused && log.HasPendingEdit);
+            }
             var gate = Read<SemaphoreSlim>(Field(window, "_workspace")!, "SaveGate");
             await gate.WaitAsync();
             try
             {
                 Press(window, Key.S, PhysicalKey.S);
-                Assert.True(log.IsWritingPage && editor.IsReadOnly && editor.TextArea.IsFocused);
-                if (navigate)
+                Assert.True(log.IsWritingPage && editor.IsReadOnly);
+                Assert.True(percent ? box.IsFocused : fromQuery ? query.IsFocused : editor.TextArea.IsFocused);
+                if (action is "query-input" or "query-select")
+                {
+                    window.KeyTextInput("QX");
+                    Assert.Equal("QX", query.Text);
+                    if (action == "query-select")
+                    {
+                        query.SelectionStart = 1;
+                        query.SelectionEnd = 2;
+                    }
+                }
+                if (action is "percent-input" or "percent-late")
+                {
+                    Assert.True(box.Focus());
+                    box.SelectAll();
+                    window.KeyTextInput("7");
+                    Assert.Equal("7", box.Text);
+                }
+                if (action == "global")
+                {
+                    Press(window, Key.H, PhysicalKey.H);
+                    Assert.True(Assert.IsType<TextBox>(Field(window, "_searchInput")).IsFocused);
+                }
+                if (choosePeer)
+                {
+                    Assert.True(other!.TextArea.Focus());
+                    Assert.Same(peer, Tab(window));
+                    Assert.True(log.IsWritingPage);
+                }
+                if (action == "left")
                 {
                     UseLocalBindings(editor);
                     Press(window, Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.None);
@@ -74,10 +150,32 @@ public sealed partial class EditorTransitions
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             var current = replacement.VisiblePageEditor!;
             var offset = current.CaretOffset;
+            Assert.Same(choosePeer ? peer : tab, Tab(window));
+            var owner = window.FocusManager!.GetFocusedElement();
             window.KeyTextInput("Z");
-            Assert.Equal("Жright".Insert(offset, "Z"), current.Text);
-            Assert.True(current.TextArea.IsFocused);
             Assert.Equal("Жright", await storage.LoadDraftAsync(Read<SessionTab>(tab, "Recovery"), fullEditor: true));
+            if (split) Assert.Equal(choosePeer ? "Zleft" : "left", other!.Text);
+            var (field, expected) = action switch
+            {
+                "global" => (Field(window, "_searchInput"), "Z"),
+                "query-input" => (Field(replacement, "_searchBox"), "QXZ"),
+                "query-select" => (Field(replacement, "_searchBox"), "QZ"),
+                "percent-input" or "percent-late" => (Field(replacement, "_percentBox"), "7Z"),
+                _ => (null, null)
+            };
+            if (expected is not null)
+            {
+                Assert.Equal("Жright", current.Text);
+                Assert.Same(field, owner);
+                Assert.Equal(expected, Assert.IsType<TextBox>(field).Text);
+                Assert.False(replacement.HasPendingEdit);
+                return;
+            }
+            var target = (choosePeer ? other! : current).TextArea;
+            Assert.Equal((choosePeer ? "Жright" : "Жright".Insert(offset, "Z"), (IInputElement?)target),
+                (current.Text, owner));
+            Assert.True(target.IsFocused);
+            Assert.Equal(!choosePeer, replacement.HasPendingEdit);
         }
         finally
         {

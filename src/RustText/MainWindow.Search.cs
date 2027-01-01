@@ -266,7 +266,6 @@ public partial class MainWindow
 
     private void OpenSearchPanel(bool replace = false)
     {
-        _focus.SearchNavigation(_searchInput);
         var preview = ActiveTab?.MarkdownPreview;
         var source = ActiveTab?.Editor;
         var previewVersion = preview is not null ? source?.Document.Version : null;
@@ -283,6 +282,7 @@ public partial class MainWindow
             return;
         }
 
+        _focus.SearchNavigation(_searchInput);
         if (ActiveTab?.SearchEditor is { } editor && !_searchInput.IsKeyboardFocusWithin && !_replacement.IsKeyboardFocusWithin)
         {
             if (preview is null)
@@ -359,6 +359,10 @@ public partial class MainWindow
         // F3 still works after Esc, but a closed search must not pin the whole document.
         if (_searchSnapshot is not null) _lastNavigation = new(_searchSnapshot);
         _searchSnapshot = null;
+        // A page or loading document has no SearchEditor to focus below. Only the
+        // disappearing panel can pass its input on; a new local query supersedes it.
+        if (PanelHost.IsKeyboardFocusWithin && ActiveTab is { SearchEditor: null } tab)
+            QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
         PanelHost.IsVisible = false;
         ActiveTab?.Shell?.FocusHistorySearch();
         ClearWorkspaceSearchMatch();

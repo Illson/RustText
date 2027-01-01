@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using AvaloniaEdit;
+using RustText.Demo;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -41,14 +42,7 @@ public sealed partial class EditorTransitions
             {
                 var left = Tab(window);
                 var other = Read<TextEditor>(left, "Editor");
-                await CallAsync(window, "OpenSinglePathAsync", x, false, null, true);
-                var right = Tab(window);
-                log = Read<LogView>(right, "Log");
-                await log.InitialPageLoad;
-                var group = Assert.Single(((IEnumerable)Invoke(window, "Groups", [null])!).Cast<object>());
-                Invoke(window, "SplitGroup", group, Orientation.Horizontal);
-                await HeadlessTests.WaitForAsync(() => window.IsActive && log.VisiblePageEditor is not null);
-                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                (var right, log) = await OpenSplitPageAsync(window, x);
                 var page = log.VisiblePageEditor!;
                 var after = order is "after" or "hit-after";
                 var hit = order is "hit-before" or "hit-after";
@@ -118,4 +112,107 @@ public sealed partial class EditorTransitions
                 await CloseAsync(window);
             }
         });
+
+    [Theory]
+    [InlineData("idle")]
+    [InlineData("before")]
+    [InlineData("after")]
+    [InlineData("clean")]
+    [InlineData("escape")]
+    [InlineData("replace")]
+    [InlineData("peer")]
+    [InlineData("reopen")]
+    [InlineData("reopen-escape")]
+    public Task PageHandoffFromWindowSearch(string order) => HeadlessTests.RunAsync(async profile =>
+    {
+        var x = Path.Combine(profile, "right.xml");
+        var y = Path.Combine(profile, "left.xml");
+        await File.WriteAllTextAsync(x, "right");
+        await File.WriteAllTextAsync(y, "left");
+        var window = await StartAsync(y);
+        LogView? log = null;
+        try
+        {
+            var left = Tab(window);
+            var other = Read<TextEditor>(left, "Editor");
+            (var right, log) = await OpenSplitPageAsync(window, x);
+            var page = log.VisiblePageEditor!;
+            Assert.True(page.TextArea.Focus());
+            page.Select(0, 0);
+            if (order != "clean") window.KeyTextInput("A");
+            Assert.Equal(order != "clean", log.HasPendingEdit);
+            page.Select(0, 0);
+            Assert.True(other.TextArea.Focus());
+            other.Select(0, 0);
+            Assert.Same(left, Tab(window));
+            Press(window, Key.F, PhysicalKey.F);
+            var global = Assert.IsType<TextBox>(Field(window, "_searchInput"));
+            var local = Assert.IsType<TextBox>(Field(log, "_searchBox"));
+            Assert.True(global.IsFocused);
+            await CallAsync(window, "OpenRecentAsync", new RecentFileEntry(x, null));
+            Assert.Same(right, Tab(window));
+            Assert.Same(log, Read<LogView>(right, "Log"));
+            Assert.True(global.IsFocused);
+            if (order is "after" or "reopen" or "reopen-escape")
+            {
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.True(page.TextArea.IsFocused);
+                if (order != "after") Press(window, Key.H, PhysicalKey.H);
+            }
+            // KeyPress would process the pending Loaded callback first.
+            if (order != "idle")
+            {
+                var (key, physical) = order switch
+                {
+                    "escape" or "reopen-escape" => (Key.Escape, PhysicalKey.Escape),
+                    "replace" => (Key.H, PhysicalKey.H),
+                    _ => (Key.F, PhysicalKey.F)
+                };
+                var command = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = key, PhysicalKey = physical,
+                    KeyModifiers = key == Key.Escape ? KeyModifiers.None : KeyModifiers.Control
+                };
+                var sender = Assert.IsAssignableFrom<InputElement>(window.FocusManager?.GetFocusedElement());
+                Assert.Same(order == "after" ? page.TextArea : (InputElement)global, sender);
+                sender.RaiseEvent(command);
+                Assert.True(command.Handled);
+            }
+            if (order == "peer") await window.ReceivePathsAsync([y], activate: true);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var focused = window.FocusManager?.GetFocusedElement();
+            var selected = Tab(window);
+            window.KeyTextInput("Z");
+            var text = page.Text;
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving") && !log.IsWritingPage
+                && (order == "peer" || !log.HasPendingEdit) && log.VisiblePageEditor is not null);
+            var expected = order switch { "clean" or "peer" => "right", "replace" => "Aright", _ => "ZAright" };
+            Assert.Equal(Encoding.UTF8.GetBytes(order == "peer" ? "Zleft" : "left"), await File.ReadAllBytesAsync(y));
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(x));
+            Assert.Equal(order == "peer" ? "Aright" : expected, text);
+            Assert.Same(order == "peer" ? left : right, selected);
+            var field = order switch { "clean" => local, "replace" => global, _ => null };
+            Assert.Same(order == "peer" ? other.TextArea : field is not null ? (InputElement)field : page.TextArea, focused);
+            if (field is not null) Assert.Equal("Z", field.Text);
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    private static async Task<(object Tab, LogView Log)> OpenSplitPageAsync(MainWindow window, string path)
+    {
+        await CallAsync(window, "OpenSinglePathAsync", path, false, null, true);
+        var right = Tab(window);
+        var log = Read<LogView>(right, "Log");
+        await log.InitialPageLoad;
+        var group = Assert.Single(((IEnumerable)Invoke(window, "Groups", [null])!).Cast<object>());
+        Invoke(window, "SplitGroup", group, Orientation.Horizontal);
+        await HeadlessTests.WaitForAsync(() => window.IsActive && log.VisiblePageEditor is not null);
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        return (right, log);
+    }
 }
