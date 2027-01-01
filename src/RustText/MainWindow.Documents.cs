@@ -1042,15 +1042,21 @@ public partial class MainWindow
         EditorFileFormat format, TextEncodingKind? readEncoding, bool matchesAutoDetection, bool autoRefresh = false,
         bool draftPreserved = false)
     {
-        var original = DocumentViews(tab);
+        // A view awaiting close confirmation cannot be refreshed but still owns the original document.
+        var original = DocumentViews(tab, includeClosing: true);
+        var views = original;
+        if (original.Length > 1)
+        {
+            views = !autoRefresh && format.Encoding != tab.Encoding
+                ? [(this, tab)]
+                : original.Where(view => ReferenceEquals(view.Tab, tab)
+                    || !view.Tab.Closing && CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
+        }
+        var split = views.Length != original.Length;
         if (autoRefresh && !Settings.CreateDraftOnExternalRefresh
             && (tab.Dirty || HasUndoableLocalEdit(tab, editor)))
         {
-            var refreshViews = original.Length > 1
-                ? original.Where(view => ReferenceEquals(view.Tab, tab)
-                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray()
-                : original;
-            var savedViews = refreshViews.Select(view =>
+            var savedViews = views.Select(view =>
                 (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
             // The refresh notice promises Ctrl+Z, which requires an editable view.
             foreach (var (owner, viewTab, _) in savedViews)
@@ -1061,7 +1067,7 @@ public partial class MainWindow
                 owner.QueueTabFocus(viewTab, null, () => viewTab.Editor?.TextArea);
             }
             var hadFocus = editor.IsKeyboardFocusWithin;
-            if (refreshViews.Length != original.Length)
+            if (split)
             {
                 var replacement = new TextDocument(editor.Document.CreateSnapshot());
                 foreach (var (owner, viewTab, _) in savedViews) owner.AttachEditor(viewTab, replacement);
@@ -1070,26 +1076,14 @@ public partial class MainWindow
             ApplyUndoableDiskRefresh(tab, editor, savedViews, snapshot, stamp, format, readEncoding, hadFocus);
             return;
         }
-        var views = original;
-        if (original.Length > 1)
-        {
-            views = !autoRefresh && format.Encoding != tab.Encoding
-                ? [(this, tab)]
-                : original.Where(view => ReferenceEquals(view.Tab, tab)
-                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
-        }
         string? diskStatus = null;
         WorkTab? createdDraft = null;
         if (autoRefresh && tab.Dirty)
         {
-            // Incompatible decoders refresh independently. Reuse a draft only while
-            // both it and the exact shared revision it preserved are still unchanged.
+            // Reuse a draft only while it and the revision it preserved are both unchanged.
             if (!draftPreserved)
             {
-                var split = views.Length != original.Length;
-                var document = split ? new TextDocument(editor.Document.CreateSnapshot()) : editor.Document;
-                var draft = AddExternalDraft(tab, document);
-                if (split) draft.ExternalDraftSource = new(editor.Document.Version);
+                var draft = AddExternalDraft(tab, editor.Document, split);
                 RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
                 createdDraft = draft;
             }

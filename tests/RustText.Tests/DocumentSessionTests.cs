@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
+using RustText.Demo.Logs;
 using Xunit;
 
 namespace RustText.Tests;
@@ -36,12 +37,14 @@ public sealed class DocumentSessionTests
 
     private const string Original = "one\r\ntwo\nthree\r";
     private static Task WithViews(Func<MainWindow, MainWindow, string, object, object, Task> check,
-        Func<MainWindow>? createWriter = null) =>
+        Func<MainWindow>? createWriter = null, bool createDraft = true) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var workspace = await new WorkspaceCatalogStore(profile).CreateAsync("Peer");
             var path = Path.Combine(profile, "shared.txt");
             await File.WriteAllTextAsync(path, Original);
+            if (!createDraft)
+                await StorageService.OpenForTesting(profile).SaveSettingsAsync(new UserSettings { CreateDraftOnExternalRefresh = false });
             var first = createWriter?.Invoke() ?? new MainWindow();
             MainWindow? second = null;
             first.Show();
@@ -67,31 +70,32 @@ public sealed class DocumentSessionTests
             }
         });
 
-    private static async Task<Exception?> SaveDuringCloseAsync(MainWindow writer, MainWindow peer, object tab,
-        bool saveAs, bool cancelFirst)
+    private static Task<Exception?> SaveDuringCloseAsync(MainWindow writer, MainWindow peer, object tab,
+        bool saveAs, bool cancelFirst) =>
+        Record.ExceptionAsync(() => DuringCloseAsync(peer, tab, cancelFirst, () => Call(writer, "SaveAsync", saveAs)));
+
+    private static async Task DuringCloseAsync(MainWindow peer, object tab, bool cancelFirst, Func<Task> operation)
     {
         var close = (Task<bool>)Call(peer, "TryCloseTabAsync", tab);
         var dialog = Assert.Single(peer.OwnedWindows);
-        void Cancel() => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsCancel)
-            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        async Task CancelAsync()
+        {
+            dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsCancel)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.False(await close);
+            Assert.True(Editor(tab).IsEnabled);
+        }
         try
         {
             Assert.False(close.IsCompleted);
             Assert.False(Editor(tab).IsEnabled);
-            if (cancelFirst)
-            {
-                Cancel();
-                Assert.False(await close);
-            }
-            var error = await Record.ExceptionAsync(() => Call(writer, "SaveAsync", saveAs));
+            if (cancelFirst) await CancelAsync();
+            await operation();
             Assert.Equal(cancelFirst, close.IsCompleted);
-            return error;
         }
         finally
         {
-            if (dialog.IsVisible) Cancel();
-            Assert.False(await close);
-            Assert.True(Editor(tab).IsEnabled);
+            if (dialog.IsVisible) await CancelAsync();
         }
     }
 
@@ -313,16 +317,93 @@ public sealed class DocumentSessionTests
         });
     }
 
-    private static async Task<(string Target, DocumentSession Session, SemaphoreSlim Gate)> PrepareSaveAsAsync(
-        MainWindow first, string path, object one, object two, string? target = null)
+    [Theory]
+    [InlineData("draft", false)]
+    [InlineData("draft", true)]
+    [InlineData("undo", false)]
+    [InlineData("undo", true)]
+    [InlineData("paged", false)]
+    [InlineData("paged", true)]
+    public Task ExternalRefreshProtectsAttachedPeerDuringClose(string mode, bool cancelFirst) =>
+        WithViews(async (first, second, path, one, two) =>
+        {
+            var disk = mode == "paged" ? new string('x', 65_537) : "external";
+            const string local = "Aone\ntwo\nthree\n";
+            var shared = Editor(one).Document;
+            var stamp = Property(two, "Stamp");
+            shared.Insert(0, "A");
+            await DuringCloseAsync(second, two, cancelFirst, async () =>
+            {
+                await File.WriteAllTextAsync(path, disk);
+                typeof(MainWindow).GetMethod("SetTabAutoRefresh", Hidden)!.Invoke(first, [one, true]);
+                await HeadlessTests.WaitForAsync(() => !(bool)Property(one, "Dirty"));
+            });
+            if (mode == "paged")
+            {
+                await Assert.IsType<LogView>(Property(one, "Log")).InitialPageLoad;
+                Assert.Equal(cancelFirst, Property(two, "Log") is LogView);
+            }
+            else
+            {
+                Assert.Equal(disk, Editor(one).Text);
+                if (cancelFirst) Assert.Same(Editor(one).Document, Editor(two).Document);
+            }
+
+            if (mode == "undo")
+            {
+                if (!cancelFirst) Assert.Equal(local, Editor(two).Text);
+                Editor(one).Undo();
+                Assert.Equal(local, Editor(one).Text);
+                Editor(one).Redo();
+                Assert.Equal(disk, Editor(one).Text);
+            }
+            else
+            {
+                var tabs = (System.Collections.IDictionary)typeof(MainWindow).GetField("_tabs", Hidden)!.GetValue(first)!;
+                var draft = Assert.Single(tabs.Values.Cast<object>(), t => Property(t, "Path") is null);
+                Assert.Equal(local, Editor(draft).Text);
+                typeof(MainWindow).GetMethod("Select", Hidden)!.Invoke(first, [draft]);
+                var target = path + ".copy";
+                await SetSaveTargetAsync(first, target);
+                await Call(first, "SaveAsync", true);
+                await CheckBytesAsync(target, "A" + Original);
+                Assert.False((bool)Property(draft, "Dirty"));
+                var peerDirty = (bool)Property(two, "Dirty");
+                Editor(draft).Document.Insert(0, "Y");
+                if (cancelFirst) Assert.False(peerDirty);
+                else Assert.Multiple(
+                    () => Assert.True(peerDirty),
+                    () => Assert.NotSame(shared, Editor(draft).Document),
+                    () => Assert.Equal(local, Editor(two).Text));
+                Editor(draft).Undo();
+                Assert.Equal(local, Editor(draft).Text);
+            }
+            await CheckBytesAsync(path, disk);
+            if (cancelFirst) return;
+            Assert.Same(shared, Editor(two).Document);
+            if (mode != "paged") Assert.NotSame(shared, Editor(one).Document);
+            Assert.Equal(stamp, Property(two, "Stamp"));
+            Assert.True((bool)Property(two, "Dirty"));
+            Assert.Equal(local, Editor(two).Text);
+            Editor(two).Undo();
+            Assert.Equal(local[1..], Editor(two).Text);
+        }, createDraft: mode != "undo");
+
+    private static async Task SetSaveTargetAsync(MainWindow first, string target)
     {
-        target ??= path + ".copy";
         await File.WriteAllTextAsync(target, "previous");
         var picker = DispatchProxy.Create<IStorageProvider, EditorRefreshTests.PendingPicker>();
         var selected = await first.StorageProvider.TryGetFileFromPathAsync(target);
         Assert.NotNull(selected);
         ((EditorRefreshTests.PendingPicker)(object)picker).Chosen.SetResult(selected);
         typeof(TopLevel).GetField("_storageProvider", Hidden)!.SetValue(first, picker);
+    }
+
+    private static async Task<(string Target, DocumentSession Session, SemaphoreSlim Gate)> PrepareSaveAsAsync(
+        MainWindow first, string path, object one, object two, string? target = null)
+    {
+        target ??= path + ".copy";
+        await SetSaveTargetAsync(first, target);
         Editor(one).Document.Insert(0, "A");
         var session = Assert.IsType<DocumentSession>(Property(one, "Session"));
         Assert.Same(session, Property(two, "Session"));
