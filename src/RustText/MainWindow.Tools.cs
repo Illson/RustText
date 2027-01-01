@@ -133,9 +133,11 @@ public partial class MainWindow
 
         // Resolve the input owner in this handler, before a shortcut reads or changes it.
         // A separate tunnel handler can run after F3 or reactivate the old tab after Ctrl+Shift+T.
-        _focus.RecordKeyboardInput(e);
+        _focus.RecordKeyboardInput(e.Key);
         if (e.Handled) return;
         HandleWindowShortcut(e);
+        // A window shortcut can be rejected without choosing a new destination.
+        // Count only keys actually passed on to the focused control as its input.
         if (!e.Handled) _focus.ResolveDocumentInput();
     }
 

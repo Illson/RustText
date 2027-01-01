@@ -37,6 +37,14 @@ public partial class MainWindow
         // Scrolling and zoom invalidate a pending viewport restore, not a keyboard handoff.
         public void Navigate() => window._navigationVersion++;
 
+        // A search can move a selection without changing the keyboard owner.
+        // A repeated request in the focused field need not raise GotFocus again.
+        public void SearchNavigation(Control scope)
+        {
+            if (scope.IsKeyboardFocusWithin) Input();
+            else Navigate();
+        }
+
         public void Input()
         {
             Navigate();
@@ -50,17 +58,10 @@ public partial class MainWindow
             else if (source is not (Window or TabItem)) _intent++;
         }
 
-        public void RecordKeyboardInput(KeyEventArgs? key = null)
+        public void RecordKeyboardInput(Key? key = null)
         {
-            // Restore chooses its owner by activating a tab. A rejected shortcut has no
-            // selection of its own: it neither cancels nor renews a pending handoff.
-            var restore = key is { Key: Key.T, KeyModifiers: KeyModifiers.Control | KeyModifiers.Shift, Handled: false };
-            var zoom = key is { Key: Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract or Key.D0, Handled: false }
-                && (key.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == KeyModifiers.Control;
-            if (restore || zoom || key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false })
-                Navigate();
-            else Input();
-            if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer(window._active) is { } tab
+            Navigate();
+            if (_keyboardNavigationPending && key != Key.Tab && FocusedPeer(window._active) is { } tab
                 && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
             if (key is null) ResolveDocumentInput();
         }
@@ -69,6 +70,7 @@ public partial class MainWindow
         // Resolve its owner before the control checks whether it may execute the command.
         public void ResolveDocumentInput()
         {
+            _intent++;
             if (FocusedPeer(window._active) is { } tab && HasDocumentFocus(tab)) window.ActivateTab(tab);
         }
 

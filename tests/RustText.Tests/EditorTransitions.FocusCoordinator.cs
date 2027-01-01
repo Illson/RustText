@@ -522,6 +522,8 @@ public sealed partial class EditorTransitions
     [InlineData("idle")]
     [InlineData("cancel")]
     [InlineData("input")]
+    [InlineData("query-again")]
+    [InlineData("replace-again")]
     [InlineData("selection")]
     [InlineData("deactivate")]
     [InlineData("idle", true)]
@@ -569,6 +571,8 @@ public sealed partial class EditorTransitions
                 window.KeyTextInput("a");
                 Assert.Equal("a", query.Text);
             }
+            else if (interrupt == "query-again") Press(window, Key.F, PhysicalKey.F);
+            else if (interrupt == "replace-again") Press(window, Key.H, PhysicalKey.H);
             else if (interrupt == "selection")
             {
                 Invoke(window, "Select", previous);

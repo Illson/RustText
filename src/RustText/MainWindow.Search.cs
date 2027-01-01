@@ -266,7 +266,7 @@ public partial class MainWindow
 
     private void OpenSearchPanel(bool replace = false)
     {
-        _navigationVersion++;
+        _focus.SearchNavigation(_searchInput);
         var preview = ActiveTab?.MarkdownPreview;
         var source = ActiveTab?.Editor;
         var previewVersion = preview is not null ? source?.Document.Version : null;

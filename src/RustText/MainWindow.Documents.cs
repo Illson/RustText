@@ -950,7 +950,7 @@ public partial class MainWindow
         };
         log.SearchNavigationRequested += () =>
         {
-            if (ReferenceEquals(tab.Log, log)) _focus.Input();
+            if (ReferenceEquals(tab.Log, log)) _focus.SearchNavigation(log);
         };
         tab.Item.Content = log;
         UpdateTab(tab);
