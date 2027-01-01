@@ -618,7 +618,7 @@ public partial class MainWindow
         editor.TextArea.Caret.PositionChanged += caretHandler;
         editor.TextArea.SelectionChanged += caretHandler;
         bool CanEditClipboard() => !_closing && !tab.Closing && !tab.Loading
-            && ReferenceEquals(tab.Editor, editor) && ReferenceEquals(tab, ActiveTab);
+            && ReferenceEquals(tab.Editor, editor) && _focus.OwnsEditorCommand(tab);
         var unbindPaste = EditorClipboard.BindPaste(editor, CanEditClipboard, text =>
         {
             var normalized = NormalizePaste(editor, text);

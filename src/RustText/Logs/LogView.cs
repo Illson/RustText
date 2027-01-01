@@ -1186,12 +1186,13 @@ internal sealed partial class LogView : UserControl, IDisposable
         _trimButton.Click += async (_, _) => await TrimBeginningAsync();
         _cancelTrimButton.Click += (_, _) => _trimCancellation?.Cancel();
         _searchPanel.AddHandler(PointerPressedEvent, (_, _) => NotifySearchNavigation(), RoutingStrategies.Tunnel);
-        // TextBox consumes selection and caret keys even when the query ends up
-        // unchanged. Window shortcuts (including the initiating Ctrl+S) run first.
+        // A consumed selection or caret key matters even if the query ends up unchanged.
+        var queryKeys = new ControlKeyRoute();
+        _searchBox.AddHandler(KeyDownEvent, (_, e) => queryKeys.Begin(e), RoutingStrategies.Tunnel);
         _searchBox.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (!MainWindow.IsModifierKey(e.Key)) NotifySearchNavigation();
-        }, RoutingStrategies.Tunnel);
+            if (queryKeys.WasConsumed(e)) NotifySearchNavigation();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         _searchPanel.GotFocus += (_, _) => NotifySearchNavigation();
         _searchPanel.AddHandler(Button.ClickEvent, (_, _) => NotifySearchNavigation(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>

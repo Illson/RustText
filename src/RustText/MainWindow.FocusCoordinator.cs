@@ -8,17 +8,34 @@ using RustText.Demo.Logs;
 
 namespace RustText.Demo;
 
+// Only a key passed to and consumed by the control is input. A window shortcut
+// can already be handled in the tunnel; a key without a binding can bubble unused.
+internal sealed class ControlKeyRoute
+{
+    private KeyEventArgs? _pending;
+
+    public void Begin(KeyEventArgs e) => _pending = e;
+    public void Cancel() => _pending = null;
+    public bool IsFrom(InputElement control) => ReferenceEquals(_pending?.Source, control);
+
+    public bool WasConsumed(KeyEventArgs e)
+    {
+        if (!ReferenceEquals(e, _pending)) return false;
+        Cancel();
+        return e.Handled && e.Key is not (Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
+            or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin);
+    }
+}
+
 public partial class MainWindow
 {
     private readonly FocusCoordinator _focus;
-
-    internal static bool IsModifierKey(Key key) => key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
-        or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin;
 
     private sealed class FocusCoordinator(MainWindow window)
     {
         private long _intent;
         private Request? _pendingDocument;
+        private readonly ControlKeyRoute _controlKeys = new();
         private bool _keyboardNavigationPending;
 
         public WorkTab? Selected => window._home ? null : window.SelectedIn(window._active);
@@ -29,6 +46,7 @@ public partial class MainWindow
 
         private void CancelHandoff()
         {
+            _controlKeys.Cancel();
             _pendingDocument = null;
             _intent++;
         }
@@ -93,19 +111,31 @@ public partial class MainWindow
             else if (source is not (Window or TabItem)) CancelHandoff();
         }
 
-        public void RecordKeyboardInput(Key? key = null)
+        // Traversal through the toolbar does not select a group. Resolve an intentional
+        // stop in a local field before an actual window command looks up its target.
+        public void BeforeWindowCommand()
         {
             Navigate();
-            if (key is null) ResolveDocumentInput();
-            else if (_keyboardNavigationPending && key != Key.Tab && FocusedPeer(window._active) is { } tab
+            if (_keyboardNavigationPending && FocusedPeer(window._active) is { } tab
                 && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
         }
 
-        // Resolve text and keys passed to a control (including caret moves without TextInput)
-        // before it checks whether it may execute the command. A window shortcut is not field input.
+        public void BeginControlKey(KeyEventArgs key) => _controlKeys.Begin(key);
+
+        public void EndControlKey(object? sender, KeyEventArgs key)
+        {
+            if (_controlKeys.WasConsumed(key)) ResolveDocumentInput(key.Key);
+        }
+
+        // Cut and paste check access inside the control, before the event bubbles back.
+        // After dispatch a delayed clipboard read must check the actual selection again.
+        public bool OwnsEditorCommand(WorkTab tab) => ReferenceEquals(tab, Selected)
+            || tab.Editor?.TextArea is { IsFocused: true } area && _controlKeys.IsFrom(area)
+                && ReferenceEquals(tab, InputPeer(window._active));
+
         public void ResolveDocumentInput(Key? key = null)
         {
-            CancelHandoff();
+            Input();
             if (InputPeer(window._active, key) is { } tab) window.ActivateTab(tab);
         }
 

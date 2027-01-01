@@ -3330,7 +3330,15 @@ public sealed class WorkspaceTests
     public Task KeyboardSelectionDuringPageSaveKeepsQueryFocus(Key navigation)
         => CheckInputDuringSaveAsync(true, false, false, navigation);
 
-    private static Task CheckInputDuringSaveAsync(bool startInSearch, bool typeInSearch, bool erase, Key navigation)
+    [Theory]
+    [InlineData(Key.CapsLock, PhysicalKey.CapsLock)]
+    [InlineData(Key.F12, PhysicalKey.F12)]
+    [InlineData(Key.LeftShift, PhysicalKey.ShiftLeft)]
+    public Task UnboundKeyDuringPageSaveDoesNotClaimQuery(Key key, PhysicalKey physical)
+        => CheckInputDuringSaveAsync(true, false, false, Key.None, (key, physical));
+
+    private static Task CheckInputDuringSaveAsync(bool startInSearch, bool typeInSearch, bool erase, Key navigation,
+        (Key Key, PhysicalKey Physical)? unbound = null)
         => HeadlessTests.RunAsync(async profile =>
     {
         Ui.Initialize("ru");
@@ -3363,6 +3371,12 @@ public sealed class WorkspaceTests
                 await HeadlessTests.WaitForAsync(() => pending.Contains(file));
                 Assert.True(log.IsWritingPage);
                 Assert.Equal("Жone", await File.ReadAllTextAsync(file));
+                if (unbound is { } input)
+                {
+                    Assert.True(query.IsFocused);
+                    Press(window, input.Key, RawInputModifiers.None, input.Physical);
+                    Assert.True(query.IsFocused);
+                }
                 if (navigation == Key.A)
                 {
                     Press(window, Key.A, RawInputModifiers.Control, PhysicalKey.A);

@@ -134,8 +134,9 @@ public partial class MainWindow : Window
         // Record input before controls handle it: the preview command itself then reserves
         // a newer version. Automatic search selections and queued focus are not input.
         AddHandler(PointerPressedEvent, (_, e) => _focus.RecordPointerInput(e.Source), RoutingStrategies.Tunnel);
-        AddHandler(TextInputEvent, (_, _) => _focus.RecordKeyboardInput(), RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, (_, _) => _focus.ResolveDocumentInput(), RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, _focus.EndControlKey, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(GotFocusEvent, (_, e) => _focus.GotFocus(e.NavigationMethod, e.Source), RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, TabDragMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, TabDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);

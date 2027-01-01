@@ -487,6 +487,8 @@ public sealed partial class EditorTransitions
     });
 
     [Theory]
+    [InlineData("query", "caps")]
+    [InlineData("percent", "caps")]
     [InlineData("query", "text")]
     [InlineData("query", "backspace")]
     [InlineData("query", "caret")]
@@ -535,6 +537,15 @@ public sealed partial class EditorTransitions
             Assert.Same(left, Tab(window));
             Assert.Same(field, window.FocusManager!.GetFocusedElement());
             // Dispatch to the actual recipient before Loaded, without another focus change.
+            if (action == "caps")
+            {
+                var toggle = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.CapsLock, PhysicalKey = PhysicalKey.CapsLock
+                };
+                field.RaiseEvent(toggle);
+                Assert.False(toggle.Handled);
+            }
             if (action == "text")
                 field.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "P" });
             if (action is "backspace" or "caret")
@@ -885,7 +896,12 @@ public sealed partial class EditorTransitions
     public Task LocalQueryTabAcrossActivation(bool typeFirst, bool deactivate) =>
         CheckLocalQueryAsync(typeFirst, useTab: true, deactivate);
 
-    private static Task CheckLocalQueryAsync(bool typeFirst, bool useTab, bool deactivate) => HeadlessTests.RunAsync(async profile =>
+    [Fact]
+    public Task UnhandledKeyDoesNotCompleteTraversal() =>
+        CheckLocalQueryAsync(typeFirst: false, useTab: true, deactivate: false, toggle: true);
+
+    private static Task CheckLocalQueryAsync(
+        bool typeFirst, bool useTab, bool deactivate, bool toggle = false) => HeadlessTests.RunAsync(async profile =>
     {
         var left = Path.Combine(profile, "left.xml");
         var right = Path.Combine(profile, "right.log");
@@ -931,6 +947,12 @@ public sealed partial class EditorTransitions
                 Assert.False(window.IsActive);
                 Read<Action>(window.PlatformImpl!, "Activated")();
                 Assert.True(window.IsActive);
+                Assert.True(query.IsFocused);
+                Assert.Same(peer, Tab(window));
+            }
+            if (toggle)
+            {
+                Press(window, Key.CapsLock, PhysicalKey.CapsLock, RawInputModifiers.None);
                 Assert.True(query.IsFocused);
                 Assert.Same(peer, Tab(window));
             }
