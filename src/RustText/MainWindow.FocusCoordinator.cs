@@ -35,6 +35,7 @@ public partial class MainWindow
     {
         private long _intent;
         private Request? _pendingDocument;
+        private OpenBatch? _preparing;
         private readonly ControlKeyRoute _controlKeys = new();
         private bool _keyboardNavigationPending;
 
@@ -46,6 +47,7 @@ public partial class MainWindow
 
         private void InterruptInput()
         {
+            _preparing = null;
             _controlKeys.Cancel();
             CancelHandoff();
         }
@@ -115,7 +117,12 @@ public partial class MainWindow
             if (_keyboardNavigationPending) Input();
             // A control can move focus inside its own KeyDown (a button opening a field).
             // Cancel older deliveries, not the command still on its way back to the window.
-            else if (source is not (Window or TabItem)) CancelHandoff();
+            else if (source is not (Window or TabItem))
+            {
+                // Delivering an earlier document is not a newer choice than a file still being probed.
+                if (_pendingDocument is not { } arriving || !HasDocumentFocus(arriving.Tab)) _preparing = null;
+                CancelHandoff();
+            }
         }
 
         // Traversal through the toolbar does not select a group. Resolve an intentional
@@ -187,6 +194,48 @@ public partial class MainWindow
                 if (Available(request, editor.TextArea)) editor.TextArea.Focus();
             }
             else editor.Focus();
+        }
+
+        // A mode probe can suspend an open command before it has a tab. Later input or
+        // another probe can take selection away; all requested files still load.
+        public sealed class OpenBatch(FocusCoordinator owner)
+        {
+            private bool _canSelect = true;
+
+            public ModeWait WaitForMode()
+            {
+                if (_canSelect) owner._preparing = this;
+                return new(owner, this);
+            }
+
+            public readonly struct ModeWait(FocusCoordinator coordinator, OpenBatch batch) : IDisposable
+            {
+                public void Dispose()
+                {
+                    batch._canSelect = ReferenceEquals(coordinator._preparing, batch);
+                    if (batch._canSelect) coordinator._preparing = null;
+                }
+            }
+
+            public Action<WorkTab>? Select(WorkTab tab) => _canSelect ? owner.SelectForOpen(tab) : null;
+        }
+
+        // A TabControl selects its first item synchronously even with select: false.
+        // Inserting a placeholder isn't a choice, in particular during a newer open.
+        private bool _addingPlaceholder;
+
+        public WorkTab AddPlaceholder()
+        {
+            _addingPlaceholder = true;
+            try { return window.AddTab(select: false); }
+            finally { _addingPlaceholder = false; }
+        }
+
+        public void SelectionChanged(Group group)
+        {
+            if (_addingPlaceholder || !ReferenceEquals(group, window._active)) return;
+            if (window.SelectedIn(group) is { } tab) window.ActivateTab(tab);
+            else window.RefreshToolbar(null);
         }
 
         // An explicit open has one recipient, whether its view exists yet or not.
@@ -301,8 +350,8 @@ public partial class MainWindow
                 }
                 // During subsequent page reads the viewer owns input until the editor replaces it.
                 var target = tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText;
-                if (_pendingDocument == request) _pendingDocument = null;
                 Deliver(request, target);
+                if (_pendingDocument == request) _pendingDocument = null;
             }, DispatcherPriority.Loaded);
         }
 

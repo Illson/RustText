@@ -242,15 +242,7 @@ public partial class MainWindow : Window
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
         {
-            if (ReferenceEquals(args.Source, group.Tabs))
-            {
-                var selected = SelectedIn(group);
-                if (ReferenceEquals(group, _active))
-                {
-                    if (selected is not null) ActivateTab(selected);
-                    else RefreshToolbar(null);
-                }
-            }
+            if (ReferenceEquals(args.Source, group.Tabs)) _focus.SelectionChanged(group);
         };
         group.View.AddHandler(GotFocusEvent, (_, _) =>
         {

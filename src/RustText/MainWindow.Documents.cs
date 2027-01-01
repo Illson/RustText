@@ -87,22 +87,23 @@ public partial class MainWindow
     {
         // Mode detection or a prompt for the first file can suspend the whole command.
         var collectAtStart = Settings.CollectStatistics;
+        var batch = new FocusCoordinator.OpenBatch(_focus);
         var pending = new List<OpenRequest>();
         WorkTab? last = null;
         foreach (var path in paths)
         {
             try
             {
-                if (await PrepareOpenAsync(path, asLog, encoding) is not { } request) continue;
+                if (await PrepareOpenAsync(batch, path, asLog, encoding) is not { } request) continue;
                 last = request.Tab;
                 if (request.IsNew || encoding is not null) pending.Add(request);
             }
             catch (Exception error) when (IsUserError(error)) { SetStatus(error.Message); }
         }
         if (last is null) return;
-        var deliverFocus = _focus.SelectForOpen(last);
+        var deliverFocus = batch.Select(last);
         if (!pending.Any(request => ReferenceEquals(request.Tab, last)))
-            deliverFocus(last);
+            deliverFocus?.Invoke(last);
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         foreach (var request in pending)
             await GuardAsync(() => LoadOpenRequestAsync(request, encoding, collectAtStart,
@@ -119,13 +120,15 @@ public partial class MainWindow
         Action<WorkTab>? initializeEditor, LogTabState? initialLog = null)
     {
         var collectAtStart = Settings.CollectStatistics;
-        if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
-        var deliverFocus = _focus.SelectForOpen(request.Tab);
+        var batch = new FocusCoordinator.OpenBatch(_focus);
+        if (await PrepareOpenAsync(batch, path, asLog, encoding, editPages) is not { } request) return null;
+        var deliverFocus = batch.Select(request.Tab);
         await LoadOpenRequestAsync(request, encoding, collectAtStart, deliverFocus, initializeEditor, initialLog);
         return request.Tab;
     }
 
-    private async Task<OpenRequest?> PrepareOpenAsync(string path, bool? asLog, TextEncodingKind? encoding, bool editPages = false)
+    private async Task<OpenRequest?> PrepareOpenAsync(FocusCoordinator.OpenBatch batch, string path, bool? asLog,
+        TextEncodingKind? encoding, bool editPages = false)
     {
         if (_closed || _closing) return null;
         var fullPath = Path.GetFullPath(path);
@@ -140,7 +143,7 @@ public partial class MainWindow
             throw new FileNotFoundException(Ui.Format($"Файл не найден. {fullPath}"), fullPath);
         }
 
-        var openAsLog = asLog ?? (file.Length <= LargeFilePromptBytes && await ShouldOpenAsLogAsync(fullPath, encoding));
+        var openAsLog = asLog ?? (file.Length <= LargeFilePromptBytes && await ShouldOpenAsLogAsync(batch, fullPath, encoding));
         if (_closed || _closing) return null;
         var mode = editPages ? FileOpenMode.PagedEditor : openAsLog ? FileOpenMode.Log : FileOpenMode.Editor;
         if (mode == FileOpenMode.Editor)
@@ -151,7 +154,7 @@ public partial class MainWindow
 
             if (file.Length > LargeFilePromptBytes)
             {
-                var useLog = Settings.OpenLargeFilesAsLog ?? await ChooseLargeFileModeAsync(file);
+                var useLog = Settings.OpenLargeFilesAsLog ?? await ChooseLargeFileModeAsync(batch, file);
                 if (useLog is null || _closed || _closing) return null;
                 mode = useLog == true ? FileOpenMode.Log : FileOpenMode.PagedEditor;
             }
@@ -169,7 +172,7 @@ public partial class MainWindow
             return new(existing, false, mode);
         }
 
-        var tab = AddTab(select: false);
+        var tab = _focus.AddPlaceholder();
         tab.Path = fullPath;
         tab.Encoding = encoding ?? TextEncodingKind.Utf8;
         tab.AutoDetectEncoding = encoding is null;
@@ -180,7 +183,7 @@ public partial class MainWindow
         return new(tab, true, mode);
     }
 
-    private async Task<bool> ShouldOpenAsLogAsync(string path, TextEncodingKind? encoding)
+    private async Task<bool> ShouldOpenAsLogAsync(FocusCoordinator.OpenBatch batch, string path, TextEncodingKind? encoding)
     {
         if (LogLevels.IsLogPath(path)) return true;
         if (!string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase)) return false;
@@ -188,10 +191,11 @@ public partial class MainWindow
             || _recent.Any(entry => entry.ViewAsLog && entry.Log?.EditPages != true && SamePath(entry.Path, path))) return true;
 
         var token = _lifetime.Token;
+        using var waiting = batch.WaitForMode();
         return await Task.Run(() => LogLevels.HasLogRecords(path, encoding, token), token);
     }
 
-    private async Task<bool?> ChooseLargeFileModeAsync(FileInfo file)
+    private async Task<bool?> ChooseLargeFileModeAsync(FocusCoordinator.OpenBatch batch, FileInfo file)
     {
         var remember = new CheckBox { Content = Ui.Text("Запомнить выбор") };
         var body = DialogPanel(
@@ -210,7 +214,10 @@ public partial class MainWindow
 
         var useLog = await dialog.ShowDialog<bool?>(this);
         if (useLog is not null && remember.IsChecked == true)
+        {
+            using var waiting = batch.WaitForMode();
             await SaveWorkspaceSettingsAsync(settings => settings with { OpenLargeFilesAsLog = useLog });
+        }
         return useLog;
     }
 
