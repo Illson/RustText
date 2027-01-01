@@ -1529,14 +1529,18 @@ public partial class MainWindow
     private void RemoveTab(WorkTab tab, Dictionary<long, WorkTab>? tabs = null)
     {
         tabs ??= _tabs;
+        var wasActive = ReferenceEquals(tab, ActiveTab);
+        var transferFocus = _focus.OwnsFocus(tab);
         ForgetSearchTab(tab);
         tab.JsonCancellation?.Cancel();
         ReleaseTabContents(tab);
         tabs.Remove(tab.Id);
         tab.Group.Tabs.Items.Remove(tab.Item);
-        if (ReferenceEquals(tabs, _tabs) && ReferenceEquals(_active, tab.Group) && SelectedIn(_active) is { } next)
+        // A failed background open must not cancel the selected header's own handoff.
+        if (wasActive && ReferenceEquals(tabs, _tabs) && ReferenceEquals(_active, tab.Group) && SelectedIn(_active) is { } next)
         {
             ActivateTab(next);
+            if (transferFocus) QueueEditorFocus(next, null);
         }
     }
 

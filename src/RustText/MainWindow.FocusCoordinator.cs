@@ -134,7 +134,7 @@ public partial class MainWindow
             if (ReferenceEquals(tab.Group.Tabs.SelectedItem, tab.Item)) window.ActivateTab(tab);
             else tab.Group.Tabs.SelectedItem = tab.Item;
             if (moveFocus && focused is not null && (!opening || tab.Log is { EditsPagesByDefault: false }))
-                Queue(tab, focused, () => tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText);
+                QueueDocument(Capture(tab, focused), includeViewer: true);
             return focused;
         }
 
@@ -163,56 +163,57 @@ public partial class MainWindow
             var request = Capture(tab, previous);
             return ready =>
             {
-                if (request.Intent != _intent || !ReferenceEquals(ready, tab)) return;
-                // A repeated open owns a new request, not the read started by the first command.
-                if (tab.Loading && tab.Editor is null && tab.Log is null)
-                    window.Run(async () =>
-                    {
-                        await tab.WaitForLoadAsync();
-                        if (Current(request) && !tab.Loading) QueueEditor(request);
-                    });
-                else QueueEditor(request);
+                if (request.Intent == _intent && ReferenceEquals(ready, tab)) QueueDocument(request);
             };
         }
 
-        public void QueueEditor(WorkTab tab, IInputElement? previous) => QueueEditor(Capture(tab, previous));
+        public bool OwnsFocus(WorkTab tab) => window.IsActive && ReferenceEquals(tab, Selected)
+            && (tab.Item.IsFocused || tab.Item.Content is Control { IsKeyboardFocusWithin: true });
 
-        private void QueueEditor(Request request)
+        public void QueueEditor(WorkTab tab, IInputElement? previous) => QueueDocument(Capture(tab, previous));
+
+        // A tab handoff follows the selected document through loading and view replacement.
+        // Waiting for its control never renews the user's request.
+        private void QueueDocument(Request request, bool includeViewer = false)
         {
-            var tab = request.Tab;
-            if (tab.Editor is { } editor)
+            Dispatcher.UIThread.Post(() =>
             {
-                // A focused header hands off to its tab, even if a read replaces the editor before Loaded.
-                var fromHeader = ReferenceEquals(request.Previous, tab.Item);
-                Queue(request, () => tab.Editor is { } current && (fromHeader || ReferenceEquals(current, editor))
-                    ? (Control?)tab.MarkdownPreview ?? current.TextArea : null, followEditor: fromHeader);
-            }
-            else if (tab.Log is { EditsPagesByDefault: true } log)
-                Queue(request, () => ReferenceEquals(tab.Log, log) ? log.VisiblePageEditor?.TextArea : null, log.InitialPageLoad);
+                if (!Current(request)) return;
+                var tab = request.Tab;
+                var ready = tab is { Loading: true, Editor: null, Log: null } ? tab.WaitForLoadAsync()
+                    : tab.Log is { EditsPagesByDefault: true } log ? log.InitialPageLoad : null;
+                if (ready is { IsCompleted: false })
+                {
+                    window.Run(async () =>
+                    {
+                        await ready;
+                        if (Current(request)) QueueDocument(request, includeViewer);
+                    });
+                    return;
+                }
+                var target = tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea
+                    ?? (includeViewer ? tab.Log?.VisibleLogText : null);
+                Deliver(request, target);
+            }, DispatcherPriority.Loaded);
         }
 
-        public void Queue(WorkTab tab, IInputElement? previous, Func<Control?> target) =>
-            Queue(Capture(tab, previous), target);
-
-        private void Queue(Request request, Func<Control?> target, Task? ready = null, bool followEditor = false)
+        // A specific field (e.g. the shell search) cannot follow a replacement view.
+        public void Queue(WorkTab tab, IInputElement? previous, Func<Control?> target)
         {
-            var tab = request.Tab;
+            var request = Capture(tab, previous);
             var content = tab.Item.Content;
-            if (ready is null) Dispatcher.UIThread.Post(Deliver, DispatcherPriority.Loaded);
-            else window.Run(async () =>
+            Dispatcher.UIThread.Post(() =>
             {
-                await ready;
-                Dispatcher.UIThread.Post(Deliver, DispatcherPriority.Loaded);
-            });
+                if (Current(request) && ReferenceEquals(content, tab.Item.Content)) Deliver(request, target());
+            }, DispatcherPriority.Loaded);
+        }
 
-            void Deliver()
-            {
-                if (!Current(request) || !followEditor && !ReferenceEquals(content, tab.Item.Content)) return;
-                var focused = window.FocusManager?.GetFocusedElement();
-                if ((focused is null || ReferenceEquals(focused, window) || ReferenceEquals(focused, request.Previous)
-                    || ReferenceEquals(focused, tab.Item)) && target() is { } control && Available(request, control))
-                    control.Focus();
-            }
+        private void Deliver(Request request, Control? control)
+        {
+            var focused = window.FocusManager?.GetFocusedElement();
+            if ((focused is null || ReferenceEquals(focused, window) || ReferenceEquals(focused, request.Previous)
+                || ReferenceEquals(focused, request.Tab.Item)) && control is not null && Available(request, control))
+                control.Focus();
         }
 
         public Func<bool> CapturePage(WorkTab tab, LogView log, LogView.FocusReason reason)
