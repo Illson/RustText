@@ -102,7 +102,7 @@ public partial class MainWindow
         var resultsToggle = SearchBar.ResultsToggle(_searchResults);
         resultsToggle.Click += (_, _) =>
         {
-            _focus.Navigate();
+            _navigationVersion++;
             if (_searchResults.IsVisible) RevealShellHitAfterLayout(onlyIfVisible: true);
         };
         var footer = SearchBar.Footer(_searchStatus,
@@ -145,7 +145,7 @@ public partial class MainWindow
             return budget;
         }
 
-        PanelHost.GotFocus += (_, _) => _focus.Navigate();
+        PanelHost.GotFocus += (_, _) => _navigationVersion++;
         AddHandler(PointerReleasedEvent, (_, e) => ReleaseSearchHeight(e.Pointer), RoutingStrategies.Bubble, handledEventsToo: true);
         Deactivated += (_, _) => ReleaseSearchHeight();
         SizeChanged += (_, _) => _searchPanel.UpdateHeight();
@@ -177,17 +177,17 @@ public partial class MainWindow
         };
         _replacement.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBox.TextProperty && PanelHost.IsVisible) _focus.Navigate();
+            if (e.Property == TextBox.TextProperty && PanelHost.IsVisible) _navigationVersion++;
         };
         _searchHistorySeries.Observe(_searchInput);
         _searchInput.PropertyChanged += (_, e) =>
         {
             if (e.Property != TextBox.TextProperty) return;
-            if (PanelHost.IsVisible) _focus.Navigate();
+            if (PanelHost.IsVisible) _navigationVersion++;
             ScheduleSearch();
         };
         foreach (var option in new[] { _regexOption, _caseOption, _wordOption, _allTabs, _onlyCurrent, _replaceMode })
-            option.IsCheckedChanged += (_, _) => { if (PanelHost.IsVisible) _focus.Navigate(); };
+            option.IsCheckedChanged += (_, _) => { if (PanelHost.IsVisible) _navigationVersion++; };
         _regexOption.IsCheckedChanged += (_, _) => ScheduleSearch();
         _caseOption.IsCheckedChanged += (_, _) => ScheduleSearch(caseChanged: true);
         _wordOption.IsCheckedChanged += (_, _) => ScheduleSearch();
@@ -266,6 +266,7 @@ public partial class MainWindow
 
     private void OpenSearchPanel(bool replace = false)
     {
+        _navigationVersion++;
         var preview = ActiveTab?.MarkdownPreview;
         var source = ActiveTab?.Editor;
         var previewVersion = preview is not null ? source?.Document.Version : null;
@@ -282,7 +283,6 @@ public partial class MainWindow
             return;
         }
 
-        _focus.SearchNavigation(_searchInput);
         if (ActiveTab?.SearchEditor is { } editor && !_searchInput.IsKeyboardFocusWithin && !_replacement.IsKeyboardFocusWithin)
         {
             if (preview is null)
@@ -359,10 +359,6 @@ public partial class MainWindow
         // F3 still works after Esc, but a closed search must not pin the whole document.
         if (_searchSnapshot is not null) _lastNavigation = new(_searchSnapshot);
         _searchSnapshot = null;
-        // A page or loading document has no SearchEditor to focus below. Only the
-        // disappearing panel can pass its input on; a new local query supersedes it.
-        if (PanelHost.IsKeyboardFocusWithin && ActiveTab is { SearchEditor: null } tab)
-            QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
         PanelHost.IsVisible = false;
         ActiveTab?.Shell?.FocusHistorySearch();
         ClearWorkspaceSearchMatch();
@@ -616,7 +612,7 @@ public partial class MainWindow
 
     private async Task FindMatchesAsync(bool selectAll = false, bool automatic = false)
     {
-        if (!automatic) _focus.Navigate();
+        if (!automatic) _navigationVersion++;
         CancelSearch();
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
@@ -857,14 +853,14 @@ public partial class MainWindow
     private Task NavigateSearchAsync(bool backward) => ActiveTab?.Log is { } log
         ? log.NavigateMatchAsync(backward) : NavigateSearchFromAsync(backward, null);
 
-    private async Task NavigateSearchFromAsync(bool backward, int? startOffset, FocusCoordinator.Navigation? fromReplacement = null)
+    private async Task NavigateSearchFromAsync(bool backward, int? startOffset)
     {
         if (ActiveTab is not { SearchEditor: { } editor } tab)
         {
             return;
         }
 
-        var destination = fromReplacement ?? _focus.Navigate();
+        _navigationVersion++;
         var options = CurrentQuery();
         if (options.Pattern.Length == 0)
         {
@@ -919,7 +915,7 @@ public partial class MainWindow
         }
 
         _searchFocus = (tab, new SearchHit(match.Index, match.Length, 0, ""));
-        SelectText(tab, match.Index, match.Length, focusEditor: destination.Current, searchEditor: editor);
+        SelectText(tab, match.Index, match.Length, searchEditor: editor);
         RefreshSearchHighlights();
     }
 
@@ -933,7 +929,7 @@ public partial class MainWindow
         }
 
         // The click supersedes a pending preview even if replacement finds no next hit.
-        var destination = _focus.Navigate();
+        _navigationVersion++;
         ShowMarkdownSource(tab);
         var options = CurrentQuery();
         var query = TextOperations.BuildRegex(options);
@@ -948,7 +944,7 @@ public partial class MainWindow
             // A rectangular selection is not one contiguous match. Select a match first.
             if (editor.TextArea.Selection is RectangleSelection)
             {
-                await NavigateSearchFromAsync(false, null, destination);
+                await NavigateSearchFromAsync(false, null);
                 return;
             }
 
@@ -980,7 +976,7 @@ public partial class MainWindow
             }
 
             if (padding is not null) _searchStatus.Text = Ui.Format($"Заменено {(inserted is null ? 0 : 1):N0}");
-            else await NavigateSearchFromAsync(false, nextOffset, destination);
+            else await NavigateSearchFromAsync(false, nextOffset);
             return;
         }
 

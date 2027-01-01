@@ -27,6 +27,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _checkpoint;
     private Group _root;
     private Group _active;
+    private long _navigationVersion;
+    private bool _keyboardNavigationPending;
     private bool _home;
     private bool _closing;
     private Task _closeAttempt = Task.CompletedTask;
@@ -66,7 +68,6 @@ public partial class MainWindow : Window
     private MainWindow(string[] startupPaths, WorkspaceSession workspace, string? workspaceId = null, string? windowId = null,
         bool shareDefaultSession = false, bool restoreWorkspace = true)
     {
-        _focus = new FocusCoordinator(this);
         _workspace = workspace;
         _storage = _workspace.Storage;
         _workspaceId = workspaceId ?? WorkspaceCatalogStore.DefaultWorkspaceId;
@@ -98,7 +99,6 @@ public partial class MainWindow : Window
         InitializeWindowSizeTracking();
         PropertyChanged += CaptionStateChanged;
         PropertyChanged += GlassTransparencyChanged;
-        Deactivated += (_, _) => _focus.Deactivate();
         Activated += (_, _) =>
         {
             if (!_restoreFinished) return;
@@ -132,22 +132,39 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
         // Record input before controls handle it: the preview command itself then reserves
         // a newer version. Automatic search selections and queued focus are not input.
-        AddHandler(PointerPressedEvent, (_, e) => _focus.RecordPointerInput(e.Source), RoutingStrategies.Tunnel);
-        AddHandler(TextInputEvent, (_, _) => _focus.ResolveDocumentInput(), RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, _) => _navigationVersion++, RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, (_, _) => RecordKeyboardInput(), RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(KeyDownEvent, _focus.EndControlKey, RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(GotFocusEvent, (_, e) => _focus.GotFocus(e.NavigationMethod, e.Source), RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            _keyboardNavigationPending = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+            if (_keyboardNavigationPending) _navigationVersion++;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, TabDragMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, TabDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         // Track scroll input, not offset changes caused by search or layout.
         AddHandler(PointerWheelChangedEvent, OnWorkspacePointerWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ScrollGestureEvent, (_, e) =>
         {
-            if (e.Delta != default) _focus.Navigate();
+            if (e.Delta != default) _navigationVersion++;
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         PointerCaptureLost += TabDragCaptureLost;
         Closing += WindowClosing;
         ShowGroups();
+    }
+
+    private void RecordKeyboardInput()
+    {
+        _navigationVersion++;
+        // Tab can cross several controls. Only actual input in a peer log's local controls
+        // selects its owner, before either the control or a window shortcut handles the key.
+        if (!_keyboardNavigationPending || _home || _root.Axis is null || _active.View.IsKeyboardFocusWithin) return;
+        foreach (var group in Groups())
+        {
+            if (!group.View.IsKeyboardFocusWithin || SelectedIn(group) is not { } tab) continue;
+            if (tab.Log?.HasLocalNavigationFocus == true) ActivateTab(tab);
+            break;
+        }
     }
 
     protected override async void OnOpened(EventArgs e)
@@ -241,16 +258,33 @@ public partial class MainWindow : Window
         group.View.Children.Add(group.Tabs);
         group.Tabs.SelectionChanged += (_, args) =>
         {
-            if (ReferenceEquals(args.Source, group.Tabs)) _focus.SelectionChanged(group);
+            if (ReferenceEquals(args.Source, group.Tabs))
+            {
+                var selected = SelectedIn(group);
+                if (ReferenceEquals(group, _active))
+                {
+                    if (selected is not null) ActivateTab(selected);
+                    else RefreshToolbar(null);
+                }
+            }
         };
         group.View.AddHandler(GotFocusEvent, (_, _) =>
         {
-            _focus.DocumentFocused(group);
+            if (ReferenceEquals(group, _active) || SelectedIn(group) is not { } tab) return;
+            // Commands can return focus to the document via Focus(). Passing over buttons is not activation.
+            if (HasDocumentFocus(tab)) ActivateTab(tab);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
+            if (ReferenceEquals(_active, group)) return;
             var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
-            if (!_focus.SelectsGroup(group, e.Source, kind)) return;
+            if (kind is PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed
+                && e.Source is Visual source
+                && source.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
+                && group.Tabs.Items.Contains(header))
+            {
+                return;
+            }
 
             if (kind == PointerUpdateKind.LeftButtonPressed && PanelHost.IsVisible
                 && e.Source is Visual target && target.FindAncestorOfType<Button>(includeSelf: true) is { } command)
@@ -304,7 +338,6 @@ public partial class MainWindow : Window
             IsHitTestVisible = false
         };
         var close = Button("", () => Run(() => CloseTabAsync(tab)));
-        close.GettingFocus += FocusCoordinator.PreserveTabInput;
         close.VerticalContentAlignment = VerticalAlignment.Center;
         close.Content = new Avalonia.Controls.Shapes.Path
         {
@@ -372,7 +405,7 @@ public partial class MainWindow : Window
             if (!e.Handled && e.InitialPressMouseButton == MouseButton.Left && _draggedTabId != tab.Id
                 && ReferenceEquals(tab, ActiveTab) && !IsTabButton(e.Source))
             {
-                _focus.ChooseHeader(tab);
+                QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         tab.Item.DoubleTapped += (_, e) =>
@@ -406,8 +439,8 @@ public partial class MainWindow : Window
     {
         if (_closing || _closed || _workspaceSwitchPending || tab.Loading || tab.Closing || tab.Saving || tab.CheckingSession)
             return;
-        if (!await _focus.PrepareViewAsync(tab)) return;
-        if (_closing || _closed || _workspaceSwitchPending || tab.Closing
+        if (tab.Deferred is not null) await ActivateDeferredAsync(tab);
+        if (_closing || _closed || _workspaceSwitchPending || tab.Closing || tab.Deferred is not null
             || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(current, tab)) return;
 
         if (!ReferenceEquals(tab, ActiveTab)) Select(tab);
@@ -645,12 +678,20 @@ public partial class MainWindow : Window
     private WorkTab? SelectedIn(Group group) =>
         group.Tabs.SelectedItem is TabItem item ? _tabs.Values.FirstOrDefault(tab => ReferenceEquals(tab.Item, item)) : null;
 
-    private WorkTab? ActiveTab => _focus.Selected;
+    private WorkTab? ActiveTab => _home ? null : SelectedIn(_active);
     private long NextId() => ++_workspace.NextId;
 
     private void ActivateTab(WorkTab tab)
     {
-        _focus.Activate(tab);
+        // A newer selection wins even while the old group's field still has focus.
+        _keyboardNavigationPending = false;
+        _navigationVersion++;
+        if (_home)
+        {
+            ShowGroups();
+        }
+
+        _active = tab.Group;
         tab.LastWorked = DateTimeOffset.Now;
         if (tab.Shell?.HistorySearch is { } search)
             QueueTabFocus(tab, null, () => tab.Shell?.HistorySearch == search ? search : null);
@@ -701,7 +742,6 @@ public partial class MainWindow : Window
             tab.Log?.SetWindowCloseInputBlocked(closing);
         if (closing)
         {
-            _focus.Invalidate();
             CancelTabDrag();
             _checkpoint.Stop();
         }
@@ -758,7 +798,7 @@ public partial class MainWindow : Window
         }
         if (LoadedWorkspaceTabs().FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
         {
-            if (IsOpenTab(pending)) _focus.RevealBusy(pending);
+            if (IsOpenTab(pending)) Select(pending);
             SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
             return;
         }

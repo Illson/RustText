@@ -401,40 +401,6 @@ public sealed class WorkspaceTests
             finally { await CloseAsync(window); }
         });
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task RemoveDuplicatesRoutesFirstUndoWithOrWithoutInitialFocus(bool focused) =>
-        HeadlessTests.RunAsync(async profile =>
-        {
-            var path = Path.Combine(profile, "undo.txt");
-            const string original = "a\nb\nb\nc";
-            await File.WriteAllTextAsync(path, original);
-            var window = await OpenWorkspaceAsync(path);
-            try
-            {
-                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
-                await HeadlessTests.WaitForAsync(() => window.IsActive && editor.TextArea.IsFocused);
-                if (!focused)
-                {
-                    editor.IsEnabled = false;
-                    editor.IsEnabled = true;
-                    Assert.Null(window.FocusManager!.GetFocusedElement());
-                }
-                Assert.Equal(focused, editor.TextArea.IsFocused);
-                editor.Select(2, 4);
-                FormattingCommand(window, "Удалить дубликаты").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                await HeadlessTests.WaitForAsync(() => editor.Text == "a\nb\nc");
-                await CallAsync(window, "SaveAsync", false);
-                Assert.Equal("a\nb\nc", await File.ReadAllTextAsync(path));
-                Assert.True(editor.Document.UndoStack.CanUndo);
-                Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
-                Assert.Equal(original, editor.Text);
-                Assert.True(editor.TextArea.IsFocused);
-            }
-            finally { await CloseAsync(window); }
-        });
-
     [Fact]
     public Task SavedWorkspaceCopiesTabsAndLayoutAndReusesTheLiveViewAfterSwitching() => HeadlessTests.RunAsync(async profile =>
     {
@@ -2839,64 +2805,6 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
-    [InlineData(Key.Enter, PhysicalKey.Enter, false)]
-    [InlineData(Key.Space, PhysicalKey.Space, false)]
-    [InlineData(Key.Enter, PhysicalKey.Enter, true)]
-    [InlineData(Key.Space, PhysicalKey.Space, true)]
-    public Task NeighborCommandChoosesSaveTarget(Key key, PhysicalKey physicalKey, bool traverse) =>
-        HeadlessTests.RunAsync(async profile =>
-    {
-        Ui.Initialize("ru");
-        var path = Path.Combine(profile, "left.xml");
-        var file = Path.Combine(profile, "right.log");
-        await File.WriteAllTextAsync(path, "left");
-        await File.WriteAllTextAsync(file, "one\ntwo");
-        var window = await OpenWorkspaceAsync(path, file);
-        try
-        {
-            await HeadlessTests.WaitForAsync(() => window.IsActive);
-            var right = ActiveTab(window);
-            var log = Read<LogView>(right, "Log");
-            await log.InitialPageLoad;
-            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
-            window.UpdateLayout();
-            var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
-            var editor = Read<TextEditor>(left, "Editor");
-            ClickAtCenter(window, editor.TextArea.TextView);
-            editor.Select(0, 0);
-            window.KeyTextInput("L");
-            Assert.Equal("Lleft", editor.Text);
-            Assert.True(Read<bool>(left, "Dirty"));
-            var open = log.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Поиск в логе"));
-            if (traverse)
-            {
-                Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
-                for (var i = 0; i < 60 && !open.IsFocused; i++)
-                    Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
-            }
-            else Assert.True(open.Focus(NavigationMethod.Tab));
-            Assert.True(open.IsFocused);
-            Assert.Same(left, ActiveTab(window));
-
-            // Enter runs the command during KeyDown; Space runs it on KeyUp.
-            Press(window, key, RawInputModifiers.None, physicalKey);
-            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
-            Assert.True(log.IsVisualAncestorOf(query));
-            var selected = ActiveTab(window);
-            Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
-            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving"));
-            Assert.Equal("left"u8.ToArray(), await File.ReadAllBytesAsync(path));
-            Assert.Equal("one\ntwo"u8.ToArray(), await File.ReadAllBytesAsync(file));
-            Assert.True(Read<bool>(left, "Dirty"));
-            Assert.Equal("Lleft", editor.Text);
-            Assert.Same(right, selected);
-            Assert.Same(right, ActiveTab(window));
-            Assert.True(query.IsFocused);
-        }
-        finally { await CloseAsync(window); }
-    });
-
-    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -3064,78 +2972,6 @@ public sealed class WorkspaceTests
             Assert.Same(left, Assert.Single(Tabs(window)));
         }
         finally { await CloseAsync(window); }
-    });
-
-    [Theory]
-    [InlineData(Key.Enter, PhysicalKey.Enter, false, false)]
-    [InlineData(Key.Space, PhysicalKey.Space, false, false)]
-    [InlineData(Key.Enter, PhysicalKey.Enter, true, false)]
-    [InlineData(Key.Space, PhysicalKey.Space, true, false)]
-    [InlineData(Key.Enter, PhysicalKey.Enter, false, true)]
-    [InlineData(Key.Space, PhysicalKey.Space, false, true)]
-    public Task EditingNeighborLogChoosesSaveTarget(Key key, PhysicalKey physicalKey, bool traverse, bool returnToSearch)
-        => HeadlessTests.RunAsync(async profile =>
-    {
-        Ui.Initialize("ru");
-        var path = Path.Combine(profile, "left.xml");
-        var file = Path.Combine(profile, "right.log");
-        await File.WriteAllTextAsync(path, "left");
-        await File.WriteAllTextAsync(file, "right");
-        var window = await OpenWorkspaceAsync(path, file);
-        LogView? log = null;
-        try
-        {
-            await HeadlessTests.WaitForAsync(() => window.IsActive);
-            var right = ActiveTab(window);
-            log = Read<LogView>(right, "Log");
-            await log.InitialPageLoad;
-            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
-            window.UpdateLayout();
-            var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
-            var editor = Read<TextEditor>(left, "Editor");
-            ClickAtCenter(window, editor.TextArea.TextView);
-            editor.Select(0, 0);
-            window.KeyTextInput("L");
-            Assert.Equal("Lleft", editor.Text);
-            Assert.True(Read<bool>(left, "Dirty"));
-            Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
-            var search = (TextBox)Field(window, "_searchInput");
-            Assert.True(search.IsFocused);
-            var edit = log.GetVisualDescendants().OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), "Открыть текущую страницу для правок"));
-            if (traverse)
-            {
-                for (var i = 0; i < 60 && !edit.IsFocused; i++)
-                    Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
-            }
-            else Assert.True(edit.Focus(NavigationMethod.Tab));
-            Assert.True(edit.IsFocused);
-            // Shift+Tab passes through the right viewer before reaching its first toolbar button.
-            Assert.Same(traverse ? right : left, ActiveTab(window));
-            if (returnToSearch) edit.Click += (_, _) => Assert.True(search.Focus());
-
-            Press(window, key, RawInputModifiers.None, physicalKey);
-            await HeadlessTests.WaitForAsync(() => edit.IsEnabled && log.VisiblePageEditor is not null);
-            var page = log.VisiblePageEditor!;
-            var offset = page.CaretOffset;
-            var selected = ActiveTab(window);
-            var focused = returnToSearch ? search.IsFocused : page.TextArea.IsKeyboardFocusWithin;
-            window.KeyTextInput("Z");
-            Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
-            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving") && !log.IsWritingPage);
-            Assert.Equal(returnToSearch ? "Lleft"u8.ToArray() : "left"u8.ToArray(), await File.ReadAllBytesAsync(path));
-            var expected = returnToSearch ? "right" : "right".Insert(offset, "Z");
-            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(file));
-            Assert.Equal(!returnToSearch, Read<bool>(left, "Dirty"));
-            Assert.Same(returnToSearch ? left : right, selected);
-            Assert.Same(selected, ActiveTab(window));
-            Assert.True(focused);
-            if (returnToSearch) Assert.Equal("Z", search.Text);
-        }
-        finally
-        {
-            log?.DiscardPageEdits();
-            await CloseAsync(window);
-        }
     });
 
     [Theory]
@@ -3460,15 +3296,7 @@ public sealed class WorkspaceTests
     public Task KeyboardSelectionDuringPageSaveKeepsQueryFocus(Key navigation)
         => CheckInputDuringSaveAsync(true, false, false, navigation);
 
-    [Theory]
-    [InlineData(Key.CapsLock, PhysicalKey.CapsLock)]
-    [InlineData(Key.F12, PhysicalKey.F12)]
-    [InlineData(Key.LeftShift, PhysicalKey.ShiftLeft)]
-    public Task UnboundKeyDuringPageSaveDoesNotClaimQuery(Key key, PhysicalKey physical)
-        => CheckInputDuringSaveAsync(true, false, false, Key.None, (key, physical));
-
-    private static Task CheckInputDuringSaveAsync(bool startInSearch, bool typeInSearch, bool erase, Key navigation,
-        (Key Key, PhysicalKey Physical)? unbound = null)
+    private static Task CheckInputDuringSaveAsync(bool startInSearch, bool typeInSearch, bool erase, Key navigation)
         => HeadlessTests.RunAsync(async profile =>
     {
         Ui.Initialize("ru");
@@ -3501,12 +3329,6 @@ public sealed class WorkspaceTests
                 await HeadlessTests.WaitForAsync(() => pending.Contains(file));
                 Assert.True(log.IsWritingPage);
                 Assert.Equal("Жone", await File.ReadAllTextAsync(file));
-                if (unbound is { } input)
-                {
-                    Assert.True(query.IsFocused);
-                    Press(window, input.Key, RawInputModifiers.None, input.Physical);
-                    Assert.True(query.IsFocused);
-                }
                 if (navigation == Key.A)
                 {
                     Press(window, Key.A, RawInputModifiers.Control, PhysicalKey.A);

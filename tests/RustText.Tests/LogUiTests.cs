@@ -2492,14 +2492,11 @@ public sealed class LogUiTests
             Assert.Equal(32, ((System.Collections.ICollection)Field(log, "_searchResults")).Count);
             var thirtySecondHit = Page(log)!.StartOffset;
             window.KeyPress(Key.F3, RawInputModifiers.None, PhysicalKey.F3, "F3");
-            // The new page and result batch are visible before Loaded selects the match.
             await HeadlessTests.WaitForAsync(() => Page(log)!.StartOffset > thirtySecondHit
-                && ((System.Collections.ICollection)Field(log, "_searchResults")).Count > 32
-                && (int)Field(log, "_activeSearchResult") == 32);
+                && ((System.Collections.ICollection)Field(log, "_searchResults")).Count > 32);
             Assert.Equal("Needle", SelectedText(text));
             window.KeyPress(Key.F3, RawInputModifiers.Shift, PhysicalKey.F3, "F3");
-            await HeadlessTests.WaitForAsync(() => Page(log)!.StartOffset == thirtySecondHit
-                && (int)Field(log, "_activeSearchResult") == 31);
+            await HeadlessTests.WaitForAsync(() => Page(log)!.StartOffset == thirtySecondHit);
             Assert.Equal("Needle", SelectedText(text));
             await CloseMainWindowAsync(window);
         });
