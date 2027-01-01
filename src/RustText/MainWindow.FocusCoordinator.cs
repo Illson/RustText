@@ -35,9 +35,29 @@ public partial class MainWindow
     {
         private long _intent;
         private Request? _pendingDocument;
-        private OpenBatch? _preparing;
+        private (OpenBatch Batch, IInputElement? Returning)? _preparing;
         private readonly ControlKeyRoute _controlKeys = new();
         private bool _keyboardNavigationPending;
+
+        // Applying an earlier command can raise SelectionChanged and GotFocus synchronously.
+        // Invalidate stale handoffs, but don't treat these callbacks as a new user choice.
+        private enum Effect { None, TabChange, Delivery }
+        private Effect _effect;
+
+        private readonly ref struct Applying
+        {
+            private readonly FocusCoordinator _owner;
+            private readonly Effect _previous;
+
+            public Applying(FocusCoordinator owner, Effect effect)
+            {
+                _owner = owner;
+                _previous = owner._effect;
+                owner._effect = effect;
+            }
+
+            public void Dispose() => _owner._effect = _previous;
+        }
 
         public WorkTab? Selected => window._home ? null : window.SelectedIn(window._active);
         public WorkTab? SaveTarget => Selected is { } tab && CanReceive(tab) ? tab : null;
@@ -119,8 +139,11 @@ public partial class MainWindow
             // Cancel older deliveries, not the command still on its way back to the window.
             else if (source is not (Window or TabItem))
             {
-                // Delivering an earlier document is not a newer choice than a file still being probed.
-                if (_pendingDocument is not { } arriving || !HasDocumentFocus(arriving.Tab)) _preparing = null;
+                // On reactivation Avalonia may restore the control that owned input before
+                // a modal prompt, before our own Loaded callback. This is not a new choice.
+                if (_effect == Effect.None && _preparing is { } open
+                    && (method != NavigationMethod.Unspecified || !ReferenceEquals(open.Returning, source)))
+                    _preparing = null;
                 CancelHandoff();
             }
         }
@@ -178,7 +201,8 @@ public partial class MainWindow
 
         public void Activate(WorkTab tab)
         {
-            Invalidate();
+            if (_effect == Effect.None) Invalidate();
+            else CancelHandoff();
             Navigate();
             if (window._home) window.ShowGroups();
             window._active = tab.Group;
@@ -202,9 +226,9 @@ public partial class MainWindow
         {
             private bool _canSelect = true;
 
-            public ModeWait WaitForMode()
+            public ModeWait WaitForMode(IInputElement? returning = null)
             {
-                if (_canSelect) owner._preparing = this;
+                if (_canSelect) owner._preparing = (this, returning);
                 return new(owner, this);
             }
 
@@ -212,7 +236,7 @@ public partial class MainWindow
             {
                 public void Dispose()
                 {
-                    batch._canSelect = ReferenceEquals(coordinator._preparing, batch);
+                    batch._canSelect = ReferenceEquals(coordinator._preparing?.Batch, batch);
                     if (batch._canSelect) coordinator._preparing = null;
                 }
             }
@@ -220,20 +244,43 @@ public partial class MainWindow
             public Action<WorkTab>? Select(WorkTab tab) => _canSelect ? owner.SelectForOpen(tab) : null;
         }
 
-        // A TabControl selects its first item synchronously even with select: false.
-        // Inserting a placeholder isn't a choice, in particular during a newer open.
-        private bool _addingPlaceholder;
-
+        // TabControl selects an item on insertion into an empty group and on removal.
+        // Apply the resulting selection once, without revoking a newer open still in progress.
         public WorkTab AddPlaceholder()
         {
-            _addingPlaceholder = true;
-            try { return window.AddTab(select: false); }
-            finally { _addingPlaceholder = false; }
+            using var change = new Applying(this, Effect.TabChange);
+            return window.AddTab(select: false);
+        }
+
+        public void RemoveItem(WorkTab tab, bool active, Action<WorkTab>? focusNeighbor)
+        {
+            using var change = new Applying(this, Effect.TabChange);
+            var tabs = tab.Group.Tabs;
+            if (tab.Closing && ReferenceEquals(tabs.SelectedItem, tab.Item) && tabs.Items.Count > 1)
+            {
+                var index = tabs.SelectedIndex;
+                tabs.SelectedIndex = index > 0 ? index - 1 : 1;
+            }
+            tabs.Items.Remove(tab.Item);
+            if (!active || !ReferenceEquals(tab.Group, window._active)) return;
+            if (window.SelectedIn(tab.Group) is { } next)
+            {
+                window.ActivateTab(next);
+                focusNeighbor?.Invoke(next);
+            }
+            else window.RefreshToolbar(null);
+        }
+
+        public void ChooseHeader(WorkTab tab)
+        {
+            // Reselecting the same item need not raise SelectionChanged.
+            Input();
+            QueueEditor(tab, window.FocusManager?.GetFocusedElement());
         }
 
         public void SelectionChanged(Group group)
         {
-            if (_addingPlaceholder || !ReferenceEquals(group, window._active)) return;
+            if (_effect == Effect.TabChange || !ReferenceEquals(group, window._active)) return;
             if (window.SelectedIn(group) is { } tab) window.ActivateTab(tab);
             else window.RefreshToolbar(null);
         }
@@ -350,8 +397,8 @@ public partial class MainWindow
                 }
                 // During subsequent page reads the viewer owns input until the editor replaces it.
                 var target = tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText;
-                Deliver(request, target);
                 if (_pendingDocument == request) _pendingDocument = null;
+                Deliver(request, target);
             }, DispatcherPriority.Loaded);
         }
 
@@ -371,7 +418,13 @@ public partial class MainWindow
             var focused = window.FocusManager?.GetFocusedElement();
             if ((focused is null || ReferenceEquals(focused, window) || ReferenceEquals(focused, request.Previous)
                 || ReferenceEquals(focused, request.Tab.Item)) && control is not null && Available(request, control))
-                control.Focus();
+                ApplyFocus(control);
+        }
+
+        public void ApplyFocus(Control target)
+        {
+            using var delivery = new Applying(this, Effect.Delivery);
+            target.Focus();
         }
 
         public Func<bool> CapturePage(WorkTab tab, LogView log, LogView.FocusReason reason)

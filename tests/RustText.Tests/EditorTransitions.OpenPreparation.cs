@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Text;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -211,7 +212,18 @@ public sealed partial class EditorTransitions
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public Task RememberingOpenModeRespectsLaterInput(bool batch, bool type) => HeadlessTests.RunAsync(async profile =>
+    public Task RememberingOpenModeRespectsLaterInput(bool batch, bool type) =>
+        RememberingOpenModeAsync(batch, type, fromSearch: false);
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task RememberingOpenModeFromSearch(bool batch, bool type) =>
+        RememberingOpenModeAsync(batch, type, fromSearch: true);
+
+    private static Task RememberingOpenModeAsync(bool batch, bool type, bool fromSearch) => HeadlessTests.RunAsync(async profile =>
     {
         var xml = Path.Combine(profile, "left.xml");
         var path = Path.Combine(profile, "large.txt");
@@ -227,11 +239,16 @@ public sealed partial class EditorTransitions
             editor.Select(0, 0);
             window.KeyTextInput("L");
             Assert.Equal("Lleft", editor.Text);
+            var query = (TextBox)Field(window, "_searchInput")!;
+            if (fromSearch)
+            {
+                Press(window, Key.H, PhysicalKey.H);
+                Assert.True(query.IsFocused);
+            }
             var opening = batch ? window.ReceivePathsAsync([path], activate: true) : CallAsync(window, "OpenPathAsync", path, false, null);
             var dialog = Assert.Single(window.OwnedWindows);
             await File.WriteAllTextAsync(path, "large"); // Only the prompt needs a large file.
             dialog.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
-            var query = (TextBox)Field(window, "_searchInput")!;
             var gate = Read<SemaphoreSlim>(Field(window, "_workspace")!, "SettingsGate");
             await gate.WaitAsync();
             try
@@ -267,5 +284,188 @@ public sealed partial class EditorTransitions
             Assert.Equal("large"u8.ToArray(), await File.ReadAllBytesAsync(path));
         }
         finally { await CloseAsync(window); }
+    });
+
+    [Theory]
+    [InlineData("failure")]
+    [InlineData("before")]
+    [InlineData("success")]
+    [InlineData("empty")]
+    [InlineData("from-search")]
+    [InlineData("search")]
+    [InlineData("choose")]
+    [InlineData("type")]
+    public Task OpeningDuringPreviousLoad(string order) => HeadlessTests.RunAsync(async profile =>
+    {
+        var xml = Path.Combine(profile, "left.xml");
+        var first = Path.Combine(profile, "first.xml");
+        var second = Path.Combine(profile, "second.txt");
+        await File.WriteAllTextAsync(xml, "left");
+        await File.WriteAllTextAsync(first, "first");
+        await File.WriteAllTextAsync(second, "second");
+        var window = order == "empty" ? await StartAsync() : await StartAsync(xml);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var tabs = (IDictionary)Field(window, "_tabs")!;
+            var left = order == "empty" ? null : Tab(window);
+            if (left is not null)
+            {
+                var editor = Read<TextEditor>(left, "Editor");
+                Assert.True(editor.TextArea.Focus());
+                editor.Select(0, 0);
+            }
+            var query = (TextBox)Field(window, "_searchInput")!;
+            if (order == "from-search") Press(window, Key.H, PhysicalKey.H);
+            var one = window.ReceivePathsAsync([first], activate: true);
+            var previous = Tab(window);
+            Assert.Equal(first, Read<string>(previous, "Path"));
+            Assert.True(Read<bool>(previous, "Loading"));
+            Task two;
+            using (var block = order == "success" ? null : File.Open(first, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                if (order == "before")
+                {
+                    await one;
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                }
+                else Assert.False(one.IsCompleted);
+                var ui = SynchronizationContext.Current!;
+                var hold = new HeldRead(ui, release.Task);
+                hold.Install();
+                try { two = window.ReceivePathsAsync([second], activate: true); }
+                finally { SynchronizationContext.SetSynchronizationContext(ui); }
+                await one;
+                await HeadlessTests.WaitForAsync(() => hold.Queued);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.False(two.IsCompleted);
+                Assert.Equal(order == "success", (bool)Invoke(window, "IsOpenTab", previous)!);
+                Assert.DoesNotContain(tabs.Values.Cast<object>(), t => Read<string>(t, "Path") == second);
+            }
+            if (order == "choose") await window.ReceivePathsAsync([xml], activate: true);
+            if (order == "search") Press(window, Key.H, PhysicalKey.H);
+            if (order is "search" or "type") window.KeyTextInput("P");
+            if (order == "search") Assert.Equal("P", query.Text);
+            if (order == "type") Assert.Equal("Pleft", Read<TextEditor>(left!, "Editor").Text);
+            release.SetResult();
+            await two;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var selected = Tab(window);
+            var focused = window.FocusManager!.GetFocusedElement();
+            var added = tabs.Values.Cast<object>().Single(t => Read<string>(t, "Path") == second);
+            window.KeyTextInput("Z");
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(selected, "Saving"));
+            var keep = order is "choose" or "type" or "search";
+            var expected = order switch { "choose" => "Zleft", "type" => "PZleft", _ => "left" };
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(xml));
+            Assert.Equal("first"u8.ToArray(), await File.ReadAllBytesAsync(first));
+            Assert.Equal(keep ? "second"u8.ToArray() : "Zsecond"u8.ToArray(), await File.ReadAllBytesAsync(second));
+            Assert.Equal(keep ? "second" : "Zsecond", Read<TextEditor>(added, "Editor").Text);
+            Assert.Equal(order == "search" ? "PZ" : "", query.Text ?? "");
+            Assert.Same(keep ? left : added, selected);
+            Assert.Same(selected, Tab(window));
+            Assert.Same(order == "search" ? query : Read<TextEditor>(selected, "Editor").TextArea, focused);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData("during")]
+    [InlineData("before")]
+    [InlineData("type")]
+    [InlineData("header")]
+    [InlineData("header-only")]
+    public Task PageReloadDuringOpenPreparation(string order) => HeadlessTests.RunAsync(async profile =>
+    {
+        var first = Path.Combine(profile, "first.log");
+        var second = Path.Combine(profile, "second.txt");
+        await File.WriteAllTextAsync(first, "first");
+        await File.WriteAllTextAsync(second, "second");
+        var window = await StartAsync();
+        var page = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        LogView? log = null;
+        try
+        {
+            await CallAsync(window, "OpenSinglePathAsync", first, false, null, true);
+            var previous = Tab(window);
+            log = Read<LogView>(previous, "Log");
+            await log.InitialPageLoad;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = log.VisiblePageEditor!;
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            window.KeyTextInput("A");
+            Assert.True(log.HasPendingEdit);
+            HeldRead? hold = null;
+            void HoldReload(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property != Visual.IsVisibleProperty || editor.IsVisible) return;
+                editor.PropertyChanged -= HoldReload;
+                hold = new HeldRead(SynchronizationContext.Current!, page.Task);
+                hold.Install();
+            }
+            editor.PropertyChanged += HoldReload;
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => hold?.Queued == true && !editor.IsVisible);
+            async Task CompleteReload()
+            {
+                page.SetResult();
+                await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.True(editor.TextArea.IsFocused);
+                Assert.Equal("Afirst"u8.ToArray(), await File.ReadAllBytesAsync(first));
+            }
+            var before = order is "before" or "header-only";
+            if (before) await CompleteReload();
+            var ui = SynchronizationContext.Current!;
+            var probe = new HeldRead(ui, mode.Task);
+            probe.Install();
+            Task opening;
+            try { opening = window.ReceivePathsAsync([second], activate: true); }
+            finally { SynchronizationContext.SetSynchronizationContext(ui); }
+            await HeadlessTests.WaitForAsync(() => probe.Queued);
+            if (!before) await CompleteReload();
+            Assert.Same(previous, Tab(window));
+            Assert.False(opening.IsCompleted);
+            if (order == "type") window.KeyTextInput("P");
+            var header = order is "header" or "header-only";
+            if (header)
+            {
+                var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, Read<TabItem>(previous, "Item"));
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.True(editor.TextArea.IsFocused);
+            }
+            mode.SetResult();
+            await opening;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var selected = Tab(window);
+            var focused = window.FocusManager!.GetFocusedElement();
+            window.KeyTextInput("Z");
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(selected, "Saving") && !log.IsWritingPage);
+            var keep = order == "type" || header;
+            var expected = order == "type" ? "APZfirst" : header ? "AZfirst" : "Afirst";
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(first));
+            Assert.Equal(keep ? "second"u8.ToArray() : "Zsecond"u8.ToArray(), await File.ReadAllBytesAsync(second));
+            Assert.False(log.HasPendingEdit);
+            Assert.Equal(keep ? first : second, Read<string>(selected, "Path"));
+            Assert.Same(keep ? editor.TextArea : Read<TextEditor>(selected, "Editor").TextArea, focused);
+        }
+        finally
+        {
+            page.TrySetResult();
+            mode.TrySetResult();
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
     });
 }

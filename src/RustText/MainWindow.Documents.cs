@@ -212,10 +212,11 @@ public partial class MainWindow
             FocusButton(Button(Ui.Text("Открыть как лог"), () => dialog.Close(true)), primary: true),
             FocusButton(Button(Ui.Text("Открыть в редакторе"), () => dialog.Close(false))), cancel));
 
+        var previous = FocusManager?.GetFocusedElement();
         var useLog = await dialog.ShowDialog<bool?>(this);
         if (useLog is not null && remember.IsChecked == true)
         {
-            using var waiting = batch.WaitForMode();
+            using var waiting = batch.WaitForMode(previous);
             await SaveWorkspaceSettingsAsync(settings => settings with { OpenLargeFilesAsLog = useLog });
         }
         return useLog;
@@ -896,6 +897,7 @@ public partial class MainWindow
             WordWrap = state?.WordWrap ?? _wordWrap,
             OriginalLogRead = originalLogRead,
             CaptureFocus = (view, reason) => _focus.CapturePage(tab, view, reason),
+            ApplyPageFocus = _focus.ApplyFocus,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
             AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
             CanOfferProtectedPageSave = CanOfferProtectedSave,
@@ -1502,16 +1504,7 @@ public partial class MainWindow
             var recentWarning = await RecordRecentAsync(tab, closed: closed);
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
-            var tabs = tab.Group.Tabs;
-            var focusNeighbor = _focus.CaptureNeighbor(tab, previousFocus);
-            if (ReferenceEquals(tabs.SelectedItem, tab.Item) && tabs.Items.Count > 1)
-            {
-                var index = tabs.SelectedIndex;
-                tabs.SelectedIndex = index > 0 ? index - 1 : 1;
-            }
-
-            RemoveTab(tab);
-            if (ActiveTab is { } next) focusNeighbor?.Invoke(next);
+            RemoveTab(tab, beforeDisable: previousFocus);
             if (_tabs.Count == 0)
             {
                 await ShowHomeAsync();
@@ -1531,22 +1524,16 @@ public partial class MainWindow
         }
     }
 
-    private void RemoveTab(WorkTab tab, Dictionary<long, WorkTab>? tabs = null)
+    private void RemoveTab(WorkTab tab, Dictionary<long, WorkTab>? tabs = null, IInputElement? beforeDisable = null)
     {
         tabs ??= _tabs;
-        var wasActive = ReferenceEquals(tab, ActiveTab);
-        var focusNeighbor = _focus.CaptureNeighbor(tab);
+        var wasActive = ReferenceEquals(tabs, _tabs) && ReferenceEquals(tab, ActiveTab);
+        var focusNeighbor = _focus.CaptureNeighbor(tab, beforeDisable);
         ForgetSearchTab(tab);
         tab.JsonCancellation?.Cancel();
         ReleaseTabContents(tab);
         tabs.Remove(tab.Id);
-        tab.Group.Tabs.Items.Remove(tab.Item);
-        // A failed background open must not cancel the selected header's own handoff.
-        if (wasActive && ReferenceEquals(tabs, _tabs) && ReferenceEquals(_active, tab.Group) && SelectedIn(_active) is { } next)
-        {
-            ActivateTab(next);
-            focusNeighbor?.Invoke(next);
-        }
+        _focus.RemoveItem(tab, wasActive, focusNeighbor);
     }
 
     private static bool HasDocumentFocus(WorkTab tab) =>

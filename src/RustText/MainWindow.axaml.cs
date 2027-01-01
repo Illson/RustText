@@ -373,7 +373,7 @@ public partial class MainWindow : Window
             if (!e.Handled && e.InitialPressMouseButton == MouseButton.Left && _draggedTabId != tab.Id
                 && ReferenceEquals(tab, ActiveTab) && !IsTabButton(e.Source))
             {
-                QueueEditorFocus(tab, FocusManager?.GetFocusedElement());
+                _focus.ChooseHeader(tab);
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         tab.Item.DoubleTapped += (_, e) =>

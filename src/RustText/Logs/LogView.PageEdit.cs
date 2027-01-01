@@ -42,6 +42,7 @@ internal sealed partial class LogView
     internal Func<Task<string?>>? RecordSavedPageAsync { get; init; }
     internal enum FocusReason { Edit, Replacement, Field, Draft }
     internal Func<LogView, FocusReason, Func<bool>>? CaptureFocus { get; init; }
+    internal Action<Control> ApplyPageFocus { get; init; } = static target => target.Focus();
     internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
         SaveProtectedPage { get; init; }
@@ -154,7 +155,7 @@ internal sealed partial class LogView
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 // Disabling Edit clears focus. Respect any new target chosen while the page was loading.
-                if (ReferenceEquals(_pageEdit, edit) && focus()) FocusPageEditor();
+                if (ReferenceEquals(_pageEdit, edit) && focus()) ApplyPageFocus(PageInput);
             }, Avalonia.Threading.DispatcherPriority.Loaded);
             SetStatus(PageEditHint);
         }
@@ -230,7 +231,7 @@ internal sealed partial class LogView
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
         SetPageText(edit.Original, caretAtEnd ? edit.Original.Length : edit.Caret);
-        if (viewerFocus?.Invoke() == true) _pageEditor.TextArea.Focus();
+        if (viewerFocus?.Invoke() == true) ApplyPageFocus(_pageEditor.TextArea);
     }
 
     private TextEditor CreatePageEditor()
@@ -305,11 +306,10 @@ internal sealed partial class LogView
                     : reason == FocusReason.Field || window.FocusManager?.GetFocusedElement() is null)));
     }
 
-    internal void FocusPageEditor()
-    {
-        if (_pageEdit is not null && SearchLevels == LogLevel.All) _pageEditor!.TextArea.Focus();
-        else VisibleLogText.Focus();
-    }
+    private Control PageInput => _pageEdit is not null && SearchLevels == LogLevel.All
+        ? _pageEditor!.TextArea : VisibleLogText;
+
+    internal void FocusPageEditor() => PageInput.Focus();
 
     private async void RunPageClipboard(Func<Task> action)
     {
@@ -462,7 +462,7 @@ internal sealed partial class LogView
             try { await EndPageEditAsync(EditsPagesByDefault ? page : null); }
             finally { _reloadingSavedPage = false; }
             if (_closed) return;
-            if (EditsPagesByDefault && (transfer?.Invoke() == true || ReturnFromQuery())) FocusPageEditor();
+            if (EditsPagesByDefault && (transfer?.Invoke() == true || ReturnFromQuery())) ApplyPageFocus(PageInput);
             StartIndexIfNeeded();
             LoadMinimapSamples();
             var status = Ui.Text("Страница сохранена.");
