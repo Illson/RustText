@@ -328,7 +328,8 @@ internal sealed partial class LogView
 
     // A draft commit replaces the entire LogView, including its local input fields.
     // Keep only transient input, not a control from the old visual tree or a file bookmark.
-    internal readonly record struct DraftFocus(SearchOptions? Query = null, string? Percent = null, int Start = 0, int End = 0)
+    internal readonly record struct DraftFocus(SearchOptions? Query = null, string? Percent = null,
+        int Start = 0, int End = 0, bool? SubmitOnTick = null)
     {
         public TextBox? RestoreField(LogView view)
         {
@@ -344,6 +345,12 @@ internal sealed partial class LogView
                 view._wholeWordBox.IsChecked = query.WholeWord;
                 view._searchPanel.IsVisible = true;
                 view._searchPanel.UpdateLayout();
+                // Restore only a pending request. The tick checks the new reader's size for automatic searches.
+                if (SubmitOnTick is { } submitted)
+                {
+                    view._submitOnTick = submitted;
+                    view._searchDebounce.Start();
+                }
             }
             return field;
         }
@@ -408,7 +415,8 @@ internal sealed partial class LogView
                     if (!PageFocus(FocusReason.Draft)()) return null;
                     if (_searchBox.IsFocused && !ReturnFromQuery())
                         return new(Query: new(_searchBox.Text ?? "", _regexBox.IsChecked == true, _caseBox.IsChecked == true,
-                            _wholeWordBox.IsChecked == true), Start: _searchBox.SelectionStart, End: _searchBox.SelectionEnd);
+                            _wholeWordBox.IsChecked == true), Start: _searchBox.SelectionStart, End: _searchBox.SelectionEnd,
+                            SubmitOnTick: _searchDebounce.IsEnabled ? _submitOnTick : null);
                     if (_percentBox.IsFocused && fieldFocus?.Invoke() != true)
                         return new(Percent: _percentBox.Text ?? "", Start: _percentBox.SelectionStart, End: _percentBox.SelectionEnd);
                     return new DraftFocus();

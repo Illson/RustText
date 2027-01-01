@@ -43,6 +43,10 @@ public sealed partial class EditorTransitions
     [InlineData("percent", true)]
     [InlineData("percent-peer", true)]
     [InlineData("query", false)]
+    [InlineData("query-before", false)]
+    [InlineData("query-enter", true)]
+    [InlineData("query-caret", false)]
+    [InlineData("query-after", false)]
     [InlineData("query-input", false)]
     [InlineData("query-select", true)]
     [InlineData("percent-input", false)]
@@ -54,7 +58,7 @@ public sealed partial class EditorTransitions
     {
         var percent = action is "percent" or "percent-peer" or "percent-input";
         var choosePeer = action == "percent-peer";
-        var fromQuery = action is "query" or "query-input" or "query-select";
+        var fromQuery = action.StartsWith("query", StringComparison.Ordinal) && action != "query-after";
         var path = Path.Combine(profile, "left.xml");
         if (split) await File.WriteAllTextAsync(path, "left");
         var window = split ? await StartAsync(path) : await StartAsync();
@@ -88,6 +92,7 @@ public sealed partial class EditorTransitions
             var box = Assert.IsType<TextBox>(Field(log, "_percentBox"));
             var query = Assert.IsType<TextBox>(Field(log, "_searchBox"));
             if (fromQuery) Assert.True(query.Focus());
+            if (action == "query-caret") window.KeyTextInput("right");
             if (percent)
             {
                 Assert.True(box.IsEffectivelyVisible && box.IsEffectivelyEnabled && !box.IsReadOnly);
@@ -107,6 +112,13 @@ public sealed partial class EditorTransitions
                 Press(window, Key.S, PhysicalKey.S);
                 Assert.True(log.IsWritingPage && editor.IsReadOnly);
                 Assert.True(percent ? box.IsFocused : fromQuery ? query.IsFocused : editor.TextArea.IsFocused);
+                if (action is "query-before" or "query-enter") window.KeyTextInput("right");
+                if (action == "query-enter")
+                {
+                    Press(window, Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                    Assert.True(Assert.IsType<bool>(Field(log, "_submitOnTick")));
+                }
+                if (action == "query-caret") Press(window, Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.None);
                 if (action is "query-input" or "query-select")
                 {
                     window.KeyTextInput("QX");
@@ -151,6 +163,27 @@ public sealed partial class EditorTransitions
             var current = replacement.VisiblePageEditor!;
             var offset = current.CaretOffset;
             Assert.Same(choosePeer ? peer : tab, Tab(window));
+            if (action is "query-before" or "query-after" or "query-enter" or "query-caret")
+            {
+                if (action == "query-after")
+                {
+                    Press(window, Key.F, PhysicalKey.F);
+                    window.KeyTextInput("right");
+                }
+                var boxAfter = Assert.IsType<TextBox>(Field(replacement, "_searchBox"));
+                Assert.True(boxAfter.IsFocused);
+                Assert.Equal("right", boxAfter.Text);
+                var timer = Assert.IsType<DispatcherTimer>(Field(replacement, "_searchDebounce"));
+                var results = Assert.IsType<StackPanel>(Field(replacement, "_searchResultButtons"));
+                await HeadlessTests.WaitForAsync(() => !timer.IsEnabled && Field(replacement, "_searchCancellation") is null);
+                if (action == "query-caret") Assert.Empty(results.Children);
+                else
+                {
+                    Assert.True(Assert.Single(results.Children).IsEffectivelyVisible);
+                    Assert.Equal("right", current.SelectedText);
+                }
+                Assert.True(boxAfter.IsFocused);
+            }
             var owner = window.FocusManager!.GetFocusedElement();
             window.KeyTextInput("Z");
             Assert.Equal("Жright", await storage.LoadDraftAsync(Read<SessionTab>(tab, "Recovery"), fullEditor: true));
@@ -158,6 +191,8 @@ public sealed partial class EditorTransitions
             var (field, expected) = action switch
             {
                 "global" => (Field(window, "_searchInput"), "Z"),
+                "query-caret" => (Field(replacement, "_searchBox"), "righZt"),
+                "query-before" or "query-after" or "query-enter" => (Field(replacement, "_searchBox"), "rightZ"),
                 "query-input" => (Field(replacement, "_searchBox"), "QXZ"),
                 "query-select" => (Field(replacement, "_searchBox"), "QZ"),
                 "percent-input" or "percent-late" => (Field(replacement, "_percentBox"), "7Z"),
@@ -195,9 +230,12 @@ public sealed partial class EditorTransitions
     [InlineData("scroll")]
     [InlineData("peer-before")]
     [InlineData("peer-after")]
+    [InlineData("reopen-page")]
+    [InlineData("reopen-page-close")]
     public Task PageSaveKeepsTheCurrentKeyboardOwner(string action) => HeadlessTests.RunAsync(async profile =>
     {
-        var path = Path.Combine(profile, "right.log");
+        var reopen = action is "reopen-page" or "reopen-page-close";
+        var path = Path.Combine(profile, reopen ? "right.xml" : "right.log");
         var peer = Path.Combine(profile, "left.xml");
         await File.WriteAllTextAsync(path, "right");
         await File.WriteAllTextAsync(peer, "left");
@@ -236,7 +274,19 @@ public sealed partial class EditorTransitions
                 await HeadlessTests.WaitForAsync(() => pending.Contains(path));
                 Assert.True(log.IsWritingPage && editor.IsReadOnly && editor.TextArea.IsFocused);
                 Assert.Equal("Жright"u8.ToArray(), await File.ReadAllBytesAsync(path));
-                if (action != "idle")
+                if (reopen)
+                {
+                    var field = Assert.IsType<TextBox>(Field(log, "_percentBox"));
+                    Assert.True(field.Focus());
+                    var opening = window.ReceivePathsAsync([path], activate: true);
+                    Assert.Same(right, Tab(window));
+                    Assert.True(field.IsFocused && log.IsWritingPage);
+                    if (action == "reopen-page-close") window.Close();
+                    await opening;
+                    Assert.Same(right, Tab(window));
+                    Assert.True(window.IsVisible && log.IsWritingPage);
+                }
+                else if (action != "idle")
                 {
                     var view = editor.TextArea.TextView;
                     var point = view.TranslatePoint(new Point(view.Bounds.Width / 2, 8), window)!.Value;

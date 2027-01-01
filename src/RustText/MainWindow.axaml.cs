@@ -766,7 +766,7 @@ public partial class MainWindow : Window
         }
         if (LoadedWorkspaceTabs().FirstOrDefault(tab => tab.Saving || tab.Log?.IsWritingPage == true) is { } pending)
         {
-            if (IsOpenTab(pending)) Select(pending);
+            if (IsOpenTab(pending)) _focus.RevealBusy(pending);
             SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием окна."));
             return;
         }

@@ -1448,7 +1448,7 @@ public partial class MainWindow
 
         if (tab.Saving || tab.Log?.IsWritingPage == true)
         {
-            Select(tab);
+            _focus.RevealBusy(tab);
             SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием."));
             return false;
         }

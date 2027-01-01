@@ -148,6 +148,13 @@ public partial class MainWindow
 
         public Action<WorkTab> SelectForOpen(WorkTab tab) => CaptureEditor(tab, SelectCore(tab));
 
+        // A rejected close reveals a busy tab, but is not a new choice of the current tab.
+        // Leave both a pending handoff and a newer choice of input field alone.
+        public void RevealBusy(WorkTab tab)
+        {
+            if (!ReferenceEquals(tab, Selected)) Select(tab);
+        }
+
         public void Select(WorkTab tab)
         {
             // A previous selection may already name this tab while its handoff is pending.
