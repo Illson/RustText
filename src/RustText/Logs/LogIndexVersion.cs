@@ -34,6 +34,18 @@ internal static class LogIndexVersion
         return SHA256.HashData(key);
     }
 
+    // A changed FILE_BASIC_INFO.ChangeTime invalidates work across an await,
+    // even if the writer restored LastWriteTime. Equality is not proof of content.
+    internal static unsafe long? ChangeTime(SafeFileHandle file)
+    {
+        Span<byte> basic = stackalloc byte[40];
+        fixed (byte* info = basic)
+        {
+            if (!GetFileInformationByHandleEx(file, 0, info, 40)) return null;
+        }
+        return BinaryPrimitives.ReadInt64LittleEndian(basic[24..]);
+    }
+
     // All NTFS data streams share a file ID and USN. Resolve the stream name from the open handle.
     private static unsafe bool IsDefaultStream(SafeFileHandle handle)
     {

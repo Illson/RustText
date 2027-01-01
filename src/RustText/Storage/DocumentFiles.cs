@@ -184,7 +184,8 @@ public static class DocumentFiles
 
     internal static Task<FileStamp> SaveBytesAsync(string path, ReadOnlyMemory<byte> bytes, FileStamp? expectedStamp,
         CancellationToken cancellationToken, Action<SafeFileHandle>? validateStage = null, bool preserveMetadata = false,
-        Action? reportProgress = null) => SaveCoreAsync(path, expectedStamp, async output =>
+        Action? reportProgress = null, Action<string, FileStamp>? captureStage = null) =>
+        SaveCoreAsync(path, expectedStamp, async output =>
         {
             if (reportProgress is not null)
             {
@@ -194,11 +195,11 @@ public static class DocumentFiles
             }
             await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             return Convert.ToHexString(SHA256.HashData(bytes.Span));
-        }, cancellationToken, bufferSize: 64 * 1024, preserveMetadata, validateStage, reportProgress);
+        }, cancellationToken, bufferSize: 64 * 1024, preserveMetadata, validateStage, reportProgress, captureStage);
 
     internal static async Task<(FileStamp Stamp, bool ValidUtf8)> SaveSnapshotAsync(string path, TextReader reader,
         TextEncodingKind encoding, LineEndingKind ending, FileStamp? expectedStamp,
-        IReadOnlyList<LineEndingKind>? endings, CancellationToken token)
+        IReadOnlyList<LineEndingKind>? endings, CancellationToken token, Action<string, FileStamp>? captureStage = null)
     {
         var validUtf8 = encoding is TextEncodingKind.Utf8 or TextEncodingKind.Utf8Bom;
         var stamp = await SaveCoreAsync(path, expectedStamp, output => Task.Run(() =>
@@ -255,7 +256,7 @@ public static class DocumentFiles
                 output.Write(buffer);
                 hash.AppendData(buffer);
             }
-        }, token), token, bufferSize: 1024 * 1024).ConfigureAwait(false);
+        }, token), token, bufferSize: 1024 * 1024, captureStage: captureStage).ConfigureAwait(false);
         return (stamp, validUtf8);
     }
 
@@ -341,7 +342,7 @@ public static class DocumentFiles
 
     private static async Task<FileStamp> SaveCoreAsync(string path, FileStamp? expectedStamp,
         Func<FileStream, Task<string>> write, CancellationToken cancellationToken, int bufferSize, bool preserveMetadata = false,
-        Action<SafeFileHandle>? validateStage = null, Action? reportProgress = null)
+        Action<SafeFileHandle>? validateStage = null, Action? reportProgress = null, Action<string, FileStamp>? captureStage = null)
     {
         var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath) ?? throw new IOException(Ui.Text("Не удалось определить папку файла."));
@@ -363,6 +364,9 @@ public static class DocumentFiles
             }
             cancellationToken.ThrowIfCancellationRequested();
             var stamp = new FileStamp(length, File.GetLastWriteTimeUtc(temporary), hash);
+            // A same-directory move or replacement preserves the staged file ID. The destination
+            // may already name a different file by the time the editor sees the commit.
+            captureStage?.Invoke(temporary, stamp);
             await CommitStagedSaveAsync(temporary, fullPath, expectedStamp, cancellationToken, preserveMetadata, reportProgress)
                 .ConfigureAwait(false);
             return stamp;

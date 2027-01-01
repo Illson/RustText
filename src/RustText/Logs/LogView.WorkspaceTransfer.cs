@@ -9,6 +9,11 @@ internal sealed partial class LogView
     internal static SavedFileRevision? CaptureSavedRevision(string path, RustText.Demo.FileStamp stamp)
     {
         using var file = DocumentFiles.OpenForRead(path);
+        return CaptureSavedRevision(file, stamp);
+    }
+
+    internal static SavedFileRevision? CaptureSavedRevision(FileStream file, RustText.Demo.FileStamp stamp)
+    {
         if (file.Length != stamp.Length || File.GetLastWriteTimeUtc(file.SafeFileHandle) != stamp.LastWriteUtc
             || ReadFileIdentity(file.SafeFileHandle) is not { } identity) return null;
         return new(identity, stamp.Length, Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, stamp.Length), b => (int)b));
@@ -20,9 +25,26 @@ internal sealed partial class LogView
         && left.Fingerprint is { } first && right.Fingerprint is { } second
         && first.Digest.AsSpan().SequenceEqual(second.Digest);
 
-    internal static SavedFileRevision? DiskRevision(RecentFileEntry entry) =>
-        entry.Log is { Identity: { } id, Fingerprint: { } proof } log
-            ? new SavedFileRevision(id, log.Size, proof.Digest) : entry.SavedRevision;
+    // Older and partially written profiles can lack any of these fields, even
+    // when the containing object exists. Never pair a log with an editor's proof.
+    internal static SavedFileRevision? DiskRevision(RecentFileEntry entry)
+    {
+        var revision = entry.Log switch
+        {
+            { Identity: { } id, Fingerprint: { } proof } log => new SavedFileRevision(id, log.Size, proof.Digest),
+            null when !entry.ViewAsLog && entry.LogOffset is null => entry.SavedRevision,
+            _ => null
+        };
+        return revision is { Size: >= 0 } && HasBytes(revision.Identity?.Id, 16) && HasBytes(revision.Digest, 32)
+            ? revision : null;
+    }
+
+    private static bool HasBytes(int[]? bytes, int length) =>
+        bytes?.Length == length && Array.TrueForAll(bytes, value => (uint)value <= byte.MaxValue);
+
+    internal static bool SameRevision(SavedFileRevision left, SavedFileRevision right) =>
+        left.Size == right.Size && IdentityEquals(left.Identity, right.Identity)
+        && left.Digest.AsSpan().SequenceEqual(right.Digest);
 
     internal static bool MatchesRevision(LogTabState log, SavedFileRevision revision) =>
         log.Size == revision.Size && log.Identity is { } id && IdentityEquals(id, revision.Identity)
@@ -40,37 +62,65 @@ internal sealed partial class LogView
             && !digest.Select(b => (int)b).SequenceEqual(previous.Digest);
     }
 
-    internal static (bool UseRecent, LogTabState? Replacement) ResolveBookmark(FileStream file, LogTabState previous,
-        RecentFileEntry? recent, bool modifiedLater, bool readingLog, bool borrowedDecoder)
+    // No evidence is not a mismatch. Only a known difference can retire
+    // another reader's bookmark; only a known match can authorize borrowing.
+    internal static bool? MatchesFile(FileStream file, SavedFileRevision revision)
     {
-        if (previous.Identity is null || ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
-        var sameFile = IdentityEquals(previous.Identity, current);
+        if (revision.Size <= 0 || ReadFileIdentity(file.SafeFileHandle) is not { } current) return null;
+        return file.Length >= revision.Size && IdentityEquals(revision.Identity, current)
+            && LogDataReader.ComputeBookmarkDigest(file, revision.Size).Select(b => (int)b).SequenceEqual(revision.Digest);
+    }
+
+    internal enum BookmarkAction { Keep, UseRecent, PublishCurrent, Replaced, Reanchor, VerifyOnly }
+
+    internal static (BookmarkAction Action, LogTabState? Observation) ResolveBookmark(FileStream file,
+        LogTabState previous, RecentFileEntry? recent, bool modifiedLater, bool readingLog)
+    {
+        if (ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
+        // A verified Recent does not prove a change to a bookmark with no ID
+        // or incomplete samples. Only a proven mismatch can override that view.
+        var matches = MatchesPrevious();
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
         var revision = recent is null ? null : DiskRevision(recent);
-        if (revision is null && !borrowedDecoder && recent is not null)
-            return (!sameFile && !modifiedLater && (recent.Log?.Identity is not { } known
-                || IdentityEquals(known, current) && recent.Log.Size == file.Length), null);
-        if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
-            return (!sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest), null);
+        var recentMatches = revision is not null && IdentityEquals(revision.Identity, current)
+            && MatchesExtent(revision.Size, revision.Digest);
+        if (recentMatches && matches is not null)
+            return matches == false ? (BookmarkAction.UseRecent, null) : default;
 
         // A paused view is not a new observation. Only a new read (including
         // reopening in an existing tab) can supersede the old disk revision.
         if (!readingLog) return default;
-        if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
-            return (false, borrowedDecoder ? null : previous);
+        // A stale or unverified Recent may need correcting even when the file
+        // still matches this bookmark. Keep the decoder and its original choice.
+        if (matches == true) return (BookmarkAction.PublishCurrent, previous);
+
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
-        return (false, previous with
+        // An incomplete old bookmark needs a fresh position and proof, but
+        // only a known mismatch can end a borrowed decoding preference.
+        // A second view can still verify its own pending save independently
+        // without replacing a valid bookmark already published by the first.
+        var action = recentMatches ? BookmarkAction.VerifyOnly
+            : matches == false ? BookmarkAction.Replaced : BookmarkAction.Reanchor;
+        return (action, previous with
         {
             Offset = 0, HiddenOffset = 0, Identity = current, Size = length,
             Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)
         });
 
-        bool MatchesExtent(long size, int[]? digest)
+        bool? MatchesPrevious()
         {
-            if (size < 0 || file.Length < size) return false;
-            if (size == 0 || digest is null) return !modifiedLater && file.Length == size;
+            if (previous.Identity is not { } id || !HasBytes(id.Id, 16)) return null;
+            if (!IdentityEquals(id, current) || file.Length < previous.Size) return false;
+            if (previous.Size < 0 || previous.Fingerprint is not { } proof || !HasBytes(proof.Digest, 32)) return null;
+            return MatchesExtent(previous.Size, proof.Digest);
+        }
+
+        bool MatchesExtent(long size, int[] digest)
+        {
+            if (file.Length < size) return false;
+            if (size == 0) return !modifiedLater && file.Length == size;
             return LogDataReader.ComputeBookmarkDigest(file, size).Select(b => (int)b).SequenceEqual(digest);
         }
     }

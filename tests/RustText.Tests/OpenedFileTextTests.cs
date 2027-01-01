@@ -10,6 +10,33 @@ namespace RustText.Tests;
 public sealed class OpenedFileTextTests
 {
     [Theory]
+    [InlineData(OpenedFileText.ByteBlockSize - 1)]
+    [InlineData(OpenedFileText.ByteBlockSize)]
+    [InlineData(OpenedFileText.ByteBlockSize + 1)]
+    [InlineData(OpenedFileText.StreamingThresholdBytes + 1)]
+    public async Task EditorHistoryChecksTheWholePreviousExtentAndStopsThere(int length)
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "extent.txt");
+        var bytes = Enumerable.Repeat((byte)'a', length + 8).ToArray();
+        var stamp = new FileStamp(length, DateTime.UnixEpoch, Convert.ToHexString(SHA256.HashData(bytes.AsSpan(0, length))));
+        await File.WriteAllBytesAsync(path, bytes);
+        await using (var original = DocumentFiles.OpenForRead(path))
+        {
+            original.Position = 1;
+            Assert.True(await OpenedFileText.MatchesPrefixAsync(original, stamp, default));
+            Assert.Equal(stamp.Length, original.Position);
+            Assert.False(await OpenedFileText.MatchesPrefixAsync(original, stamp with { Length = bytes.Length + 1 }, default));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                OpenedFileText.MatchesPrefixAsync(original, stamp, new CancellationToken(true)));
+        }
+        bytes[length / 2] = (byte)'!';
+        await File.WriteAllBytesAsync(path, bytes);
+        await using var changed = DocumentFiles.OpenForRead(path);
+        Assert.False(await OpenedFileText.MatchesPrefixAsync(changed, stamp, default));
+    }
+
+    [Theory]
     [InlineData(128)]
     [InlineData(OpenedFileText.StreamingThresholdBytes - 1)]
     [InlineData(OpenedFileText.StreamingThresholdBytes)]
