@@ -946,9 +946,9 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab.Log, log)) RefreshSearchForLevelFilter(tab);
         };
-        log.SearchNavigationRequested += () =>
+        log.SearchNavigationRequested += input =>
         {
-            if (ReferenceEquals(tab.Log, log)) _focus.SearchNavigation(log);
+            if (ReferenceEquals(tab.Log, log)) _focus.SearchNavigation(input);
         };
         tab.Item.Content = log;
         UpdateTab(tab);

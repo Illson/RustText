@@ -299,7 +299,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public event Action<string>? StatusChanged;
     internal event Action? TextPositionChanged;
     internal event Action? SearchLevelsChanged;
-    internal event Action? SearchNavigationRequested;
+    internal event Action<TextBox?>? SearchNavigationRequested;
     private long _searchNavigationRevision;
 
     // Page editing selects its owner only when the editor actually receives focus after loading.
@@ -471,7 +471,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation();
         if (_searchResults.Count == 0)
         {
             await SearchAsync(false);
@@ -604,10 +604,18 @@ internal sealed partial class LogView : UserControl, IDisposable
             && LogDataReader.SearchLineDigest(line) == hit.LineDigest ? lineStart + hit.MatchIndex : null;
     }
 
+    // Every search action supersedes deferred navigation. Only an explicit field
+    // request chooses an input target; moving to a match does not.
+    private void NotifySearchNavigation(TextBox? input = null)
+    {
+        _searchNavigationRevision++;
+        SearchNavigationRequested?.Invoke(input);
+    }
+
     public void FocusSearch()
     {
         if (PageNavigationBlocked) return;
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation(_searchBox);
         if (!_searchBox.IsKeyboardFocusWithin)
         {
             var selection = _pageEdit is not null && SearchLevels == LogLevel.All
@@ -630,7 +638,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public bool CloseSearch()
     {
         if (!_searchPanel.IsVisible) return false;
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation();
         _searchPanel.IsVisible = false;
         _searchHistorySeries.Reset();
         StopSearch();
@@ -1177,18 +1185,15 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         _trimButton.Click += async (_, _) => await TrimBeginningAsync();
         _cancelTrimButton.Click += (_, _) => _trimCancellation?.Cancel();
-        // A caret click, moving focus or invoking a command from the keyboard can
-        // supersede deferred navigation without changing the search query.
-        SearchNavigationRequested += () => _searchNavigationRevision++;
-        _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
+        _searchPanel.AddHandler(PointerPressedEvent, (_, _) => NotifySearchNavigation(), RoutingStrategies.Tunnel);
         // TextBox consumes selection and caret keys even when the query ends up
         // unchanged. Window shortcuts (including the initiating Ctrl+S) run first.
         _searchBox.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (!MainWindow.IsModifierKey(e.Key)) SearchNavigationRequested?.Invoke();
+            if (!MainWindow.IsModifierKey(e.Key)) NotifySearchNavigation();
         }, RoutingStrategies.Tunnel);
-        _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
-        _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
+        _searchPanel.GotFocus += (_, _) => NotifySearchNavigation();
+        _searchPanel.AddHandler(Button.ClickEvent, (_, _) => NotifySearchNavigation(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();
@@ -1198,7 +1203,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchHistorySeries.Observe(_searchBox);
         void QueryChanged()
         {
-            if (_searchPanel.IsVisible) SearchNavigationRequested?.Invoke();
+            if (_searchPanel.IsVisible) NotifySearchNavigation();
             ScheduleSearch();
         }
         _searchBox.PropertyChanged += (_, e) =>
@@ -1770,7 +1775,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private Task SubmitSearchAsync(bool continueSearch)
     {
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation();
         if (!continueSearch && (IsWritingPage || _reloadingSavedPage) && !_closed
             && _searchPanel.IsVisible && !string.IsNullOrEmpty(_searchBox.Text))
         {
@@ -1847,7 +1852,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 button.Click += async (_, _) =>
                 {
                     if (!ReferenceEquals(_searchSnapshot, snapshot)) return;
-                    SearchNavigationRequested?.Invoke();
+                    NotifySearchNavigation();
                     await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
                 };
                 _searchResultButtons.Children.Add(button);

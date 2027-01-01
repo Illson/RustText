@@ -47,9 +47,9 @@ public partial class MainWindow
 
         // A search can move a selection without changing the keyboard owner.
         // A repeated request in the focused field need not raise GotFocus again.
-        public void SearchNavigation(Control scope)
+        public void SearchNavigation(TextBox? input)
         {
-            if (scope.IsKeyboardFocusWithin) Input();
+            if (input?.IsKeyboardFocusWithin == true) Input();
             else Navigate();
         }
 

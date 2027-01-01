@@ -203,6 +203,110 @@ public sealed partial class EditorTransitions
         }
     });
 
+    [Theory]
+    [InlineData("percent", "idle")]
+    [InlineData("percent", "next")]
+    [InlineData("percent", "previous")]
+    [InlineData("percent", "after")]
+    [InlineData("percent", "empty")]
+    [InlineData("percent", "input")]
+    [InlineData("percent", "choose-query")]
+    [InlineData("query", "idle")]
+    [InlineData("query", "next")]
+    [InlineData("query", "previous")]
+    [InlineData("query", "after")]
+    [InlineData("query", "empty")]
+    [InlineData("query", "input")]
+    [InlineData("query", "choose-query")]
+    public Task LocalFieldDuringPageHandoff(string source, string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "page.xml");
+        const string original = "right";
+        await File.WriteAllTextAsync(path, original);
+        var window = await StartAsync();
+        LogView? log = null;
+        try
+        {
+            await CallAsync(window, "OpenSinglePathAsync", path, false, null, true);
+            var tab = Tab(window);
+            log = Read<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            await HeadlessTests.WaitForAsync(() => window.IsActive && log.VisiblePageEditor is { } editor
+                && TopLevel.GetTopLevel(editor.TextArea) == window);
+            // Finish the initial open before choosing the source of the second handoff.
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var page = log.VisiblePageEditor!;
+            var query = Assert.IsType<TextBox>(Field(log, "_searchBox"));
+            var percent = Assert.IsType<TextBox>(Field(log, "_percentBox"));
+            log.FocusSearch();
+            var fromPercent = source == "percent";
+            var match = fromPercent ? "ri" : "r";
+            if (action != "empty")
+            {
+                query.Text = match;
+                await log.NavigateMatchAsync(false);
+                Assert.Equal(match, page.SelectedText);
+            }
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            page.Select(0, 0);
+            if (fromPercent) Assert.True(percent.Focus());
+            var field = fromPercent ? percent : query;
+            Assert.True(field.IsFocused);
+            field.SelectAll();
+            Assert.False(log.HasPendingEdit);
+            await CallAsync(window, "OpenRecentAsync", new RecentFileEntry(path, null));
+            Assert.Same(tab, Tab(window));
+            Assert.Same(log, Read<LogView>(tab, "Log"));
+            Assert.Same(page, log.VisiblePageEditor);
+            InputElement Owner() => Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement());
+            Assert.Same(field, Owner());
+            if (action == "after")
+            {
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.Same(page.TextArea, Owner());
+            }
+            // KeyPress would run Loaded before the shortcut reaches the actual focus.
+            if (action == "input")
+                Owner().RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = fromPercent ? "7" : "P" });
+            else if (action != "idle")
+            {
+                var choose = action == "choose-query";
+                var command = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = choose ? Key.F : Key.F3,
+                    PhysicalKey = choose ? PhysicalKey.F : PhysicalKey.F3,
+                    KeyModifiers = choose ? KeyModifiers.Control : action == "previous" ? KeyModifiers.Shift : KeyModifiers.None
+                };
+                Owner().RaiseEvent(command);
+                Assert.True(command.Handled);
+            }
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Same(tab, Tab(window));
+            Assert.Same(page, log.VisiblePageEditor);
+            var hit = action is "next" or "previous" or "after";
+            Assert.Equal(hit ? match : "", page.SelectedText);
+            var focused = Owner();
+            window.KeyTextInput("Z");
+            var percentText = percent.Text;
+            var queryText = query.Text;
+            var pageText = page.Text;
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !log.HasPendingEdit && !log.IsWritingPage && log.VisiblePageEditor is not null);
+            var target = action switch { "input" => field, "empty" or "choose-query" => query, _ => null };
+            var expected = hit ? "Z" + original[match.Length..] : target is null ? "Z" + original : original;
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
+            Assert.Equal(expected, pageText);
+            Assert.Same((InputElement?)target ?? page.TextArea, focused);
+            Assert.Equal(target == percent ? "7Z" : "0", percentText);
+            Assert.Equal(target != query ? match : action == "input" ? "PZ" : "Z", queryText);
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
     private static async Task<(object Tab, LogView Log)> OpenSplitPageAsync(MainWindow window, string path)
     {
         await CallAsync(window, "OpenSinglePathAsync", path, false, null, true);
