@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaEdit;
 using RustText.Demo.Logs;
 
 namespace RustText.Demo;
@@ -17,6 +18,7 @@ public partial class MainWindow
     private sealed class FocusCoordinator(MainWindow window)
     {
         private long _intent;
+        private (long Id, long Intent)? _restoreRequest;
         private bool _keyboardNavigationPending;
 
         public WorkTab? Selected => window._home ? null : window.SelectedIn(window._active);
@@ -49,8 +51,16 @@ public partial class MainWindow
 
         public void RecordKeyboardInput(KeyEventArgs? key = null)
         {
-            // Save uses the selection; it does not redirect an outstanding handoff to the old focus.
-            if (key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false }) window._navigationVersion++;
+            // Save, workspace zoom and a rejected repeat do not choose a new input owner.
+            // Never renew an intent invalidated by intervening input, even for the same tab.
+            var repeat = key is { Key: Key.T, KeyModifiers: KeyModifiers.Control | KeyModifiers.Shift, Handled: false }
+                && _restoreRequest is { } request && request.Intent == _intent
+                && window._closedTabs.FirstOrDefault()?.Id == request.Id
+                && window._workspace.ClosedTabOperations.Contains(request.Id);
+            var zoom = key is { Key: Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract or Key.D0, Handled: false }
+                && (key.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == KeyModifiers.Control;
+            if (repeat || zoom || key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false })
+                window._navigationVersion++;
             else Input();
             if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer() is { } tab
                 && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
@@ -86,9 +96,28 @@ public partial class MainWindow
             window._active = tab.Group;
         }
 
+        // Selection can supersede an opening handoff before the first Loaded callback.
+        public void FocusSelection(WorkTab tab, TextEditor editor)
+        {
+            var request = Capture(tab, window.FocusManager?.GetFocusedElement());
+            if (!Current(request)) return;
+            if (tab.Shell is not null || request.Previous is null)
+            {
+                if (Available(request, editor.TextArea)) editor.TextArea.Focus();
+            }
+            else editor.Focus();
+        }
+
         public void SelectEditor(WorkTab tab) => QueueEditor(tab, Select(tab, opening: true));
 
         public Action<WorkTab> SelectForOpen(WorkTab tab) => CaptureEditor(tab, Select(tab, opening: true));
+
+        public Action<WorkTab> SelectForRestore(WorkTab tab, long id)
+        {
+            var focus = SelectForOpen(tab);
+            _restoreRequest = (id, _intent);
+            return focus;
+        }
 
         public IInputElement? Select(WorkTab tab, bool opening = false)
         {
@@ -119,6 +148,13 @@ public partial class MainWindow
             target.IsEffectivelyVisible && target.IsEffectivelyEnabled && ReferenceEquals(TopLevel.GetTopLevel(target), window)
             && (ReferenceEquals(target, request.Tab.Item) || request.Tab.Item.Content is Visual content && IsWithin(target, content));
 
+        // Input within the old view may have cancelled the opening request. Carry only the
+        // current focus across its replacement; the new TextArea may not be attached yet.
+        public Action<WorkTab>? CaptureReplacement(WorkTab tab) =>
+            (tab.Editor?.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true)
+            && window.IsActive && ReferenceEquals(tab, Selected)
+                ? CaptureEditor(tab, window.FocusManager?.GetFocusedElement()) : null;
+
         public Action<WorkTab> CaptureEditor(WorkTab tab, IInputElement? previous)
         {
             var request = Capture(tab, previous);
@@ -142,8 +178,12 @@ public partial class MainWindow
         {
             var tab = request.Tab;
             if (tab.Editor is { } editor)
-                Queue(request, () => ReferenceEquals(tab.Editor, editor)
-                    ? (Control?)tab.MarkdownPreview ?? editor.TextArea : null);
+            {
+                // A focused header hands off to its tab, even if a read replaces the editor before Loaded.
+                var fromHeader = ReferenceEquals(request.Previous, tab.Item);
+                Queue(request, () => tab.Editor is { } current && (fromHeader || ReferenceEquals(current, editor))
+                    ? (Control?)tab.MarkdownPreview ?? current.TextArea : null, followEditor: fromHeader);
+            }
             else if (tab.Log is { EditsPagesByDefault: true } log)
                 Queue(request, () => ReferenceEquals(tab.Log, log) ? log.VisiblePageEditor?.TextArea : null, log.InitialPageLoad);
         }
@@ -151,7 +191,7 @@ public partial class MainWindow
         public void Queue(WorkTab tab, IInputElement? previous, Func<Control?> target) =>
             Queue(Capture(tab, previous), target);
 
-        private void Queue(Request request, Func<Control?> target, Task? ready = null)
+        private void Queue(Request request, Func<Control?> target, Task? ready = null, bool followEditor = false)
         {
             var tab = request.Tab;
             var content = tab.Item.Content;
@@ -164,7 +204,7 @@ public partial class MainWindow
 
             void Deliver()
             {
-                if (!Current(request) || !ReferenceEquals(content, tab.Item.Content)) return;
+                if (!Current(request) || !followEditor && !ReferenceEquals(content, tab.Item.Content)) return;
                 var focused = window.FocusManager?.GetFocusedElement();
                 if ((focused is null || ReferenceEquals(focused, window) || ReferenceEquals(focused, request.Previous)
                     || ReferenceEquals(focused, tab.Item)) && target() is { } control && Available(request, control))

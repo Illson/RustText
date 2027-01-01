@@ -123,8 +123,10 @@ public partial class MainWindow
         var focusEditor = _focus.SelectForOpen(request.Tab);
         await LoadOpenRequestAsync(request, encoding, collectAtStart, tab =>
         {
-            initializeEditor?.Invoke(tab);
+            // Both the handoff and Recent's scroll run at Loaded. Queue the guarded handoff
+            // first so the restored viewport never precedes its input owner.
             focusEditor(tab);
+            initializeEditor?.Invoke(tab);
         }, initialLog);
         return request.Tab;
     }
@@ -426,6 +428,7 @@ public partial class MainWindow
     private void AttachEditor(WorkTab tab, TextDocument document, bool resetDirtyState)
     {
         EnsureIdleUnloadTimer();
+        var restoreFocus = _focus.CaptureReplacement(tab);
         // Reuse the scroll viewer: ShowAsync keeps its range until the new page is laid out.
         var previewOffset = tab.DeferredMarkdownOffset;
         var preview = tab.MarkdownPreview;
@@ -668,6 +671,7 @@ public partial class MainWindow
         UpdateTab(tab);
         ScheduleJsonValidation(tab, updateFolding: true);
         RefreshSearchAfterAttach(tab, replacedView);
+        restoreFocus?.Invoke(tab);
     }
 
     private static Control SlowHighlightingNotice(Action wait, Action skip)
@@ -1142,15 +1146,11 @@ public partial class MainWindow
     private void ReplaceEditorView(WorkTab tab, Action replace, string? diskStatus)
     {
         var view = CaptureTab(tab, includeEndings: false);
-        var hadFocus = tab.Editor?.IsKeyboardFocusWithin == true;
-        var previewFocused = tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
         tab.Revision++;
         replace();
         if (diskStatus is not null) tab.DiskStatus = diskStatus;
         RestoreEditorView(tab, view);
         if (!ReferenceEquals(tab, ActiveTab)) return;
-        if (previewFocused) QueueEditorFocus(tab, null);
-        else if (hadFocus) tab.Editor?.Focus();
         if (tab.DiskStatus is null) SetStatus(Ui.Text("Файл перечитан."));
         else UpdateStatus(tab);
     }
@@ -1573,9 +1573,7 @@ public partial class MainWindow
         if (searchEditor is null)
             editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
         else ScrollToSearchHit(editor, offset);
-        if (!focusEditor) return;
-        if (tab.Shell is not null) editor.TextArea.Focus();
-        else editor.Focus();
+        if (focusEditor) _focus.FocusSelection(tab, editor);
     }
 
     private static void ScrollToSearchHit(TextEditor editor, int offset)

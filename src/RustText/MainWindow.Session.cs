@@ -1408,10 +1408,14 @@ public partial class MainWindow
             {
                 if (existing.Loading && existing.Deferred is null)
                 {
-                    Select(existing);
+                    // Reuse the pending open's readiness check without consuming history.
+                    if (existing.PendingFileOpenMode == FileOpenMode.Editor)
+                        _focus.SelectForOpen(existing)(existing);
+                    else Select(existing);
                     return;
                 }
 
+                var restoreEditor = false;
                 if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
                     && existing.Deferred?.DraftRef is null)
                 {
@@ -1425,25 +1429,30 @@ public partial class MainWindow
                     {
                         RestoreSavedLog(existing, path, saved);
                     }
-                    else if (existing.Editor is not null)
-                    {
-                        await RestoreClosedEditorAsync(existing, path, saved);
-                    }
+                    else restoreEditor = existing.Editor is not null;
                 }
 
                 if (!IsOpenTab(existing) || existing.Closing) return;
-                // Select starts the deferred read, including a moved draft. Wait for that
-                // same read without selecting the tab again if the user has moved on.
-                var focusEditor = _focus.SelectForOpen(existing);
-                await existing.WaitForLoadAsync();
-                if (existing.Log is { } log)
+                // Choose the target before reading. Selecting a deferred tab starts its own read.
+                var focusEditor = _focus.SelectForRestore(existing, saved.Id);
+                try
                 {
-                    await log.InitialPageLoad;
-                    if (!ReferenceEquals(existing.Log, log) || log.CurrentOffset is null) return;
+                    if (restoreEditor) await RestoreClosedEditorAsync(existing, path, saved);
+                    await existing.WaitForLoadAsync();
+                    if (existing.Log is { } log)
+                    {
+                        await log.InitialPageLoad;
+                        if (!ReferenceEquals(existing.Log, log) || log.CurrentOffset is null) return;
+                    }
+                    if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
+                        || !SamePath(existing.Path, path)) return;
                 }
-                if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
-                    || !SamePath(existing.Path, path)) return;
-                focusEditor(existing);
+                finally
+                {
+                    // A failed read does not undo the command's selection. Newer input wins.
+                    if (IsOpenTab(existing) && !existing.Closing && SamePath(existing.Path, path))
+                        focusEditor(existing);
+                }
                 RemoveClosedEntry(saved, existing);
                 await RememberReopenedFileAsync(existing);
                 return;

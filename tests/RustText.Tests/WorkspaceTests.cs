@@ -401,6 +401,40 @@ public sealed class WorkspaceTests
             finally { await CloseAsync(window); }
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task RemoveDuplicatesRoutesFirstUndoWithOrWithoutInitialFocus(bool focused) =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var path = Path.Combine(profile, "undo.txt");
+            const string original = "a\nb\nb\nc";
+            await File.WriteAllTextAsync(path, original);
+            var window = await OpenWorkspaceAsync(path);
+            try
+            {
+                var editor = Read<TextEditor>(ActiveTab(window), "Editor");
+                await HeadlessTests.WaitForAsync(() => window.IsActive && editor.TextArea.IsFocused);
+                if (!focused)
+                {
+                    editor.IsEnabled = false;
+                    editor.IsEnabled = true;
+                    Assert.Null(window.FocusManager!.GetFocusedElement());
+                }
+                Assert.Equal(focused, editor.TextArea.IsFocused);
+                editor.Select(2, 4);
+                FormattingCommand(window, "Удалить дубликаты").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => editor.Text == "a\nb\nc");
+                await CallAsync(window, "SaveAsync", false);
+                Assert.Equal("a\nb\nc", await File.ReadAllTextAsync(path));
+                Assert.True(editor.Document.UndoStack.CanUndo);
+                Press(window, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
+                Assert.Equal(original, editor.Text);
+                Assert.True(editor.TextArea.IsFocused);
+            }
+            finally { await CloseAsync(window); }
+        });
+
     [Fact]
     public Task SavedWorkspaceCopiesTabsAndLayoutAndReusesTheLiveViewAfterSwitching() => HeadlessTests.RunAsync(async profile =>
     {
