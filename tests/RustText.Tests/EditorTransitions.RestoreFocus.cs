@@ -17,6 +17,11 @@ public sealed partial class EditorTransitions
     [Theory]
     [InlineData("plain", false, "idle")]
     [InlineData("zoom", false, "idle")]
+    [InlineData("wheel", false, "idle")]
+    [InlineData("wheel-peer", false, "idle")]
+    [InlineData("scroll", false, "idle")]
+    [InlineData("wheel", false, "type")]
+    [InlineData("wheel-peer", false, "select")]
     [InlineData("zoom", false, "select")]
     [InlineData("zoom", false, "type")]
     [InlineData("header", false, "idle")]
@@ -72,7 +77,8 @@ public sealed partial class EditorTransitions
                 Assert.Same(peer, Tab(window));
                 Assert.Equal("Yother", neighbor.Text);
                 Assert.Equal(loading, Read<bool>(target, "Loading"));
-                var replace = order is "header" or "loaded" or "zoom" or "plain";
+                var wheel = order is "wheel" or "wheel-peer" or "scroll";
+                var replace = wheel || order is "header" or "loaded" or "zoom" or "plain";
                 if (replace)
                 {
                     Invoke(window, "SetTabAutoRefresh", target, false);
@@ -105,11 +111,18 @@ public sealed partial class EditorTransitions
                     Assert.Same(tab, Tab(window));
                 }
                 var old = loading ? null : Read<TextEditor>(target, "Editor");
-                if (order == "zoom")
+                if (wheel || order == "zoom")
                 {
                     var size = old!.FontSize;
-                    Press(window, Key.OemPlus, PhysicalKey.Equal);
-                    Assert.Equal(size + 1, old.FontSize);
+                    if (wheel)
+                    {
+                        var view = (order == "wheel-peer" ? neighbor : old).TextArea.TextView;
+                        var point = view.TranslatePoint(new Point(12, 12), window)!.Value;
+                        window.MouseWheel(point, new Vector(0, 1), order == "scroll"
+                            ? RawInputModifiers.None : RawInputModifiers.Control);
+                    }
+                    else Press(window, Key.OemPlus, PhysicalKey.Equal);
+                    Assert.Equal(order == "scroll" ? size : size + 1, old.FontSize);
                     Assert.Same(target, Tab(window));
                     Assert.True(neighbor.TextArea.IsFocused);
                 }

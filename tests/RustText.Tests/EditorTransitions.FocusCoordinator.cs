@@ -1,10 +1,13 @@
 using System.Collections;
+using Avalonia;
+using Avalonia.Input.Raw;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using AvaloniaEdit;
+using RustText.Demo;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -27,6 +30,167 @@ public sealed partial class EditorTransitions
         Assert.True(query.IsFocused);
         return (log, query);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DraftPageSaveKeepsTheCurrentKeyboardOwner(bool navigate) => HeadlessTests.RunAsync(async profile =>
+    {
+        var window = await StartAsync();
+        var tab = Invoke(window, "AddTab", null, null, true)!;
+        try
+        {
+            var storage = (StorageService)typeof(MainWindow).GetProperty("SessionStorage", Private)!.GetValue(window)!;
+            var saved = await storage.SaveClosedDraftAsync(new SessionTab(Read<long>(tab, "Id"), null, TextEncodingKind.Utf8)
+                { DraftOffset = 0, DraftLogMode = false }, "right");
+            Invoke(window, "SetDeferred", tab, saved);
+            await CallAsync(window, "OpenDeferredTabAsync", tab);
+            var log = Read<LogView>(tab, "Log");
+            await log.InitialPageLoad;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var editor = log.VisiblePageEditor!;
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            window.KeyTextInput("Ж");
+            Assert.Equal("Жright", editor.Text);
+            var gate = Read<SemaphoreSlim>(Field(window, "_workspace")!, "SaveGate");
+            await gate.WaitAsync();
+            try
+            {
+                Press(window, Key.S, PhysicalKey.S);
+                Assert.True(log.IsWritingPage && editor.IsReadOnly && editor.TextArea.IsFocused);
+                if (navigate)
+                {
+                    UseLocalBindings(editor);
+                    Press(window, Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.None);
+                    Assert.Equal(0, editor.CaretOffset);
+                }
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(() => !log.IsWritingPage);
+            var replacement = Read<LogView>(tab, "Log");
+            Assert.NotSame(log, replacement);
+            await replacement.InitialPageLoad;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var current = replacement.VisiblePageEditor!;
+            var offset = current.CaretOffset;
+            window.KeyTextInput("Z");
+            Assert.Equal("Жright".Insert(offset, "Z"), current.Text);
+            Assert.True(current.TextArea.IsFocused);
+            Assert.Equal("Жright", await storage.LoadDraftAsync(Read<SessionTab>(tab, "Recovery"), fullEditor: true));
+        }
+        finally
+        {
+            if (Read<LogView?>(tab, "Log") is { } log)
+            {
+                await HeadlessTests.WaitForAsync(() => !log.IsWritingPage);
+                log.DiscardPageEdits();
+            }
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
+    [InlineData("idle")]
+    [InlineData("left")]
+    [InlineData("click")]
+    [InlineData("scroll")]
+    [InlineData("peer-before")]
+    [InlineData("peer-after")]
+    public Task PageSaveKeepsTheCurrentKeyboardOwner(string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "right.log");
+        var peer = Path.Combine(profile, "left.xml");
+        await File.WriteAllTextAsync(path, "right");
+        await File.WriteAllTextAsync(peer, "left");
+        var window = await StartAsync(peer);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        LogView? log = null;
+        try
+        {
+            var left = Tab(window);
+            var other = Read<TextEditor>(left, "Editor");
+            other.Select(0, 0);
+            (log, _) = await OpenSplitQueryAsync(window, path);
+            Press(window, Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+            var right = Tab(window);
+            var editor = log.VisiblePageEditor!;
+            Assert.True(editor.TextArea.IsFocused);
+            editor.Select(0, 0);
+            window.KeyTextInput("Ж");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Equal(1, editor.CaretOffset);
+            var pending = Read<IDictionary>(Field(window, "_workspace")!, "PendingSaves");
+            var gate = (SemaphoreSlim)Field(Field(window, "_storage")!, "_recentGate")!;
+            HeldRead? hold = null;
+            void HoldReload(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property != Visual.IsVisibleProperty || editor.IsVisible) return;
+                editor.PropertyChanged -= HoldReload;
+                hold = new HeldRead(SynchronizationContext.Current!, release.Task);
+                hold.Install();
+            }
+            editor.PropertyChanged += HoldReload;
+            await gate.WaitAsync();
+            try
+            {
+                Press(window, Key.S, PhysicalKey.S);
+                await HeadlessTests.WaitForAsync(() => pending.Contains(path));
+                Assert.True(log.IsWritingPage && editor.IsReadOnly && editor.TextArea.IsFocused);
+                Assert.Equal("Жright"u8.ToArray(), await File.ReadAllBytesAsync(path));
+                if (action != "idle")
+                {
+                    var view = editor.TextArea.TextView;
+                    var point = view.TranslatePoint(new Point(view.Bounds.Width / 2, 8), window)!.Value;
+                    if (action == "click")
+                    {
+                        window.MouseDown(point, MouseButton.Left);
+                        window.MouseUp(point, MouseButton.Left);
+                        Assert.Equal(editor.Text.Length, editor.CaretOffset);
+                    }
+                    else if (action == "scroll") window.MouseWheel(point, new Vector(0, -1));
+                    else
+                    {
+                        Assert.Equal(1, editor.CaretOffset);
+                        UseLocalBindings(editor);
+                        Press(window, Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.None);
+                        Assert.Equal(0, editor.CaretOffset);
+                    }
+                }
+                Assert.True(editor.TextArea.IsFocused);
+                if (action == "peer-before") await window.ReceivePathsAsync([peer], activate: true);
+            }
+            finally { gate.Release(); }
+            await HeadlessTests.WaitForAsync(() => hold?.Queued == true && !editor.IsVisible);
+            if (action == "peer-after") await window.ReceivePathsAsync([peer], activate: true);
+            release.SetResult();
+            await HeadlessTests.WaitForAsync(() => log.StatusText.StartsWith("Страница сохранена.", StringComparison.Ordinal));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var choosePeer = action is "peer-before" or "peer-after";
+            var owner = window.FocusManager!.GetFocusedElement();
+            Assert.Same(choosePeer ? left : right, Tab(window));
+            var offset = editor.CaretOffset;
+            window.KeyTextInput("Z");
+            var expected = choosePeer ? "Жright" : "Жright".Insert(offset, "Z");
+            Assert.Equal(expected, editor.Text);
+            Assert.Equal(choosePeer ? "Zleft" : "left", other.Text);
+            Assert.Same(choosePeer ? other.TextArea : editor.TextArea, owner);
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving") && !log.HasPendingEdit && editor.IsEffectivelyVisible);
+            Assert.Equal(choosePeer ? "Zleft"u8.ToArray() : "left"u8.ToArray(), await File.ReadAllBytesAsync(peer));
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (log is not null)
+            {
+                await HeadlessTests.WaitForAsync(() => !log.IsWritingPage);
+                log.DiscardPageEdits();
+            }
+            await CloseAsync(window);
+        }
+    });
 
     [Theory]
     [InlineData(true, false)]

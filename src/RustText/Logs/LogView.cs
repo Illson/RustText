@@ -635,9 +635,6 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchHistorySeries.Reset();
         StopSearch();
         FocusPageEditor();
-        // Esc can return to the editor before the saved page switches to the viewer.
-        if (IsWritingPage && !_isDraft && _pageEditor?.IsKeyboardFocusWithin == true)
-            _returnFromSearch = PageFocus(FocusReason.Save);
         return true;
     }
 

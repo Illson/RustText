@@ -143,7 +143,7 @@ public partial class MainWindow : Window
         AddHandler(PointerWheelChangedEvent, OnWorkspacePointerWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ScrollGestureEvent, (_, e) =>
         {
-            if (e.Delta != default) _focus.Input();
+            if (e.Delta != default) _focus.Navigate();
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         PointerCaptureLost += TabDragCaptureLost;
         Closing += WindowClosing;

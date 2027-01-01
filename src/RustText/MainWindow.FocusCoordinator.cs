@@ -36,9 +36,12 @@ public partial class MainWindow
             _intent++;
         }
 
+        // Scrolling and zoom invalidate a pending viewport restore, not a keyboard handoff.
+        public void Navigate() => window._navigationVersion++;
+
         public void Input()
         {
-            window._navigationVersion++;
+            Navigate();
             _intent++;
         }
 
@@ -60,7 +63,7 @@ public partial class MainWindow
             var zoom = key is { Key: Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract or Key.D0, Handled: false }
                 && (key.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == KeyModifiers.Control;
             if (repeat || zoom || key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false })
-                window._navigationVersion++;
+                Navigate();
             else Input();
             if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer() is { } tab
                 && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
@@ -91,7 +94,7 @@ public partial class MainWindow
         public void Activate(WorkTab tab)
         {
             Invalidate();
-            window._navigationVersion++;
+            Navigate();
             if (window._home) window.ShowGroups();
             window._active = tab.Group;
         }
@@ -215,6 +218,7 @@ public partial class MainWindow
         public Func<bool> CapturePage(WorkTab tab, LogView log, LogView.FocusReason reason)
         {
             var request = Capture(tab, window.FocusManager?.GetFocusedElement());
+            if (reason == LogView.FocusReason.Replacement && !Current(request)) return static () => false;
             return () =>
             {
                 // Only an explicit Edit command may activate the other visible group.

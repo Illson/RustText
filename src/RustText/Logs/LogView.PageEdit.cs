@@ -33,7 +33,6 @@ internal sealed partial class LogView
     private readonly Button _cancelPageButton = new() { Content = Ui.Text("Отменить") };
     private PageEdit? _pageEdit;
     private CancellationTokenSource? _pageWrite;
-    private Func<bool>? _returnFromSearch;
     private bool _reloadingSavedPage;
     private bool? _pageEditorEnabledBeforeWindowClose;
     private bool _windowCloseInputBlocked;
@@ -41,7 +40,7 @@ internal sealed partial class LogView
     internal readonly record struct SavedPage(long Offset, int ByteCount, long CaretOffset);
     internal Func<string, string, SavedPage, Func<bool>, CancellationToken, Task>? CommitDraftPage { get; set; }
     internal Func<Task<string?>>? RecordSavedPageAsync { get; init; }
-    internal enum FocusReason { Edit, Viewer, Save, Query, Draft }
+    internal enum FocusReason { Edit, Replacement, Query, Draft }
     internal Func<LogView, FocusReason, Func<bool>>? CaptureFocus { get; init; }
     internal Func<string, bool>? CanOfferProtectedPageSave { get; init; }
     internal Func<string, Func<CancellationToken, Task<ElevatedDocumentSave.Request>>, CancellationToken, Task<bool>>?
@@ -226,7 +225,7 @@ internal sealed partial class LogView
         var filtering = _levelFilterViewport?.IsVisible == true;
         _lineGutterScrollViewer.IsVisible = filtering;
         // The viewer can gain focus while the page is loading. Hiding it clears that focus.
-        var viewerFocus = _logText.IsFocused ? PageFocus(FocusReason.Viewer) : null;
+        var viewerFocus = _logText.IsFocused ? PageFocus(FocusReason.Replacement) : null;
         _logText.IsVisible = false;
         _pageEditor.IsVisible = !filtering;
         _pageEditor.IsReadOnly = false;
@@ -339,9 +338,10 @@ internal sealed partial class LogView
         var caret = editor.CaretOffset;
         // Ctrl+S from an idle local query normally returns to the page. A new
         // query or a new focus target chosen during the save takes precedence.
-        var fromQuery = _searchBox.IsFocused;
         var navigation = _searchNavigationRevision;
-        var focus = PageFocus(_isDraft ? FocusReason.Draft : fromQuery ? FocusReason.Query : FocusReason.Save);
+        var queryFocus = _searchBox.IsFocused ? PageFocus(FocusReason.Query) : null;
+        bool ReturnFromQuery() => _searchBox.IsFocused && _searchNavigationRevision == navigation
+            && queryFocus?.Invoke() == true;
         using var write = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _pageWrite = write;
         // Only requests made during this save may follow the page to its new reader.
@@ -378,7 +378,9 @@ internal sealed partial class LogView
             {
                 write.Token.ThrowIfCancellationRequested();
                 var publish = CommitDraftPage ?? throw new IOException(Ui.Text("Черновик недоступен для сохранения."));
-                await publish(temporary, hash!, saved, focus, write.Token);
+                // The old draft still owns its editor while the session gate is busy.
+                bool TransferFocus() => editor.IsKeyboardFocusWithin ? PageFocus(FocusReason.Draft)() : ReturnFromQuery();
+                await publish(temporary, hash!, saved, TransferFocus, write.Token);
             }
             else
             {
@@ -402,8 +404,6 @@ internal sealed partial class LogView
         finally
         {
             try { File.Delete(temporary); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-            if (_returnFromSearch is { } returned) focus = returned;
-            _returnFromSearch = null;
             _pageWrite = null;
             if (committedInPlace is null) StopSearch();
             if (!_closed)
@@ -415,14 +415,13 @@ internal sealed partial class LogView
 
         if (committedInPlace is { } page && !_closed)
         {
-            // Hiding the old editor clears its focus, but not the search box's.
-            var restoreEditor = editor.IsKeyboardFocusWithin;
+            // Carry the current owner across the swap, not the intent from the start of the write.
+            var transfer = editor.IsKeyboardFocusWithin ? PageFocus(FocusReason.Replacement) : null;
             _reloadingSavedPage = true;
             try { await EndPageEditAsync(EditsPagesByDefault ? page : null); }
             finally { _reloadingSavedPage = false; }
             if (_closed) return;
-            if (EditsPagesByDefault && focus() && (restoreEditor
-                || fromQuery && _searchBox.IsFocused && _searchNavigationRevision == navigation)) FocusPageEditor();
+            if (EditsPagesByDefault && (transfer?.Invoke() == true || ReturnFromQuery())) FocusPageEditor();
             StartIndexIfNeeded();
             LoadMinimapSamples();
             var status = Ui.Text("Страница сохранена.");

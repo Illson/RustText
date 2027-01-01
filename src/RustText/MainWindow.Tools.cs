@@ -202,7 +202,7 @@ public partial class MainWindow
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (e.Delta != default) _focus.Input();
+        if (e.Delta != default) _focus.Navigate();
         if (ScrollTabDrag(e))
         {
             e.Handled = true;
