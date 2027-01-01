@@ -2136,6 +2136,8 @@ public sealed class MarkdownTests
     [InlineData("caret")]
     [InlineData("automatic")]
     [InlineData("keyboardPreview")]
+    [InlineData("enterPreview")]
+    [InlineData("enterThenFocus")]
     [InlineData("untouched")]
     public Task DeferredPreviewRespectsLaterWindowInput(string action) => HeadlessTests.RunAsync(async profile =>
     {
@@ -2170,8 +2172,8 @@ public sealed class MarkdownTests
             var replacement = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "Заменить на");
             Control? target = action switch
             {
-                "automatic" or "keyboardPreview" or "untouched" => null,
-                "tab" or "focus" => replacement,
+                "automatic" or "keyboardPreview" or "enterPreview" or "untouched" => null,
+                "tab" or "focus" or "enterThenFocus" => replacement,
                 "caret" => query,
                 _ => editor.TextArea
             };
@@ -2184,10 +2186,11 @@ public sealed class MarkdownTests
                 if (action is "automatic" or "caret") window.KeyTextInput("Plain");
                 if (action is "type" or "caret" or "focusedEditorClick" or "tab" or "automatic")
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                else if (action == "keyboardPreview")
+                else if (action is "keyboardPreview" or "enterPreview" or "enterThenFocus")
                 {
                     Assert.True(button.Focus(NavigationMethod.Tab));
-                    Press(Key.Space, PhysicalKey.Space);
+                    if (action == "keyboardPreview") Press(Key.Space, PhysicalKey.Space);
+                    else Press(Key.Enter, PhysicalKey.Enter);
                 }
                 else await ClickControlAsync(window, button);
                 Assert.False(Loaded());
@@ -2216,7 +2219,7 @@ public sealed class MarkdownTests
                     for (var i = 0; i < 10 && !replacement.IsFocused; i++) Press(Key.Tab, PhysicalKey.Tab);
                     Assert.True(replacement.IsFocused);
                 }
-                if (action == "focus") Assert.True(replacement.Focus());
+                if (action is "focus" or "enterThenFocus") Assert.True(replacement.Focus());
                 if (action == "automatic") await HeadlessTests.WaitForAsync(() => editor.SelectedText == "Plain");
                 if (target is not null) Assert.Same(target, window.FocusManager.GetFocusedElement());
                 Assert.False(markdown.IsSelected);

@@ -50,6 +50,10 @@ internal sealed class DocumentSession
             var current = ReferenceEquals(document.Version, saved.Version) && saved.Format == _owner.History.Current;
             if (fork)
             {
+                // Undo can return to the captured state without restoring its version.
+                if (!current && saved.Format.Matches(_owner.History.Current))
+                    current = new DocumentSavePoint(saved.Text, saved.Format, textIsCurrent: false)
+                        .Matches(document, _owner.History.Current);
                 var copy = new TextDocument(saved.Text);
                 var target = For(copy, saved.Format);
                 copy.UndoStack.MarkAsOriginalFile();

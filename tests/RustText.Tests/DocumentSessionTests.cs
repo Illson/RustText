@@ -2,7 +2,9 @@ using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -130,24 +132,101 @@ public sealed class DocumentSessionTests
             Assert.True(allBusy, "All views including the hidden one must observe the document write.");
         });
 
+    private static async Task<(string Target, DocumentSession Session, SemaphoreSlim Gate)> PrepareSaveAsAsync(
+        MainWindow first, string path, object one, object two)
+    {
+        var target = path + ".copy";
+        await File.WriteAllTextAsync(target, "previous");
+        var picker = DispatchProxy.Create<IStorageProvider, EditorRefreshTests.PendingPicker>();
+        var selected = await first.StorageProvider.TryGetFileFromPathAsync(target);
+        Assert.NotNull(selected);
+        ((EditorRefreshTests.PendingPicker)(object)picker).Chosen.SetResult(selected);
+        typeof(TopLevel).GetField("_storageProvider", Hidden)!.SetValue(first, picker);
+        Editor(one).Document.Insert(0, "A");
+        var session = Assert.IsType<DocumentSession>(Property(one, "Session"));
+        Assert.Same(session, Property(two, "Session"));
+        var workspace = typeof(MainWindow).GetField("_workspace", Hidden)!.GetValue(first)!;
+        var gate = (SemaphoreSlim)Property(workspace, "SettingsGate");
+        return (target, session, gate);
+    }
+
+    [Theory]
+    [InlineData("idle")]
+    [InlineData("undo")]
+    [InlineData("edit")]
+    [InlineData("format")]
+    public Task SaveAsForkKeepsOnlyOutstandingChanges(string action) =>
+        WithViews(async (first, _, path, one, two) =>
+        {
+            var (target, session, gate) = await PrepareSaveAsAsync(first, path, one, two);
+            var peer = Editor(two);
+            const string original = "one\ntwo\nthree\n";
+            var saved = "A" + original;
+            await gate.WaitAsync();
+            var saving = Call(first, "SaveAsync", true);
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => session.CurrentWrite?.Captured is not null);
+                var snapshot = session.CurrentWrite!.Captured!;
+                if (action is "edit" or "undo")
+                {
+                    peer.Document.Insert(1, "B");
+                    Assert.Equal("AB" + original, peer.Text);
+                    if (action == "undo") peer.Undo();
+                }
+                if (action == "format")
+                    session.History.Replace(0, 0, "", new(snapshot.Format.Encoding, LineEndingKind.Lf));
+                if (action == "undo") Assert.NotSame(snapshot.Version, peer.Document.Version);
+                if (action == "idle") Assert.Same(snapshot.Version, peer.Document.Version);
+                Assert.False(saving.IsCompleted);
+            }
+            finally
+            {
+                gate.Release();
+                await saving;
+            }
+
+            await CheckBytesAsync(path, Original);
+            await CheckBytesAsync(target, "A" + Original);
+            var copy = Editor(one);
+            Assert.NotSame(peer.Document, copy.Document);
+            var changed = action is "edit" or "format";
+            var live = action == "edit" ? "AB" + original : saved;
+            Assert.Equal(live, copy.Text);
+            Assert.Equal(changed, (bool)Property(one, "Dirty"));
+            Assert.False(copy.CanRedo);
+            var couldUndo = copy.CanUndo;
+            copy.Undo();
+            Assert.Equal(saved, copy.Text);
+            Assert.False(copy.CanUndo);
+            Assert.False((bool)Property(one, "Dirty"));
+            Assert.Equal(changed, couldUndo);
+            Assert.Equal(changed, copy.CanRedo);
+            copy.Redo();
+            Assert.Equal(live, copy.Text);
+            Assert.Equal(changed, (bool)Property(one, "Dirty"));
+
+            Assert.Equal(live, peer.Text);
+            Assert.True((bool)Property(two, "Dirty"));
+            Assert.True(peer.CanUndo);
+            Assert.Equal(action == "undo", peer.CanRedo);
+            peer.Undo();
+            Assert.Equal(changed ? saved : original, peer.Text);
+            Assert.Equal(changed, (bool)Property(two, "Dirty"));
+            Assert.True(peer.CanRedo);
+            peer.Redo();
+            Assert.Equal(live, peer.Text);
+            Assert.True((bool)Property(two, "Dirty"));
+            Assert.Equal(changed, (bool)Property(one, "Dirty"));
+        });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task SaveAsForksAtCapturedMixedFormatOnlyAfterPublication(bool conflict) =>
         WithViews(async (first, second, path, one, two) =>
         {
-            var target = path + ".copy";
-            await File.WriteAllTextAsync(target, "previous");
-            var picker = DispatchProxy.Create<IStorageProvider, EditorRefreshTests.PendingPicker>();
-            var selected = await first.StorageProvider.TryGetFileFromPathAsync(target);
-            Assert.NotNull(selected);
-            ((EditorRefreshTests.PendingPicker)(object)picker).Chosen.SetResult(selected);
-            typeof(TopLevel).GetField("_storageProvider", Hidden)!.SetValue(first, picker);
-            Editor(one).Document.Insert(0, "A");
-            var session = Assert.IsType<DocumentSession>(Property(one, "Session"));
-            Assert.Same(session, Property(two, "Session"));
-            var workspace = typeof(MainWindow).GetField("_workspace", Hidden)!.GetValue(first)!;
-            var gate = (SemaphoreSlim)Property(workspace, "SettingsGate");
+            var (target, session, gate) = await PrepareSaveAsAsync(first, path, one, two);
             await gate.WaitAsync();
             var saving = Call(first, "SaveAsync", true);
             try
@@ -183,6 +262,91 @@ public sealed class DocumentSessionTests
             await Call(first, "SaveAsync", false);
             await CheckBytesAsync(conflict ? path : target, "Aonetwo\nthree\r");
             Assert.Equal(!conflict, (bool)Property(two, "Dirty"));
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(true, true)]
+    public Task BlockedPeerCloseKeepsInputAndSaveTogetherDuringSaveAs(bool beforeFocus, bool typeBeforeFocus = false) =>
+        WithViews(async (first, second, path, one, two) =>
+        {
+            var peer = path + ".other.txt";
+            await File.WriteAllTextAsync(peer, "other");
+            await second.ReceivePathsAsync([peer], activate: true);
+            var other = Property(second, "ActiveTab");
+            var group = Property(other, "Group");
+            typeof(MainWindow).GetMethod("SplitGroup", Hidden)!.Invoke(second, [group, Orientation.Horizontal]);
+            await HeadlessTests.WaitForAsync(() => second.IsActive);
+            await Dispatcher.UIThread.InvokeAsync(second.UpdateLayout, DispatcherPriority.Background);
+            Assert.NotSame(group, Property(other, "Group"));
+            Assert.True(Editor(other).TextArea.Focus());
+            var (target, session, gate) = await PrepareSaveAsAsync(first, path, one, two);
+            await gate.WaitAsync();
+            var saving = Call(first, "SaveAsync", true);
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => session.CurrentWrite?.Captured is not null);
+                Assert.False(saving.IsCompleted);
+                Assert.True((bool)Property(two, "Saving"));
+                Editor(two).Select(0, 0);
+                Editor(other).Select(0, 0);
+                Assert.Same(other, Property(second, "ActiveTab"));
+                Assert.True(Editor(other).TextArea.IsFocused);
+                second.Close();
+                Assert.True(second.IsVisible);
+                Assert.Same(two, Property(second, "ActiveTab"));
+                if (!beforeFocus) await Dispatcher.UIThread.InvokeAsync(second.UpdateLayout, DispatcherPriority.Background);
+                Assert.Equal(beforeFocus, Editor(other).TextArea.IsFocused);
+                Assert.Equal(!beforeFocus, Editor(two).TextArea.IsFocused);
+                // Headless KeyPress drains Loaded first. Route the first shortcut synchronously to the current editor.
+                var shortcut = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.S, KeyModifiers = KeyModifiers.Control
+                };
+                var input = beforeFocus ? other : two;
+                Editor(input).TextArea.RaiseEvent(shortcut);
+                Assert.True(shortcut.Handled);
+                Assert.False(saving.IsCompleted);
+                Assert.False((bool)Property(other, "Saving"));
+                if (typeBeforeFocus)
+                {
+                    Assert.True(Editor(other).TextArea.IsFocused);
+                    Editor(other).TextArea.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "P" });
+                    Assert.Equal("Pother", Editor(other).Text);
+                }
+            }
+            finally { gate.Release(); }
+            await saving;
+            await Dispatcher.UIThread.InvokeAsync(second.UpdateLayout, DispatcherPriority.Background);
+            await CheckBytesAsync(target, "A" + Original);
+            await CheckBytesAsync(path, Original);
+            await CheckBytesAsync(peer, "other");
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+            var recipient = typeBeforeFocus ? other : two;
+            var focused = second.FocusManager!.GetFocusedElement();
+            second.KeyTextInput("Z");
+            var peerText = Editor(other).Text;
+            var sharedText = Editor(two).Text;
+            var activeAtInput = Property(second, "ActiveTab");
+            Save();
+            await HeadlessTests.WaitForAsync(() => !(bool)Property(two, "Saving") && !(bool)Property(other, "Saving")
+                && (!(bool)Property(other, "Dirty") || !(bool)Property(two, "Dirty")));
+            await CheckBytesAsync(target, "A" + Original);
+            await CheckBytesAsync(path, typeBeforeFocus ? Original : "ZA" + Original);
+            await CheckBytesAsync(peer, typeBeforeFocus ? "PZother" : "other");
+            Assert.Equal(typeBeforeFocus ? "PZother" : "other", peerText);
+            Assert.Equal(typeBeforeFocus ? "Aone\ntwo\nthree\n" : "ZAone\ntwo\nthree\n", sharedText);
+            Assert.Same(Editor(recipient).TextArea, focused);
+            Assert.Same(recipient, activeAtInput);
+            Assert.False((bool)Property(recipient, "Dirty"));
+            Assert.Equal(typeBeforeFocus, (bool)Property(two, "Dirty"));
+
+            void Save()
+            {
+                second.KeyPress(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+                second.KeyRelease(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+            }
         });
 
     [Fact]
