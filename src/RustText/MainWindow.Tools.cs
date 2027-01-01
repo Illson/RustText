@@ -129,77 +129,62 @@ public partial class MainWindow
 
     private void OnWorkspaceKey(object? sender, KeyEventArgs e)
     {
-        if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
-            or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
-
-        // Resolve the input owner in this handler, before a shortcut reads or changes it.
-        // A separate tunnel handler can run after F3 or reactivate the old tab after Ctrl+Shift+T.
-        if (e.Key == Key.Tab) _navigationVersion++;
-        else RecordKeyboardInput();
         if (e.Handled) return;
 
-        if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.Alt)
+        if (e.Key == Key.Escape)
         {
+            _focus.BeforeWindowCommand();
+            e.Handled = TryEscape();
+        }
+        else if (WindowShortcut(e.Key, e.KeyModifiers) is { } command)
+        {
+            _focus.BeforeWindowCommand();
             e.Handled = true;
-            Close();
-            return;
+            command();
         }
-        if (e.Key == Key.Escape && CancelTabDrag())
-        {
-            e.Handled = true;
-            return;
-        }
+        if (!e.Handled) _focus.BeginControlKey(e);
+    }
 
-        if (e.Key == Key.F3)
-        {
-            Run(() => NavigateSearchAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
-            e.Handled = true;
-            return;
-        }
+    private bool TryEscape()
+    {
+        if (CancelTabDrag()) return true;
+        if (!PanelHost.IsVisible) return ActiveTab?.Log?.CloseSearch() == true;
+        if (ActiveTab?.Editor is { IsKeyboardFocusWithin: true } editor
+            && MultiCaretEditing.Count(editor.TextArea) > 1) return false;
+        CloseSearchPanel();
+        return true;
+    }
 
-        if (e.Key == Key.Escape && PanelHost.IsVisible)
-        {
-            if (ActiveTab?.Editor is { IsKeyboardFocusWithin: true } editor
-                && MultiCaretEditing.Count(editor.TextArea) > 1) return;
-            CloseSearchPanel();
-            e.Handled = true;
-            return;
-        }
-        if (e.Key == Key.Escape && ActiveTab?.Log?.CloseSearch() == true)
-        {
-            e.Handled = true;
-            return;
-        }
+    private Action? WindowShortcut(Key key, KeyModifiers modifiers)
+    {
+        if (key == Key.F4 && modifiers == KeyModifiers.Alt) return Close;
+        var shift = modifiers.HasFlag(KeyModifiers.Shift);
+        if (key == Key.F3)
+            return shift ? () => Run(() => NavigateSearchAsync(true)) : () => Run(() => NavigateSearchAsync(false));
+        if (!modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Alt)) return null;
 
-        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        return key switch
         {
-            return;
-        }
-
-        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        switch (e.Key)
-        {
-            case Key.N: NewTab(); break;
-            case Key.O: Run(() => OpenDialogAsync()); break;
-            case Key.S: Run(() => SaveAsync(shift)); break;
-            case Key.W: CloseActive(); break;
-            case Key.T when shift: Run(RestoreLastClosedAsync); break;
-            case Key.F: OpenSearchPanel(); break;
-            case Key.H: OpenSearchPanel(true); break;
-            case Key.G: Run(GoToLineAsync); break;
-            case Key.J when shift: Run(FormatJsonAsync); break;
-            case Key.OemPlus or Key.Add: ResizeText(1); break;
-            case Key.OemMinus or Key.Subtract: ResizeText(-1); break;
-            case Key.D0: ResizeText(FocusTheme.EditorFontSize - _fontSize); break;
-            default: return;
-        }
-
-        e.Handled = true;
+            Key.N => () => NewTab(),
+            Key.O => () => Run(() => OpenDialogAsync()),
+            Key.S when shift => () => Run(() => SaveAsync(true)),
+            Key.S => () => Run(() => SaveAsync(false)),
+            Key.W => CloseActive,
+            Key.T when shift => () => Run(RestoreLastClosedAsync),
+            Key.F => () => OpenSearchPanel(),
+            Key.H => () => OpenSearchPanel(true),
+            Key.G => () => Run(GoToLineAsync),
+            Key.J when shift => () => Run(FormatJsonAsync),
+            Key.OemPlus or Key.Add => () => ResizeText(1),
+            Key.OemMinus or Key.Subtract => () => ResizeText(-1),
+            Key.D0 => () => ResizeText(FocusTheme.EditorFontSize - _fontSize),
+            _ => null
+        };
     }
 
     private void OnWorkspacePointerWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (e.Delta != default) _navigationVersion++;
+        if (e.Delta != default) _focus.Navigate();
         if (ScrollTabDrag(e))
         {
             e.Handled = true;
@@ -362,6 +347,7 @@ public partial class MainWindow
         var input = document.Substring(start, length);
         var path = tab.Path;
         var token = _lifetime.Token;
+        var navigation = _focus.Navigate();
         var formatted = await Task.Run(() => TextOperations.FormatJson(input, path, document, token), token);
         if (revision != tab.Revision)
         {
@@ -370,7 +356,7 @@ public partial class MainWindow
 
         if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
         editor.Document.Replace(start, length, formatted);
-        SelectText(tab, start, 0);
+        SelectText(tab, start, 0, focusEditor: navigation.Current);
     }
 
     private async Task FormatLinesAsync(bool removeDuplicates)
@@ -408,6 +394,7 @@ public partial class MainWindow
         var revision = tab.Revision;
         var format = tab.Format;
         var token = _lifetime.Token;
+        var navigation = _focus.Navigate();
         var (formatted, endings) = await Task.Run(() => removeDuplicates
             ? TextOperations.TryRemoveDuplicateLines(snapshot.Text, format.MixedEndings, firstLineIndex, followedByLf, token)
             : (TextOperations.TryShuffleLines(snapshot.Text, token), null), token);
@@ -426,7 +413,7 @@ public partial class MainWindow
         var caret = editor.CaretOffset;
         if (endings is null) document.Replace(start, length, formatted);
         else DocumentFormatHistory.For(document, format).Replace(start, length, formatted, format with { MixedEndings = endings });
-        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0);
+        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0, focusEditor: navigation.Current);
     }
 
     private async Task GoToLineAsync()
