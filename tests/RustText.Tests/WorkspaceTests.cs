@@ -2839,6 +2839,64 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
+    [InlineData(Key.Enter, PhysicalKey.Enter, false)]
+    [InlineData(Key.Space, PhysicalKey.Space, false)]
+    [InlineData(Key.Enter, PhysicalKey.Enter, true)]
+    [InlineData(Key.Space, PhysicalKey.Space, true)]
+    public Task NeighborCommandChoosesSaveTarget(Key key, PhysicalKey physicalKey, bool traverse) =>
+        HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "left.xml");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "left");
+        await File.WriteAllTextAsync(file, "one\ntwo");
+        var window = await OpenWorkspaceAsync(path, file);
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
+            var right = ActiveTab(window);
+            var log = Read<LogView>(right, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            window.UpdateLayout();
+            var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
+            var editor = Read<TextEditor>(left, "Editor");
+            ClickAtCenter(window, editor.TextArea.TextView);
+            editor.Select(0, 0);
+            window.KeyTextInput("L");
+            Assert.Equal("Lleft", editor.Text);
+            Assert.True(Read<bool>(left, "Dirty"));
+            var open = log.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Поиск в логе"));
+            if (traverse)
+            {
+                Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+                for (var i = 0; i < 60 && !open.IsFocused; i++)
+                    Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
+            }
+            else Assert.True(open.Focus(NavigationMethod.Tab));
+            Assert.True(open.IsFocused);
+            Assert.Same(left, ActiveTab(window));
+
+            // Enter runs the command during KeyDown; Space runs it on KeyUp.
+            Press(window, key, RawInputModifiers.None, physicalKey);
+            var query = Assert.IsType<TextBox>(window.FocusManager!.GetFocusedElement());
+            Assert.True(log.IsVisualAncestorOf(query));
+            var selected = ActiveTab(window);
+            Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving"));
+            Assert.Equal("left"u8.ToArray(), await File.ReadAllBytesAsync(path));
+            Assert.Equal("one\ntwo"u8.ToArray(), await File.ReadAllBytesAsync(file));
+            Assert.True(Read<bool>(left, "Dirty"));
+            Assert.Equal("Lleft", editor.Text);
+            Assert.Same(right, selected);
+            Assert.Same(right, ActiveTab(window));
+            Assert.True(query.IsFocused);
+        }
+        finally { await CloseAsync(window); }
+    });
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

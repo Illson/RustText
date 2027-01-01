@@ -44,20 +44,25 @@ public partial class MainWindow
         private bool CanReceive(WorkTab tab) => !window._closing && !window._closed && !window._home
             && !tab.Closing && window.IsOpenTab(tab);
 
-        private void CancelHandoff()
+        private void InterruptInput()
         {
             _controlKeys.Cancel();
+            CancelHandoff();
+        }
+
+        private void CancelHandoff()
+        {
             _pendingDocument = null;
             _intent++;
         }
 
         // Deactivation cancels delivery, not the ownership of a still-focused local field.
-        public void Deactivate() => CancelHandoff();
+        public void Deactivate() => InterruptInput();
 
         public void Invalidate()
         {
             _keyboardNavigationPending = false;
-            CancelHandoff();
+            InterruptInput();
         }
 
         // Scrolling and zoom invalidate a pending viewport restore, not a keyboard handoff.
@@ -101,13 +106,15 @@ public partial class MainWindow
         private void Input()
         {
             Navigate();
-            CancelHandoff();
+            InterruptInput();
         }
 
         public void GotFocus(NavigationMethod method, object? source)
         {
             _keyboardNavigationPending = method is NavigationMethod.Tab or NavigationMethod.Directional;
             if (_keyboardNavigationPending) Input();
+            // A control can move focus inside its own KeyDown (a button opening a field).
+            // Cancel older deliveries, not the command still on its way back to the window.
             else if (source is not (Window or TabItem)) CancelHandoff();
         }
 
