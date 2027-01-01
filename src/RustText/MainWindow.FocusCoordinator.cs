@@ -18,6 +18,7 @@ public partial class MainWindow
     private sealed class FocusCoordinator(MainWindow window)
     {
         private long _intent;
+        private Request? _pendingDocument;
         private bool _keyboardNavigationPending;
 
         public WorkTab? Selected => window._home ? null : window.SelectedIn(window._active);
@@ -26,13 +27,19 @@ public partial class MainWindow
         private bool CanReceive(WorkTab tab) => !window._closing && !window._closed && !window._home
             && !tab.Closing && window.IsOpenTab(tab);
 
+        private void CancelHandoff()
+        {
+            _pendingDocument = null;
+            _intent++;
+        }
+
         // Deactivation cancels delivery, not the ownership of a still-focused local field.
-        public void Deactivate() => _intent++;
+        public void Deactivate() => CancelHandoff();
 
         public void Invalidate()
         {
             _keyboardNavigationPending = false;
-            _intent++;
+            CancelHandoff();
         }
 
         // Scrolling and zoom invalidate a pending viewport restore, not a keyboard handoff.
@@ -76,14 +83,14 @@ public partial class MainWindow
         private void Input()
         {
             Navigate();
-            _intent++;
+            CancelHandoff();
         }
 
         public void GotFocus(NavigationMethod method, object? source)
         {
             _keyboardNavigationPending = method is NavigationMethod.Tab or NavigationMethod.Directional;
             if (_keyboardNavigationPending) Input();
-            else if (source is not (Window or TabItem)) _intent++;
+            else if (source is not (Window or TabItem)) CancelHandoff();
         }
 
         public void RecordKeyboardInput(Key? key = null)
@@ -98,7 +105,7 @@ public partial class MainWindow
         // Resolve its owner before the control checks whether it may execute the command.
         public void ResolveDocumentInput()
         {
-            _intent++;
+            CancelHandoff();
             if (FocusedPeer(window._active) is { } tab && HasDocumentFocus(tab)) window.ActivateTab(tab);
         }
 
@@ -136,24 +143,29 @@ public partial class MainWindow
             else editor.Focus();
         }
 
-        public void SelectEditor(WorkTab tab) => QueueEditor(tab, Select(tab, opening: true));
+        // An explicit open has one recipient, whether its view exists yet or not.
+        public void SelectDocument(WorkTab tab) => QueueEditor(tab, SelectCore(tab));
 
-        public Action<WorkTab> SelectForOpen(WorkTab tab) => CaptureEditor(tab, Select(tab, opening: true));
+        public Action<WorkTab> SelectForOpen(WorkTab tab) => CaptureEditor(tab, SelectCore(tab));
 
-        public IInputElement? Select(WorkTab tab, bool opening = false)
+        public void Select(WorkTab tab)
         {
-            var focused = window.FocusManager?.GetFocusedElement();
             // A previous selection may already name this tab while its handoff is pending.
             // Resolve the sender from the actual focus, just as for editor input.
             var moveFocus = FocusedPeer(tab.Group) is { } source
                 && (HasDocumentFocus(source) || source.Log?.HasLocalNavigationFocus == true);
+            var focused = SelectCore(tab);
+            if (moveFocus) QueueEditor(tab, focused);
+        }
+
+        private IInputElement? SelectCore(WorkTab tab)
+        {
+            var focused = window.FocusManager?.GetFocusedElement();
             if (window._home) window.ShowGroups();
             window._active = tab.Group;
             // SelectionChanged activates a changed item and can start its deferred read synchronously.
             if (ReferenceEquals(tab.Group.Tabs.SelectedItem, tab.Item)) window.ActivateTab(tab);
             else tab.Group.Tabs.SelectedItem = tab.Item;
-            if (moveFocus && focused is not null && (!opening || tab.Log is { EditsPagesByDefault: false }))
-                QueueDocument(Capture(tab, focused));
             return focused;
         }
 
@@ -177,19 +189,44 @@ public partial class MainWindow
             && window.IsActive && ReferenceEquals(tab, Selected)
                 ? CaptureEditor(tab, window.FocusManager?.GetFocusedElement()) : null;
 
-        public Action<WorkTab> CaptureEditor(WorkTab tab, IInputElement? previous)
+        private Request RequestDocument(WorkTab tab, IInputElement? previous)
         {
             var request = Capture(tab, previous);
+            if (Current(request)) _pendingDocument = request;
+            return request;
+        }
+
+        public Action<WorkTab> CaptureEditor(WorkTab tab, IInputElement? previous)
+        {
+            var request = RequestDocument(tab, previous);
             return ready =>
             {
                 if (request.Intent == _intent && ReferenceEquals(ready, tab)) QueueDocument(request);
             };
         }
 
-        public bool OwnsFocus(WorkTab tab) => window.IsActive && ReferenceEquals(tab, Selected)
-            && (tab.Item.IsFocused || tab.Item.Content is Control { IsKeyboardFocusWithin: true });
+        // A failed open or a close may remove the selected tab before it receives focus.
+        // Only its still-pending handoff or its own focused view can pass input to the neighbor.
+        public Action<WorkTab>? CaptureNeighbor(WorkTab tab, IInputElement? beforeDisable = null)
+        {
+            if (!window.IsActive || !ReferenceEquals(tab, Selected)) return null;
+            if (_pendingDocument is { } pending && ReferenceEquals(pending.Tab, tab)
+                && ReferenceEquals(pending.Group, tab.Group))
+            {
+                _pendingDocument = null;
+                // A field outside the disappearing tab keeps its input on failure. Only an
+                // unfinished transfer from another document, or missing focus, needs a successor.
+                if (window.FocusManager?.GetFocusedElement() is null or Window
+                    || FocusedPeer(tab.Group) is { } peer && HasDocumentFocus(peer))
+                    return next => QueueEditor(next, pending.Previous);
+            }
+            if (tab.Item.IsFocused || tab.Item.Content is Control { IsKeyboardFocusWithin: true }
+                || beforeDisable is Visual previous && tab.Item.Content is Visual content && IsWithin(previous, content))
+                return next => QueueEditor(next, beforeDisable);
+            return null;
+        }
 
-        public void QueueEditor(WorkTab tab, IInputElement? previous) => QueueDocument(Capture(tab, previous));
+        public void QueueEditor(WorkTab tab, IInputElement? previous) => QueueDocument(RequestDocument(tab, previous));
 
         // A tab handoff follows the selected document through loading and view replacement.
         // Waiting for its control never renews the user's request.
@@ -212,6 +249,7 @@ public partial class MainWindow
                 }
                 // During subsequent page reads the viewer owns input until the editor replaces it.
                 var target = tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText;
+                if (_pendingDocument == request) _pendingDocument = null;
                 Deliver(request, target);
             }, DispatcherPriority.Loaded);
         }

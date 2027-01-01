@@ -51,7 +51,7 @@ public partial class MainWindow
                 UpdateTab(tab);
             }
             TrackDetachedDraft(tab);
-            if (select) _focus.SelectEditor(tab);
+            if (select) _focus.SelectDocument(tab);
         }
         catch
         {
@@ -100,13 +100,13 @@ public partial class MainWindow
             catch (Exception error) when (IsUserError(error)) { SetStatus(error.Message); }
         }
         if (last is null) return;
-        var focusEditor = _focus.SelectForOpen(last);
+        var deliverFocus = _focus.SelectForOpen(last);
         if (!pending.Any(request => ReferenceEquals(request.Tab, last)))
-            focusEditor(last);
+            deliverFocus(last);
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         foreach (var request in pending)
             await GuardAsync(() => LoadOpenRequestAsync(request, encoding, collectAtStart,
-                ReferenceEquals(request.Tab, last) ? focusEditor : null));
+                ReferenceEquals(request.Tab, last) ? deliverFocus : null));
     }
 
     private Task<WorkTab?> OpenPathAsync(string path, bool asLog = false, TextEncodingKind? encoding = null) =>
@@ -120,8 +120,8 @@ public partial class MainWindow
     {
         var collectAtStart = Settings.CollectStatistics;
         if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
-        var focusEditor = _focus.SelectForOpen(request.Tab);
-        await LoadOpenRequestAsync(request, encoding, collectAtStart, focusEditor, initializeEditor, initialLog);
+        var deliverFocus = _focus.SelectForOpen(request.Tab);
+        await LoadOpenRequestAsync(request, encoding, collectAtStart, deliverFocus, initializeEditor, initialLog);
         return request.Tab;
     }
 
@@ -215,7 +215,7 @@ public partial class MainWindow
     }
 
     private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, bool collectAtStart,
-        Action<WorkTab>? focusEditor, Action<WorkTab>? initializeEditor = null, LogTabState? initialLog = null)
+        Action<WorkTab>? deliverFocus, Action<WorkTab>? initializeEditor = null, LogTabState? initialLog = null)
     {
         var tab = request.Tab;
         if (_closed || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)) return;
@@ -236,7 +236,7 @@ public partial class MainWindow
             finally
             {
                 // The selected editor survives a failed read. Only its original handoff may run.
-                focusEditor?.Invoke(tab);
+                deliverFocus?.Invoke(tab);
             }
             initializeEditor?.Invoke(tab);
             return;
@@ -249,12 +249,10 @@ public partial class MainWindow
                 AttachLog(tab, tab.Path!, encoding, state with { WordWrap = _wordWrap, EditPages = request.Mode == FileOpenMode.PagedEditor });
             }
             else await LoadFileAsync(tab, encoding);
-            if (request.Mode != FileOpenMode.Log)
-            {
-                // Queue the handoff before Recent restores the viewport at Loaded.
-                focusEditor?.Invoke(tab);
-                initializeEditor?.Invoke(tab);
-            }
+            // The selected viewer needs the same handoff as an editor. Queue it before
+            // Recent restores the editor viewport at Loaded.
+            deliverFocus?.Invoke(tab);
+            if (request.Mode != FileOpenMode.Log) initializeEditor?.Invoke(tab);
         }
         catch
         {
@@ -1458,9 +1456,6 @@ public partial class MainWindow
         tab.Closing = true;
         var editor = tab.Editor;
         var previousFocus = FocusManager?.GetFocusedElement();
-        var focusNeighbor = ReferenceEquals(tab, ActiveTab)
-            && (editor?.TextArea.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true
-                || tab.Log?.VisiblePageEditor?.TextArea.IsKeyboardFocusWithin == true);
         var editorWasEnabled = editor?.IsEnabled == true;
         if (editor is not null) editor.IsEnabled = false;
         tab.Log?.SetWindowCloseInputBlocked(true);
@@ -1501,7 +1496,7 @@ public partial class MainWindow
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
             var tabs = tab.Group.Tabs;
-            var wasActive = ReferenceEquals(tab, ActiveTab);
+            var focusNeighbor = _focus.CaptureNeighbor(tab, previousFocus);
             if (ReferenceEquals(tabs.SelectedItem, tab.Item) && tabs.Items.Count > 1)
             {
                 var index = tabs.SelectedIndex;
@@ -1509,7 +1504,7 @@ public partial class MainWindow
             }
 
             RemoveTab(tab);
-            if (wasActive && focusNeighbor && ActiveTab is { } next) QueueEditorFocus(next, previousFocus);
+            if (ActiveTab is { } next) focusNeighbor?.Invoke(next);
             if (_tabs.Count == 0)
             {
                 await ShowHomeAsync();
@@ -1533,7 +1528,7 @@ public partial class MainWindow
     {
         tabs ??= _tabs;
         var wasActive = ReferenceEquals(tab, ActiveTab);
-        var transferFocus = _focus.OwnsFocus(tab);
+        var focusNeighbor = _focus.CaptureNeighbor(tab);
         ForgetSearchTab(tab);
         tab.JsonCancellation?.Cancel();
         ReleaseTabContents(tab);
@@ -1543,7 +1538,7 @@ public partial class MainWindow
         if (wasActive && ReferenceEquals(tabs, _tabs) && ReferenceEquals(_active, tab.Group) && SelectedIn(_active) is { } next)
         {
             ActivateTab(next);
-            if (transferFocus) QueueEditorFocus(next, null);
+            focusNeighbor?.Invoke(next);
         }
     }
 

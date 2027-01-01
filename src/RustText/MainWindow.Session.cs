@@ -1409,9 +1409,7 @@ public partial class MainWindow
                 if (existing.Loading && existing.Deferred is null)
                 {
                     // Reuse the pending open's readiness check without consuming history.
-                    if (existing.PendingFileOpenMode == FileOpenMode.Editor)
-                        _focus.SelectForOpen(existing)(existing);
-                    else Select(existing);
+                    _focus.SelectDocument(existing);
                     return;
                 }
 
@@ -1461,7 +1459,7 @@ public partial class MainWindow
 
         if (_tabs.TryGetValue(saved.Id, out var sameTab))
         {
-            _focus.SelectEditor(sameTab);
+            _focus.SelectDocument(sameTab);
             return;
         }
 
