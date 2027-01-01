@@ -157,7 +157,15 @@ public partial class MainWindow
                 && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
         }
 
-        public void BeginControlKey(KeyEventArgs key) => _controlKeys.Begin(key);
+        public void BeginControlKey(KeyEventArgs key)
+        {
+            // Enter and ClickMode.Press can run Click inside KeyDown. Count the button's
+            // input before Click, not on the way back after it reserved focus or navigation.
+            if (key.Key is Key.Enter or Key.Space
+                && key.Source is Button { IsFocused: true, IsEffectivelyEnabled: true })
+                ResolveDocumentInput(key.Key);
+            else _controlKeys.Begin(key);
+        }
 
         public void EndControlKey(object? sender, KeyEventArgs key)
         {
@@ -429,8 +437,7 @@ public partial class MainWindow
 
         public Func<bool> CapturePage(WorkTab tab, LogView log, LogView.FocusReason reason)
         {
-            // Edit chooses a new input target before its button is disabled. Commit the
-            // command now so the same key cannot cancel this request on the way back.
+            // Explicit Edit also chooses a future target outside a keyboard route.
             if (reason == LogView.FocusReason.Edit) Input();
             var request = Capture(tab, window.FocusManager?.GetFocusedElement());
             if (reason == LogView.FocusReason.Replacement && !Current(request)) return static () => false;

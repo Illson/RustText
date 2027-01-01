@@ -1,10 +1,12 @@
 using System.Collections;
 using System.Text;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Logs;
@@ -123,6 +125,8 @@ public sealed partial class EditorTransitions
     [InlineData("peer")]
     [InlineData("reopen")]
     [InlineData("reopen-escape")]
+    [InlineData("close-enter")]
+    [InlineData("close-space")]
     public Task PageHandoffFromWindowSearch(string order) => HeadlessTests.RunAsync(async profile =>
     {
         var x = Path.Combine(profile, "right.xml");
@@ -153,14 +157,24 @@ public sealed partial class EditorTransitions
             Assert.Same(right, Tab(window));
             Assert.Same(log, Read<LogView>(right, "Log"));
             Assert.True(global.IsFocused);
-            if (order is "after" or "reopen" or "reopen-escape")
+            if (order is "after" or "reopen" or "reopen-escape" or "close-enter" or "close-space")
             {
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                 Assert.True(page.TextArea.IsFocused);
                 if (order != "after") Press(window, Key.H, PhysicalKey.H);
             }
+            if (order is "close-enter" or "close-space")
+            {
+                var panel = window.FindControl<Border>("PanelHost")!;
+                var close = panel.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetName(b) == "Закрыть поиск (Esc)");
+                Assert.True(close.Focus(NavigationMethod.Tab));
+                if (order == "close-enter") Press(window, Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                else Press(window, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+                Assert.False(panel.IsVisible);
+            }
             // KeyPress would process the pending Loaded callback first.
-            if (order != "idle")
+            else if (order != "idle")
             {
                 var (key, physical) = order switch
                 {
