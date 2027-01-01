@@ -121,13 +121,7 @@ public partial class MainWindow
         var collectAtStart = Settings.CollectStatistics;
         if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
         var focusEditor = _focus.SelectForOpen(request.Tab);
-        await LoadOpenRequestAsync(request, encoding, collectAtStart, tab =>
-        {
-            // Both the handoff and Recent's scroll run at Loaded. Queue the guarded handoff
-            // first so the restored viewport never precedes its input owner.
-            focusEditor(tab);
-            initializeEditor?.Invoke(tab);
-        }, initialLog);
+        await LoadOpenRequestAsync(request, encoding, collectAtStart, focusEditor, initializeEditor, initialLog);
         return request.Tab;
     }
 
@@ -221,22 +215,30 @@ public partial class MainWindow
     }
 
     private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, bool collectAtStart,
-        Action<WorkTab>? onEditorReady, LogTabState? initialLog = null)
+        Action<WorkTab>? focusEditor, Action<WorkTab>? initializeEditor = null, LogTabState? initialLog = null)
     {
         var tab = request.Tab;
         if (_closed || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)) return;
         if (!request.IsNew)
         {
-            if (initialLog is not null && tab.Log is { HasPendingEdit: false } log && tab.Recovery is null
-                && !tab.Loading && !tab.Dirty && !tab.Saving && !tab.Closing)
+            try
             {
-                var editPages = log.EditsPagesByDefault;
-                tab.AutoDetectEncoding = encoding is null;
-                AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
+                if (initialLog is not null && tab.Log is { HasPendingEdit: false } log && tab.Recovery is null
+                    && !tab.Loading && !tab.Dirty && !tab.Saving && !tab.Closing)
+                {
+                    var editPages = log.EditsPagesByDefault;
+                    tab.AutoDetectEncoding = encoding is null;
+                    AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
+                }
+                else if (encoding is not null && !tab.Loading && !tab.Dirty && tab.Log?.HasPendingEdit != true)
+                    await ReloadAsync(tab, encoding);
             }
-            else if (encoding is not null && !tab.Loading && !tab.Dirty && tab.Log?.HasPendingEdit != true)
-                await ReloadAsync(tab, encoding);
-            onEditorReady?.Invoke(tab);
+            finally
+            {
+                // The selected editor survives a failed read. Only its original handoff may run.
+                focusEditor?.Invoke(tab);
+            }
+            initializeEditor?.Invoke(tab);
             return;
         }
         try
@@ -245,12 +247,13 @@ public partial class MainWindow
             {
                 var state = initialLog ?? new LogTabState(encoding, AutoRefresh: tab.AutoRefresh);
                 AttachLog(tab, tab.Path!, encoding, state with { WordWrap = _wordWrap, EditPages = request.Mode == FileOpenMode.PagedEditor });
-                if (request.Mode == FileOpenMode.PagedEditor) onEditorReady?.Invoke(tab);
             }
-            else
+            else await LoadFileAsync(tab, encoding);
+            if (request.Mode != FileOpenMode.Log)
             {
-                await LoadFileAsync(tab, encoding);
-                onEditorReady?.Invoke(tab);
+                // Queue the handoff before Recent restores the viewport at Loaded.
+                focusEditor?.Invoke(tab);
+                initializeEditor?.Invoke(tab);
             }
         }
         catch
