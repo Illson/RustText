@@ -134,7 +134,7 @@ public partial class MainWindow
             if (ReferenceEquals(tab.Group.Tabs.SelectedItem, tab.Item)) window.ActivateTab(tab);
             else tab.Group.Tabs.SelectedItem = tab.Item;
             if (moveFocus && focused is not null && (!opening || tab.Log is { EditsPagesByDefault: false }))
-                QueueDocument(Capture(tab, focused), includeViewer: true);
+                QueueDocument(Capture(tab, focused));
             return focused;
         }
 
@@ -174,7 +174,7 @@ public partial class MainWindow
 
         // A tab handoff follows the selected document through loading and view replacement.
         // Waiting for its control never renews the user's request.
-        private void QueueDocument(Request request, bool includeViewer = false)
+        private void QueueDocument(Request request)
         {
             Dispatcher.UIThread.Post(() =>
             {
@@ -187,12 +187,12 @@ public partial class MainWindow
                     window.Run(async () =>
                     {
                         await ready;
-                        if (Current(request)) QueueDocument(request, includeViewer);
+                        if (Current(request)) QueueDocument(request);
                     });
                     return;
                 }
-                var target = tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea
-                    ?? (includeViewer ? tab.Log?.VisibleLogText : null);
+                // During subsequent page reads the viewer owns input until the editor replaces it.
+                var target = tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText;
                 Deliver(request, target);
             }, DispatcherPriority.Loaded);
         }
