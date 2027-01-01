@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo.Logs;
 
@@ -45,6 +46,24 @@ public partial class MainWindow
             else Navigate();
         }
 
+        // A command in a tab header acts on that tab, not on the group's selected document.
+        public bool SelectsGroup(Group group, object? source, PointerUpdateKind kind)
+        {
+            if (ReferenceEquals(window._active, group)) return false;
+            if (source is Visual visual && visual.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
+                && group.Tabs.Items.Contains(header))
+                return kind is not (PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed)
+                    && !IsTabButton(source);
+            return true;
+        }
+
+        // The button may disappear with its tab. Preserve the actual input owner, including
+        // when a transfer to a different group has not been delivered yet. Tab still works.
+        public static void PreserveTabInput(object? sender, FocusChangingEventArgs e)
+        {
+            if (e.NavigationMethod == NavigationMethod.Pointer) e.TryCancel();
+        }
+
         // Selection and GotFocus cover a new target. Clicking in the current field
         // can supersede a handoff without raising either event.
         public void RecordPointerInput(object? source)
@@ -63,9 +82,6 @@ public partial class MainWindow
         public void GotFocus(NavigationMethod method, object? source)
         {
             _keyboardNavigationPending = method is NavigationMethod.Tab or NavigationMethod.Directional;
-            // Pointer focus on a command can disappear with its button (e.g. a closed tab).
-            // Its effect, not the press, selects a recipient. Deliver still respects a live button.
-            if (method == NavigationMethod.Pointer && source is Button) return;
             if (_keyboardNavigationPending) Input();
             else if (source is not (Window or TabItem)) _intent++;
         }

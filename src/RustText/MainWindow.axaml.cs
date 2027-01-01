@@ -257,15 +257,8 @@ public partial class MainWindow : Window
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         group.View.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (ReferenceEquals(_active, group)) return;
             var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
-            if (kind is PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed
-                && e.Source is Visual source
-                && source.FindAncestorOfType<TabItem>(includeSelf: true) is { } header
-                && group.Tabs.Items.Contains(header))
-            {
-                return;
-            }
+            if (!_focus.SelectsGroup(group, e.Source, kind)) return;
 
             if (kind == PointerUpdateKind.LeftButtonPressed && PanelHost.IsVisible
                 && e.Source is Visual target && target.FindAncestorOfType<Button>(includeSelf: true) is { } command)
@@ -319,6 +312,7 @@ public partial class MainWindow : Window
             IsHitTestVisible = false
         };
         var close = Button("", () => Run(() => CloseTabAsync(tab)));
+        close.GettingFocus += FocusCoordinator.PreserveTabInput;
         close.VerticalContentAlignment = VerticalAlignment.Center;
         close.Content = new Avalonia.Controls.Shapes.Path
         {

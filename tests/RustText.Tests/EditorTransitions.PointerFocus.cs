@@ -14,6 +14,48 @@ namespace RustText.Tests;
 
 public sealed partial class EditorTransitions
 {
+    [Fact]
+    public Task CloseButtonRemainsKeyboardAccessibleAndPointerCloseReturnsToNeighbor() =>
+        HeadlessTests.RunAsync(async profile =>
+        {
+            var x = Path.Combine(profile, "x.xml");
+            var y = Path.Combine(profile, "y.xml");
+            await File.WriteAllTextAsync(x, "one");
+            await File.WriteAllTextAsync(y, "other");
+            var window = await StartAsync(y);
+            try
+            {
+                var peer = Tab(window);
+                var other = Read<TextEditor>(peer, "Editor");
+                await window.ReceivePathsAsync([x], activate: true);
+                var tab = Tab(window);
+                var header = Read<TabItem>(tab, "Item");
+                await HeadlessTests.VisibleTabHeaderPointAsync(window, header);
+                var close = CloseButton(header);
+                Assert.True(close.Focus(NavigationMethod.Tab));
+                Assert.True(close.IsFocused);
+                Assert.True(Read<TextEditor>(tab, "Editor").TextArea.Focus());
+                var point = close.TranslatePoint(new Rect(close.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                await HeadlessTests.WaitForAsync(() => !(bool)Invoke(window, "IsOpenTab", tab)!);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                var focused = window.FocusManager!.GetFocusedElement();
+                window.KeyTextInput("Z");
+                Press(window, Key.S, PhysicalKey.S);
+                await HeadlessTests.WaitForAsync(() => !Read<bool>(peer, "Saving"));
+                Assert.Equal("Zother"u8.ToArray(), await File.ReadAllBytesAsync(y));
+                Assert.Equal("one"u8.ToArray(), await File.ReadAllBytesAsync(x));
+                Assert.Same(other.TextArea, focused);
+                Assert.Same(peer, Tab(window));
+            }
+            finally { await CloseAsync(window); }
+        });
+
+    private static Button CloseButton(TabItem header) =>
+        Assert.Single(header.GetVisualDescendants().OfType<Button>(),
+            candidate => Equals(ToolTip.GetTip(candidate), "Закрыть вкладку"));
+
     [Theory]
     [InlineData("idle")]
     [InlineData("before")]
@@ -23,7 +65,14 @@ public sealed partial class EditorTransitions
     [InlineData("unchanged")]
     [InlineData("input")]
     [InlineData("select")]
+    [InlineData("close-button")]
     [InlineData("close-button", true)]
+    [InlineData("button-input")]
+    [InlineData("button-input", true)]
+    [InlineData("button-after")]
+    [InlineData("button-after", true)]
+    [InlineData("button-select")]
+    [InlineData("button-select", true)]
     public Task BackgroundCloseDuringRestore(string action, bool targetSide = false) =>
         HeadlessTests.RunAsync(async profile =>
         {
@@ -88,10 +137,9 @@ public sealed partial class EditorTransitions
                 {
                     var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, header);
                     var button = MouseButton.Middle;
-                    if (action == "close-button")
+                    if (action is "close-button" or "button-after" or "button-select" or "button-input")
                     {
-                        var close = Assert.Single(header.GetVisualDescendants().OfType<Button>(),
-                            candidate => Equals(ToolTip.GetTip(candidate), "Закрыть вкладку"));
+                        var close = CloseButton(header);
                         point = close.TranslatePoint(new Rect(close.Bounds.Size).Center, window)!.Value;
                         button = MouseButton.Left;
                     }
@@ -102,9 +150,11 @@ public sealed partial class EditorTransitions
                     Assert.True((bool)Invoke(window, "IsOpenTab", target)!);
                 }
 
-                if (action is not ("after" or "idle")) await CloseBackground();
-                if (action == "input") window.KeyTextInput("Y");
-                if (action == "select")
+                var after = action is "after" or "button-after";
+                if (!after && action != "idle") await CloseBackground();
+                var input = action is "input" or "button-input";
+                if (input) window.KeyTextInput("Y");
+                if (action is "select" or "button-select")
                 {
                     var point = await HeadlessTests.VisibleTabHeaderPointAsync(window, Read<TabItem>(peer, "Item"));
                     window.MouseDown(point, MouseButton.Left);
@@ -114,7 +164,7 @@ public sealed partial class EditorTransitions
                 release.SetResult();
                 await HeadlessTests.WaitForAsync(() => !Restoring());
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                if (action == "after") await CloseBackground();
+                if (after) await CloseBackground();
                 var editor = Read<TextEditor>(target, "Editor");
                 var caret = editor.CaretOffset;
                 var selected = Tab(window);
@@ -122,8 +172,8 @@ public sealed partial class EditorTransitions
                 window.KeyTextInput("Z");
                 Press(window, Key.S, PhysicalKey.S);
                 await HeadlessTests.WaitForAsync(() => !Read<bool>(target, "Saving") && !Read<bool>(peer, "Saving"));
-                var usePeer = action is "input" or "select";
-                var expected = action == "input" ? "YZother" : usePeer ? "Zother" : "other";
+                var usePeer = input || action is "select" or "button-select";
+                var expected = input ? "YZother" : usePeer ? "Zother" : "other";
                 Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(y));
                 Assert.Equal(Encoding.UTF8.GetBytes(usePeer ? current : current.Insert(caret, "Z")), await File.ReadAllBytesAsync(x));
                 Assert.Equal("background"u8.ToArray(), await File.ReadAllBytesAsync(b));
