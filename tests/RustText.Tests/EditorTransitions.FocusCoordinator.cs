@@ -523,6 +523,7 @@ public sealed partial class EditorTransitions
     [InlineData("cancel")]
     [InlineData("input")]
     [InlineData("query-again")]
+    [InlineData("query-click")]
     [InlineData("replace-again")]
     [InlineData("selection")]
     [InlineData("deactivate")]
@@ -570,6 +571,12 @@ public sealed partial class EditorTransitions
             {
                 window.KeyTextInput("a");
                 Assert.Equal("a", query.Text);
+            }
+            else if (interrupt == "query-click")
+            {
+                var point = query.TranslatePoint(new Rect(query.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
             }
             else if (interrupt == "query-again") Press(window, Key.F, PhysicalKey.F);
             else if (interrupt == "replace-again") Press(window, Key.H, PhysicalKey.H);

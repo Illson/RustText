@@ -133,7 +133,7 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
         // Record input before controls handle it: the preview command itself then reserves
         // a newer version. Automatic search selections and queued focus are not input.
-        AddHandler(PointerPressedEvent, (_, _) => _focus.Input(), RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, e) => _focus.RecordPointerInput(e.Source), RoutingStrategies.Tunnel);
         AddHandler(TextInputEvent, (_, _) => _focus.RecordKeyboardInput(), RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnWorkspaceKey, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, (_, e) => _focus.GotFocus(e.NavigationMethod, e.Source), RoutingStrategies.Bubble, handledEventsToo: true);

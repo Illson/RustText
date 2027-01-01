@@ -45,7 +45,16 @@ public partial class MainWindow
             else Navigate();
         }
 
-        public void Input()
+        // Selection and GotFocus cover a new target. Clicking in the current field
+        // can supersede a handoff without raising either event.
+        public void RecordPointerInput(object? source)
+        {
+            if (window.FocusManager?.GetFocusedElement() is Visual focused and not Window
+                && IsWithin(source as Visual, focused)) Input();
+            else Navigate();
+        }
+
+        private void Input()
         {
             Navigate();
             _intent++;
@@ -54,6 +63,9 @@ public partial class MainWindow
         public void GotFocus(NavigationMethod method, object? source)
         {
             _keyboardNavigationPending = method is NavigationMethod.Tab or NavigationMethod.Directional;
+            // Pointer focus on a command can disappear with its button (e.g. a closed tab).
+            // Its effect, not the press, selects a recipient. Deliver still respects a live button.
+            if (method == NavigationMethod.Pointer && source is Button) return;
             if (_keyboardNavigationPending) Input();
             else if (source is not (Window or TabItem)) _intent++;
         }
