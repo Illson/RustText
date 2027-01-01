@@ -487,6 +487,94 @@ public sealed partial class EditorTransitions
     });
 
     [Theory]
+    [InlineData("query", "text")]
+    [InlineData("query", "backspace")]
+    [InlineData("query", "caret")]
+    [InlineData("query", "idle")]
+    [InlineData("query", "after")]
+    [InlineData("percent", "text")]
+    [InlineData("percent", "backspace")]
+    [InlineData("percent", "caret")]
+    [InlineData("percent", "idle")]
+    [InlineData("percent", "after")]
+    public Task LocalInputDuringXmlHandoff(string source, string action) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "right.log");
+        var peer = Path.Combine(profile, "left.xml");
+        await File.WriteAllTextAsync(path, "right");
+        await File.WriteAllTextAsync(peer, "left");
+        var window = await StartAsync(peer);
+        LogView? log = null;
+        try
+        {
+            var left = Tab(window);
+            var other = Read<TextEditor>(left, "Editor");
+            await HeadlessTests.WaitForAsync(() => window.IsActive && TopLevel.GetTopLevel(other.TextArea) == window);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True(other.TextArea.Focus());
+            other.Select(0, 0);
+            window.KeyTextInput("L");
+            Assert.True(Read<bool>(left, "Dirty"));
+            TextBox query;
+            (log, query) = await OpenSplitQueryAsync(window, path);
+            var right = Tab(window);
+            var page = log.VisiblePageEditor!;
+            Assert.True(page.TextArea.Focus());
+            page.Select(0, 0);
+            window.KeyTextInput("R");
+            Assert.True(log.HasPendingEdit);
+            var field = source == "query" ? query : Assert.IsType<TextBox>(Field(log, "_percentBox"));
+            Assert.True(field.Focus());
+            field.SelectAll();
+            window.KeyTextInput("7");
+            Assert.Equal("7", field.Text);
+            Assert.Equal(1, field.CaretIndex);
+            Assert.Same(right, Tab(window));
+
+            var opening = window.ReceivePathsAsync([peer], activate: true);
+            Assert.Same(left, Tab(window));
+            Assert.Same(field, window.FocusManager!.GetFocusedElement());
+            // Dispatch to the actual recipient before Loaded, without another focus change.
+            if (action == "text")
+                field.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "P" });
+            if (action is "backspace" or "caret")
+            {
+                var key = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = action == "backspace" ? Key.Back : Key.Left,
+                    PhysicalKey = action == "backspace" ? PhysicalKey.Backspace : PhysicalKey.ArrowLeft
+                };
+                field.RaiseEvent(key);
+                Assert.True(key.Handled);
+                Assert.Equal(0, field.CaretIndex);
+            }
+            Assert.Equal(action switch { "text" => "7P", "backspace" => "", _ => "7" }, field.Text);
+            await opening;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            if (action == "after") window.KeyTextInput("P");
+            var owner = window.FocusManager.GetFocusedElement();
+            var selected = Tab(window);
+            Press(window, Key.S, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving") && !log.IsWritingPage && log.VisiblePageEditor is not null);
+            var local = action is "text" or "backspace" or "caret";
+            var xml = action == "after" ? "LPleft" : "Lleft";
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(local ? "left" : xml), await File.ReadAllBytesAsync(peer));
+            Assert.Equal(local ? "Rright"u8.ToArray() : "right"u8.ToArray(), await File.ReadAllBytesAsync(path));
+            Assert.Same(local ? right : left, selected);
+            Assert.Same(local ? (IInputElement)field : other.TextArea, owner);
+            Assert.Equal(xml, other.Text);
+            Assert.Equal(local, Read<bool>(left, "Dirty"));
+            Assert.Equal(!local, log.HasPendingEdit);
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData("once")]
     [InlineData("during")]
     [InlineData("after")]

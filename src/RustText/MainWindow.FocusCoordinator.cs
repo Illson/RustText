@@ -96,17 +96,26 @@ public partial class MainWindow
         public void RecordKeyboardInput(Key? key = null)
         {
             Navigate();
-            if (_keyboardNavigationPending && key != Key.Tab && FocusedPeer(window._active) is { } tab
-                && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
             if (key is null) ResolveDocumentInput();
+            else if (_keyboardNavigationPending && key != Key.Tab && FocusedPeer(window._active) is { } tab
+                && tab.Log?.HasLocalNavigationFocus == true) window.ActivateTab(tab);
         }
 
-        // A key passed on to the editor can move the caret or edit without TextInput.
-        // Resolve its owner before the control checks whether it may execute the command.
-        public void ResolveDocumentInput()
+        // Resolve text and keys passed to a control (including caret moves without TextInput)
+        // before it checks whether it may execute the command. A window shortcut is not field input.
+        public void ResolveDocumentInput(Key? key = null)
         {
             CancelHandoff();
-            if (FocusedPeer(window._active) is { } tab && HasDocumentFocus(tab)) window.ActivateTab(tab);
+            if (InputPeer(window._active, key) is { } tab) window.ActivateTab(tab);
+        }
+
+        // The sender of a handoff and a control that actually receives input have the same owner.
+        // Passing through a local field with Tab does not choose it; Tab in an editor can edit text.
+        private WorkTab? InputPeer(Group relativeTo, Key? key = null)
+        {
+            if (FocusedPeer(relativeTo) is not { } tab) return null;
+            if (HasDocumentFocus(tab)) return tab;
+            return key != Key.Tab && tab.Log?.HasLocalNavigationFocus == true ? tab : null;
         }
 
         private WorkTab? FocusedPeer(Group relativeTo)
@@ -159,8 +168,7 @@ public partial class MainWindow
         {
             // A previous selection may already name this tab while its handoff is pending.
             // Resolve the sender from the actual focus, just as for editor input.
-            var moveFocus = FocusedPeer(tab.Group) is { } source
-                && (HasDocumentFocus(source) || source.Log?.HasLocalNavigationFocus == true);
+            var moveFocus = InputPeer(tab.Group) is not null;
             var focused = SelectCore(tab);
             if (moveFocus) QueueEditor(tab, focused);
         }

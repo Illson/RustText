@@ -138,7 +138,7 @@ public partial class MainWindow
         HandleWindowShortcut(e);
         // A window shortcut can be rejected without choosing a new destination.
         // Count only keys actually passed on to the focused control as its input.
-        if (!e.Handled) _focus.ResolveDocumentInput();
+        if (!e.Handled) _focus.ResolveDocumentInput(e.Key);
     }
 
     private void HandleWindowShortcut(KeyEventArgs e)
