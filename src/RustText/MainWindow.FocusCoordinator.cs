@@ -34,6 +34,7 @@ public partial class MainWindow
     private sealed class FocusCoordinator(MainWindow window)
     {
         private long _intent;
+        private long _navigationVersion;
         private Request? _pendingDocument;
         private (OpenBatch Batch, IInputElement? Returning)? _preparing;
         private readonly ControlKeyRoute _controlKeys = new();
@@ -65,11 +66,12 @@ public partial class MainWindow
         private bool CanReceive(WorkTab tab) => !window._closing && !window._closed && !window._home
             && !tab.Closing && window.IsOpenTab(tab);
 
-        private void InterruptInput()
+        private Navigation Input()
         {
             _preparing = null;
             _controlKeys.Cancel();
             CancelHandoff();
+            return Navigate();
         }
 
         private void CancelHandoff()
@@ -79,16 +81,34 @@ public partial class MainWindow
         }
 
         // Deactivation cancels delivery, not the ownership of a still-focused local field.
-        public void Deactivate() => InterruptInput();
+        public void Deactivate() => Input();
 
         public void Invalidate()
         {
             _keyboardNavigationPending = false;
-            InterruptInput();
+            Input();
         }
 
-        // Scrolling and zoom invalidate a pending viewport restore, not a keyboard handoff.
-        public void Navigate() => window._navigationVersion++;
+        // An older command can finish loading a file or editing text, but cannot select
+        // its tab again. Unlike input, navigation (including zoom) need not move focus.
+        public readonly struct Navigation(FocusCoordinator owner, long version)
+        {
+            public bool Current => owner._navigationVersion == version;
+        }
+
+        public Navigation Navigate() => new(this, ++_navigationVersion);
+
+        public async Task<bool> PrepareViewAsync(WorkTab tab)
+        {
+            // A header command chooses its target before loading, even from a context menu.
+            var navigation = Input();
+            if (tab.Deferred is null) return true;
+            var group = tab.Group;
+            if (tab.Loading) await tab.WaitForLoadAsync();
+            else await window.ActivateDeferredAsync(tab);
+            return navigation.Current && tab.Deferred is null && CanReceive(tab)
+                && ReferenceEquals(tab.Group, group);
+        }
 
         // A search can move a selection without changing the keyboard owner.
         // A repeated request in the focused field need not raise GotFocus again.
@@ -123,12 +143,6 @@ public partial class MainWindow
             if (window.FocusManager?.GetFocusedElement() is Visual focused and not Window
                 && IsWithin(source as Visual, focused)) Input();
             else Navigate();
-        }
-
-        private void Input()
-        {
-            Navigate();
-            InterruptInput();
         }
 
         public void GotFocus(NavigationMethod method, object? source)
@@ -211,7 +225,6 @@ public partial class MainWindow
         {
             if (_effect == Effect.None) Invalidate();
             else CancelHandoff();
-            Navigate();
             if (window._home) window.ShowGroups();
             window._active = tab.Group;
         }
@@ -236,7 +249,11 @@ public partial class MainWindow
 
             public ModeWait WaitForMode(IInputElement? returning = null)
             {
-                if (_canSelect) owner._preparing = (this, returning);
+                if (_canSelect)
+                {
+                    owner.Navigate();
+                    owner._preparing = (this, returning);
+                }
                 return new(owner, this);
             }
 

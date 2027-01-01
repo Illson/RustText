@@ -27,7 +27,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _checkpoint;
     private Group _root;
     private Group _active;
-    private long _navigationVersion;
     private bool _home;
     private bool _closing;
     private Task _closeAttempt = Task.CompletedTask;
@@ -407,8 +406,8 @@ public partial class MainWindow : Window
     {
         if (_closing || _closed || _workspaceSwitchPending || tab.Loading || tab.Closing || tab.Saving || tab.CheckingSession)
             return;
-        if (tab.Deferred is not null) await ActivateDeferredAsync(tab);
-        if (_closing || _closed || _workspaceSwitchPending || tab.Closing || tab.Deferred is not null
+        if (!await _focus.PrepareViewAsync(tab)) return;
+        if (_closing || _closed || _workspaceSwitchPending || tab.Closing
             || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(current, tab)) return;
 
         if (!ReferenceEquals(tab, ActiveTab)) Select(tab);

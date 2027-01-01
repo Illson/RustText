@@ -347,6 +347,7 @@ public partial class MainWindow
         var input = document.Substring(start, length);
         var path = tab.Path;
         var token = _lifetime.Token;
+        var navigation = _focus.Navigate();
         var formatted = await Task.Run(() => TextOperations.FormatJson(input, path, document, token), token);
         if (revision != tab.Revision)
         {
@@ -355,7 +356,7 @@ public partial class MainWindow
 
         if (editor.IsReadOnly || !ReferenceEquals(tab.Editor, editor)) return;
         editor.Document.Replace(start, length, formatted);
-        SelectText(tab, start, 0);
+        SelectText(tab, start, 0, focusEditor: navigation.Current);
     }
 
     private async Task FormatLinesAsync(bool removeDuplicates)
@@ -393,6 +394,7 @@ public partial class MainWindow
         var revision = tab.Revision;
         var format = tab.Format;
         var token = _lifetime.Token;
+        var navigation = _focus.Navigate();
         var (formatted, endings) = await Task.Run(() => removeDuplicates
             ? TextOperations.TryRemoveDuplicateLines(snapshot.Text, format.MixedEndings, firstLineIndex, followedByLf, token)
             : (TextOperations.TryShuffleLines(snapshot.Text, token), null), token);
@@ -411,7 +413,7 @@ public partial class MainWindow
         var caret = editor.CaretOffset;
         if (endings is null) document.Replace(start, length, formatted);
         else DocumentFormatHistory.For(document, format).Replace(start, length, formatted, format with { MixedEndings = endings });
-        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0);
+        SelectText(tab, hasSelection ? start : caret, hasSelection ? formatted.Length : 0, focusEditor: navigation.Current);
     }
 
     private async Task GoToLineAsync()
