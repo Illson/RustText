@@ -1029,7 +1029,7 @@ public partial class MainWindow
         ActivateDeferredCoreAsync(tab, allowDuringWorkspaceSwitch: true, focusEditor: true);
 
     private async Task<SessionTab?> ActivateDeferredCoreAsync(WorkTab tab, bool allowDuringWorkspaceSwitch,
-        bool focusEditor, FileReadPurpose purpose = FileReadPurpose.Activate)
+        bool focusEditor, FileReadPurpose purpose = FileReadPurpose.Activate, SessionTab? reopenLog = null)
     {
         if ((_workspaceSwitchPending && !allowDuringWorkspaceSwitch)
             || tab.Closing || tab.Deferred is not { } saved || tab.Loading || tab.CheckingSession || _closed)
@@ -1060,6 +1060,14 @@ public partial class MainWindow
             var token = source.Token;
             using var input = new EditorRestoreInput(tab.RecentVersion);
             var previousDeferred = saved;
+            var previousTitle = tab.CustomTitle;
+            if (reopenLog is not null)
+            {
+                // Loading already owns activation, so selecting now cannot start another read.
+                // Keep the previous bookmark available if the replacement cannot be verified.
+                Select(tab);
+                saved = reopenLog with { Id = tab.Id };
+            }
             saved = await storage.ResolveCurrentDraftAsync(saved, token);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return null;
@@ -1070,7 +1078,18 @@ public partial class MainWindow
             saved = await ResolveReplacedFileAsync(saved, tab, token, input, purpose);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentTab()) return null;
-            if (input.File is null && ReferenceEquals(tab.Deferred, previousDeferred))
+            if (reopenLog is not null)
+            {
+                // A checkpoint can refresh the snapshot instance without changing the view.
+                if (tab.Deferred is not { DraftRef: null } pending || pending.Id != tab.Id
+                    || !SamePath(pending.Path, saved.Path)) return null;
+                SetDeferred(tab, saved with
+                {
+                    TabColor = TabColorHex(tab), IsPinned = tab.IsPinned,
+                    CustomTitle = ReferenceEquals(tab.CustomTitle, previousTitle) ? saved.CustomTitle : tab.CustomTitle
+                });
+            }
+            else if (input.File is null && ReferenceEquals(tab.Deferred, previousDeferred))
             {
                 tab.Deferred = saved;
             }
@@ -1718,23 +1737,30 @@ public partial class MainWindow
                 }
 
                 var recentVersion = existing.RecentVersion;
-                // Select a live editor before its asynchronous read, never over a later user choice.
-                var selectedEditor = !isLog && existing.Deferred is null && existing.Editor is not null;
-                if (selectedEditor) Select(existing);
+                // Selection belongs to the command, not to the result of a file check.
+                var live = existing.Deferred is null;
+                if (live) Select(existing);
+                SessionTab? disk = null;
                 if (!existing.Loading && !HasUnsavedEdits(existing) && existing.Deferred?.DraftRef is null)
                 {
                     var target = RestoreTarget(existing);
                     var revision = existing.Revision;
                     var navigationVersion = existing.EditorNavigationVersion;
                     var originalTitle = existing.CustomTitle;
-                    // A deferred editor will resolve its encoding when selection starts its read.
+                    // A deferred view resolves its encoding as part of its own activation.
                     using var input = new EditorRestoreInput(recentVersion);
-                    if (existing.Deferred is null || isLog)
+                    if (live)
                         saved = await ResolveReplacedFileAsync(saved, existing, _lifetime.Token, input, FileReadPurpose.Reopen);
                     if (!IsOpenTab(existing) || existing.Closing || HasUnsavedEdits(existing)
                         || existing.Revision != revision || target != RestoreTarget(existing)
                         || !SamePath(path, existing.Path)) return;
-                    if (existing.Deferred is not null)
+                    if (existing.Deferred is not null && isLog)
+                    {
+                        disk = await ActivateDeferredCoreAsync(existing, allowDuringWorkspaceSwitch: false,
+                            focusEditor: false, purpose: FileReadPurpose.Reopen, reopenLog: saved);
+                        if (disk is null) return;
+                    }
+                    else if (existing.Deferred is not null)
                     {
                         SetDeferred(existing, saved with { Id = existing.Id, TabColor = TabColorHex(existing), IsPinned = existing.IsPinned });
                     }
@@ -1755,9 +1781,8 @@ public partial class MainWindow
                 }
 
                 if (!IsOpenTab(existing) || existing.Closing) return;
-                // Select starts the deferred read, including a moved draft. Wait for that
-                // same read without selecting the tab again if the user has moved on.
-                if (!selectedEditor) Select(existing);
+                // Only an ordinary deferred activation (including a moved draft) still needs selection.
+                if (!live && disk is null) Select(existing);
                 await existing.WaitForLoadAsync();
                 if (existing.Log is { } log)
                 {
@@ -1769,7 +1794,6 @@ public partial class MainWindow
                 focusEditor(existing);
                 // Preserving an edit prevents reattaching the view, not checking
                 // which bytes Home will search. Keep the closed key until success.
-                SessionTab? disk = null;
                 RecentFileEntry? diskOnly = null;
                 if (recentVersion == existing.RecentVersion && HasUnsavedEdits(existing)
                     && (isLog || saved is { OriginalLogRead: not null, Stamp: not null }))

@@ -1,4 +1,7 @@
 using System.Collections;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -410,7 +413,25 @@ public sealed partial class EditorTransitions
     [InlineData("editor")]
     [InlineData("roundtrip")]
     [InlineData("switching")]
-    public Task UnverifiedSaveRespectsNewerViewDuringConfirmation(string change) => HeadlessTests.RunAsync(async profile =>
+    public Task UnverifiedSaveRespectsNewerViewDuringConfirmation(string change) => RestoreDuringConfirmation(change);
+
+    [Theory]
+    [InlineData("active", "new")]
+    [InlineData("active", "after")]
+    [InlineData("active", "select")]
+    [InlineData("active", "keep")]
+    [InlineData("other", "new")]
+    [InlineData("other", "after")]
+    [InlineData("other", "keep")]
+    [InlineData("deferred", "new")]
+    [InlineData("deferred", "after")]
+    [InlineData("deferred", "keep")]
+    [InlineData("deferred", "denied")]
+    [InlineData("deferred", "checkpoint")]
+    [InlineData("deferred", "rename")]
+    public Task UnverifiedSaveKeepsLaterSelection(string start, string change) => RestoreDuringConfirmation(change, start);
+
+    private static Task RestoreDuringConfirmation(string change, string? start = null) => HeadlessTests.RunAsync(async profile =>
     {
         var folder = Directory.CreateDirectory(Path.Combine(profile, "protected"));
         var path = Path.Combine(folder.FullName, "paused.txt");
@@ -423,7 +444,14 @@ public sealed partial class EditorTransitions
         var closed = new SessionTab(117, path, utf8, LogOffset: 0, Log: state) { AutoDetectEncoding = false, AutoRefresh = false };
         var storage = StorageService.OpenDefault();
         await storage.SaveSettingsAsync(new UserSettings { FileVersionsEnabled = false });
-        await storage.SaveSessionAsync(new SessionState([closed with { Id = 116 }], [closed]));
+        var stay = Path.Combine(profile, "stay.txt");
+        var target = closed with { Id = 116 };
+        if (start is null) await storage.SaveSessionAsync(new SessionState([target], [closed]));
+        else
+        {
+            await File.WriteAllTextAsync(stay, "stay");
+            await storage.SaveSessionAsync(new SessionState([new SessionTab(115, stay, utf8), target], [closed]));
+        }
         var window = await StartAsync();
         MainWindow? peer = null;
         try
@@ -433,17 +461,50 @@ public sealed partial class EditorTransitions
             peer = Assert.IsType<MainWindow>(window.FindOtherWindow());
             await HeadlessTests.WaitForAsync(() => (bool)Field(peer, "_restoreFinished")!);
             var tab = ((IDictionary)Field(window, "_tabs")!)[116L]!;
-            Invoke(window, "Select", tab);
-            await HeadlessTests.WaitForAsync(() => Read<LogView?>(tab, "Log") is not null);
-            var paused = Read<LogView>(tab, "Log");
-            await paused.InitialPageLoad;
-            Invoke(window, "SetTabAutoRefresh", tab, false);
-            Assert.Equal("б", paused.VisibleLogText.Text);
+            if (start != "deferred")
+            {
+                Invoke(window, "Select", tab);
+                await HeadlessTests.WaitForAsync(() => Read<LogView?>(tab, "Log") is not null);
+                var original = Read<LogView>(tab, "Log");
+                await original.InitialPageLoad;
+                Invoke(window, "SetTabAutoRefresh", tab, false);
+                Assert.Equal("б", original.VisibleLogText.Text);
+            }
+            else Assert.NotNull(Read<SessionTab?>(tab, "Deferred"));
             await CallAsync(peer, "OpenPathAsync", path, false, TextEncodingKind.Windows1251);
             (await SaveAndBlockConfirmationAsync(peer, path, saved)).Dispose();
             var history = Assert.IsType<List<SessionTab>>(Field(window, "_closedTabs"));
             var pending = Assert.Single(history, item => item.Id == closed.Id);
             Assert.NotNull(pending.Stamp);
+            if (start is not null)
+            {
+                var neighbor = ((IDictionary)Field(window, "_tabs")!)[115L]!;
+                if (start == "other") Invoke(window, "Select", neighbor);
+                window.Activate();
+                await HeadlessTests.WaitForAsync(() => window.IsActive);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                var stayEditor = Read<TextEditor>(neighbor, "Editor");
+                Assert.True(start == "active" ? Read<LogView>(tab, "Log").VisibleLogText.Focus() : stayEditor.TextArea.Focus());
+                Assert.Same(start == "active" ? tab : neighbor, Tab(window));
+                if (change == "denied")
+                {
+                    var original = Read<SessionTab>(tab, "Deferred");
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                        await Assert.ThrowsAnyAsync<IOException>(() => CallAsync(window, "RestoreClosedAsync", pending));
+                    Assert.Same(original, Read<SessionTab>(tab, "Deferred"));
+                    Assert.Contains(history, item => item.Id == closed.Id);
+                    await CallAsync(window, "RestoreClosedAsync", pending);
+                }
+                else await CheckLaterSelection(window, tab, neighbor, change);
+                Assert.DoesNotContain(history, item => item.Id == closed.Id);
+                var log = Read<LogView>(tab, "Log");
+                await log.InitialPageLoad;
+                Assert.Equal(saved, log.VisibleLogText.Text);
+                Assert.Equal("stay", await File.ReadAllTextAsync(stay));
+                Assert.Equal(Revision.Legacy.GetBytes(saved), await File.ReadAllBytesAsync(path));
+                return;
+            }
+            var paused = Read<LogView>(tab, "Log");
             async Task<LogView> Reload(TextEncodingKind? encoding)
             {
                 var previous = Read<LogView>(tab, "Log");
@@ -534,4 +595,68 @@ public sealed partial class EditorTransitions
             await CloseAsync(window);
         }
     });
+
+    private static async Task CheckLaterSelection(MainWindow window, object target, object neighbor, string change)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ui = SynchronizationContext.Current!;
+        var held = new HeldRead(ui, release.Task);
+        bool Restoring() => (int)Field(window, "_closedTabRestoreOperations")! != 0;
+        object NewDocument()
+        {
+            Press(window, Key.N, PhysicalKey.N);
+            var fresh = Tab(window);
+            Assert.NotSame(target, fresh);
+            Assert.NotSame(neighbor, fresh);
+            return fresh;
+        }
+        var expected = target;
+        try
+        {
+            // Raise the actual shortcut without pumping the dispatcher's pending Send callback.
+            held.Install();
+            try
+            {
+                var key = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, PhysicalKey = PhysicalKey.T,
+                    KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift
+                };
+                Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement()).RaiseEvent(key);
+                Assert.True(key.Handled);
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(ui); }
+            await HeadlessTests.WaitForAsync(() => held.Queued || !Restoring());
+            Assert.True(held.Queued);
+            Assert.True(Restoring());
+            if (change == "checkpoint")
+            {
+                var before = Read<SessionTab>(target, "Deferred");
+                await CallAsync(window, "SaveSessionAsync");
+                Assert.NotSame(before, Read<SessionTab>(target, "Deferred"));
+            }
+            if (change == "rename") target.GetType().GetProperty("CustomTitle")!.SetValue(target, "current");
+            if (change == "new") expected = NewDocument();
+            if (change == "select")
+            {
+                Invoke(window, "Select", neighbor);
+                expected = neighbor;
+            }
+            Assert.True(Restoring());
+        }
+        finally { release.TrySetResult(); }
+        await HeadlessTests.WaitForAsync(() => !Restoring());
+        if (change == "after") expected = NewDocument();
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        Assert.Same(expected, Tab(window));
+        if (change == "rename") Assert.Equal("current", Read<string>(target, "CustomTitle"));
+        if (change is "new" or "after")
+        {
+            var editor = Read<TextEditor>(expected, "Editor");
+            window.KeyTextInput("Q");
+            Assert.Equal("Q", editor.Text);
+            Assert.Same(expected, Tab(window));
+            Assert.Equal("stay", Read<TextEditor>(neighbor, "Editor").Text);
+        }
+    }
 }
