@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using RustText.Demo;
 using RustText.Demo.Editor;
@@ -34,13 +35,14 @@ public sealed class DocumentSessionTests
         Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(path));
 
     private const string Original = "one\r\ntwo\nthree\r";
-    private static Task WithViews(Func<MainWindow, MainWindow, string, object, object, Task> check) =>
+    private static Task WithViews(Func<MainWindow, MainWindow, string, object, object, Task> check,
+        Func<MainWindow>? createWriter = null) =>
         HeadlessTests.RunAsync(async profile =>
         {
             var workspace = await new WorkspaceCatalogStore(profile).CreateAsync("Peer");
             var path = Path.Combine(profile, "shared.txt");
             await File.WriteAllTextAsync(path, Original);
-            var first = new MainWindow();
+            var first = createWriter?.Invoke() ?? new MainWindow();
             MainWindow? second = null;
             first.Show();
             try
@@ -63,6 +65,76 @@ public sealed class DocumentSessionTests
                 if (second is not null) await CloseAsync(second);
                 await CloseAsync(first);
             }
+        });
+
+    private static async Task<Exception?> SaveDuringCloseAsync(MainWindow writer, MainWindow peer, object tab,
+        bool saveAs, bool cancelFirst)
+    {
+        var close = (Task<bool>)Call(peer, "TryCloseTabAsync", tab);
+        var dialog = Assert.Single(peer.OwnedWindows);
+        void Cancel() => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsCancel)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            Assert.False(close.IsCompleted);
+            Assert.False(Editor(tab).IsEnabled);
+            if (cancelFirst)
+            {
+                Cancel();
+                Assert.False(await close);
+            }
+            var error = await Record.ExceptionAsync(() => Call(writer, "SaveAsync", saveAs));
+            Assert.Equal(cancelFirst, close.IsCompleted);
+            return error;
+        }
+        finally
+        {
+            if (dialog.IsVisible) Cancel();
+            Assert.False(await close);
+            Assert.True(Editor(tab).IsEnabled);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CancelledPeerCloseKeepsSharedSaveStamp(bool cancelBeforeSave) =>
+        WithViews(async (first, second, path, one, two) =>
+        {
+            var editor = Editor(two);
+            var oldStamp = Property(two, "Stamp");
+            Editor(one).Document.Insert(0, "A");
+            Assert.True((bool)Property(two, "Dirty"));
+            Assert.Null(await SaveDuringCloseAsync(first, second, two, saveAs: false, cancelBeforeSave));
+            await CheckBytesAsync(path, "A" + Original);
+            var stamp = await DocumentFiles.GetStampAsync(path);
+            Assert.Equal(stamp, Property(one, "Stamp"));
+            Assert.NotEqual(oldStamp, stamp);
+            Assert.Same(two, Property(second, "ActiveTab"));
+            var peerStamp = Property(two, "Stamp");
+            var peerDirty = (bool)Property(two, "Dirty");
+
+            second.Activate();
+            await HeadlessTests.WaitForAsync(() => second.IsActive);
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, 0);
+            second.KeyTextInput("B");
+            Assert.Equal("BAone\ntwo\nthree\n", Editor(one).Text);
+            Assert.True((bool)Property(two, "Dirty"));
+            second.KeyPress(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+            second.KeyRelease(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+            await HeadlessTests.WaitForAsync(() => !(bool)Property(two, "Saving"));
+            var status = second.FindControl<TextBlock>("StatusText")!.Text;
+            var dirtyAfterSave = (bool)Property(two, "Dirty");
+            var bytes = await File.ReadAllBytesAsync(path);
+            editor.Undo();
+            Assert.Equal("Aone\ntwo\nthree\n", editor.Text);
+            Assert.Multiple(
+                () => Assert.False(peerDirty),
+                () => Assert.Equal(stamp, peerStamp),
+                () => Assert.False(dirtyAfterSave, status),
+                () => Assert.Equal(System.Text.Encoding.UTF8.GetBytes("BA" + Original), bytes),
+                () => Assert.True((bool)Property(two, "Dirty")));
         });
 
     [Theory]
@@ -132,10 +204,119 @@ public sealed class DocumentSessionTests
             Assert.True(allBusy, "All views including the hidden one must observe the document write.");
         });
 
-    private static async Task<(string Target, DocumentSession Session, SemaphoreSlim Gate)> PrepareSaveAsAsync(
-        MainWindow first, string path, object one, object two)
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task SaveAsPreservesViewsAwaitingCloseConfirmation(bool closingTarget, bool cancelFirst) =>
+        WithViews(async (first, second, path, one, two) =>
+        {
+            var (target, _, _) = await PrepareSaveAsAsync(first, path, one, two);
+            var closing = two;
+            if (closingTarget)
+            {
+                await second.ReceivePathsAsync([target], activate: false);
+                closing = Property(second, "ActiveTab");
+                Assert.Equal(target, Property(closing, "Path"));
+                Editor(closing).Document.Insert(0, "B");
+            }
+            var error = await SaveDuringCloseAsync(first, second, closing, saveAs: true, cancelFirst);
+            await CheckBytesAsync(path, Original);
+            if (closingTarget)
+            {
+                await CheckBytesAsync(target, "previous");
+                Assert.IsAssignableFrom<IOException>(error);
+                Assert.Equal("Bprevious", Editor(closing).Text);
+                Assert.True((bool)Property(closing, "Dirty"));
+                Assert.Equal(path, Property(one, "Path"));
+                Assert.Same(Editor(one).Document, Editor(two).Document);
+                Assert.True((bool)Property(one, "Dirty"));
+                return;
+            }
+
+            Assert.Null(error);
+            await CheckBytesAsync(target, "A" + Original);
+            Assert.Equal(target, Property(one, "Path"));
+            Assert.Equal(path, Property(two, "Path"));
+            Assert.False((bool)Property(one, "Dirty"));
+            Assert.True((bool)Property(two, "Dirty"));
+            Assert.NotSame(Editor(one).Document, Editor(two).Document);
+            Editor(two).Undo();
+            Assert.Equal("one\ntwo\nthree\n", Editor(two).Text);
+            Assert.False((bool)Property(two, "Dirty"));
+            Assert.Equal("Aone\ntwo\nthree\n", Editor(one).Text);
+            Editor(two).Redo();
+            await Call(second, "SaveAsync", false);
+            await CheckBytesAsync(path, "A" + Original);
+            await CheckBytesAsync(target, "A" + Original);
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task SaveAsChecksDestinationAtWriteBoundary(bool openTarget, bool protectedWrite)
     {
-        var target = path + ".copy";
+        var calls = 0;
+        return WithViews(async (first, second, path, one, two) =>
+        {
+            var folder = Directory.CreateDirectory(path + ".copies").FullName;
+            var (target, session, gate) = await PrepareSaveAsAsync(first, path, one, two, Path.Combine(folder, "copy.txt"));
+            using var denied = protectedWrite ? new DeniedFolderWrite(folder) : null;
+            if (!protectedWrite) await gate.WaitAsync();
+            var saving = Call(first, "SaveAsync", true);
+            try
+            {
+                await HeadlessTests.WaitForAsync(() => protectedWrite
+                    ? first.OwnedWindows.Count == 1 : session.CurrentWrite?.Captured is not null);
+                if (openTarget)
+                {
+                    await second.ReceivePathsAsync([target], activate: false);
+                    var existing = Property(second, "ActiveTab");
+                    Assert.Equal(target, Property(existing, "Path"));
+                    Editor(existing).Document.Insert(0, "B");
+                }
+                Assert.False(saving.IsCompleted);
+            }
+            finally
+            {
+                if (denied is null) gate.Release();
+                else
+                {
+                    denied.Restore();
+                    Assert.Single(first.OwnedWindows).Close(true);
+                }
+            }
+            var error = await Record.ExceptionAsync(() => saving);
+            await CheckBytesAsync(path, Original);
+            await CheckBytesAsync(target, openTarget ? "previous" : "A" + Original);
+            Assert.Equal(protectedWrite && !openTarget ? 1 : 0, calls);
+            if (openTarget)
+            {
+                Assert.IsAssignableFrom<IOException>(error);
+                Assert.Equal("Bprevious", Editor(Property(second, "ActiveTab")).Text);
+            }
+            else Assert.Null(error);
+            Assert.Equal(openTarget, ReferenceEquals(Editor(one).Document, Editor(two).Document));
+            Assert.Equal(openTarget, (bool)Property(one, "Dirty"));
+            Assert.False((bool)Property(two, "Saving"));
+        }, () => new MainWindow
+        {
+            CanRequestUac = () => true,
+            SaveWithUac = async (request, token) =>
+            {
+                calls++;
+                return await DocumentFiles.SaveBytesAsync(request.Path, request.Payload, request.Expected, token);
+            }
+        });
+    }
+
+    private static async Task<(string Target, DocumentSession Session, SemaphoreSlim Gate)> PrepareSaveAsAsync(
+        MainWindow first, string path, object one, object two, string? target = null)
+    {
+        target ??= path + ".copy";
         await File.WriteAllTextAsync(target, "previous");
         var picker = DispatchProxy.Create<IStorageProvider, EditorRefreshTests.PendingPicker>();
         var selected = await first.StorageProvider.TryGetFileFromPathAsync(target);

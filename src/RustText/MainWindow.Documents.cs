@@ -1218,10 +1218,7 @@ public partial class MainWindow
 
         path = Path.GetFullPath(path);
         var changedPath = !SamePath(tab.Path, path);
-        if (changedPath && FileViews(path).Any(view => !ReferenceEquals(view.Tab, tab)))
-        {
-            throw new IOException(Ui.Text("Этот файл уже открыт в другой вкладке."));
-        }
+        if (changedPath) EnsureSaveTargetAvailable(path);
 
         // The file picker and the stamp check both yield. A detached editor has an empty document.
         if (!IsAttached()) return;
@@ -1231,6 +1228,8 @@ public partial class MainWindow
         var iconPosition = expected is null ? null : await DesktopIconPosition.CaptureAsync(path, _lifetime.Token);
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
         if (!IsAttached()) return;
+        // Another window can open the destination while its previous version is archived.
+        if (changedPath && expected is not null) EnsureSaveTargetAvailable(path);
         FileStamp stamp;
         var validUtf8 = false;
         try
@@ -1256,7 +1255,7 @@ public partial class MainWindow
             stamp = elevated;
         }
         if (!IsAttached()) return;
-        var views = DocumentViews(tab);
+        var views = DocumentViews(tab, includeClosing: true);
         if (changedPath)
         {
             tab.JsonValidationRequested = false;
