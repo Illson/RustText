@@ -18,7 +18,6 @@ public partial class MainWindow
     private sealed class FocusCoordinator(MainWindow window)
     {
         private long _intent;
-        private (long Id, long Intent)? _restoreRequest;
         private bool _keyboardNavigationPending;
 
         public WorkTab? Selected => window._home ? null : window.SelectedIn(window._active);
@@ -54,15 +53,12 @@ public partial class MainWindow
 
         public void RecordKeyboardInput(KeyEventArgs? key = null)
         {
-            // Save, workspace zoom and a rejected repeat do not choose a new input owner.
-            // Never renew an intent invalidated by intervening input, even for the same tab.
-            var repeat = key is { Key: Key.T, KeyModifiers: KeyModifiers.Control | KeyModifiers.Shift, Handled: false }
-                && _restoreRequest is { } request && request.Intent == _intent
-                && window._closedTabs.FirstOrDefault()?.Id == request.Id
-                && window._workspace.ClosedTabOperations.Contains(request.Id);
+            // Restore chooses its owner by activating a tab. A rejected shortcut has no
+            // selection of its own: it neither cancels nor renews a pending handoff.
+            var restore = key is { Key: Key.T, KeyModifiers: KeyModifiers.Control | KeyModifiers.Shift, Handled: false };
             var zoom = key is { Key: Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract or Key.D0, Handled: false }
                 && (key.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == KeyModifiers.Control;
-            if (repeat || zoom || key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false })
+            if (restore || zoom || key is { Key: Key.S, KeyModifiers: KeyModifiers.Control, Handled: false })
                 Navigate();
             else Input();
             if (_keyboardNavigationPending && key?.Key != Key.Tab && FocusedPeer() is { } tab
@@ -114,13 +110,6 @@ public partial class MainWindow
         public void SelectEditor(WorkTab tab) => QueueEditor(tab, Select(tab, opening: true));
 
         public Action<WorkTab> SelectForOpen(WorkTab tab) => CaptureEditor(tab, Select(tab, opening: true));
-
-        public Action<WorkTab> SelectForRestore(WorkTab tab, long id)
-        {
-            var focus = SelectForOpen(tab);
-            _restoreRequest = (id, _intent);
-            return focus;
-        }
 
         public IInputElement? Select(WorkTab tab, bool opening = false)
         {

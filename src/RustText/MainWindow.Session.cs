@@ -1434,7 +1434,7 @@ public partial class MainWindow
 
                 if (!IsOpenTab(existing) || existing.Closing) return;
                 // Choose the target before reading. Selecting a deferred tab starts its own read.
-                var focusEditor = _focus.SelectForRestore(existing, saved.Id);
+                var focusEditor = _focus.SelectForOpen(existing);
                 try
                 {
                     if (restoreEditor) await RestoreClosedEditorAsync(existing, path, saved);
