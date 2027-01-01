@@ -327,6 +327,9 @@ public partial class MainWindow
 
         public Func<bool> CapturePage(WorkTab tab, LogView log, LogView.FocusReason reason)
         {
+            // Edit chooses a new input target before its button is disabled. Commit the
+            // command now so the same key cannot cancel this request on the way back.
+            if (reason == LogView.FocusReason.Edit) Input();
             var request = Capture(tab, window.FocusManager?.GetFocusedElement());
             if (reason == LogView.FocusReason.Replacement && !Current(request)) return static () => false;
             return () =>

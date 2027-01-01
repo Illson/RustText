@@ -3067,6 +3067,78 @@ public sealed class WorkspaceTests
     });
 
     [Theory]
+    [InlineData(Key.Enter, PhysicalKey.Enter, false, false)]
+    [InlineData(Key.Space, PhysicalKey.Space, false, false)]
+    [InlineData(Key.Enter, PhysicalKey.Enter, true, false)]
+    [InlineData(Key.Space, PhysicalKey.Space, true, false)]
+    [InlineData(Key.Enter, PhysicalKey.Enter, false, true)]
+    [InlineData(Key.Space, PhysicalKey.Space, false, true)]
+    public Task EditingNeighborLogChoosesSaveTarget(Key key, PhysicalKey physicalKey, bool traverse, bool returnToSearch)
+        => HeadlessTests.RunAsync(async profile =>
+    {
+        Ui.Initialize("ru");
+        var path = Path.Combine(profile, "left.xml");
+        var file = Path.Combine(profile, "right.log");
+        await File.WriteAllTextAsync(path, "left");
+        await File.WriteAllTextAsync(file, "right");
+        var window = await OpenWorkspaceAsync(path, file);
+        LogView? log = null;
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => window.IsActive);
+            var right = ActiveTab(window);
+            log = Read<LogView>(right, "Log");
+            await log.InitialPageLoad;
+            Invoke(window, "SplitGroup", Assert.Single(Groups(window)), Orientation.Horizontal);
+            window.UpdateLayout();
+            var left = Tabs(window).Single(tab => Read<string>(tab, "Path") == path);
+            var editor = Read<TextEditor>(left, "Editor");
+            ClickAtCenter(window, editor.TextArea.TextView);
+            editor.Select(0, 0);
+            window.KeyTextInput("L");
+            Assert.Equal("Lleft", editor.Text);
+            Assert.True(Read<bool>(left, "Dirty"));
+            Press(window, Key.H, RawInputModifiers.Control, PhysicalKey.H);
+            var search = (TextBox)Field(window, "_searchInput");
+            Assert.True(search.IsFocused);
+            var edit = log.GetVisualDescendants().OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), "Открыть текущую страницу для правок"));
+            if (traverse)
+            {
+                for (var i = 0; i < 60 && !edit.IsFocused; i++)
+                    Press(window, Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab);
+            }
+            else Assert.True(edit.Focus(NavigationMethod.Tab));
+            Assert.True(edit.IsFocused);
+            // Shift+Tab passes through the right viewer before reaching its first toolbar button.
+            Assert.Same(traverse ? right : left, ActiveTab(window));
+            if (returnToSearch) edit.Click += (_, _) => Assert.True(search.Focus());
+
+            Press(window, key, RawInputModifiers.None, physicalKey);
+            await HeadlessTests.WaitForAsync(() => edit.IsEnabled && log.VisiblePageEditor is not null);
+            var page = log.VisiblePageEditor!;
+            var offset = page.CaretOffset;
+            var selected = ActiveTab(window);
+            var focused = returnToSearch ? search.IsFocused : page.TextArea.IsKeyboardFocusWithin;
+            window.KeyTextInput("Z");
+            Press(window, Key.S, RawInputModifiers.Control, PhysicalKey.S);
+            await HeadlessTests.WaitForAsync(() => !Read<bool>(left, "Saving") && !log.IsWritingPage);
+            Assert.Equal(returnToSearch ? "Lleft"u8.ToArray() : "left"u8.ToArray(), await File.ReadAllBytesAsync(path));
+            var expected = returnToSearch ? "right" : "right".Insert(offset, "Z");
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(file));
+            Assert.Equal(!returnToSearch, Read<bool>(left, "Dirty"));
+            Assert.Same(returnToSearch ? left : right, selected);
+            Assert.Same(selected, ActiveTab(window));
+            Assert.True(focused);
+            if (returnToSearch) Assert.Equal("Z", search.Text);
+        }
+        finally
+        {
+            log?.DiscardPageEdits();
+            await CloseAsync(window);
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [InlineData(false, true)]
