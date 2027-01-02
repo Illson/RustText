@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using AvaloniaEdit.Document;
 
 namespace RustText.Demo.Editor;
@@ -23,7 +22,6 @@ internal sealed record EditorFileFormat(TextEncodingKind Encoding, LineEndingKin
 // The format and saved state belong to the document, including when several tabs share it.
 internal sealed class DocumentFormatHistory
 {
-    private static readonly ConditionalWeakTable<TextDocument, DocumentFormatHistory> Histories = new();
     private readonly TextDocument _document;
     private DocumentSavePoint? _savePoint;
     private bool _restoringFormat;
@@ -35,9 +33,9 @@ internal sealed class DocumentFormatHistory
     public event Action? SavedStateChanged;
 
     public static DocumentFormatHistory For(TextDocument document, EditorFileFormat initial) =>
-        Histories.GetValue(document, key => new(key, initial));
+        DocumentSession.For(document, initial).History;
 
-    private DocumentFormatHistory(TextDocument document, EditorFileFormat initial)
+    internal DocumentFormatHistory(TextDocument document, EditorFileFormat initial)
     {
         _document = document;
         // Older checkpoints may still contain the original file's pre-edit map.

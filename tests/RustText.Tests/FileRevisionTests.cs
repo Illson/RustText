@@ -22,9 +22,84 @@ public sealed class FileRevisionTests
         Assert.False(opened.ReplacesRevision(saved with { Digest = null! }));
     });
 
+    [Theory]
+    [InlineData(true, -1)]
+    [InlineData(true, 256)]
+    [InlineData(false, -1)]
+    [InlineData(false, 256)]
+    public Task DamagedEvidenceDoesNotProveAReplacement(bool changeId, int invalid) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "evidence.log");
+        await File.WriteAllTextAsync(path, "original\n");
+        var saved = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        using var opened = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await opened.InitialPageLoad;
+        using var file = DocumentFiles.OpenForRead(path);
+        var observed = opened.CaptureState();
+        var recent = new RecentFileEntry(path, observed.Encoding, true, Log: observed);
+        var previous = observed with { Identity = saved.Identity, Fingerprint = new LogFingerprint(null, saved.Digest) };
+        var values = changeId ? saved.Identity.Id : saved.Digest;
+        var original = values[^1];
+        values[^1] = original ^ 1;
+        Assert.True(opened.ReplacesRevision(saved));
+        Assert.True(Resolve().UseRecent);
+        values[^1] = invalid;
+        Assert.Equal((false, null), Resolve());
+        Assert.False(LogView.SameBookmarkRevision(previous, previous));
+        Assert.False(LogView.MatchesRevision(previous, saved));
+        Assert.False(opened.ReplacesRevision(saved));
+
+        (bool UseRecent, LogTabState? Replacement) Resolve() => LogView.ResolveBookmark(file, previous, recent,
+            modifiedLater: true, readingLog: true, borrowedDecoder: false);
+    });
+
+    [Theory]
+    [InlineData('A', nameof(RevisionChange.Same))]
+    [InlineData('b', nameof(RevisionChange.Rewritten))]
+    [InlineData('x', nameof(RevisionChange.Insufficient))]
+    public void EditorStampRequiresValidHexDigits(char digit, string expected)
+    {
+        var stamp = new FileStamp(10, DateTime.UnixEpoch, new string('a', 64));
+        var other = stamp with { Sha256 = new string(digit, 64) };
+        Assert.Equal(expected, FileRevision.CompareEditor(stamp, other).ToString());
+        Assert.Equal(expected, FileRevision.CompareEditor(other, stamp).ToString());
+    }
+
+    [Theory]
+    [InlineData("empty", true)]
+    [InlineData("wrong-samples", false)]
+    [InlineData("negative-size", false)]
+    public Task ProofMustBeConsistentWithItsSize(string evidence, bool valid) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "empty.log");
+        await File.WriteAllTextAsync(path, "before");
+        var before = Assert.IsType<SavedFileRevision>(LogView.CaptureSavedRevision(path, await FileStamp.CaptureAsync(path)));
+        await File.WriteAllBytesAsync(path, []);
+        using var opened = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await opened.InitialPageLoad;
+        var empty = opened.CaptureState();
+        var digest = evidence == "wrong-samples" ? before.Digest : Assert.IsType<LogFingerprint>(empty.Fingerprint).Digest;
+        var state = empty with { Size = evidence == "negative-size" ? -1 : 0, Fingerprint = new(null, digest) };
+        var saved = new SavedFileRevision(before.Identity, state.Size, digest);
+        Assert.True(FileRevision.SameIdentity(before.Identity, empty.Identity));
+        Assert.Equal((valid, valid, false), (LogView.SameBookmarkRevision(state, state),
+            LogView.MatchesRevision(state, saved), opened.ReplacesRevision(saved)));
+    });
+
+    [Fact]
+    public void InvalidLengthDoesNotMaskRotationOrProveTruncation()
+    {
+        Assert.Equal(RevisionChange.Rotated, FileRevision.CompareLog(-1, 10, false, null));
+        Assert.Equal(RevisionChange.Insufficient, FileRevision.CompareLog(10, -1, true, false));
+        Assert.Equal(RevisionChange.Insufficient, FileRevision.CompareLog(-1, 10, null, false));
+    }
+
     [Fact]
     public void LogEvidenceDistinguishesGrowthFromRegrowth()
     {
+        Assert.Equal(RevisionChange.Same, FileRevision.CompareLog(0, 0, true, true));
+        Assert.Equal(RevisionChange.Insufficient, FileRevision.CompareLog(0, 0, true, false));
+        Assert.Equal(RevisionChange.Insufficient, FileRevision.CompareLog(0, 10, true, false));
         Assert.Equal(RevisionChange.Same, FileRevision.CompareLog(10, 10, true, true));
         Assert.Equal(RevisionChange.Appended, FileRevision.CompareLog(10, 20, true, true));
         Assert.Equal(RevisionChange.Rewritten, FileRevision.CompareLog(10, 20, true, false));
@@ -91,6 +166,11 @@ public sealed class FileRevisionTests
             Assert.Equal(restore ? 400 : 0, opened.CaptureState().HiddenOffset);
             Assert.StartsWith(change is "rewrite" or "regrow" or "middle" ? "new" : "old", opened.VisibleLogText.Text);
             Assert.Equal(replaces, opened.ReplacesRevision(saved));
+            using var file = DocumentFiles.OpenForRead(path);
+            var recent = new RecentFileEntry(path, state.Encoding, true, Log: opened.CaptureState());
+            var decision = LogView.ResolveBookmark(file, state, recent, modified != stamp.LastWriteUtc,
+                readingLog: true, borrowedDecoder: false);
+            Assert.Equal(replaces, decision.UseRecent);
         });
 
     [Fact]

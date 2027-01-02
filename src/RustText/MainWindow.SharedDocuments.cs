@@ -4,22 +4,29 @@ namespace RustText.Demo;
 
 public partial class MainWindow
 {
-    private IEnumerable<(MainWindow Owner, WorkTab Tab)> FileViews(string path)
+    private IEnumerable<(MainWindow Owner, WorkTab Tab)> FileViews(string path, bool includeClosing = false)
     {
         foreach (var window in _workspace.Windows)
         {
             if (window._closed) continue;
             foreach (var tab in window.LoadedWorkspaceTabs())
-                if (!tab.Closing && !tab.IsLog && SamePath(tab.Path, path))
+                // Closing disables input, but the view stays attached until the user confirms and it is removed.
+                if ((includeClosing || !tab.Closing) && !tab.IsLog && SamePath(tab.Path, path))
                     yield return (window, tab);
         }
     }
 
-    private (MainWindow Owner, WorkTab Tab)[] DocumentViews(WorkTab tab)
+    private (MainWindow Owner, WorkTab Tab)[] DocumentViews(WorkTab tab, bool includeClosing = false)
     {
-        if (tab.Path is not { } path || tab.Editor?.Document is not { } document)
+        if (tab.Path is not { } path || tab.Session is not { } session)
             return [(this, tab)];
-        return FileViews(path).Where(view => ReferenceEquals(view.Tab.Editor?.Document, document)).ToArray();
+        return FileViews(path, includeClosing).Where(view => ReferenceEquals(view.Tab.Session, session)).ToArray();
+    }
+
+    private void EnsureSaveTargetAvailable(string path)
+    {
+        if (FileViews(path, includeClosing: true).Any())
+            throw new IOException(Ui.Text("Этот файл уже открыт в другой вкладке."));
     }
 
     private WorkTab? FindSharedFileEditor(WorkTab tab, TextEncodingKind encoding, bool allowAutoDetected,

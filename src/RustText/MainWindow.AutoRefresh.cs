@@ -179,8 +179,10 @@ public partial class MainWindow
 
     private void PreserveEditorDraft(WorkTab source, SessionTab view)
     {
+        // The paged replacement only takes over the views not awaiting close confirmation.
+        var split = DocumentViews(source, includeClosing: true).Any(view => view.Tab.Closing);
         var document = DetachEditor(source)!;
-        var draft = AddExternalDraft(source, document);
+        var draft = AddExternalDraft(source, document, split);
         RestoreEditorView(draft, view);
         AnnounceDraftTransfer(source, draft);
     }
@@ -223,13 +225,14 @@ public partial class MainWindow
         return AddTabTo(tabs, source.Group, id: null, select: false, sourceIndex >= 0 ? sourceIndex + 1 : null);
     }
 
-    private WorkTab AddExternalDraft(WorkTab source, TextDocument document)
+    private WorkTab AddExternalDraft(WorkTab source, TextDocument document, bool split = false)
     {
         var draft = AddRecoveryTab(source, adjacent: true);
         draft.Format = source.Format;
         draft.RestoredDirty = draft.Dirty = true;
         draft.DraftOriginName = source.Path is { } path ? Path.GetFileName(path) : null;
-        AttachEditor(draft, document);
+        AttachEditor(draft, split ? new TextDocument(document.CreateSnapshot()) : document);
+        if (split) draft.ExternalDraftSource = new(document.Version);
         return draft;
     }
 

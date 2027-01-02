@@ -183,6 +183,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private FileStamp _fileStamp;
     private byte[]? _observedDigest;
     private LogFileIdentity? _bookmarkIdentity;
+    // A manual read can reach new bytes before refresh updates the index and file stamp.
+    private long _bookmarkSize;
     private LogFingerprint? _bookmarkFingerprint;
     private long _hiddenOffset;
     private readonly long _initialOffset;
@@ -299,7 +301,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public event Action<string>? StatusChanged;
     internal event Action? TextPositionChanged;
     internal event Action? SearchLevelsChanged;
-    internal event Action? SearchNavigationRequested;
+    internal event Action<TextBox?>? SearchNavigationRequested;
     private long _searchNavigationRevision;
 
     // Page editing selects its owner only when the editor actually receives focus after loading.
@@ -349,11 +351,15 @@ internal sealed partial class LogView : UserControl, IDisposable
             _wholeWordBox.IsChecked == true,
             _searchBox.Text ?? string.Empty,
             _bookmarkIdentity,
-            _fileStamp.Length,
+            _bookmarkSize,
             _bookmarkFingerprint,
             _indexOptIn,
             EditsPagesByDefault);
     }
+
+    private static bool BookmarkCoversPosition(LogTabState state)
+        => state.Offset >= 0 && state.Offset <= state.Size
+            && state.HiddenOffset >= 0 && state.HiddenOffset <= state.Size;
 
     private bool CanRestoreBookmark(LogTabState? state)
     {
@@ -362,6 +368,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             return true;
         }
 
+        if (!BookmarkCoversPosition(state)) return false;
         var atStart = state.Offset == 0 && state.HiddenOffset == 0;
         if (state.Identity is null)
         {
@@ -384,6 +391,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private void RefreshBookmarkProof()
     {
+        _bookmarkSize = _fileStamp.Length;
         _observedDigest = TryReadObservedDigest(_fileStamp.Length);
         _bookmarkIdentity = ReadFileIdentity(_file.SafeFileHandle);
         _bookmarkFingerprint = _observedDigest is { } digest
@@ -392,7 +400,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private static bool IdentityEquals(LogFileIdentity expected, LogFileIdentity actual) =>
-        expected.Volume == actual.Volume && expected.Id.AsSpan().SequenceEqual(actual.Id);
+        FileRevision.SameIdentity(expected, actual) == true;
 
     private static LogFileIdentity? ReadFileIdentity(SafeFileHandle handle)
     {
@@ -456,7 +464,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation();
         if (_searchResults.Count == 0)
         {
             await SearchAsync(false);
@@ -589,10 +597,18 @@ internal sealed partial class LogView : UserControl, IDisposable
             && LogDataReader.SearchLineDigest(line) == hit.LineDigest ? lineStart + hit.MatchIndex : null;
     }
 
+    // Every search action supersedes deferred navigation. Only an explicit field
+    // request chooses an input target; moving to a match does not.
+    private void NotifySearchNavigation(TextBox? input = null)
+    {
+        _searchNavigationRevision++;
+        SearchNavigationRequested?.Invoke(input);
+    }
+
     public void FocusSearch()
     {
         if (PageNavigationBlocked) return;
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation(_searchBox);
         if (!_searchBox.IsKeyboardFocusWithin)
         {
             var selection = _pageEdit is not null && SearchLevels == LogLevel.All
@@ -615,7 +631,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     public bool CloseSearch()
     {
         if (!_searchPanel.IsVisible) return false;
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation();
         _searchPanel.IsVisible = false;
         _searchHistorySeries.Reset();
         StopSearch();
@@ -1162,15 +1178,16 @@ internal sealed partial class LogView : UserControl, IDisposable
         };
         _trimButton.Click += async (_, _) => await TrimBeginningAsync();
         _cancelTrimButton.Click += (_, _) => _trimCancellation?.Cancel();
-        // A caret click, moving focus or invoking a command from the keyboard can
-        // supersede deferred navigation without changing the search query.
-        SearchNavigationRequested += () => _searchNavigationRevision++;
-        _searchPanel.AddHandler(PointerPressedEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
-        // TextBox consumes selection and caret keys even when the query ends up
-        // unchanged. Window shortcuts (including the initiating Ctrl+S) run first.
-        _searchBox.AddHandler(KeyDownEvent, (_, _) => SearchNavigationRequested?.Invoke(), RoutingStrategies.Tunnel);
-        _searchPanel.GotFocus += (_, _) => SearchNavigationRequested?.Invoke();
-        _searchPanel.AddHandler(Button.ClickEvent, (_, _) => SearchNavigationRequested?.Invoke(), handledEventsToo: true);
+        _searchPanel.AddHandler(PointerPressedEvent, (_, _) => NotifySearchNavigation(), RoutingStrategies.Tunnel);
+        // A consumed selection or caret key matters even if the query ends up unchanged.
+        var queryKeys = new ControlKeyRoute();
+        _searchBox.AddHandler(KeyDownEvent, (_, e) => queryKeys.Begin(e), RoutingStrategies.Tunnel);
+        _searchBox.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (queryKeys.WasConsumed(e)) NotifySearchNavigation();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        _searchPanel.GotFocus += (_, _) => NotifySearchNavigation();
+        _searchPanel.AddHandler(Button.ClickEvent, (_, _) => NotifySearchNavigation(), handledEventsToo: true);
         _searchButton.Click += async (_, _) =>
         {
             _searchBox.Focus();
@@ -1180,7 +1197,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         _searchHistorySeries.Observe(_searchBox);
         void QueryChanged()
         {
-            if (_searchPanel.IsVisible) SearchNavigationRequested?.Invoke();
+            if (_searchPanel.IsVisible) NotifySearchNavigation();
             ScheduleSearch();
         }
         _searchBox.PropertyChanged += (_, e) =>
@@ -1357,8 +1374,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                 maxPageBytes = Math.Max(maxPageBytes, (int)Math.Min(LogDataReader.MaximumPageBytes,
                     currentPage.NextOffset - currentPage.StartOffset));
             }
-            var (page, firstLine, edit, overlapRow) = await Task.Run(() =>
+            var file = _file;
+            var witnessed = _bookmarkSize;
+            var proof = _bookmarkFingerprint;
+            var (page, firstLine, edit, overlapRow, extension) = await Task.Run(() =>
             {
+                var length = file.Length;
+                var before = length > witnessed && proof is not null ? TryReadObservedDigest(reader, length) : null;
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd ? reader.GetEndOffset(token) : offset);
                 var (result, index) = scrollAnchor is { } anchor
                     ? ReadScrolledPage(reader, anchor, firstOffset, token)
@@ -1366,7 +1388,16 @@ internal sealed partial class LogView : UserControl, IDisposable
                     : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
                 var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
                 var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
-                return (result, first, pageEdit, index);
+                // Bind the new samples to this read, never to the disk contents at checkpoint time.
+                LogFingerprint? extension = null;
+                if (before is not null && !result.WasTruncated && result.NextOffset > witnessed
+                    && result.FileLength == length
+                    && FileRevision.SameSamples(proof?.Digest, TryReadObservedDigest(reader, witnessed)) == true
+                    && before.AsSpan().SequenceEqual(TryReadObservedDigest(reader, length)))
+                {
+                    extension = new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value));
+                }
+                return (result, first, pageEdit, index, extension);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
                 || (position == PagePosition.FollowEnd && !FollowEnd && _page is not null))
@@ -1425,6 +1456,11 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
 
             var previousOffset = _logScrollViewer?.Offset ?? default;
+            if (extension is not null && ReferenceEquals(proof, _bookmarkFingerprint))
+            {
+                _bookmarkSize = page.FileLength;
+                _bookmarkFingerprint = extension;
+            }
             _page = page;
             UpdateMinimapViewport();
             if (edit is not null)
@@ -1752,7 +1788,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private Task SubmitSearchAsync(bool continueSearch)
     {
-        SearchNavigationRequested?.Invoke();
+        NotifySearchNavigation();
         if (!continueSearch && (IsWritingPage || _reloadingSavedPage) && !_closed
             && _searchPanel.IsVisible && !string.IsNullOrEmpty(_searchBox.Text))
         {
@@ -1829,7 +1865,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                 button.Click += async (_, _) =>
                 {
                     if (!ReferenceEquals(_searchSnapshot, snapshot)) return;
-                    SearchNavigationRequested?.Invoke();
+                    NotifySearchNavigation();
                     await NavigateToSearchHitAsync(snapshot, hit, localSearch: true);
                 };
                 _searchResultButtons.Children.Add(button);
@@ -2542,11 +2578,13 @@ internal sealed partial class LogView : UserControl, IDisposable
             RefreshLineCount();
     }
 
-    private byte[]? TryReadObservedDigest(long size)
+    private byte[]? TryReadObservedDigest(long size) => TryReadObservedDigest(_reader, size);
+
+    private static byte[]? TryReadObservedDigest(LogDataReader reader, long size)
     {
         try
         {
-            return _reader.ComputeBookmarkDigest(size);
+            return reader.ComputeBookmarkDigest(size);
         }
         catch (IOException)
         {
@@ -2566,7 +2604,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             var now = FileStamp.Read(_path, _file);
-            if (now == _fileStamp)
+            // Manual navigation while paused can observe a longer file than the index stamp,
+            // even if the old prefix did not allow the bookmark proof to grow.
+            var coversView = now.Length >= _bookmarkSize && now.Length >= (_page?.FileLength ?? 0);
+            if (now == _fileStamp && coversView)
             {
                 await RefreshAppendedFilterAsync();
                 CompleteConsoleRefresh();
@@ -2574,12 +2615,16 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
 
             var sameIdentity = now.Identity == _fileStamp.Identity;
-            var previousContent = now.Length > _fileStamp.Length && sameIdentity
+            var previousContent = coversView && now.Length > _fileStamp.Length && sameIdentity
                 ? TryReadObservedDigest(_fileStamp.Length) : null;
             bool? sameSamples = _observedDigest is { } expected && previousContent is not null
                 ? expected.AsSpan().SequenceEqual(previousContent) : null;
             var appended = FileRevision.CompareLog(_fileStamp.Length, now.Length, sameIdentity, sameSamples)
-                == RevisionChange.Appended;
+                == RevisionChange.Appended
+                // Matching the observed prefix does not cover a page visited beyond it while paused.
+                && (_bookmarkSize == _fileStamp.Length
+                    ? BookmarkCoversPosition(CaptureState())
+                    : CanRestoreBookmark(CaptureState()));
             if (appended)
             {
                 var wasEditing = EditLoadedPages;

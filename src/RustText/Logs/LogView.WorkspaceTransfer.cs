@@ -18,7 +18,7 @@ internal sealed partial class LogView
         left.Encoding == right.Encoding && left.Size == right.Size
         && left.Identity is { } a && right.Identity is { } b && IdentityEquals(a, b)
         && left.Fingerprint is { } first && right.Fingerprint is { } second
-        && first.Digest.AsSpan().SequenceEqual(second.Digest);
+        && FileRevision.HasLogDigest(left.Size, first.Digest) && first.Digest.AsSpan().SequenceEqual(second.Digest);
 
     internal static SavedFileRevision? DiskRevision(RecentFileEntry entry) =>
         entry.Log is { Identity: { } id, Fingerprint: { } proof } log
@@ -26,7 +26,8 @@ internal sealed partial class LogView
 
     internal static bool MatchesRevision(LogTabState log, SavedFileRevision revision) =>
         log.Size == revision.Size && log.Identity is { } id && IdentityEquals(id, revision.Identity)
-        && log.Fingerprint is { } proof && proof.Digest.AsSpan().SequenceEqual(revision.Digest);
+        && log.Fingerprint is { } proof && FileRevision.HasLogDigest(log.Size, proof.Digest)
+        && proof.Digest.AsSpan().SequenceEqual(revision.Digest);
 
     // Called only for a newly opened handle, never for a paused view on close.
     // A different decoder or an append alone does not supersede another tab's choice.
@@ -46,21 +47,25 @@ internal sealed partial class LogView
         RecentFileEntry? recent, bool modifiedLater, bool readingLog, bool borrowedDecoder)
     {
         if (previous.Identity is null || ReadFileIdentity(file.SafeFileHandle) is not { } current) return default;
-        var sameFile = IdentityEquals(previous.Identity, current);
+        if (FileRevision.SameIdentity(previous.Identity, current) is not { } sameFile) return default;
         // Closing the writer advances LastWorkedMs even after an external rewrite.
         // Prefer evidence about the bytes at the saved extent over that timestamp.
         var revision = recent is null ? null : DiskRevision(recent);
         if (revision is null && !borrowedDecoder && recent is not null)
             return (!sameFile && !modifiedLater && (recent.Log?.Identity is not { } known
                 || IdentityEquals(known, current) && recent.Log.Size == file.Length), null);
-        if (revision is not null && IdentityEquals(revision.Identity, current) && MatchesExtent(revision.Size, revision.Digest))
-            return (!sameFile || previous.Fingerprint is { } old && !MatchesExtent(previous.Size, old.Digest), null);
+        var recentMatches = revision is not null && IdentityEquals(revision.Identity, current)
+            && CompareExtent(revision.Size, revision.Digest, true) is RevisionChange.Same or RevisionChange.Appended;
+        if (!recentMatches && !readingLog) return default;
+
+        var change = CompareExtent(previous.Size, previous.Fingerprint?.Digest, sameFile);
+        if (change == RevisionChange.Insufficient) return default;
+        var replaced = change is RevisionChange.Rotated or RevisionChange.Truncated or RevisionChange.Rewritten;
+        if (recentMatches) return (replaced, null);
 
         // A paused view is not a new observation. Only a new read (including
         // reopening in an existing tab) can supersede the old disk revision.
-        if (!readingLog) return default;
-        if (sameFile && previous.Fingerprint is { } original && MatchesExtent(previous.Size, original.Digest))
-            return (false, borrowedDecoder ? null : previous);
+        if (!replaced) return (false, borrowedDecoder ? null : previous);
         var length = file.Length;
         var digest = Array.ConvertAll(LogDataReader.ComputeBookmarkDigest(file, length), b => (int)b);
         return (false, previous with
@@ -69,11 +74,17 @@ internal sealed partial class LogView
             Fingerprint = new LogFingerprint(GetFileModifiedTime(file.SafeFileHandle), digest)
         });
 
-        bool MatchesExtent(long size, int[]? digest)
+        RevisionChange CompareExtent(long size, int[]? digest, bool sameIdentity)
         {
-            if (size < 0 || file.Length < size) return false;
-            if (size == 0 || digest is null) return !modifiedLater && file.Length == size;
-            return LogDataReader.ComputeBookmarkDigest(file, size).Select(b => (int)b).SequenceEqual(digest);
+            var currentLength = file.Length;
+            bool? sameSamples = null;
+            if (sameIdentity && size <= currentLength && FileRevision.HasLogDigest(size, digest))
+            {
+                // An empty prefix proves neither a rewrite nor that a recent decoder still applies.
+                if (size > 0) sameSamples = FileRevision.SameSamples(digest, LogDataReader.ComputeBookmarkDigest(file, size));
+                else if (!modifiedLater && currentLength == 0) sameSamples = true;
+            }
+            return FileRevision.CompareLog(size, currentLength, sameIdentity, sameSamples);
         }
     }
 
