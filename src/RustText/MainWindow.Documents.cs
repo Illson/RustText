@@ -39,6 +39,7 @@ public partial class MainWindow
 
     private void AddUntitledTab(string text, bool select)
     {
+        var focusEditor = select ? CaptureEditorFocusRequest() : null;
         var document = new TextDocument(text);
         document.UndoStack.MarkAsOriginalFile();
         var tab = AddTab(select: false);
@@ -51,13 +52,14 @@ public partial class MainWindow
                 UpdateTab(tab);
             }
             TrackDetachedDraft(tab);
-            if (select) _focus.SelectDocument(tab);
+            if (select) Select(tab);
         }
         catch
         {
             RemoveTab(tab);
             throw;
         }
+        focusEditor?.Invoke(tab);
     }
 
     private async Task OpenDialogAsync(bool asLog = false, TextEncodingKind? encoding = null)
@@ -87,27 +89,27 @@ public partial class MainWindow
     {
         // Mode detection or a prompt for the first file can suspend the whole command.
         var collectAtStart = Settings.CollectStatistics;
-        var batch = new FocusCoordinator.OpenBatch(_focus);
         var pending = new List<OpenRequest>();
         WorkTab? last = null;
         foreach (var path in paths)
         {
             try
             {
-                if (await PrepareOpenAsync(batch, path, asLog, encoding) is not { } request) continue;
+                if (await PrepareOpenAsync(path, asLog, encoding) is not { } request) continue;
                 last = request.Tab;
                 if (request.IsNew || encoding is not null) pending.Add(request);
             }
             catch (Exception error) when (IsUserError(error)) { SetStatus(error.Message); }
         }
         if (last is null) return;
-        var deliverFocus = batch.Select(last);
-        if (!pending.Any(request => ReferenceEquals(request.Tab, last)))
-            deliverFocus?.Invoke(last);
+        var focusEditor = CaptureEditorFocusRequest();
+        Select(last);
+        if (last.Editor is not null && (encoding is null || last.Dirty))
+            focusEditor(last);
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         foreach (var request in pending)
             await GuardAsync(() => LoadOpenRequestAsync(request, encoding, collectAtStart,
-                ReferenceEquals(request.Tab, last) ? deliverFocus : null));
+                ReferenceEquals(request.Tab, last) ? focusEditor : null));
     }
 
     private Task<WorkTab?> OpenPathAsync(string path, bool asLog = false, TextEncodingKind? encoding = null) =>
@@ -120,15 +122,18 @@ public partial class MainWindow
         Action<WorkTab>? initializeEditor, LogTabState? initialLog = null)
     {
         var collectAtStart = Settings.CollectStatistics;
-        var batch = new FocusCoordinator.OpenBatch(_focus);
-        if (await PrepareOpenAsync(batch, path, asLog, encoding, editPages) is not { } request) return null;
-        var deliverFocus = batch.Select(request.Tab);
-        await LoadOpenRequestAsync(request, encoding, collectAtStart, deliverFocus, initializeEditor, initialLog);
+        if (await PrepareOpenAsync(path, asLog, encoding, editPages) is not { } request) return null;
+        var focusEditor = CaptureEditorFocusRequest();
+        Select(request.Tab);
+        await LoadOpenRequestAsync(request, encoding, collectAtStart, tab =>
+        {
+            initializeEditor?.Invoke(tab);
+            focusEditor(tab);
+        }, initialLog);
         return request.Tab;
     }
 
-    private async Task<OpenRequest?> PrepareOpenAsync(FocusCoordinator.OpenBatch batch, string path, bool? asLog,
-        TextEncodingKind? encoding, bool editPages = false)
+    private async Task<OpenRequest?> PrepareOpenAsync(string path, bool? asLog, TextEncodingKind? encoding, bool editPages = false)
     {
         if (_closed || _closing) return null;
         var fullPath = Path.GetFullPath(path);
@@ -143,7 +148,7 @@ public partial class MainWindow
             throw new FileNotFoundException(Ui.Format($"Файл не найден. {fullPath}"), fullPath);
         }
 
-        var openAsLog = asLog ?? (file.Length <= LargeFilePromptBytes && await ShouldOpenAsLogAsync(batch, fullPath, encoding));
+        var openAsLog = asLog ?? (file.Length <= LargeFilePromptBytes && await ShouldOpenAsLogAsync(fullPath, encoding));
         if (_closed || _closing) return null;
         var mode = editPages ? FileOpenMode.PagedEditor : openAsLog ? FileOpenMode.Log : FileOpenMode.Editor;
         if (mode == FileOpenMode.Editor)
@@ -154,7 +159,7 @@ public partial class MainWindow
 
             if (file.Length > LargeFilePromptBytes)
             {
-                var useLog = Settings.OpenLargeFilesAsLog ?? await ChooseLargeFileModeAsync(batch, file);
+                var useLog = Settings.OpenLargeFilesAsLog ?? await ChooseLargeFileModeAsync(file);
                 if (useLog is null || _closed || _closing) return null;
                 mode = useLog == true ? FileOpenMode.Log : FileOpenMode.PagedEditor;
             }
@@ -172,7 +177,7 @@ public partial class MainWindow
             return new(existing, false, mode);
         }
 
-        var tab = _focus.AddPlaceholder();
+        var tab = AddTab(select: false);
         tab.Path = fullPath;
         tab.Encoding = encoding ?? TextEncodingKind.Utf8;
         tab.AutoDetectEncoding = encoding is null;
@@ -183,7 +188,7 @@ public partial class MainWindow
         return new(tab, true, mode);
     }
 
-    private async Task<bool> ShouldOpenAsLogAsync(FocusCoordinator.OpenBatch batch, string path, TextEncodingKind? encoding)
+    private async Task<bool> ShouldOpenAsLogAsync(string path, TextEncodingKind? encoding)
     {
         if (LogLevels.IsLogPath(path)) return true;
         if (!string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase)) return false;
@@ -191,11 +196,10 @@ public partial class MainWindow
             || _recent.Any(entry => entry.ViewAsLog && entry.Log?.EditPages != true && SamePath(entry.Path, path))) return true;
 
         var token = _lifetime.Token;
-        using var waiting = batch.WaitForMode();
         return await Task.Run(() => LogLevels.HasLogRecords(path, encoding, token), token);
     }
 
-    private async Task<bool?> ChooseLargeFileModeAsync(FocusCoordinator.OpenBatch batch, FileInfo file)
+    private async Task<bool?> ChooseLargeFileModeAsync(FileInfo file)
     {
         var remember = new CheckBox { Content = Ui.Text("Запомнить выбор") };
         var body = DialogPanel(
@@ -212,41 +216,30 @@ public partial class MainWindow
             FocusButton(Button(Ui.Text("Открыть как лог"), () => dialog.Close(true)), primary: true),
             FocusButton(Button(Ui.Text("Открыть в редакторе"), () => dialog.Close(false))), cancel));
 
-        var previous = FocusManager?.GetFocusedElement();
         var useLog = await dialog.ShowDialog<bool?>(this);
         if (useLog is not null && remember.IsChecked == true)
-        {
-            using var waiting = batch.WaitForMode(previous);
             await SaveWorkspaceSettingsAsync(settings => settings with { OpenLargeFilesAsLog = useLog });
-        }
         return useLog;
     }
 
     private async Task LoadOpenRequestAsync(OpenRequest request, TextEncodingKind? encoding, bool collectAtStart,
-        Action<WorkTab>? deliverFocus, Action<WorkTab>? initializeEditor = null, LogTabState? initialLog = null)
+        Action<WorkTab>? onEditorReady, LogTabState? initialLog = null)
     {
         var tab = request.Tab;
         if (_closed || !_tabs.TryGetValue(tab.Id, out var current) || !ReferenceEquals(tab, current)) return;
         if (!request.IsNew)
         {
-            try
+            if (initialLog is not null && tab.Log is { HasPendingEdit: false } log && tab.Recovery is null
+                && !tab.Loading && !tab.Dirty && !tab.Saving && !tab.Closing)
             {
-                if (initialLog is not null && tab.Log is { HasPendingEdit: false } log && tab.Recovery is null
-                    && !tab.Loading && !tab.Dirty && !tab.Saving && !tab.Closing)
-                {
-                    var editPages = log.EditsPagesByDefault;
-                    tab.AutoDetectEncoding = encoding is null;
-                    AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
-                }
-                else if (encoding is not null && !tab.Loading && !tab.Dirty && tab.Log?.HasPendingEdit != true)
-                    await ReloadAsync(tab, encoding);
+                var editPages = log.EditsPagesByDefault;
+                tab.AutoDetectEncoding = encoding is null;
+                AttachLog(tab, tab.Path!, encoding, initialLog with { WordWrap = _wordWrap, EditPages = editPages });
+                if (editPages) FocusPagedEditorAfterLoad(tab, tab.Log!);
             }
-            finally
-            {
-                // The selected editor survives a failed read. Only its original handoff may run.
-                deliverFocus?.Invoke(tab);
-            }
-            initializeEditor?.Invoke(tab);
+            else if (encoding is not null && !tab.Loading && !tab.Dirty && tab.Log?.HasPendingEdit != true)
+                await ReloadAsync(tab, encoding);
+            onEditorReady?.Invoke(tab);
             return;
         }
         try
@@ -255,12 +248,14 @@ public partial class MainWindow
             {
                 var state = initialLog ?? new LogTabState(encoding, AutoRefresh: tab.AutoRefresh);
                 AttachLog(tab, tab.Path!, encoding, state with { WordWrap = _wordWrap, EditPages = request.Mode == FileOpenMode.PagedEditor });
+                if (request.Mode == FileOpenMode.PagedEditor && ReferenceEquals(tab, ActiveTab))
+                    FocusPagedEditorAfterLoad(tab, tab.Log!);
             }
-            else await LoadFileAsync(tab, encoding);
-            // The selected viewer needs the same handoff as an editor. Queue it before
-            // Recent restores the editor viewport at Loaded.
-            deliverFocus?.Invoke(tab);
-            if (request.Mode != FileOpenMode.Log) initializeEditor?.Invoke(tab);
+            else
+            {
+                await LoadFileAsync(tab, encoding);
+                onEditorReady?.Invoke(tab);
+            }
         }
         catch
         {
@@ -437,7 +432,6 @@ public partial class MainWindow
     private void AttachEditor(WorkTab tab, TextDocument document, bool resetDirtyState)
     {
         EnsureIdleUnloadTimer();
-        var restoreFocus = _focus.CaptureReplacement(tab);
         // Reuse the scroll viewer: ShowAsync keeps its range until the new page is laid out.
         var previewOffset = tab.DeferredMarkdownOffset;
         var preview = tab.MarkdownPreview;
@@ -626,7 +620,7 @@ public partial class MainWindow
         editor.TextArea.Caret.PositionChanged += caretHandler;
         editor.TextArea.SelectionChanged += caretHandler;
         bool CanEditClipboard() => !_closing && !tab.Closing && !tab.Loading
-            && ReferenceEquals(tab.Editor, editor) && _focus.OwnsEditorCommand(tab);
+            && ReferenceEquals(tab.Editor, editor) && ReferenceEquals(tab, ActiveTab);
         var unbindPaste = EditorClipboard.BindPaste(editor, CanEditClipboard, text =>
         {
             var normalized = NormalizePaste(editor, text);
@@ -680,7 +674,6 @@ public partial class MainWindow
         UpdateTab(tab);
         ScheduleJsonValidation(tab, updateFolding: true);
         RefreshSearchAfterAttach(tab, replacedView);
-        restoreFocus?.Invoke(tab);
     }
 
     private static Control SlowHighlightingNotice(Action wait, Action skip)
@@ -896,8 +889,8 @@ public partial class MainWindow
         {
             WordWrap = state?.WordWrap ?? _wordWrap,
             OriginalLogRead = originalLogRead,
-            CaptureFocus = (view, reason) => _focus.CapturePage(tab, view, reason),
-            ApplyPageFocus = _focus.ApplyFocus,
+            CanRestorePageFocus = view => !_closing && !_closed && !tab.Closing && ReferenceEquals(ActiveTab?.Log, view),
+            WindowNavigationVersion = () => _navigationVersion,
             PreserveExternalPageEdit = text => PreservePageDraft(tab, text),
             AllowPreserveExternalPageEdit = () => Settings.CreateDraftOnExternalRefresh,
             CanOfferProtectedPageSave = CanOfferProtectedSave,
@@ -955,9 +948,9 @@ public partial class MainWindow
         {
             if (ReferenceEquals(tab.Log, log)) RefreshSearchForLevelFilter(tab);
         };
-        log.SearchNavigationRequested += input =>
+        log.SearchNavigationRequested += () =>
         {
-            if (ReferenceEquals(tab.Log, log)) _focus.SearchNavigation(input);
+            if (ReferenceEquals(tab.Log, log)) _navigationVersion++;
         };
         tab.Item.Content = log;
         UpdateTab(tab);
@@ -1156,18 +1149,22 @@ public partial class MainWindow
     private void ReplaceEditorView(WorkTab tab, Action replace, string? diskStatus)
     {
         var view = CaptureTab(tab, includeEndings: false);
+        var hadFocus = tab.Editor?.IsKeyboardFocusWithin == true;
+        var previewFocused = tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
         tab.Revision++;
         replace();
         if (diskStatus is not null) tab.DiskStatus = diskStatus;
         RestoreEditorView(tab, view);
         if (!ReferenceEquals(tab, ActiveTab)) return;
+        if (previewFocused) QueueEditorFocus(tab, null);
+        else if (hadFocus) tab.Editor?.Focus();
         if (tab.DiskStatus is null) SetStatus(Ui.Text("Файл перечитан."));
         else UpdateStatus(tab);
     }
 
     private async Task SaveAsync(bool saveAs = false)
     {
-        if (_focus.SaveTarget is not { } tab || tab.Saving)
+        if (ActiveTab is not { } tab || tab.Saving || tab.Closing)
         {
             return;
         }
@@ -1386,7 +1383,7 @@ public partial class MainWindow
                     if (log.FileLength > DocumentFiles.MaximumDocumentBytes)
                     {
                         AttachPagedDraftEditor(tab, recovery with { DraftLogMode = log.EditsPagesByDefault, DraftOffset = log.CurrentOffset },
-                            storage.GetDraftPath(recovery)!, focus: new LogView.DraftFocus());
+                            storage.GetDraftPath(recovery)!, focus: true);
                     }
                     else
                     {
@@ -1457,14 +1454,17 @@ public partial class MainWindow
 
         if (tab.Saving || tab.Log?.IsWritingPage == true)
         {
-            _focus.RevealBusy(tab);
+            Select(tab);
             SetStatus(Ui.Text("Завершите сохранение или отмените правки страницы перед закрытием."));
             return false;
         }
 
         tab.Closing = true;
         var editor = tab.Editor;
-        var previousFocus = FocusManager?.GetFocusedElement();
+        var focusNeighbor = ReferenceEquals(tab, ActiveTab)
+            && (editor?.TextArea.IsKeyboardFocusWithin == true || tab.MarkdownPreview?.IsKeyboardFocusWithin == true
+                || tab.Log?.VisiblePageEditor?.TextArea.IsKeyboardFocusWithin == true)
+            ? CaptureEditorFocusRequest() : null;
         var editorWasEnabled = editor?.IsEnabled == true;
         if (editor is not null) editor.IsEnabled = false;
         tab.Log?.SetWindowCloseInputBlocked(true);
@@ -1504,7 +1504,16 @@ public partial class MainWindow
             var recentWarning = await RecordRecentAsync(tab, closed: closed);
             if (!IsOpenTab(tab) || _closing || _closed) return false;
 
-            RemoveTab(tab, beforeDisable: previousFocus);
+            var tabs = tab.Group.Tabs;
+            var wasActive = ReferenceEquals(tab, ActiveTab);
+            if (ReferenceEquals(tabs.SelectedItem, tab.Item) && tabs.Items.Count > 1)
+            {
+                var index = tabs.SelectedIndex;
+                tabs.SelectedIndex = index > 0 ? index - 1 : 1;
+            }
+
+            RemoveTab(tab);
+            if (wasActive && ActiveTab is { } next) focusNeighbor?.Invoke(next);
             if (_tabs.Count == 0)
             {
                 await ShowHomeAsync();
@@ -1524,28 +1533,76 @@ public partial class MainWindow
         }
     }
 
-    private void RemoveTab(WorkTab tab, Dictionary<long, WorkTab>? tabs = null, IInputElement? beforeDisable = null)
+    private void RemoveTab(WorkTab tab, Dictionary<long, WorkTab>? tabs = null)
     {
         tabs ??= _tabs;
-        var wasActive = ReferenceEquals(tabs, _tabs) && ReferenceEquals(tab, ActiveTab);
-        var focusNeighbor = _focus.CaptureNeighbor(tab, beforeDisable);
         ForgetSearchTab(tab);
         tab.JsonCancellation?.Cancel();
         ReleaseTabContents(tab);
         tabs.Remove(tab.Id);
-        _focus.RemoveItem(tab, wasActive, focusNeighbor);
+        tab.Group.Tabs.Items.Remove(tab.Item);
+        if (ReferenceEquals(tabs, _tabs) && ReferenceEquals(_active, tab.Group) && SelectedIn(_active) is { } next)
+        {
+            ActivateTab(next);
+        }
     }
 
     private static bool HasDocumentFocus(WorkTab tab) =>
         ToolbarEditor(tab)?.IsKeyboardFocusWithin == true || tab.Log?.VisibleLogText.IsFocused == true
         || tab.MarkdownPreview?.IsKeyboardFocusWithin == true;
 
-    private void Select(WorkTab tab) => _focus.Select(tab);
+    private void Select(WorkTab tab)
+    {
+        // A visible peer can retain focus even if Tab reached its search without activating it.
+        var focused = FocusManager?.GetFocusedElement();
+        var moveFocus = !tab.Group.View.IsKeyboardFocusWithin &&
+            ((ActiveTab is { } previous && HasDocumentFocus(previous))
+             || (focused as Visual)?.FindAncestorOfType<LogView>()?.HasLocalNavigationFocus == true);
+        if (_home)
+        {
+            ShowGroups();
+        }
 
-    private void QueueEditorFocus(WorkTab tab, IInputElement? previous) => _focus.QueueEditor(tab, previous);
+        _active = tab.Group;
+        tab.Group.Tabs.SelectedItem = tab.Item;
+        ActivateTab(tab);
+        if (moveFocus && focused is not null)
+            QueueTabFocus(tab, focused, () => tab.MarkdownPreview ?? (Control?)ToolbarEditor(tab)?.TextArea ?? tab.Log?.VisibleLogText);
+    }
 
-    private void QueueTabFocus(WorkTab tab, IInputElement? previous, Func<Control?> target) =>
-        _focus.Queue(tab, previous, target);
+    private Action<WorkTab> CaptureEditorFocusRequest()
+    {
+        var previouslyFocused = FocusManager?.GetFocusedElement();
+        return tab => QueueEditorFocus(tab, previouslyFocused);
+    }
+
+    private void QueueEditorFocus(WorkTab tab, IInputElement? previouslyFocused)
+    {
+        if (tab.Editor is { } editor)
+            QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Editor, editor)
+                ? (Control?)tab.MarkdownPreview ?? editor.TextArea : null);
+        else if (tab.Log is { EditsPagesByDefault: true } log)
+            Run(async () =>
+            {
+                await log.InitialPageLoad;
+                QueueTabFocus(tab, previouslyFocused, () => ReferenceEquals(tab.Log, log) ? log.VisiblePageEditor?.TextArea : null);
+            });
+    }
+
+    private void QueueTabFocus(WorkTab tab, IInputElement? previouslyFocused, Func<Control?> focusTarget)
+    {
+        // Let the selected tab's content attach before moving focus.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || _closed || !IsActive || tab.Closing || !ReferenceEquals(tab, ActiveTab)) return;
+            var focused = FocusManager?.GetFocusedElement();
+            // Async loading must not take focus back from a control the user moved to.
+            if ((focused is null || ReferenceEquals(focused, this)
+                || ReferenceEquals(focused, previouslyFocused) || ReferenceEquals(focused, tab.Item))
+                && focusTarget() is { IsEffectivelyVisible: true } target)
+                target.Focus();
+        }, DispatcherPriority.Loaded);
+    }
 
     private void SelectText(WorkTab tab, int offset, int count, bool focusEditor = true, TextEditor? searchEditor = null)
     {
@@ -1569,7 +1626,9 @@ public partial class MainWindow
         if (searchEditor is null)
             editor.ScrollToLine(editor.Document.GetLineByOffset(offset).LineNumber);
         else ScrollToSearchHit(editor, offset);
-        if (focusEditor) _focus.FocusSelection(tab, editor);
+        if (!focusEditor) return;
+        if (tab.Shell is not null) editor.TextArea.Focus();
+        else editor.Focus();
     }
 
     private static void ScrollToSearchHit(TextEditor editor, int offset)
