@@ -517,9 +517,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             else
             {
                 var pageBytes = Math.Clamp(hit.LineLengthBytes, LogDataReader.DefaultPageBytes, LogDataReader.MaximumSearchLineBytes);
-                var readStamp = FileStamp.Read(_path, _file);
-                if (readStamp.Identity != snapshot.Stamp.Identity) return false;
-                await LoadPageAsync(hit.Offset, saveHistory: true, maxPageBytes: pageBytes, expectedPageStamp: readStamp,
+                await LoadPageAsync(hit.Offset, saveHistory: true, maxPageBytes: pageBytes, search: snapshot,
                     searchToken: token);
             }
             // Let the new page reset its scroll position before revealing the match.
@@ -1356,7 +1354,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private LogDataReader.PageRead BeginNavigationRead() => new(_reader, _file.Length, _closing.Token, _bookmarkSize);
 
     private async Task LoadPageAsync(long offset, bool saveHistory = true, PagePosition position = PagePosition.Start,
-        int maxPageBytes = LogDataReader.DefaultPageBytes, FileStamp? expectedPageStamp = null, ScrollAnchor? scrollAnchor = null,
+        int maxPageBytes = LogDataReader.DefaultPageBytes, LogSearchSnapshot? search = null, ScrollAnchor? scrollAnchor = null,
         CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null,
         LogDataReader.PageRead? pageRead = null)
     {
@@ -1374,7 +1372,12 @@ internal sealed partial class LogView : UserControl, IDisposable
             var firstOffset = _hiddenOffset;
             var reader = _reader;
             var generation = _dataGeneration;
-            var stamp = expectedPageStamp ?? _fileStamp;
+            var stamp = search is null ? _fileStamp : FileStamp.Read(_path, _file);
+            if (search is not null && (stamp.Identity != search.Stamp.Identity || stamp.Length < search.Length))
+            {
+                search.Invalidated = true;
+                return;
+            }
             var editPage = EditLoadedPages;
             var rowsToRead = LogDataReader.DefaultPageSize;
             // Reread the whole scrolling window after an append.
@@ -1392,7 +1395,10 @@ internal sealed partial class LogView : UserControl, IDisposable
                 // Tie the samples, page and HasMore to one extent. A concurrent append belongs
                 // to the next refresh, not to an unverified tail of this page.
                 pageRead?.IncludeConfirmedAppend(witnessed);
-                var read = pageRead ?? new LogDataReader.PageRead(reader, file.Length, token, witnessed);
+                // A search can see an append while the view is paused. Its address requires
+                // the searched extent even when the previous bookmark covers fewer bytes.
+                var required = search is null ? witnessed : Math.Max(witnessed, stamp.Length);
+                var read = pageRead ?? new LogDataReader.PageRead(reader, file.Length, token, required);
                 var length = read.Length;
                 var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length, read) : null;
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd
@@ -1402,7 +1408,7 @@ internal sealed partial class LogView : UserControl, IDisposable
                     : savedPage is { } saved ? (ReadSavedPage(read, requested, saved), -1)
                     : (read.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes), -1);
                 var first = result.Rows.Count > 0
-                    ? FindLineNumber(reader, result.Rows[0].StartOffset, token, pageRead: read) : null;
+                    ? FindLineNumber(read, result.Rows[0].StartOffset) : null;
                 var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
                 // Even a page inside the old extent may have come from a temporary rewrite.
                 // Do not lend the old samples to a new position if this read contradicted them.
@@ -1424,6 +1430,12 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
                 || (position == PagePosition.FollowEnd && !FollowEnd && _page is not null))
             {
+                return;
+            }
+            if (search is not null && (page.WasTruncated || !IsSearchSnapshotCurrent(search)))
+            {
+                // Reject the whole jump before changing the view, history or bookmark.
+                search.Invalidated = true;
                 return;
             }
             var scrollIndex = -1;
@@ -2093,7 +2105,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             && !reader.IsLineStart(searchOffset, read))
             return ChangedFile();
         var result = reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
-            FindLineNumber(reader, searchOffset, token, pageRead: read), maxResults, maxScanBytes, token,
+            FindLineNumber(read, searchOffset), maxResults, maxScanBytes, token,
             levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0, read);
         return read.WasTruncated ? ChangedFile() : result;
     }
@@ -2123,17 +2135,19 @@ internal sealed partial class LogView : UserControl, IDisposable
             SetStatus(Ui.Text("Поиск записи по времени…"));
             var offset = await Task.Run(() => FindTimeOffset(snapshot, requested, token), token);
             if (_closed || generation != _dataGeneration) return;
-            if (snapshot.HiddenOffset != _hiddenOffset || !IsSearchSnapshotCurrent(snapshot))
+            if (IsSearchSnapshotCurrent(snapshot))
             {
-                SetStatus(Ui.Text("Файл изменился. Повторите переход по времени."));
-                return;
+                if (offset is null)
+                {
+                    SetStatus(Ui.Text("Подходящая запись не найдена."));
+                    return;
+                }
+                // The selected record may be new even at the current page offset.
+                StopFollowingEnd();
+                await LoadPageAsync(offset.Value, search: snapshot);
+                if (!snapshot.Invalidated || _closed || generation != _dataGeneration) return;
             }
-            if (offset is null)
-            {
-                SetStatus(Ui.Text("Подходящая запись не найдена."));
-                return;
-            }
-            await NavigateAsync(offset.Value, true);
+            SetStatus(Ui.Text("Файл изменился. Повторите переход по времени."));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -2591,7 +2605,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 if (!SearchLineMatches(reader, hit, read)) return null;
                 verifiedOffset = hit.Offset;
-                line = FindLineNumber(reader, hit.Offset, token, previous, read);
+                line = FindLineNumber(read, hit.Offset, previous);
                 if (read.WasTruncated) return null;
                 if (line is { } current) previous = new(hit.Offset, current - 1);
             }
@@ -3069,10 +3083,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         _ = RefreshFilteredLineNumbersAsync();
     }
 
-    private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token,
-        LogLineCheckpoint? previous = null, LogDataReader.PageRead? pageRead = null)
+    private long? FindLineNumber(LogDataReader.PageRead read, long offset, LogLineCheckpoint? previous = null)
     {
-        if (offset < reader.PreambleLength) return null;
+        if (offset < read.PreambleLength) return null;
 
         LogLineCheckpoint closest;
         lock (_lineIndexGate)
@@ -3084,13 +3097,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                     return null;
                 }
 
-                closest = _indexedTo >= reader.PreambleLength
+                closest = _indexedTo >= read.PreambleLength
                     ? new LogLineCheckpoint(_indexedTo, _indexedLineCount)
-                    : new LogLineCheckpoint(reader.PreambleLength, 0);
+                    : new LogLineCheckpoint(read.PreambleLength, 0);
             }
             else
             {
-                closest = new(reader.PreambleLength, 0);
+                closest = new(read.PreambleLength, 0);
                 var low = 0;
                 var high = _lineIndex.Count;
                 while (low < high)
@@ -3105,8 +3118,8 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         // Adjacent filtered hits often share a block. Only read the gap between them.
         if (previous is { } point && point.Offset > closest.Offset && point.Offset <= offset) closest = point;
-        var result = reader.ScanLineBreaks(closest, offset, null, token, pageRead);
-        return result.Offset == offset ? result.Lines + 1 : null;
+        var result = read.ScanLineBreaks(closest, offset);
+        return !read.WasTruncated && result.Offset == offset ? result.Lines + 1 : null;
     }
 
     private async Task RefreshCurrentPageNumbersAsync(LogDataReader reader, LogPage page, long generation)
@@ -3115,8 +3128,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         var index = _lineIndex;
         try
         {
-            var line = await Task.Run(() => FindLineNumber(reader, page.Rows[0].StartOffset, token), token);
-            if (!_closed && _dataGeneration == generation && ReferenceEquals(_page, page) && index == _lineIndex)
+            var read = new LogDataReader.PageRead(reader, page.FileLength, token);
+            var line = await Task.Run(() => FindLineNumber(read, page.Rows[0].StartOffset), token);
+            if (line.HasValue && !_closed && _dataGeneration == generation && ReferenceEquals(_page, page) && index == _lineIndex)
             {
                 UpdatePageLineNumbers(page, line);
             }

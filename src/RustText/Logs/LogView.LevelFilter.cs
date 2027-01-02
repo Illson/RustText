@@ -356,8 +356,9 @@ internal sealed partial class LogView
                     cursor = cursor with { Offset = offset, SourceLine = null,
                         ContinuedLevel = ReadContinuedLevel(reader, firstOffset, offset, stamp.Length, token) };
                 }
+                var read = new LogDataReader.PageRead(reader, stamp.Length, token);
                 var sourceLine = cursor.SourceLine ?? (cursor.Offset < reader.PreambleLength
-                    ? 1 : FindLineNumber(reader, cursor.Offset, token));
+                    ? 1 : FindLineNumber(read, cursor.Offset));
                 var start = cursor with { SourceLine = sourceLine };
                 if (readBefore)
                 {
@@ -601,6 +602,7 @@ internal sealed partial class LogView
         try
         {
             var token = _closing.Token;
+            var read = new LogDataReader.PageRead(reader, _filterSnapshotLength, token);
             List<FilterRow> rows;
             if (_recheckFilteredOffsets)
             {
@@ -615,7 +617,7 @@ internal sealed partial class LogView
                     {
                         token.ThrowIfCancellationRequested();
                         if (Volatile.Read(ref _filterGeneration) != generation
-                            || FindLineNumber(reader, row.StartOffset, token, previous) is not { } line) break;
+                            || FindLineNumber(read, row.StartOffset, previous) is not { } line) break;
                         if (previous is null) origin = line - row.RelativeLine;
                         result.Add(row with { SourceLine = line, RelativeLine = line - origin });
                         previous = new LogLineCheckpoint(row.StartOffset, line - 1);
@@ -628,7 +630,7 @@ internal sealed partial class LogView
             {
                 var first = page.Rows[0];
                 var firstLine = first.SourceLine
-                    ?? await Task.Run(() => FindLineNumber(reader, first.StartOffset, token), token);
+                    ?? await Task.Run(() => FindLineNumber(read, first.StartOffset), token);
                 if (firstLine is null) return;
                 rows = page.Rows.Select(row => row with
                 {

@@ -335,6 +335,10 @@ internal sealed partial class LogDataReader
     internal sealed class PageRead(LogDataReader reader, long length, CancellationToken token, long knownLength = 0)
     {
         internal long Length { get; private set; } = length;
+        internal long PreambleLength => reader.PreambleLength;
+        internal LogLineCheckpoint ScanLineBreaks(LogLineCheckpoint from, long end) =>
+            reader.ScanLineBreaks(from, end, null, token, this);
+
         // The size seen before the request is evidence even when its samples were unavailable.
         internal bool WasTruncated { get; private set; } = length < knownLength;
 
