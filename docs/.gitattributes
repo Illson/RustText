@@ -1,0 +1,2 @@
+rscode-audit/*.jsonl text eol=lf
+rscode-audit/manifest.json text eol=lf
