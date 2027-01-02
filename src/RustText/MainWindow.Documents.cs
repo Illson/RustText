@@ -487,7 +487,9 @@ public partial class MainWindow
         }
         tab.Highlights = new SearchHighlights(editor);
         editor.TextArea.TextView.BackgroundRenderers.Add(tab.Highlights);
-        var formatHistory = DocumentFormatHistory.For(document, tab.Format);
+        var session = DocumentSession.For(document, tab.Format);
+        tab.Session = session;
+        var formatHistory = session.History;
         tab.Format = formatHistory.Current;
         void FormatChanged(EditorFileFormat format) => tab.Format = format;
         formatHistory.Changed += FormatChanged;
@@ -589,8 +591,7 @@ public partial class MainWindow
         void UpdateDirtyState()
         {
             if (!ReferenceEquals(tab.Editor, editor)) return;
-            var original = tab.Path is not null ? formatHistory.IsSaved ?? undoStack.IsOriginalFile : undoStack.IsOriginalFile;
-            var dirty = tab.RestoredDirty || !original;
+            var dirty = tab.RestoredDirty || !session.IsOriginal(tab.Path is not null);
             if (dirty == tab.Dirty) return;
             tab.Dirty = dirty;
             UpdateTab(tab);
@@ -870,6 +871,7 @@ public partial class MainWindow
         editor.SyntaxHighlighting = null;
         editor.Document = new TextDocument();
         tab.Editor = null;
+        tab.Session = null;
         tab.MultiCaret = null;
         tab.JsonBanner = null;
         tab.JsonMessage = null;
@@ -1040,15 +1042,21 @@ public partial class MainWindow
         EditorFileFormat format, TextEncodingKind? readEncoding, bool matchesAutoDetection, bool autoRefresh = false,
         bool draftPreserved = false)
     {
-        var original = DocumentViews(tab);
+        // A view awaiting close confirmation cannot be refreshed but still owns the original document.
+        var original = DocumentViews(tab, includeClosing: true);
+        var views = original;
+        if (original.Length > 1)
+        {
+            views = !autoRefresh && format.Encoding != tab.Encoding
+                ? [(this, tab)]
+                : original.Where(view => ReferenceEquals(view.Tab, tab)
+                    || !view.Tab.Closing && CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
+        }
+        var split = views.Length != original.Length;
         if (autoRefresh && !Settings.CreateDraftOnExternalRefresh
             && (tab.Dirty || HasUndoableLocalEdit(tab, editor)))
         {
-            var refreshViews = original.Length > 1
-                ? original.Where(view => ReferenceEquals(view.Tab, tab)
-                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray()
-                : original;
-            var savedViews = refreshViews.Select(view =>
+            var savedViews = views.Select(view =>
                 (view.Owner, view.Tab, State: view.Owner.CaptureTab(view.Tab, includeEndings: false))).ToArray();
             // The refresh notice promises Ctrl+Z, which requires an editable view.
             foreach (var (owner, viewTab, _) in savedViews)
@@ -1059,7 +1067,7 @@ public partial class MainWindow
                 owner.QueueTabFocus(viewTab, null, () => viewTab.Editor?.TextArea);
             }
             var hadFocus = editor.IsKeyboardFocusWithin;
-            if (refreshViews.Length != original.Length)
+            if (split)
             {
                 var replacement = new TextDocument(editor.Document.CreateSnapshot());
                 foreach (var (owner, viewTab, _) in savedViews) owner.AttachEditor(viewTab, replacement);
@@ -1068,26 +1076,14 @@ public partial class MainWindow
             ApplyUndoableDiskRefresh(tab, editor, savedViews, snapshot, stamp, format, readEncoding, hadFocus);
             return;
         }
-        var views = original;
-        if (original.Length > 1)
-        {
-            views = !autoRefresh && format.Encoding != tab.Encoding
-                ? [(this, tab)]
-                : original.Where(view => ReferenceEquals(view.Tab, tab)
-                    || CanShareDecodedText(view.Tab, format, matchesAutoDetection)).ToArray();
-        }
         string? diskStatus = null;
         WorkTab? createdDraft = null;
         if (autoRefresh && tab.Dirty)
         {
-            // Incompatible decoders refresh independently. Reuse a draft only while
-            // both it and the exact shared revision it preserved are still unchanged.
+            // Reuse a draft only while it and the revision it preserved are both unchanged.
             if (!draftPreserved)
             {
-                var split = views.Length != original.Length;
-                var document = split ? new TextDocument(editor.Document.CreateSnapshot()) : editor.Document;
-                var draft = AddExternalDraft(tab, document);
-                if (split) draft.ExternalDraftSource = new(editor.Document.Version);
+                var draft = AddExternalDraft(tab, editor.Document, split);
                 RestoreEditorView(draft, CaptureTab(tab, includeEndings: false));
                 createdDraft = draft;
             }
@@ -1176,15 +1172,20 @@ public partial class MainWindow
             await log.SavePageEditAsync();
             return;
         }
-        if (tab.Editor is not { } editor || DocumentViews(tab).Any(view => view.Tab.Saving)) return;
-        tab.Saving = true;
-        try { await SaveEditorAsync(tab, editor, saveAs); }
-        finally { tab.Saving = false; }
+        if (tab.Editor is { } editor) await SaveEditorAsync(tab, editor, saveAs);
     }
 
     private async Task SaveEditorAsync(WorkTab tab, TextEditor editor, bool saveAs)
     {
-        var path = tab.Path;
+        if (tab.Session is not { } session) return;
+        using var write = session.TryBeginWrite();
+        if (write is null) return;
+        var originalPath = tab.Path;
+        bool IsAttached() => !_closed && !tab.Closing && FindTabWorkspace(tab) is not null
+            && ReferenceEquals(tab.Editor, editor) && ReferenceEquals(tab.Session, session)
+            && ReferenceEquals(editor.Document, session.Document) && tab.Path == originalPath;
+
+        var path = originalPath;
         FileStamp? expected = tab.Stamp;
         if (saveAs || path is null)
         {
@@ -1211,19 +1212,18 @@ public partial class MainWindow
 
         path = Path.GetFullPath(path);
         var changedPath = !SamePath(tab.Path, path);
-        if (changedPath && FileViews(path).Any(view => !ReferenceEquals(view.Tab, tab)))
-        {
-            throw new IOException(Ui.Text("Этот файл уже открыт в другой вкладке."));
-        }
+        if (changedPath) EnsureSaveTargetAvailable(path);
 
         // The file picker and the stamp check both yield. A detached editor has an empty document.
-        if (!ReferenceEquals(tab.Editor, editor)) return;
-        var savedText = editor.Document.CreateSnapshot(0, editor.Document.TextLength);
+        if (!IsAttached()) return;
+        var (savedText, format, _) = write.Capture();
         var revision = tab.Revision;
-        var format = tab.Format;
         TextEncodingKind? diskEncoding = changedPath ? null : tab.DiskEncoding ?? tab.Encoding;
         var iconPosition = expected is null ? null : await DesktopIconPosition.CaptureAsync(path, _lifetime.Token);
         var preSaveVersionWarning = expected is null ? null : await CaptureVersionAsync(path, diskEncoding, expected);
+        if (!IsAttached()) return;
+        // Another window can open the destination while its previous version is archived.
+        if (changedPath && expected is not null) EnsureSaveTargetAvailable(path);
         FileStamp stamp;
         var validUtf8 = false;
         try
@@ -1248,21 +1248,21 @@ public partial class MainWindow
             if (elevated is null) return;
             stamp = elevated;
         }
-        var views = DocumentViews(tab);
+        if (!IsAttached()) return;
+        var views = DocumentViews(tab, includeClosing: true);
         if (changedPath)
         {
             tab.JsonValidationRequested = false;
             tab.SyntaxHighlightingDisabled = false;
         }
-        if (changedPath && views.Length > 1)
+        var fork = changedPath && views.Length > 1;
+        var savedSession = write.Confirm(fork);
+        if (fork)
         {
-            // Save As gives this view a distinct file identity. Keep the old views and their undo state.
             var previous = CaptureTab(tab);
-            var copy = new TextDocument(editor.Document.CreateSnapshot());
             tab.Path = path;
-            AttachEditor(tab, copy);
+            AttachEditor(tab, savedSession.Document);
             RestoreEditorView(tab, previous);
-            editor = tab.Editor!;
         }
         tab.Path = path;
         tab.DraftOriginName = null;
@@ -1279,10 +1279,7 @@ public partial class MainWindow
         }
         tab.LastWorked = DateTimeOffset.Now;
         var savedViews = changedPath ? [(this, tab)] : views;
-        var history = DocumentFormatHistory.For(editor.Document, tab.Format);
-        var textIsCurrent = tab.Revision == revision;
-        history.MarkSaved(savedText, format, textIsCurrent);
-        history.HasUndoableLocalEdit = false;
+        var history = savedSession.History;
         foreach (var (owner, savedTab) in savedViews)
         {
             savedTab.Stamp = stamp;
@@ -1294,7 +1291,6 @@ public partial class MainWindow
             savedTab.Dirty = history.IsSaved != true;
             owner.UpdateTab(savedTab);
         }
-        if (textIsCurrent) editor.Document.UndoStack.MarkAsOriginalFile();
         var recentWarning = await RecordRecentAsync(tab, afterSave: true);
         var postSaveVersionWarning = await CaptureVersionAsync(path, format.Encoding, stamp);
         var versionWarning = preSaveVersionWarning ?? postSaveVersionWarning;
@@ -1964,7 +1960,8 @@ public partial class MainWindow
         public bool CheckingSession { get => field; set { field = value; RefreshHeaderMark(); } }
         public bool OpeningPage { get => field; set { field = value; RefreshHeaderMark(); } }
         public bool Closing { get; set; }
-        public bool Saving { get; set; }
+        public DocumentSession? Session { get; set; }
+        public bool Saving => Session?.CurrentWrite is not null;
         public bool AutoRefresh { get; set; } = true;
         public EditorFileWatch? FileWatch { get; set; }
         public bool JsonDisabled { get; set; }

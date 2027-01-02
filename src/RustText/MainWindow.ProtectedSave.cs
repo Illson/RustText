@@ -39,6 +39,7 @@ public partial class MainWindow
         var payload = await Task.Run(() => DocumentFiles.Encode(snapshot.Text, format.Encoding, format.Ending,
             format.MixedEndings?.ToImmutableArray() ?? default), token);
         if (!IsOpenTab(tab) || tab.Revision != revision) return null;
+        if (!SamePath(tab.Path, path)) EnsureSaveTargetAvailable(path);
         var result = await SaveWithUac(new(path, expected, payload), token);
         if (result is null) SetStatus(Ui.Text("Сохранение от имени администратора отменено. Правки остались во вкладке."));
         return result;
