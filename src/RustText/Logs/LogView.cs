@@ -1378,20 +1378,23 @@ internal sealed partial class LogView : UserControl, IDisposable
             var proof = _bookmarkFingerprint;
             var (page, firstLine, edit, overlapRow, pageProof) = await Task.Run(() =>
             {
+                // Tie the samples, page and HasMore to one extent. A concurrent append belongs
+                // to the next refresh, not to an unverified tail of this page.
                 var length = file.Length;
                 var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length) : null;
-                var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd ? reader.GetEndOffset(token) : offset);
+                var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd
+                    ? reader.GetPreviousPageOffset(length, token) : offset);
                 var (result, index) = scrollAnchor is { } anchor
-                    ? ReadScrolledPage(reader, anchor, firstOffset, token)
-                    : savedPage is { } saved ? (ReadSavedPage(reader, requested, saved, token), -1)
-                    : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
+                    ? ReadScrolledPage(reader, anchor, firstOffset, length, token)
+                    : savedPage is { } saved ? (ReadSavedPage(reader, requested, saved, length, token), -1)
+                    : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes,
+                        cancellationToken: token, endOffset: length), -1);
                 var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
                 var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
                 // Even a page inside the old extent may have come from a temporary rewrite.
                 // Do not lend the old samples to a new position if this read contradicted them.
                 LogFingerprint? verified = null;
-                if (before is not null && !result.WasTruncated
-                    && (result.NextOffset <= witnessed || result.FileLength == length)
+                if (before is not null && !result.WasTruncated && result.FileLength == length
                     && FileRevision.SameSamples(proof?.Digest,
                         length == witnessed ? before : TryReadObservedDigest(reader, witnessed)) == true
                     && before.AsSpan().SequenceEqual(TryReadObservedDigest(reader, length)))
