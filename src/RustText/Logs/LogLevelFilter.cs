@@ -172,9 +172,10 @@ internal static class LogLevelFilter
         return [];
     }
 
-    internal static IEnumerable<LogRow> FileRows(LogDataReader reader, long offset, long length, CancellationToken token)
+    internal static IEnumerable<LogRow> FileRows(LogDataReader reader, long offset, long length, CancellationToken token,
+        LogDataReader.PageRead? request = null)
     {
-        using var scan = reader.BeginSequentialScan(32 * 1024);
+        using var scan = reader.BeginSequentialScan(32 * 1024, length, request);
         while (offset < length)
         {
             var page = scan.ReadPage(offset, token, endOffset: length);

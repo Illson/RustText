@@ -302,7 +302,11 @@ internal sealed partial class LogView
             RefreshButtons();
             return;
         }
-        var searchStamp = search is not null && search.Length >= _fileStamp.Length ? search : null;
+        // Only a refresh accepted after this query may extend the requested page.
+        // A longer stamp left over from before a truncation is not such an append.
+        var searchStamp = search is not null && (search.ObservedStamp == _fileStamp || search.Length >= _fileStamp.Length)
+            ? search : null;
+        byte[]? pageSamples = null;
         var stamp = searchStamp?.Stamp ?? _fileStamp;
         var dataGeneration = _dataGeneration;
         var index = _lineIndex;
@@ -329,17 +333,19 @@ internal sealed partial class LogView
                 if (now != stamp && !(now.Identity == stamp.Identity && now.Length > stamp.Length && originalDigest is not null
                     && originalDigest.AsSpan().SequenceEqual(reader.ComputeBookmarkDigest(stamp.Length))))
                     throw new IOException(Ui.Text("Файл изменился. Закройте фильтр и повторите попытку."));
+                var read = new LogDataReader.PageRead(reader, stamp.Length, token);
+                if (search is not null) pageSamples = ReadPageSamples(reader, read, search);
                 if (captureVersion) version = reuseCursor ? inheritedVersion : LogIndexCache.Open(file, reader, stamp.Length);
                 if (search is not null && cursor.Offset > Math.Max(firstOffset, reader.PreambleLength))
                 {
                     // A jump to a search hit bypasses FilterCursor.After. Remember the physical
                     // lines immediately before it so a rewrite can move the start of the hit.
                     var anchor = Math.Max(Math.Max(firstOffset, reader.PreambleLength),
-                        reader.GetPreviousPageOffset(cursor.Offset, token));
-                    var lines = reader.ScanLineBreaks(new(anchor, 0), cursor.Offset, null, token).Lines;
+                        read.GetPreviousPageOffset(cursor.Offset));
+                    var lines = read.ScanLineBreaks(new(anchor, 0), cursor.Offset).Lines;
                     if (lines > 0)
                         cursor = cursor with { Previous = new(anchor, cursor.Offset, cursor.RelativeLine - 1,
-                            lines - 1, !reader.IsLineStart(anchor), false) };
+                            lines - 1, !reader.IsLineStart(anchor, read), false) };
                 }
                 if (recheckCursor)
                 {
@@ -356,7 +362,6 @@ internal sealed partial class LogView
                     cursor = cursor with { Offset = offset, SourceLine = null,
                         ContinuedLevel = ReadContinuedLevel(reader, firstOffset, offset, stamp.Length, token) };
                 }
-                var read = new LogDataReader.PageRead(reader, stamp.Length, token);
                 var sourceLine = cursor.SourceLine ?? (cursor.Offset < reader.PreambleLength
                     ? 1 : FindLineNumber(read, cursor.Offset));
                 var start = cursor with { SourceLine = sourceLine };
@@ -370,10 +375,12 @@ internal sealed partial class LogView
                 // The last frame may not be a complete line yet. Keep earlier results and reread that frame.
                 var prefix = recheck ? null : previous?.Rows.Where(row => row.StartOffset < cursor.Offset).ToList();
                 IEnumerable<LogRow> ReadRows(long offset, CancellationToken token) =>
-                    LogLevelFilter.FileRows(reader, offset, stamp.Length, token);
+                    LogLevelFilter.FileRows(reader, offset, stamp.Length, token, search is null ? null : read);
                 var result = LogLevelFilter.Read(ReadRows, start, levels, token, prefix,
                     Math.Max(LogLevelFilter.PageRows, previous?.Rows.Count ?? 0),
                     Math.Max(LogDataReader.DefaultPageBytes, previous?.Rows.Sum(row => row.Text.Length) ?? minimumCharacters));
+                if (pageSamples is not null && (!pageSamples.AsSpan().SequenceEqual(ReadPageSamples(reader, read, search))
+                    || read.WasTruncated)) pageSamples = null;
                 if (scroll is not { } forward) return (result, 0);
                 if (result.Rows.Count == 0) return (forward.Page with { Next = null }, forward.Text.First);
                 result.Rows.InsertRange(0, forward.Page.Rows.Skip(forward.Keep.Index));
@@ -389,7 +396,11 @@ internal sealed partial class LogView
             }
             if (search is not null)
             {
-                if (!IsSearchSnapshotCurrent(search)) return;
+                if (!IsSearchPageCurrent(search, stamp.Length, pageSamples))
+                {
+                    search.Invalidated = true;
+                    return;
+                }
                 if (_filteredPage is { Rows.Count: > 0 } && _filterCurrent.Offset != cursor.Offset)
                     _filterHistory.Push((_filterCurrent, _filterPageGeneration));
                 _filterCurrent = cursor;

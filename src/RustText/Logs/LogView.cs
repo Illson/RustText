@@ -1390,7 +1390,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             var file = _file;
             var witnessed = _bookmarkSize;
             var proof = _bookmarkFingerprint;
-            var (page, firstLine, edit, overlapRow, pageProof, consistent) = await Task.Run(() =>
+            var (page, firstLine, edit, overlapRow, pageProof, samples) = await Task.Run(() =>
             {
                 // Tie the samples, page and HasMore to one extent. A concurrent append belongs
                 // to the next refresh, not to an unverified tail of this page.
@@ -1431,14 +1431,14 @@ internal sealed partial class LogView : UserControl, IDisposable
                 }
                 // Line counting and prefix validation can still observe EOF after ReadPage.
                 if (read.WasTruncated && !result.WasTruncated) result = result with { WasTruncated = true };
-                return (result, first, pageEdit, index, verified, stable);
+                return (result, first, pageEdit, index, verified, stable ? before : null);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
                 || (position == PagePosition.FollowEnd && !FollowEnd && _page is not null))
             {
                 return;
             }
-            if (search is not null && (!consistent || !IsSearchSnapshotCurrent(search)))
+            if (search is not null && !IsSearchPageCurrent(search, page.FileLength, samples))
             {
                 // Reject the whole jump before changing the view, history or bookmark.
                 search.Invalidated = true;
@@ -1947,6 +1947,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     internal sealed record LogSearchSnapshot(long Generation, long IndexResumeGeneration, FileStamp Stamp, long Length,
         long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels)
     {
+        // A paused view can still describe a longer file than a fresh search does.
+        internal FileStamp ObservedStamp { get; init; } = Stamp;
         internal IReadOnlyList<LogSearchHit> WorkspaceHits { get; set; } = [];
         internal bool Invalidated { get; set; }
 
@@ -1964,14 +1966,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         try { witness = _reader.ComputeBookmarkDigest(length); }
         catch (Exception error) when (error is EndOfStreamException or ArgumentOutOfRangeException) { witness = []; }
         return new LogSearchSnapshot(_searchGeneration, _indexResumeGeneration, sameFile ? current : _fileStamp,
-            length, _hiddenOffset, witness, _reader, SearchLevels);
+            length, _hiddenOffset, witness, _reader, SearchLevels) { ObservedStamp = _fileStamp };
     }
 
     private bool IsActiveWorkspaceSearch(LogSearchSnapshot snapshot) =>
         _workspaceSearch?.TryGetTarget(out var active) == true && ReferenceEquals(active, snapshot);
 
-    internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot)
+    internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot) =>
+        IsSearchPageCurrent(snapshot, snapshot.Length, snapshot.PrefixWitness);
+
+    private bool IsSearchPageCurrent(LogSearchSnapshot snapshot, long length, byte[]? samples)
     {
+        if (samples is null || length < snapshot.Length) return false;
         if (_closed || snapshot.Invalidated || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
@@ -1981,9 +1987,12 @@ internal sealed partial class LogView : UserControl, IDisposable
                 && !IsActiveWorkspaceSearch(snapshot)) return false;
             if (snapshot.PrefixWitness.Length != SHA256.HashSizeInBytes) return false;
             var current = FileStamp.Read(_path, _file);
-            if (current.Identity != snapshot.Stamp.Identity || current.Length < snapshot.Length) return false;
-            if (current.Length == snapshot.Length) return current == snapshot.Stamp;
-            return snapshot.Reader.ComputeBookmarkDigest(snapshot.Length).AsSpan().SequenceEqual(snapshot.PrefixWitness);
+            if (current.Identity != snapshot.Stamp.Identity || current.Length < length) return false;
+            if (current.Length == snapshot.Length && current != snapshot.Stamp) return false;
+            // A page may include an append that was not part of the search. Check its
+            // own extent at delivery, not only the shorter prefix used to locate the hit.
+            var read = new LogDataReader.PageRead(snapshot.Reader, length, default);
+            return samples.AsSpan().SequenceEqual(ReadPageSamples(snapshot.Reader, read, snapshot)) && !read.WasTruncated;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException or ArgumentOutOfRangeException)
         {

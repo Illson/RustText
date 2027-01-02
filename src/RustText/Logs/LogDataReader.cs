@@ -374,11 +374,12 @@ internal sealed partial class LogDataReader
         long endOffset = long.MaxValue) =>
         ReadPage(offset, pageSize, maxFrameBytes, maxPageBytes, cancellationToken, endOffset, null);
 
-    public SequentialScan BeginSequentialScan(int maxPageBytes = DefaultPageBytes, long readAheadEnd = long.MaxValue)
+    public SequentialScan BeginSequentialScan(int maxPageBytes = DefaultPageBytes, long readAheadEnd = long.MaxValue,
+        PageRead? request = null)
     {
         if (maxPageBytes < DefaultFrameBytes || maxPageBytes > DefaultPageBytes)
             throw new ArgumentOutOfRangeException(nameof(maxPageBytes));
-        return new(this, maxPageBytes, readAheadEnd);
+        return new(this, maxPageBytes, readAheadEnd, request);
     }
 
     private LogPage ReadPage(long offset, int pageSize, int maxFrameBytes, int maxPageBytes,
