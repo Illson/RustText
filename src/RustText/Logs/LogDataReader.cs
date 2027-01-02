@@ -917,6 +917,8 @@ internal sealed partial class LogDataReader
     }
 }
 
+internal sealed record LogFileIdentity(ulong Volume, int[] Id);
+
 internal sealed record LogPage(
     IReadOnlyList<LogRow> Rows,
     long StartOffset,

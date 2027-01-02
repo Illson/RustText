@@ -42,7 +42,6 @@ internal sealed record LogTabState(
     bool? IndexOptIn = null,
     bool EditPages = false);
 
-internal sealed record LogFileIdentity(ulong Volume, int[] Id);
 internal sealed record LogSystemTime(long SecsSinceEpoch, uint NanosSinceEpoch);
 internal sealed record LogFingerprint(LogSystemTime? Modified, int[] Digest);
 
@@ -1377,10 +1376,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             var file = _file;
             var witnessed = _bookmarkSize;
             var proof = _bookmarkFingerprint;
-            var (page, firstLine, edit, overlapRow, extension) = await Task.Run(() =>
+            var (page, firstLine, edit, overlapRow, pageProof) = await Task.Run(() =>
             {
                 var length = file.Length;
-                var before = length > witnessed && proof is not null ? TryReadObservedDigest(reader, length) : null;
+                var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length) : null;
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd ? reader.GetEndOffset(token) : offset);
                 var (result, index) = scrollAnchor is { } anchor
                     ? ReadScrolledPage(reader, anchor, firstOffset, token)
@@ -1388,16 +1387,20 @@ internal sealed partial class LogView : UserControl, IDisposable
                     : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
                 var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
                 var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
-                // Bind the new samples to this read, never to the disk contents at checkpoint time.
-                LogFingerprint? extension = null;
-                if (before is not null && !result.WasTruncated && result.NextOffset > witnessed
-                    && result.FileLength == length
-                    && FileRevision.SameSamples(proof?.Digest, TryReadObservedDigest(reader, witnessed)) == true
+                // Even a page inside the old extent may have come from a temporary rewrite.
+                // Do not lend the old samples to a new position if this read contradicted them.
+                LogFingerprint? verified = null;
+                if (before is not null && !result.WasTruncated
+                    && (result.NextOffset <= witnessed || result.FileLength == length)
+                    && FileRevision.SameSamples(proof?.Digest,
+                        length == witnessed ? before : TryReadObservedDigest(reader, witnessed)) == true
                     && before.AsSpan().SequenceEqual(TryReadObservedDigest(reader, length)))
                 {
-                    extension = new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value));
+                    verified = result.NextOffset > witnessed
+                        ? new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value))
+                        : proof;
                 }
-                return (result, first, pageEdit, index, extension);
+                return (result, first, pageEdit, index, verified);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
                 || (position == PagePosition.FollowEnd && !FollowEnd && _page is not null))
@@ -1456,10 +1459,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
 
             var previousOffset = _logScrollViewer?.Offset ?? default;
-            if (extension is not null && ReferenceEquals(proof, _bookmarkFingerprint))
+            if (ReferenceEquals(proof, _bookmarkFingerprint))
             {
-                _bookmarkSize = page.FileLength;
-                _bookmarkFingerprint = extension;
+                if (pageProof is not null && page.NextOffset > witnessed) _bookmarkSize = page.FileLength;
+                _bookmarkFingerprint = pageProof;
             }
             _page = page;
             UpdateMinimapViewport();
@@ -2604,9 +2607,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             var now = FileStamp.Read(_path, _file);
-            // Manual navigation while paused can observe a longer file than the index stamp,
-            // even if the old prefix did not allow the bookmark proof to grow.
-            var coversView = now.Length >= _bookmarkSize && now.Length >= (_page?.FileLength ?? 0);
+            // A page read can invalidate a previously available proof even at offset zero.
+            // No initial samples at all should not force a reopen on every timer tick.
+            var lostPageProof = _observedDigest is not null && _bookmarkFingerprint is null;
+            var coversView = !lostPageProof && now.Length >= _bookmarkSize && now.Length >= (_page?.FileLength ?? 0);
             if (now == _fileStamp && coversView)
             {
                 await RefreshAppendedFilterAsync();
