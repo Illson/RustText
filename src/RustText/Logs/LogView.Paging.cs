@@ -286,19 +286,19 @@ internal sealed partial class LogView
         return original.AsSpan(index).StartsWith("\r\n", StringComparison.Ordinal) ? 2 : 1;
     }
 
-    private static (LogPage Page, int OverlapRow) ReadScrolledPage(LogDataReader reader, ScrollAnchor anchor,
-        long firstOffset, CancellationToken token)
+    private static (LogPage Page, int OverlapRow) ReadScrolledPage(LogDataReader.PageRead read,
+        ScrollAnchor anchor, long firstOffset)
     {
         var old = anchor.Page;
         var first = anchor.Forward ? anchor.Keep.Index : 0;
         var count = anchor.Forward ? old.Rows.Count - first : anchor.Keep.Index;
         var start = anchor.Forward ? (first == 0 ? old.StartOffset : old.Rows[first].StartOffset)
-            : Math.Max(firstOffset, reader.GetPreviousPageOffset(old.StartOffset, token));
+            : Math.Max(firstOffset, read.GetPreviousPageOffset(old.StartOffset));
         var bytes = (int)Math.Clamp(old.Rows[first + count - 1].EndOffset - start
             + (anchor.Forward ? LogDataReader.DefaultPageBytes : 0), 4, LogDataReader.MaximumPageBytes);
         // Read the overlap and the adjacent rows together: a paused file can be rewritten at the same offsets.
-        var page = reader.ReadPage(start, Math.Min(count + LogDataReader.DefaultPageSize, LogDataReader.MaximumPageSize),
-            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes, token);
+        var page = read.ReadPage(start, Math.Min(count + LogDataReader.DefaultPageSize, LogDataReader.MaximumPageSize),
+            Math.Min(bytes, LogDataReader.DefaultFrameBytes), bytes);
         var i = 0;
         while (i < page.Rows.Count && page.Rows[i].EndOffset <= old.Rows[first].StartOffset) i++;
         if (page.Rows.Count - i < count) return (page, -1);

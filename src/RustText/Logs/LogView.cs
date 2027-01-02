@@ -42,7 +42,6 @@ internal sealed record LogTabState(
     bool? IndexOptIn = null,
     bool EditPages = false);
 
-internal sealed record LogFileIdentity(ulong Volume, int[] Id);
 internal sealed record LogSystemTime(long SecsSinceEpoch, uint NanosSinceEpoch);
 internal sealed record LogFingerprint(LogSystemTime? Modified, int[] Digest);
 
@@ -183,6 +182,8 @@ internal sealed partial class LogView : UserControl, IDisposable
     private FileStamp _fileStamp;
     private byte[]? _observedDigest;
     private LogFileIdentity? _bookmarkIdentity;
+    // A manual read can reach new bytes before refresh updates the index and file stamp.
+    private long _bookmarkSize;
     private LogFingerprint? _bookmarkFingerprint;
     private long _hiddenOffset;
     private readonly long _initialOffset;
@@ -247,10 +248,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         RefreshBookmarkProof();
         var bookmarkRestorable = _isDraft || CanRestoreBookmark(state);
         var restoreState = bookmarkRestorable ? state : state is null ? null : state with { Offset = 0, HiddenOffset = 0 };
-        var savedHiddenOffset = Math.Clamp(restoreState?.HiddenOffset ?? 0, 0, _file.Length);
-        _hiddenOffset = savedHiddenOffset == _file.Length
+        var initialRead = BeginNavigationRead();
+        var savedHiddenOffset = Math.Clamp(restoreState?.HiddenOffset ?? 0, 0, initialRead.Length);
+        _hiddenOffset = savedHiddenOffset == initialRead.Length
             ? savedHiddenOffset
-            : _reader.AlignToNextLine(savedHiddenOffset);
+            : initialRead.AlignToNextLine(savedHiddenOffset);
         _wordWrap = state?.WordWrap ?? false;
         _endButton.IsChecked = !EditsPagesByDefault && restoreState?.FollowEnd == true;
         _autoRefresh = !_isDraft && restoreState?.AutoRefresh != false;
@@ -284,7 +286,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         _initialOffset = Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset);
         InitialPageLoad = LoadPageAsync(_initialOffset, saveHistory: false,
-            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
+            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage, pageRead: initialRead);
         LoadMinimapSamples();
         if (_indexPaused && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
             _ = RestoreIndexIfCachedAsync();
@@ -349,11 +351,15 @@ internal sealed partial class LogView : UserControl, IDisposable
             _wholeWordBox.IsChecked == true,
             _searchBox.Text ?? string.Empty,
             _bookmarkIdentity,
-            _fileStamp.Length,
+            _bookmarkSize,
             _bookmarkFingerprint,
             _indexOptIn,
             EditsPagesByDefault);
     }
+
+    private static bool BookmarkCoversPosition(LogTabState state)
+        => state.Offset >= 0 && state.Offset <= state.Size
+            && state.HiddenOffset >= 0 && state.HiddenOffset <= state.Size;
 
     private bool CanRestoreBookmark(LogTabState? state)
     {
@@ -362,43 +368,30 @@ internal sealed partial class LogView : UserControl, IDisposable
             return true;
         }
 
+        if (!BookmarkCoversPosition(state)) return false;
         var atStart = state.Offset == 0 && state.HiddenOffset == 0;
         if (state.Identity is null)
         {
             return atStart;
         }
 
-        var currentIdentity = ReadFileIdentity(_file.SafeFileHandle);
-        if (state.Size < 0 || currentIdentity is null || !IdentityEquals(state.Identity, currentIdentity) || _file.Length < state.Size)
-        {
-            return false;
-        }
-        if (state.Fingerprint is null)
-        {
-            return atStart;
-        }
+        var sameIdentity = FileRevision.SameIdentity(state.Identity, ReadFileIdentity(_file.SafeFileHandle));
+        if (state.Size < 0 || sameIdentity != true || _file.Length < state.Size) return false;
+        if (state.Fingerprint is null) return atStart;
 
-        if (_file.Length == state.Size && state.Fingerprint.Modified is { } modified
-            && GetFileModifiedTime(_file.SafeFileHandle) is { } currentModified
-            && (modified.SecsSinceEpoch != currentModified.SecsSinceEpoch
-                || modified.NanosSinceEpoch != currentModified.NanosSinceEpoch))
-        {
+        var length = _file.Length;
+        if (length == state.Size && state.Fingerprint.Modified is { } modified
+            && GetFileModifiedTime(_file.SafeFileHandle) is { } currentModified && modified != currentModified)
             return false;
-        }
 
-        try
-        {
-            var digest = _reader.ComputeBookmarkDigest(state.Size).Select(value => (int)value);
-            return digest.SequenceEqual(state.Fingerprint.Digest);
-        }
-        catch (IOException)
-        {
-            return false;
-        }
+        var sameSamples = FileRevision.SameSamples(state.Fingerprint.Digest, TryReadObservedDigest(state.Size));
+        return FileRevision.CompareLog(state.Size, length, sameIdentity, sameSamples)
+            is RevisionChange.Same or RevisionChange.Appended;
     }
 
     private void RefreshBookmarkProof()
     {
+        _bookmarkSize = _fileStamp.Length;
         _observedDigest = TryReadObservedDigest(_fileStamp.Length);
         _bookmarkIdentity = ReadFileIdentity(_file.SafeFileHandle);
         _bookmarkFingerprint = _observedDigest is { } digest
@@ -407,7 +400,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private static bool IdentityEquals(LogFileIdentity expected, LogFileIdentity actual) =>
-        expected.Volume == actual.Volume && expected.Id.AsSpan().SequenceEqual(actual.Id);
+        FileRevision.SameIdentity(expected, actual) == true;
 
     private static LogFileIdentity? ReadFileIdentity(SafeFileHandle handle)
     {
@@ -524,9 +517,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             else
             {
                 var pageBytes = Math.Clamp(hit.LineLengthBytes, LogDataReader.DefaultPageBytes, LogDataReader.MaximumSearchLineBytes);
-                var readStamp = FileStamp.Read(_path, _file);
-                if (readStamp.Identity != snapshot.Stamp.Identity) return false;
-                await LoadPageAsync(hit.Offset, saveHistory: true, maxPageBytes: pageBytes, expectedPageStamp: readStamp,
+                await LoadPageAsync(hit.Offset, saveHistory: true, maxPageBytes: pageBytes, search: snapshot,
                     searchToken: token);
             }
             // Let the new page reset its scroll position before revealing the match.
@@ -1169,7 +1160,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (FollowEnd) await GoToEndAsync();
         };
-        _middleButton.Click += async (_, _) => await NavigateAsync(Math.Max(_hiddenOffset, _reader.GetMidpointOffset(_closing.Token)), true);
+        _middleButton.Click += async (_, _) =>
+        {
+            var read = BeginNavigationRead();
+            await NavigateToPageAsync(Math.Max(_hiddenOffset, read.AlignToNextLine(read.Length / 2)),
+                saveHistory: true, scrollToEnd: false, pageRead: read);
+        };
         _pauseButton.Click += (_, _) => SetAutoRefresh(!_autoRefresh);
         _indexButton.Click += (_, _) => ToggleIndexing();
         _cancelIndexButton.Click += (_, _) => { if (_indexBuilding && !_indexPaused) ToggleIndexing(); };
@@ -1353,9 +1349,14 @@ internal sealed partial class LogView : UserControl, IDisposable
             point.Position, e.Timestamp, point.Properties, e.KeyModifiers, e.Delta));
     }
 
+    // Computing a target (including alignment) can itself observe a shorter file. Carry
+    // the same read through to publication, even if the file grows back before loading.
+    private LogDataReader.PageRead BeginNavigationRead() => new(_reader, _file.Length, _closing.Token, _bookmarkSize);
+
     private async Task LoadPageAsync(long offset, bool saveHistory = true, PagePosition position = PagePosition.Start,
-        int maxPageBytes = LogDataReader.DefaultPageBytes, FileStamp? expectedPageStamp = null, ScrollAnchor? scrollAnchor = null,
-        CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null)
+        int maxPageBytes = LogDataReader.DefaultPageBytes, LogSearchSnapshot? search = null, ScrollAnchor? scrollAnchor = null,
+        CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null,
+        LogDataReader.PageRead? pageRead = null)
     {
         if (_closed || _busy || PageNavigationBlocked)
         {
@@ -1371,7 +1372,12 @@ internal sealed partial class LogView : UserControl, IDisposable
             var firstOffset = _hiddenOffset;
             var reader = _reader;
             var generation = _dataGeneration;
-            var stamp = expectedPageStamp ?? _fileStamp;
+            var stamp = search is null ? _fileStamp : FileStamp.Read(_path, _file);
+            if (search is not null && (stamp.Identity != search.Stamp.Identity || stamp.Length < search.Length))
+            {
+                search.Invalidated = true;
+                return;
+            }
             var editPage = EditLoadedPages;
             var rowsToRead = LogDataReader.DefaultPageSize;
             // Reread the whole scrolling window after an append.
@@ -1381,20 +1387,61 @@ internal sealed partial class LogView : UserControl, IDisposable
                 maxPageBytes = Math.Max(maxPageBytes, (int)Math.Min(LogDataReader.MaximumPageBytes,
                     currentPage.NextOffset - currentPage.StartOffset));
             }
-            var (page, firstLine, edit, overlapRow) = await Task.Run(() =>
+            var file = _file;
+            var witnessed = _bookmarkSize;
+            var proof = _bookmarkFingerprint;
+            var (page, firstLine, edit, overlapRow, pageProof, samples) = await Task.Run(() =>
             {
-                var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd ? reader.GetEndOffset(token) : offset);
+                // Tie the samples, page and HasMore to one extent. A concurrent append belongs
+                // to the next refresh, not to an unverified tail of this page.
+                pageRead?.IncludeConfirmedAppend(witnessed);
+                // The paused bookmark may predate an append or a completed truncation.
+                // A fresh search owns its extent; the old proof only governs the bookmark.
+                var required = search is null ? witnessed : stamp.Length;
+                var read = pageRead ?? new LogDataReader.PageRead(reader, file.Length, token, required);
+                var length = read.Length;
+                var canKeepBookmark = length >= witnessed && proof is not null;
+                var before = canKeepBookmark || search is not null ? ReadPageSamples(reader, read, search) : null;
+                var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd
+                    ? read.GetPreviousPageOffset(length) : offset);
                 var (result, index) = scrollAnchor is { } anchor
-                    ? ReadScrolledPage(reader, anchor, firstOffset, token)
-                    : savedPage is { } saved ? (ReadSavedPage(reader, requested, saved, token), -1)
-                    : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes, cancellationToken: token), -1);
-                var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
+                    ? ReadScrolledPage(read, anchor, firstOffset)
+                    : savedPage is { } saved ? (ReadSavedPage(read, requested, saved), -1)
+                    : (read.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes), -1);
+                var first = result.Rows.Count > 0
+                    ? FindLineNumber(read, result.Rows[0].StartOffset) : null;
                 var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
-                return (result, first, pageEdit, index);
+                // Even a page inside the old extent may have come from a temporary rewrite.
+                // Do not lend the old samples to a new position if this read contradicted them.
+                LogFingerprint? verified = null;
+                var stable = false;
+                if (before is not null && !result.WasTruncated && result.FileLength == length)
+                {
+                    var keepBookmark = canKeepBookmark && FileRevision.SameSamples(proof?.Digest,
+                        length == witnessed ? before : TryReadObservedDigest(reader, witnessed, read)) == true;
+                    stable = (keepBookmark || search is not null)
+                        && before.AsSpan().SequenceEqual(ReadPageSamples(reader, read, search))
+                        && !read.WasTruncated;
+                    if (stable && keepBookmark)
+                    {
+                        verified = result.NextOffset > witnessed
+                            ? new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value))
+                            : proof;
+                    }
+                }
+                // Line counting and prefix validation can still observe EOF after ReadPage.
+                if (read.WasTruncated && !result.WasTruncated) result = result with { WasTruncated = true };
+                return (result, first, pageEdit, index, verified, stable ? before : null);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
                 || (position == PagePosition.FollowEnd && !FollowEnd && _page is not null))
             {
+                return;
+            }
+            if (search is not null && !IsSearchPageCurrent(search, page.FileLength, samples))
+            {
+                // Reject the whole jump before changing the view, history or bookmark.
+                search.Invalidated = true;
                 return;
             }
             var scrollIndex = -1;
@@ -1449,6 +1496,11 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
 
             var previousOffset = _logScrollViewer?.Offset ?? default;
+            if (ReferenceEquals(proof, _bookmarkFingerprint))
+            {
+                if (pageProof is not null && page.NextOffset > witnessed) _bookmarkSize = page.FileLength;
+                _bookmarkFingerprint = pageProof;
+            }
             _page = page;
             UpdateMinimapViewport();
             if (edit is not null)
@@ -1570,23 +1622,22 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        var length = _file.Length;
-        var available = Math.Max(0, length - _hiddenOffset);
-        var target = ratio >= 1
-            ? _reader.GetEndOffset(_closing.Token)
-            : _hiddenOffset + (long)(available * ratio);
         var reader = _reader;
         var token = _closing.Token;
         try
         {
-            var aligned = await Task.Run(() => reader.AlignToNextLine(target, token), token);
+            var read = BeginNavigationRead();
+            var available = Math.Max(0, read.Length - _hiddenOffset);
+            var target = _hiddenOffset + (long)(available * ratio);
+            var aligned = await Task.Run(() => read.AlignToNextLine(
+                ratio >= 1 ? read.GetPreviousPageOffset(read.Length) : target), token);
             if (_closed || request != _minimapRequest || !ReferenceEquals(reader, _reader)) return;
             if (_busy)
             {
                 _pendingMinimapRatio = ratio;
                 return;
             }
-            await LoadPageAsync(Math.Max(_hiddenOffset, aligned), saveHistory: true);
+            await LoadPageAsync(Math.Max(_hiddenOffset, aligned), saveHistory: true, pageRead: read);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested)
         {
@@ -1609,13 +1660,16 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (FollowEnd) _endButton.IsChecked = false;
     }
 
+    private Task NavigateToLastPageAsync()
+    {
+        var read = BeginNavigationRead();
+        return NavigateToPageAsync(Math.Max(_hiddenOffset, read.GetPreviousPageOffset(read.Length)),
+            saveHistory: true, scrollToEnd: true, pageRead: read);
+    }
+
     private Task GoToEndAsync()
     {
-        if (EditLoadedPages)
-        {
-            StopFollowingEnd();
-            return NavigateToPageAsync(Math.Max(_hiddenOffset, _reader.GetEndOffset(_closing.Token)), true, scrollToEnd: true);
-        }
+        if (EditLoadedPages) return NavigateToLastPageAsync();
         _endButton.IsChecked = true;
         _pendingMinimapRatio = null;
         _minimapRequest++;
@@ -1624,10 +1678,10 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private Task NavigateAsync(long offset, bool saveHistory) => NavigateToPageAsync(offset, saveHistory, scrollToEnd: false);
 
-    private async Task NavigateToPageAsync(long offset, bool saveHistory, bool scrollToEnd)
+    private async Task NavigateToPageAsync(long offset, bool saveHistory, bool scrollToEnd, LogDataReader.PageRead? pageRead = null)
     {
         StopFollowingEnd();
-        if (_page is { } current && offset == current.StartOffset)
+        if (_page is { } current && offset == current.StartOffset && pageRead?.WasTruncated != true)
         {
             if (!_busy && !PageNavigationBlocked)
             {
@@ -1645,7 +1699,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
             return;
         }
-        await LoadPageAsync(offset, saveHistory, position: scrollToEnd ? PagePosition.End : PagePosition.Start);
+        await LoadPageAsync(offset, saveHistory, position: scrollToEnd ? PagePosition.End : PagePosition.Start, pageRead: pageRead);
     }
 
     private async Task NavigatePreviousAsync(bool scrollToEnd = false, bool adjacent = false)
@@ -1657,8 +1711,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         StopFollowingEnd();
         var fromHistory = !adjacent && _previousOffsets.Count > 0;
         if (!fromHistory && page.StartOffset <= _hiddenOffset) return;
-        var offset = fromHistory ? _previousOffsets[^1] : _reader.GetPreviousPageOffset(page.StartOffset, _closing.Token);
-        await LoadPageAsync(offset, saveHistory: false, position: scrollToEnd ? PagePosition.End : PagePosition.Start, popHistory: fromHistory);
+        var read = fromHistory ? null : BeginNavigationRead();
+        var offset = read?.GetPreviousPageOffset(page.StartOffset) ?? _previousOffsets[^1];
+        await LoadPageAsync(offset, saveHistory: false, position: scrollToEnd ? PagePosition.End : PagePosition.Start,
+            popHistory: fromHistory, pageRead: read);
     }
 
     private async Task JumpByPercentageAsync()
@@ -1671,19 +1727,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         if (percent == 100)
         {
-            await NavigateToPageAsync(Math.Max(_hiddenOffset, _reader.GetEndOffset(_closing.Token)), true, scrollToEnd: true);
+            await NavigateToLastPageAsync();
             return;
         }
 
-        // The file can shrink between refresh ticks, including while refresh is paused.
-        var length = _file.Length;
-        var target = Math.Min(length, Math.Max(_hiddenOffset, (long)(length * percent / 100d)));
         var reader = _reader;
         try
         {
-            var aligned = await Task.Run(() => reader.AlignToNextLine(target, _closing.Token), _closing.Token);
+            var read = BeginNavigationRead();
+            var target = Math.Min(read.Length, Math.Max(_hiddenOffset, (long)(read.Length * percent / 100d)));
+            var aligned = await Task.Run(() => read.AlignToNextLine(target), _closing.Token);
             if (_closed || reader != _reader) return;
-            await NavigateAsync(Math.Max(_hiddenOffset, aligned), true);
+            await NavigateToPageAsync(Math.Max(_hiddenOffset, aligned), saveHistory: true, scrollToEnd: false, pageRead: read);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested)
         {
@@ -1892,8 +1947,14 @@ internal sealed partial class LogView : UserControl, IDisposable
     internal sealed record LogSearchSnapshot(long Generation, long IndexResumeGeneration, FileStamp Stamp, long Length,
         long HiddenOffset, byte[] PrefixWitness, LogDataReader Reader, LogLevel Levels)
     {
+        // A paused view can still describe a longer file than a fresh search does.
+        internal FileStamp ObservedStamp { get; init; } = Stamp;
         internal IReadOnlyList<LogSearchHit> WorkspaceHits { get; set; } = [];
         internal bool Invalidated { get; set; }
+
+        // The worker, late results and already displayed hits all belong to this
+        // extent, but each operation must retain its own evidence of a short read.
+        internal LogDataReader.PageRead BeginRead(CancellationToken token) => new(Reader, Length, token);
     }
 
     internal LogSearchSnapshot CaptureSearchSnapshot()
@@ -1905,14 +1966,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         try { witness = _reader.ComputeBookmarkDigest(length); }
         catch (Exception error) when (error is EndOfStreamException or ArgumentOutOfRangeException) { witness = []; }
         return new LogSearchSnapshot(_searchGeneration, _indexResumeGeneration, sameFile ? current : _fileStamp,
-            length, _hiddenOffset, witness, _reader, SearchLevels);
+            length, _hiddenOffset, witness, _reader, SearchLevels) { ObservedStamp = _fileStamp };
     }
 
     private bool IsActiveWorkspaceSearch(LogSearchSnapshot snapshot) =>
         _workspaceSearch?.TryGetTarget(out var active) == true && ReferenceEquals(active, snapshot);
 
-    internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot)
+    internal bool IsSearchSnapshotCurrent(LogSearchSnapshot snapshot) =>
+        IsSearchPageCurrent(snapshot, snapshot.Length, snapshot.PrefixWitness);
+
+    private bool IsSearchPageCurrent(LogSearchSnapshot snapshot, long length, byte[]? samples)
     {
+        if (samples is null || length < snapshot.Length) return false;
         if (_closed || snapshot.Invalidated || snapshot.Levels != SearchLevels || snapshot.HiddenOffset != _hiddenOffset) return false;
         try
         {
@@ -1922,9 +1987,12 @@ internal sealed partial class LogView : UserControl, IDisposable
                 && !IsActiveWorkspaceSearch(snapshot)) return false;
             if (snapshot.PrefixWitness.Length != SHA256.HashSizeInBytes) return false;
             var current = FileStamp.Read(_path, _file);
-            if (current.Identity != snapshot.Stamp.Identity || current.Length < snapshot.Length) return false;
-            if (current.Length == snapshot.Length) return current == snapshot.Stamp;
-            return snapshot.Reader.ComputeBookmarkDigest(snapshot.Length).AsSpan().SequenceEqual(snapshot.PrefixWitness);
+            if (current.Identity != snapshot.Stamp.Identity || current.Length < length) return false;
+            if (current.Length == snapshot.Length && current != snapshot.Stamp) return false;
+            // A page may include an append that was not part of the search. Check its
+            // own extent at delivery, not only the shorter prefix used to locate the hit.
+            var read = new LogDataReader.PageRead(snapshot.Reader, length, default);
+            return samples.AsSpan().SequenceEqual(ReadPageSamples(snapshot.Reader, read, snapshot)) && !read.WasTruncated;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException or ArgumentOutOfRangeException)
         {
@@ -1938,7 +2006,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             var currentStamp = FileStamp.Read(_path, _file);
             if (currentStamp == snapshot.Stamp)
-                return snapshot.Generation == _searchGeneration || SearchLineMatches(snapshot.Reader, hit, default);
+                return snapshot.Generation == _searchGeneration || SearchLineMatches(snapshot.Reader, hit, snapshot.BeginRead(default));
             if (hit.WasIncomplete || currentStamp.Identity != snapshot.Stamp.Identity
                 || currentStamp.Length <= snapshot.Length) return false;
             if (hit.Offset != snapshot.HiddenOffset && hit.Offset != snapshot.Reader.PreambleLength
@@ -1999,7 +2067,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (generation == _searchRecheckGeneration || result.Hits.Count == 0) break;
 
             generation = _searchRecheckGeneration;
-            var changes = await Task.Run(() => CheckSearchLines(snapshot.Reader, result.Hits, token), token);
+            var changes = await Task.Run(() => CheckSearchLines(snapshot, result.Hits, token), token);
             token.ThrowIfCancellationRequested();
             if (changes is null)
                 return ChangedFile();
@@ -2044,14 +2112,17 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (levels == 0) return new([], null, false, null);
         var reader = snapshot.Reader;
         var searchOffset = Math.Max(Math.Max(cursor.Offset, snapshot.HiddenOffset), reader.PreambleLength);
+        // Preserve evidence of a transient EOF even if the file recovers before the UI recheck.
+        var read = snapshot.BeginRead(token);
         // A rewrite can leave the same hit text but move the resume point inside CRLF.
         // A split long line, in contrast, deliberately resumes inside a record.
         if (cursor.Offset > snapshot.HiddenOffset && cursor.LineOffset < 0 && !cursor.SkipLine
-            && !reader.IsLineStart(searchOffset))
+            && !reader.IsLineStart(searchOffset, read))
             return ChangedFile();
-        return reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
-            FindLineNumber(reader, searchOffset, token), maxResults, maxScanBytes, token,
-            levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0);
+        var result = reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
+            FindLineNumber(read, searchOffset), maxResults, maxScanBytes, token,
+            levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0, read);
+        return read.WasTruncated ? ChangedFile() : result;
     }
 
     private bool IsContinuationAt(long offset)
@@ -2079,17 +2150,19 @@ internal sealed partial class LogView : UserControl, IDisposable
             SetStatus(Ui.Text("Поиск записи по времени…"));
             var offset = await Task.Run(() => FindTimeOffset(snapshot, requested, token), token);
             if (_closed || generation != _dataGeneration) return;
-            if (snapshot.HiddenOffset != _hiddenOffset || !IsSearchSnapshotCurrent(snapshot))
+            if (IsSearchSnapshotCurrent(snapshot))
             {
-                SetStatus(Ui.Text("Файл изменился. Повторите переход по времени."));
-                return;
+                if (offset is null)
+                {
+                    SetStatus(Ui.Text("Подходящая запись не найдена."));
+                    return;
+                }
+                // The selected record may be new even at the current page offset.
+                StopFollowingEnd();
+                await LoadPageAsync(offset.Value, search: snapshot);
+                if (!snapshot.Invalidated || _closed || generation != _dataGeneration) return;
             }
-            if (offset is null)
-            {
-                SetStatus(Ui.Text("Подходящая запись не найдена."));
-                return;
-            }
-            await NavigateAsync(offset.Value, true);
+            SetStatus(Ui.Text("Файл изменился. Повторите переход по времени."));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -2104,11 +2177,16 @@ internal sealed partial class LogView : UserControl, IDisposable
     private static long? FindTimeOffset(LogSearchSnapshot snapshot, DateTime requested, CancellationToken token)
     {
         var cursor = snapshot.HiddenOffset;
-        using var scan = snapshot.Reader.BeginSequentialScan(readAheadEnd: snapshot.Length);
+        using var scan = snapshot.BeginRead(token).BeginSequentialScan();
         while (cursor < snapshot.Length)
         {
             token.ThrowIfCancellationRequested();
-            var page = scan.ReadPage(cursor, token, endOffset: snapshot.Length);
+            var page = scan.ReadPage(cursor, token);
+            if (page.FileLength < snapshot.Length || page.WasTruncated)
+            {
+                snapshot.Invalidated = true;
+                return null;
+            }
             if (page.Rows.Count == 0 || page.NextOffset <= cursor)
             {
                 break;
@@ -2478,7 +2556,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_workspaceSearch?.TryGetTarget(out var workspace) == true && !workspace.Invalidated && workspace.Levels == SearchLevels
             && workspace.HiddenOffset == _hiddenOffset)
         {
-            var numbers = await Task.Run(() => CheckSearchLines(reader, workspace.WorkspaceHits, token,
+            var numbers = await Task.Run(() => CheckSearchLines(workspace, workspace.WorkspaceHits, token,
                 fillMissingNumbers: false), token);
             // All Tabs holds its own rendered descriptions. Reject a stale snapshot independently
             // of any local search the user may have started since the rewrite.
@@ -2490,7 +2568,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
         if (local is null || hits.Length == 0 || !ReferenceEquals(local, _searchSnapshot)) return;
-        var changes = await Task.Run(() => CheckSearchLines(reader, hits, token), token);
+        var changes = await Task.Run(() => CheckSearchLines(local, hits, token), token);
         if (!Current() || !ReferenceEquals(local, _searchSnapshot)) return;
         if (changes is null)
         {
@@ -2511,22 +2589,25 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
 
-        bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
+        bool Current() => !_closed && reader == _reader && index == _lineIndex && !token.IsCancellationRequested;
     }
 
-    private static bool SearchLineMatches(LogDataReader reader, LogSearchHit hit, CancellationToken token)
+    private static bool SearchLineMatches(LogDataReader reader, LogSearchHit hit, LogDataReader.PageRead read)
     {
-        if (!reader.IsLineStart(hit.Offset)) return false;
+        if (!reader.IsLineStart(hit.Offset, read)) return false;
+        if (hit.WasIncomplete && hit.Offset + hit.LineLengthBytes != read.Length) return false;
         var text = hit.WasIncomplete
-            ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
-                cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+            ? string.Concat(read.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes)
+                .Rows.Select(row => row.Text))
             : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
-        return text is not null && LogDataReader.SearchLineDigest(text) == hit.LineDigest;
+        return !read.WasTruncated && text is not null && LogDataReader.SearchLineDigest(text) == hit.LineDigest;
     }
 
-    private Dictionary<long, long>? CheckSearchLines(LogDataReader reader, IEnumerable<LogSearchHit> results,
+    private Dictionary<long, long>? CheckSearchLines(LogSearchSnapshot snapshot, IEnumerable<LogSearchHit> results,
         CancellationToken token, bool fillMissingNumbers = true)
     {
+        var reader = snapshot.Reader;
+        var read = snapshot.BeginRead(token);
         var numbers = new Dictionary<long, long>();
         LogLineCheckpoint? previous = null;
         long? verifiedOffset = null;
@@ -2537,9 +2618,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             // Matches on one line are consecutive, but a page break can leave only some numbered.
             if (hit.Offset != verifiedOffset)
             {
-                if (!SearchLineMatches(reader, hit, token)) return null;
+                if (!SearchLineMatches(reader, hit, read)) return null;
                 verifiedOffset = hit.Offset;
-                line = FindLineNumber(reader, hit.Offset, token, previous);
+                line = FindLineNumber(read, hit.Offset, previous);
+                if (read.WasTruncated) return null;
                 if (line is { } current) previous = new(hit.Offset, current - 1);
             }
             if ((fillMissingNumbers || hit.LineNumber.HasValue) && line is { } number && hit.LineNumber != number)
@@ -2566,11 +2648,23 @@ internal sealed partial class LogView : UserControl, IDisposable
             RefreshLineCount();
     }
 
-    private byte[]? TryReadObservedDigest(long size)
+    private static byte[]? ReadPageSamples(LogDataReader reader, LogDataReader.PageRead read, LogSearchSnapshot? search)
+    {
+        var samples = TryReadObservedDigest(reader, read.Length, read);
+        if (samples is null || search is null) return samples;
+        // Growth can move the trailing sample beyond the searched bytes. Check the
+        // snapshot's own prefix on both sides of the page read in that case.
+        var prefix = read.Length == search.Length ? samples : TryReadObservedDigest(reader, search.Length, read);
+        return prefix is not null && search.PrefixWitness.AsSpan().SequenceEqual(prefix) ? samples : null;
+    }
+
+    private byte[]? TryReadObservedDigest(long size) => TryReadObservedDigest(_reader, size);
+
+    private static byte[]? TryReadObservedDigest(LogDataReader reader, long size, LogDataReader.PageRead? pageRead = null)
     {
         try
         {
-            return _reader.ComputeBookmarkDigest(size);
+            return reader.ComputeBookmarkDigest(size, pageRead);
         }
         catch (IOException)
         {
@@ -2590,18 +2684,29 @@ internal sealed partial class LogView : UserControl, IDisposable
         try
         {
             var now = FileStamp.Read(_path, _file);
-            if (now == _fileStamp)
+            // A page read can invalidate a previously available proof even at offset zero.
+            // No initial samples at all should not force a reopen on every timer tick.
+            var lostPageProof = _observedDigest is not null && _bookmarkFingerprint is null;
+            var coversView = !lostPageProof && _page?.WasTruncated != true
+                && now.Length >= _bookmarkSize && now.Length >= (_page?.FileLength ?? 0);
+            if (now == _fileStamp && coversView)
             {
                 await RefreshAppendedFilterAsync();
                 CompleteConsoleRefresh();
                 return;
             }
 
-            var grew = now.Length > _fileStamp.Length;
-            var previousContent = grew && now.Identity == _fileStamp.Identity
+            var sameIdentity = now.Identity == _fileStamp.Identity;
+            var previousContent = coversView && now.Length > _fileStamp.Length && sameIdentity
                 ? TryReadObservedDigest(_fileStamp.Length) : null;
-            var appended = _observedDigest is { } expected && previousContent is not null
-                && expected.AsSpan().SequenceEqual(previousContent);
+            bool? sameSamples = _observedDigest is { } expected && previousContent is not null
+                ? expected.AsSpan().SequenceEqual(previousContent) : null;
+            var appended = FileRevision.CompareLog(_fileStamp.Length, now.Length, sameIdentity, sameSamples)
+                == RevisionChange.Appended
+                // Matching the observed prefix does not cover a page visited beyond it while paused.
+                && (_bookmarkSize == _fileStamp.Length
+                    ? BookmarkCoversPosition(CaptureState())
+                    : CanRestoreBookmark(CaptureState()));
             if (appended)
             {
                 var wasEditing = EditLoadedPages;
@@ -3003,10 +3108,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         _ = RefreshFilteredLineNumbersAsync();
     }
 
-    private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token,
-        LogLineCheckpoint? previous = null)
+    private long? FindLineNumber(LogDataReader.PageRead read, long offset, LogLineCheckpoint? previous = null)
     {
-        if (offset < reader.PreambleLength) return null;
+        if (offset < read.PreambleLength) return null;
 
         LogLineCheckpoint closest;
         lock (_lineIndexGate)
@@ -3018,13 +3122,13 @@ internal sealed partial class LogView : UserControl, IDisposable
                     return null;
                 }
 
-                closest = _indexedTo >= reader.PreambleLength
+                closest = _indexedTo >= read.PreambleLength
                     ? new LogLineCheckpoint(_indexedTo, _indexedLineCount)
-                    : new LogLineCheckpoint(reader.PreambleLength, 0);
+                    : new LogLineCheckpoint(read.PreambleLength, 0);
             }
             else
             {
-                closest = new(reader.PreambleLength, 0);
+                closest = new(read.PreambleLength, 0);
                 var low = 0;
                 var high = _lineIndex.Count;
                 while (low < high)
@@ -3039,8 +3143,8 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         // Adjacent filtered hits often share a block. Only read the gap between them.
         if (previous is { } point && point.Offset > closest.Offset && point.Offset <= offset) closest = point;
-        var result = reader.ScanLineBreaks(closest, offset, null, token);
-        return result.Offset == offset ? result.Lines + 1 : null;
+        var result = read.ScanLineBreaks(closest, offset);
+        return !read.WasTruncated && result.Offset == offset ? result.Lines + 1 : null;
     }
 
     private async Task RefreshCurrentPageNumbersAsync(LogDataReader reader, LogPage page, long generation)
@@ -3049,8 +3153,9 @@ internal sealed partial class LogView : UserControl, IDisposable
         var index = _lineIndex;
         try
         {
-            var line = await Task.Run(() => FindLineNumber(reader, page.Rows[0].StartOffset, token), token);
-            if (!_closed && _dataGeneration == generation && ReferenceEquals(_page, page) && index == _lineIndex)
+            var read = new LogDataReader.PageRead(reader, page.FileLength, token);
+            var line = await Task.Run(() => FindLineNumber(read, page.Rows[0].StartOffset), token);
+            if (line.HasValue && !_closed && _dataGeneration == generation && ReferenceEquals(_page, page) && index == _lineIndex)
             {
                 UpdatePageLineNumbers(page, line);
             }

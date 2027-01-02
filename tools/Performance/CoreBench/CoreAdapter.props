@@ -14,6 +14,7 @@
     <Compile Include="$(SourceDir)/Logs/LogDataReader.cs" />
     <Compile Include="$(SourceDir)/Logs/LogDataReader.Search.cs" Condition="Exists('$(SourceDir)/Logs/LogDataReader.Search.cs')" />
     <Compile Include="$(SourceDir)/Storage/DocumentFiles.cs" />
+    <Compile Include="$(SourceDir)/Storage/FileRevision.cs" Condition="Exists('$(SourceDir)/Storage/FileRevision.cs')" />
     <Compile Include="$(SourceDir)/Editor/TextOperations.cs" />
     <Compile Include="$(SourceDir)/Editor/TextMatcher.cs" Condition="Exists('$(SourceDir)/Editor/TextMatcher.cs')" />
     <Compile Include="$(SourceDir)/Editor/JsonFormatting.cs" Condition="Exists('$(SourceDir)/Editor/JsonFormatting.cs')" />

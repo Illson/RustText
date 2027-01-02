@@ -391,7 +391,8 @@ public static class DocumentFiles
         await using var guard = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
             64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var current = await FileStamp.CaptureAsync(guard, token, reportProgress).ConfigureAwait(false);
-        if (current != expectedStamp)
+        if (current.LastWriteUtc != expectedStamp.LastWriteUtc
+            || FileRevision.CompareEditor(expectedStamp, current) != RevisionChange.Same)
             throw new IOException(Ui.Text("Файл изменился на диске. Сохранение отменено, чтобы не затереть внешние изменения."));
         token.ThrowIfCancellationRequested();
         await PublishReplacementAsync(staged, target, async backup =>
