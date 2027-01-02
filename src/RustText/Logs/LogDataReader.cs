@@ -45,11 +45,13 @@ internal sealed partial class LogDataReader
     public TextEncodingKind Encoding { get; }
     public long PreambleLength => _bomLength;
 
-    public byte[] ComputeBookmarkDigest(long witnessedSize) => ComputeBookmarkDigest(_file, witnessedSize);
+    public byte[] ComputeBookmarkDigest(long witnessedSize, PageRead? request = null) =>
+        ComputeBookmarkDigest(_file, witnessedSize, request);
 
-    internal static byte[] ComputeBookmarkDigest(FileStream file, long witnessedSize)
+    internal static byte[] ComputeBookmarkDigest(FileStream file, long witnessedSize, PageRead? request = null)
     {
         var length = file.Length;
+        request?.ObserveLength(length);
         ArgumentOutOfRangeException.ThrowIfNegative(witnessedSize);
         if (witnessedSize > length)
             throw new EndOfStreamException("Файл уменьшился при проверке закладки лога.");
@@ -57,8 +59,8 @@ internal sealed partial class LogDataReader
         var count = (int)Math.Min(witnessedSize, 256);
         Span<byte> witness = stackalloc byte[count * 2];
         var handle = file.SafeFileHandle;
-        if (ReadWindowInto(handle, 0, witness[..count], CancellationToken.None) != count
-            || ReadWindowInto(handle, witnessedSize - count, witness[count..], CancellationToken.None) != count)
+        if (ReadWindowInto(handle, 0, witness[..count], CancellationToken.None, request) != count
+            || ReadWindowInto(handle, witnessedSize - count, witness[count..], CancellationToken.None, request) != count)
         {
             throw new EndOfStreamException(Ui.Text("Файл изменился при проверке закладки лога."));
         }
@@ -80,11 +82,13 @@ internal sealed partial class LogDataReader
     public bool IsLineStart(long offset) => offset == _bomLength ||
         (offset > _bomLength && (offset - _bomLength) % _codeUnitBytes == 0 && IsNewlineBefore(offset));
 
-    private LogLineCheckpoint PrepareScan(LogLineCheckpoint start, ref long end, out bool previousCr, CancellationToken token)
+    private LogLineCheckpoint PrepareScan(LogLineCheckpoint start, ref long end, out bool previousCr,
+        CancellationToken token, PageRead? pageRead = null)
     {
         token.ThrowIfCancellationRequested();
         previousCr = false;
         var length = _file.Length;
+        pageRead?.ObserveLength(length);
         if (length < _bomLength)
         {
             end = length;
@@ -97,16 +101,16 @@ internal sealed partial class LogDataReader
         {
             Span<byte> preceding = stackalloc byte[2];
             var unit = preceding[.._codeUnitBytes];
-            previousCr = ReadWindowInto(_file.SafeFileHandle, offset - _codeUnitBytes, unit, token) == unit.Length
+            previousCr = ReadWindowInto(_file.SafeFileHandle, offset - _codeUnitBytes, unit, token, pageRead) == unit.Length
                 && IsCarriageReturn(unit);
         }
         return new(offset, start.Lines);
     }
 
     public LogLineCheckpoint ScanLineBreaks(LogLineCheckpoint start, long end,
-        Action<LogLineCheckpoint>? checkpoint, CancellationToken token)
+        Action<LogLineCheckpoint>? checkpoint, CancellationToken token, PageRead? pageRead = null)
     {
-        var (offset, lines) = PrepareScan(start, ref end, out var previousCr, token);
+        var (offset, lines) = PrepareScan(start, ref end, out var previousCr, token, pageRead);
         if (offset == end) return new(offset, lines);
 
         var handle = _file.SafeFileHandle;
@@ -116,7 +120,7 @@ internal sealed partial class LogDataReader
             while (offset < end)
             {
                 var request = (int)Math.Min(IndexBufferBytes, end - offset);
-                var read = ReadWindowInto(handle, offset, buffer.AsSpan(0, request), token);
+                var read = ReadWindowInto(handle, offset, buffer.AsSpan(0, request), token, pageRead);
                 if (read == 0) break;
 
                 lines += CountLineBreaks(buffer.AsSpan(0, read), ref previousCr);
@@ -324,6 +328,24 @@ internal sealed partial class LogDataReader
         return widths;
     }
 
+    // One display request can scan backwards and read several candidate pages. Once it
+    // sees a shorter file (including EOF inside a window), later growth cannot undo that.
+    // Keep this local to the request: the same reader also serves searches and the index.
+    internal sealed class PageRead(LogDataReader reader, long length, CancellationToken token)
+    {
+        internal long Length { get; } = length;
+        internal bool WasTruncated { get; private set; }
+
+        internal void ObserveLength(long available) => WasTruncated |= available < Length;
+
+        internal long GetPreviousPageOffset(long endOffset) =>
+            reader.GetPreviousPageOffset(Math.Min(endOffset, Length), token, false, this);
+
+        internal LogPage ReadPage(long offset, int pageSize = DefaultPageSize,
+            int maxFrameBytes = DefaultFrameBytes, int maxPageBytes = DefaultPageBytes) =>
+            reader.ReadPage(offset, pageSize, maxFrameBytes, maxPageBytes, token, Length, null, this);
+    }
+
     public LogPage ReadPage(
         long offset,
         int pageSize = DefaultPageSize,
@@ -341,7 +363,7 @@ internal sealed partial class LogDataReader
     }
 
     private LogPage ReadPage(long offset, int pageSize, int maxFrameBytes, int maxPageBytes,
-        CancellationToken cancellationToken, long endOffset, SequentialScan? scan)
+        CancellationToken cancellationToken, long endOffset, SequentialScan? scan, PageRead? request = null)
     {
         if (pageSize is < 1 or > MaximumPageSize)
         {
@@ -354,11 +376,12 @@ internal sealed partial class LogDataReader
 
         cancellationToken.ThrowIfCancellationRequested();
         var observedLength = Math.Min(_file.Length, endOffset);
+        request?.ObserveLength(observedLength);
         var requestedOffset = Math.Clamp(offset, 0, observedLength);
         var alignedOffset = requestedOffset < observedLength
             ? scan?.IsExpectedOffset(requestedOffset) == true
                 ? requestedOffset
-                : AlignOffset(requestedOffset, observedLength)
+                : AlignOffset(requestedOffset, observedLength, request)
             : requestedOffset;
         var readOffset = Math.Min(requestedOffset, alignedOffset);
         var readLength = (int)Math.Min((long)maxPageBytes + LookaheadBytes, observedLength - readOffset);
@@ -369,7 +392,7 @@ internal sealed partial class LogDataReader
             ReadOnlySpan<byte> bytes;
             if (scan is null)
             {
-                var read = ReadWindowInto(handle, readOffset, buffer.AsSpan(0, readLength), cancellationToken);
+                var read = ReadWindowInto(handle, readOffset, buffer.AsSpan(0, readLength), cancellationToken, request);
                 bytes = buffer.AsSpan(0, read);
             }
             else
@@ -384,7 +407,7 @@ internal sealed partial class LogDataReader
             var inputStartsWithinLine = alignedOffset > _bomLength
                 && (scan?.TryGetExpectedStartsWithinLine(requestedOffset, out var expectedStartsWithinLine) == true
                     ? expectedStartsWithinLine
-                    : !IsNewlineBefore(handle, alignedOffset));
+                    : !IsNewlineBefore(handle, alignedOffset, request));
 
             while (rows.Count < pageSize && position < pageEnd)
             {
@@ -415,13 +438,14 @@ internal sealed partial class LogDataReader
 
             var nextOffset = readOffset + position;
             var currentLength = Math.Min(_file.Length, endOffset);
+            request?.ObserveLength(currentLength);
             return new LogPage(
                 rows,
                 readOffset,
                 nextOffset,
                 observedLength,
                 nextOffset < currentLength,
-                currentLength < observedLength);
+                currentLength < observedLength || bytes.Length < readLength || request?.WasTruncated == true);
         }
         finally
         {
@@ -597,25 +621,30 @@ internal sealed partial class LogDataReader
     public long GetEndOffset(CancellationToken cancellationToken = default) =>
         GetPreviousPageOffset(_file.Length, cancellationToken);
 
-    public long GetPreviousPageOffset(long endOffset, CancellationToken cancellationToken = default, bool fullBlock = false)
+    public long GetPreviousPageOffset(long endOffset, CancellationToken cancellationToken = default, bool fullBlock = false) =>
+        GetPreviousPageOffset(endOffset, cancellationToken, fullBlock, null);
+
+    private long GetPreviousPageOffset(long endOffset, CancellationToken cancellationToken, bool fullBlock, PageRead? request)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var length = Math.Clamp(endOffset, 0, _file.Length);
+        var available = _file.Length;
+        request?.ObserveLength(available);
+        var length = Math.Clamp(endOffset, 0, available);
         if (length <= _bomLength + 1)
         {
             return 0;
         }
 
         var candidate = Math.Max(_bomLength, length - DefaultPageBytes);
-        var aligned = AlignOffset(candidate, length);
+        var aligned = AlignOffset(candidate, length, request);
         var scanLength = (int)Math.Min(DefaultPageBytes, length - aligned);
         var buffer = ArrayPool<byte>.Shared.Rent(scanLength);
         try
         {
             var handle = _file.SafeFileHandle;
-            var read = ReadWindowInto(handle, aligned, buffer.AsSpan(0, scanLength), cancellationToken);
+            var read = ReadWindowInto(handle, aligned, buffer.AsSpan(0, scanLength), cancellationToken, request);
             var bytes = buffer.AsSpan(0, read);
-            if (!fullBlock) return FindPreviousPageStart(bytes, aligned, cancellationToken);
+            if (!fullBlock) return FindPreviousPageStart(bytes, aligned, cancellationToken, request);
             if (aligned <= _bomLength || IsNewlineBefore(handle, aligned)) return aligned;
             var ending = FindLineEnding(bytes);
             var after = ending.Index + ending.Length;
@@ -627,7 +656,8 @@ internal sealed partial class LogDataReader
         }
     }
 
-    private long FindPreviousPageStart(ReadOnlySpan<byte> bytes, long aligned, CancellationToken cancellationToken)
+    private long FindPreviousPageStart(ReadOnlySpan<byte> bytes, long aligned, CancellationToken cancellationToken,
+        PageRead? request)
     {
         var pageStart = bytes.Length;
         var trailingBytes = bytes.Length % _codeUnitBytes;
@@ -681,7 +711,7 @@ internal sealed partial class LogDataReader
         }
 
         if (pageStart < bytes.Length && (renderedRows + TailFrameCount(pageStart) > DefaultPageSize
-            || (aligned > _bomLength && !IsNewlineBefore(_file.SafeFileHandle, aligned))))
+            || (aligned > _bomLength && !IsNewlineBefore(_file.SafeFileHandle, aligned, request))))
         {
             return aligned + pageStart;
         }
@@ -785,7 +815,7 @@ internal sealed partial class LogDataReader
         return length;
     }
 
-    private long AlignOffset(long offset, long length)
+    private long AlignOffset(long offset, long length, PageRead? request = null)
     {
         if (_codeUnitBytes == 2)
         {
@@ -793,7 +823,7 @@ internal sealed partial class LogDataReader
             var aligned = Math.Min(length, _bomLength + relativeOffset - relativeOffset % 2);
             if (aligned < _bomLength + 2 || aligned + 2 > length) return aligned;
             Span<byte> pair = stackalloc byte[4];
-            if (ReadWindowInto(_file.SafeFileHandle, aligned - 2, pair, default) != pair.Length) return aligned;
+            if (ReadWindowInto(_file.SafeFileHandle, aligned - 2, pair, default, request) != pair.Length) return aligned;
             var previous = Encoding == TextEncodingKind.Utf16LittleEndian
                 ? (char)(pair[0] | pair[1] << 8) : (char)(pair[1] | pair[0] << 8);
             var current = Encoding == TextEncodingKind.Utf16LittleEndian
@@ -810,7 +840,7 @@ internal sealed partial class LogDataReader
         var before = (int)Math.Min(3, offset - _bomLength);
         var after = (int)Math.Min(3, length - offset);
         Span<byte> bytes = stackalloc byte[6];
-        var read = ReadWindowInto(_file.SafeFileHandle, offset - before, bytes[..(before + after)], default);
+        var read = ReadWindowInto(_file.SafeFileHandle, offset - before, bytes[..(before + after)], default, request);
         if (read <= before || !IsUtf8Continuation(bytes[before])) return offset;
         var lead = before;
         while (lead > 0 && IsUtf8Continuation(bytes[lead])) lead--;
@@ -834,14 +864,14 @@ internal sealed partial class LogDataReader
                 || !IsLineFeed(bytes.Slice(localOffset, _codeUnitBytes)));
     }
 
-    private bool IsNewlineBefore(SafeFileHandle handle, long offset)
+    private bool IsNewlineBefore(SafeFileHandle handle, long offset, PageRead? request = null)
     {
         if (offset < _codeUnitBytes)
         {
             return false;
         }
         Span<byte> bytes = stackalloc byte[2];
-        var read = RandomAccess.Read(handle, bytes[.._codeUnitBytes], offset - _codeUnitBytes);
+        var read = ReadWindowInto(handle, offset - _codeUnitBytes, bytes[.._codeUnitBytes], default, request);
         if (read != _codeUnitBytes)
         {
             return false;
@@ -856,7 +886,8 @@ internal sealed partial class LogDataReader
             return false;
         }
 
-        read = RandomAccess.Read(handle, bytes[.._codeUnitBytes], offset);
+        if (request is not null && request.Length - offset < _codeUnitBytes) return true;
+        read = ReadWindowInto(handle, offset, bytes[.._codeUnitBytes], default, request);
         return read != _codeUnitBytes || !IsLineFeed(bytes[.._codeUnitBytes]);
     }
 
@@ -887,7 +918,8 @@ internal sealed partial class LogDataReader
         return bytes;
     }
 
-    private static int ReadWindowInto(SafeFileHandle handle, long offset, Span<byte> buffer, CancellationToken cancellationToken)
+    private static int ReadWindowInto(SafeFileHandle handle, long offset, Span<byte> buffer,
+        CancellationToken cancellationToken, PageRead? request = null)
     {
         var totalRead = 0;
         while (totalRead < buffer.Length)
@@ -896,6 +928,7 @@ internal sealed partial class LogDataReader
             var read = RandomAccess.Read(handle, buffer[totalRead..], offset + totalRead);
             if (read == 0)
             {
+                request?.ObserveLength(offset + totalRead);
                 break;
             }
             totalRead += read;

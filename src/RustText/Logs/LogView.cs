@@ -1381,28 +1381,32 @@ internal sealed partial class LogView : UserControl, IDisposable
                 // Tie the samples, page and HasMore to one extent. A concurrent append belongs
                 // to the next refresh, not to an unverified tail of this page.
                 var length = file.Length;
-                var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length) : null;
+                var read = new LogDataReader.PageRead(reader, length, token);
+                var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length, read) : null;
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd
-                    ? reader.GetPreviousPageOffset(length, token) : offset);
+                    ? read.GetPreviousPageOffset(length) : offset);
                 var (result, index) = scrollAnchor is { } anchor
-                    ? ReadScrolledPage(reader, anchor, firstOffset, length, token)
-                    : savedPage is { } saved ? (ReadSavedPage(reader, requested, saved, length, token), -1)
-                    : (reader.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes,
-                        cancellationToken: token, endOffset: length), -1);
-                var first = result.Rows.Count > 0 ? FindLineNumber(reader, result.Rows[0].StartOffset, token) : null;
+                    ? ReadScrolledPage(read, anchor, firstOffset)
+                    : savedPage is { } saved ? (ReadSavedPage(read, requested, saved), -1)
+                    : (read.ReadPage(requested, pageSize: rowsToRead, maxPageBytes: maxPageBytes), -1);
+                var first = result.Rows.Count > 0
+                    ? FindLineNumber(reader, result.Rows[0].StartOffset, token, pageRead: read) : null;
                 var pageEdit = editPage ? ReadPageEdit(result, reader, stamp, token, savedPage?.CaretOffset) : null;
                 // Even a page inside the old extent may have come from a temporary rewrite.
                 // Do not lend the old samples to a new position if this read contradicted them.
                 LogFingerprint? verified = null;
                 if (before is not null && !result.WasTruncated && result.FileLength == length
                     && FileRevision.SameSamples(proof?.Digest,
-                        length == witnessed ? before : TryReadObservedDigest(reader, witnessed)) == true
-                    && before.AsSpan().SequenceEqual(TryReadObservedDigest(reader, length)))
+                        length == witnessed ? before : TryReadObservedDigest(reader, witnessed, read)) == true
+                    && before.AsSpan().SequenceEqual(TryReadObservedDigest(reader, length, read))
+                    && !read.WasTruncated)
                 {
                     verified = result.NextOffset > witnessed
                         ? new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value))
                         : proof;
                 }
+                // Line counting and prefix validation can still observe EOF after ReadPage.
+                if (read.WasTruncated && !result.WasTruncated) result = result with { WasTruncated = true };
                 return (result, first, pageEdit, index, verified);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
@@ -2586,11 +2590,11 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private byte[]? TryReadObservedDigest(long size) => TryReadObservedDigest(_reader, size);
 
-    private static byte[]? TryReadObservedDigest(LogDataReader reader, long size)
+    private static byte[]? TryReadObservedDigest(LogDataReader reader, long size, LogDataReader.PageRead? pageRead = null)
     {
         try
         {
-            return reader.ComputeBookmarkDigest(size);
+            return reader.ComputeBookmarkDigest(size, pageRead);
         }
         catch (IOException)
         {
@@ -2613,7 +2617,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             // A page read can invalidate a previously available proof even at offset zero.
             // No initial samples at all should not force a reopen on every timer tick.
             var lostPageProof = _observedDigest is not null && _bookmarkFingerprint is null;
-            var coversView = !lostPageProof && now.Length >= _bookmarkSize && now.Length >= (_page?.FileLength ?? 0);
+            var coversView = !lostPageProof && _page?.WasTruncated != true
+                && now.Length >= _bookmarkSize && now.Length >= (_page?.FileLength ?? 0);
             if (now == _fileStamp && coversView)
             {
                 await RefreshAppendedFilterAsync();
@@ -3034,7 +3039,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     }
 
     private long? FindLineNumber(LogDataReader reader, long offset, CancellationToken token,
-        LogLineCheckpoint? previous = null)
+        LogLineCheckpoint? previous = null, LogDataReader.PageRead? pageRead = null)
     {
         if (offset < reader.PreambleLength) return null;
 
@@ -3069,7 +3074,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         // Adjacent filtered hits often share a block. Only read the gap between them.
         if (previous is { } point && point.Offset > closest.Offset && point.Offset <= offset) closest = point;
-        var result = reader.ScanLineBreaks(closest, offset, null, token);
+        var result = reader.ScanLineBreaks(closest, offset, null, token, pageRead);
         return result.Offset == offset ? result.Lines + 1 : null;
     }
 

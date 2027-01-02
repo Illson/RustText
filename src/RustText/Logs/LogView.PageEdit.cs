@@ -176,18 +176,17 @@ internal sealed partial class LogView
 
     private static string PageEditHint => Ui.Text("Ctrl+S сохраняет изменения страницы. Перед переходом сохраните или отмените правки.");
 
-    private static LogPage ReadSavedPage(LogDataReader reader, long offset, SavedPage saved,
-        long endOffset, CancellationToken token)
+    private static LogPage ReadSavedPage(LogDataReader.PageRead read, long offset, SavedPage saved)
     {
-        if (saved.ByteCount == 0) return reader.ReadPage(offset, cancellationToken: token, endOffset: endOffset);
+        if (saved.ByteCount == 0) return read.ReadPage(offset);
 
         var bytes = Math.Clamp(saved.ByteCount, 4, LogDataReader.MaximumPageBytes);
         var frame = Math.Min(bytes, LogDataReader.DefaultFrameBytes);
-        var page = reader.ReadPage(offset, LogDataReader.MaximumPageSize, frame, bytes, token, endOffset);
+        var page = read.ReadPage(offset, LogDataReader.MaximumPageSize, frame, bytes);
         if (page.NextOffset >= saved.CaretOffset) return page;
 
-        var start = Math.Max(offset, reader.GetPreviousPageOffset(Math.Min(saved.CaretOffset, endOffset), token));
-        return reader.ReadPage(start, LogDataReader.MaximumPageSize, frame, bytes, token, endOffset);
+        var start = Math.Max(offset, read.GetPreviousPageOffset(saved.CaretOffset));
+        return read.ReadPage(start, LogDataReader.MaximumPageSize, frame, bytes);
     }
 
     private PageEdit ReadPageEdit(LogPage page, LogDataReader reader, FileStamp expected, CancellationToken token,
