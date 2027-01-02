@@ -8,6 +8,54 @@ namespace RustText.Tests;
 public sealed partial class EditorTransitions
 {
     [Theory]
+    [InlineData(true, "stable")]
+    [InlineData(false, "stable")]
+    [InlineData(true, "shortened")]
+    [InlineData(false, "shortened")]
+    [InlineData(true, "rewritten")]
+    [InlineData(false, "rewritten")]
+    [InlineData(true, "unavailable")]
+    [InlineData(false, "unavailable")]
+    public Task FreshTargetOwnsItsExtent(bool byTime, string prior) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "fresh.log");
+        const string current = "10:00:00\n11:00:00\n";
+        File.WriteAllText(path, prior switch
+        {
+            "shortened" => current + "12:00:00\n",
+            "rewritten" => "08:00:00\n09:00:00\n",
+            _ => current
+        });
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await log.InitialPageLoad;
+        await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_minimapLoading")!);
+        Assert.NotNull(log.CaptureState().Fingerprint);
+        if (prior == "unavailable") typeof(LogView).GetField("_bookmarkFingerprint", Private)!.SetValue(log, null);
+        if (prior is "shortened" or "rewritten") File.WriteAllText(path, current);
+        // Unlike a short read in flight, the change is over before this request starts.
+        if (byTime)
+        {
+            ((TextBox)Field(log, "_searchBox")!).Text = "11:00:00";
+            await (Task)typeof(LogView).GetMethod("JumpToTimeAsync", Private)!.Invoke(log, null)!;
+        }
+        else
+        {
+            var snapshot = log.CaptureSearchSnapshot();
+            Assert.Equal(current.Length, snapshot.Length);
+            var results = await log.SearchSnapshotAsync(snapshot, new SearchOptions("11:00:00", false, true, false),
+                null, 1, CancellationToken.None);
+            var hit = Assert.Single(results.Hits);
+            Assert.Equal(9, hit.Offset);
+            Assert.True(await log.NavigateToSearchHitAsync(snapshot, hit));
+            Assert.Equal("11:00:00", log.VisibleLogText.SelectedText);
+        }
+        Assert.Equal(9, log.CurrentOffset);
+        Assert.StartsWith("11:00:00", log.VisibleLogText.Text);
+        Assert.Equal(prior != "stable", log.CaptureState().Fingerprint is null);
+        Assert.Equal(current, File.ReadAllText(path));
+    });
+
+    [Theory]
     [InlineData(true, "same")]
     [InlineData(false, "same")]
     [InlineData(true, "append")]
@@ -16,6 +64,16 @@ public sealed partial class EditorTransitions
     [InlineData(false, "length")]
     [InlineData(true, "eof")]
     [InlineData(false, "eof")]
+    [InlineData(true, "sample")]
+    [InlineData(false, "sample")]
+    [InlineData(true, "same-size")]
+    [InlineData(false, "same-size")]
+    [InlineData(true, "later-sample")]
+    [InlineData(false, "later-sample")]
+    [InlineData(true, "no-bookmark")]
+    [InlineData(false, "no-bookmark")]
+    [InlineData(true, "grew")]
+    [InlineData(false, "grew")]
     public Task VerifiedTargetChecksPageRead(bool byTime, string change) => HeadlessTests.RunAsync(async profile =>
     {
         var path = Path.Combine(profile, "target.log");
@@ -35,19 +93,39 @@ public sealed partial class EditorTransitions
         var encoding = Assert.IsType<LogDataReader>(Field(log, "_reader")).Encoding;
         typeof(LogView).GetField("_file", Private)!.SetValue(log, extent);
         typeof(LogView).GetField("_reader", Private)!.SetValue(log, new LogDataReader(bytes, encoding));
-        var interrupted = change is "length" or "eof";
+        var grew = change is "append" or "grew";
+        var interrupted = change != "same" && !grew;
+        if (change == "no-bookmark") typeof(LogView).GetField("_bookmarkFingerprint", Private)!.SetValue(log, null);
+        var temporary = first + "11:00:00\n" + tail;
+        var previous = log.VisibleLogText.Text;
+        var history = Assert.IsType<List<long>>(Field(log, "_previousOffsets"));
+        Assert.Empty(history);
         var loaded = false;
         void Shorten() => File.WriteAllText(path, first);
         void Restore()
         {
-            Assert.Equal(first, File.ReadAllText(path));
+            Assert.Equal(change is "length" or "eof" ? first : temporary, File.ReadAllText(path));
             File.WriteAllText(path, original);
+            File.SetLastWriteTimeUtc(path, time);
+        }
+        void Rewrite()
+        {
+            File.WriteAllText(path, temporary);
             File.SetLastWriteTimeUtc(path, time);
         }
         // Both searches have already verified 27 bytes. The view still knows only nine.
         extent.BeforeLength(1, () =>
         {
             loaded = true;
+            if (change == "grew") File.AppendAllText(path, tail);
+            if (change == "later-sample") bytes.BeforeLength(bytes.NextLength + 1, Rewrite);
+            if (change is "sample" or "same-size" or "no-bookmark")
+            {
+                // The sample and page see 13:00; restore before the final size check
+                // or hold the changed samples at the original timestamp until delivery.
+                Rewrite();
+                if (change == "sample") bytes.BeforeLength(bytes.NextLength + 2, Restore);
+            }
             if (change == "length") Shorten();
             if (change == "eof")
             {
@@ -82,8 +160,14 @@ public sealed partial class EditorTransitions
         }
         await JumpAsync(false);
         Assert.True(loaded);
-        Assert.Equal(change == "append" ? original + tail : original, File.ReadAllText(path));
-        if (change != "append") Assert.Equal(stamp, LogView.FileStamp.Read(path, extent));
+        if (change is "same-size" or "later-sample" or "no-bookmark") Restore();
+        if (interrupted)
+        {
+            Assert.Equal(previous, log.VisibleLogText.Text);
+            Assert.Empty(history);
+        }
+        Assert.Equal(grew ? original + tail : original, File.ReadAllText(path));
+        if (!grew) Assert.Equal(stamp, LogView.FileStamp.Read(path, extent));
         var position = log.CurrentOffset;
         var status = log.StatusText;
         log.SetAutoRefresh(true);

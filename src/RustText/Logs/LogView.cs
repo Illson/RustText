@@ -1390,17 +1390,18 @@ internal sealed partial class LogView : UserControl, IDisposable
             var file = _file;
             var witnessed = _bookmarkSize;
             var proof = _bookmarkFingerprint;
-            var (page, firstLine, edit, overlapRow, pageProof) = await Task.Run(() =>
+            var (page, firstLine, edit, overlapRow, pageProof, consistent) = await Task.Run(() =>
             {
                 // Tie the samples, page and HasMore to one extent. A concurrent append belongs
                 // to the next refresh, not to an unverified tail of this page.
                 pageRead?.IncludeConfirmedAppend(witnessed);
-                // A search can see an append while the view is paused. Its address requires
-                // the searched extent even when the previous bookmark covers fewer bytes.
-                var required = search is null ? witnessed : Math.Max(witnessed, stamp.Length);
+                // The paused bookmark may predate an append or a completed truncation.
+                // A fresh search owns its extent; the old proof only governs the bookmark.
+                var required = search is null ? witnessed : stamp.Length;
                 var read = pageRead ?? new LogDataReader.PageRead(reader, file.Length, token, required);
                 var length = read.Length;
-                var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length, read) : null;
+                var canKeepBookmark = length >= witnessed && proof is not null;
+                var before = canKeepBookmark || search is not null ? ReadPageSamples(reader, read, search) : null;
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd
                     ? read.GetPreviousPageOffset(length) : offset);
                 var (result, index) = scrollAnchor is { } anchor
@@ -1413,26 +1414,31 @@ internal sealed partial class LogView : UserControl, IDisposable
                 // Even a page inside the old extent may have come from a temporary rewrite.
                 // Do not lend the old samples to a new position if this read contradicted them.
                 LogFingerprint? verified = null;
-                if (before is not null && !result.WasTruncated && result.FileLength == length
-                    && FileRevision.SameSamples(proof?.Digest,
-                        length == witnessed ? before : TryReadObservedDigest(reader, witnessed, read)) == true
-                    && before.AsSpan().SequenceEqual(TryReadObservedDigest(reader, length, read))
-                    && !read.WasTruncated)
+                var stable = false;
+                if (before is not null && !result.WasTruncated && result.FileLength == length)
                 {
-                    verified = result.NextOffset > witnessed
-                        ? new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value))
-                        : proof;
+                    var keepBookmark = canKeepBookmark && FileRevision.SameSamples(proof?.Digest,
+                        length == witnessed ? before : TryReadObservedDigest(reader, witnessed, read)) == true;
+                    stable = (keepBookmark || search is not null)
+                        && before.AsSpan().SequenceEqual(ReadPageSamples(reader, read, search))
+                        && !read.WasTruncated;
+                    if (stable && keepBookmark)
+                    {
+                        verified = result.NextOffset > witnessed
+                            ? new(GetFileModifiedTime(file.SafeFileHandle), Array.ConvertAll(before, value => (int)value))
+                            : proof;
+                    }
                 }
                 // Line counting and prefix validation can still observe EOF after ReadPage.
                 if (read.WasTruncated && !result.WasTruncated) result = result with { WasTruncated = true };
-                return (result, first, pageEdit, index, verified);
+                return (result, first, pageEdit, index, verified, stable);
             }, token);
             if (_closed || token.IsCancellationRequested || generation != _dataGeneration || !ReferenceEquals(reader, _reader)
                 || (position == PagePosition.FollowEnd && !FollowEnd && _page is not null))
             {
                 return;
             }
-            if (search is not null && (page.WasTruncated || !IsSearchSnapshotCurrent(search)))
+            if (search is not null && (!consistent || !IsSearchSnapshotCurrent(search)))
             {
                 // Reject the whole jump before changing the view, history or bookmark.
                 search.Invalidated = true;
@@ -2631,6 +2637,16 @@ internal sealed partial class LogView : UserControl, IDisposable
             UpdatePageLineNumbers(page, null);
         else
             RefreshLineCount();
+    }
+
+    private static byte[]? ReadPageSamples(LogDataReader reader, LogDataReader.PageRead read, LogSearchSnapshot? search)
+    {
+        var samples = TryReadObservedDigest(reader, read.Length, read);
+        if (samples is null || search is null) return samples;
+        // Growth can move the trailing sample beyond the searched bytes. Check the
+        // snapshot's own prefix on both sides of the page read in that case.
+        var prefix = read.Length == search.Length ? samples : TryReadObservedDigest(reader, search.Length, read);
+        return prefix is not null && search.PrefixWitness.AsSpan().SequenceEqual(prefix) ? samples : null;
     }
 
     private byte[]? TryReadObservedDigest(long size) => TryReadObservedDigest(_reader, size);
