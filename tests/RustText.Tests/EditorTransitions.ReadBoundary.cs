@@ -199,8 +199,129 @@ public sealed partial class EditorTransitions
             (log.CurrentOffset, log.VisibleLogText.Text?.ReplaceLineEndings("\n"), saved.Fingerprint is null));
     });
 
-    private sealed class PageBoundaryStream(string path, bool noProbe = false) : FileStream(path, FileMode.Open, FileAccess.Read,
-        FileShare.ReadWrite | FileShare.Delete)
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task PageStartsBelowKnownExtent(bool samples, bool interrupted) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "before.log");
+        const string original = "initial\npadding\ncurrent\nold-end\n";
+        var time = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await File.WriteAllTextAsync(path, original);
+        File.SetLastWriteTimeUtc(path, time);
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await log.InitialPageLoad;
+        if (!samples)
+        {
+            typeof(LogView).GetField("_observedDigest", Private)!.SetValue(log, null);
+            typeof(LogView).GetField("_bookmarkFingerprint", Private)!.SetValue(log, null);
+        }
+        var reader = Field(log, "_reader");
+        Assert.Equal(32, log.CaptureState().Size);
+        if (interrupted) await File.WriteAllTextAsync(path, original[..24]);
+        await (Task)typeof(LogView).GetMethod("GoToEndAsync", Private)!.Invoke(log, null)!;
+        Assert.Equal((interrupted ? original[..24] : original).TrimEnd('\n'), Text());
+        if (interrupted)
+        {
+            await File.WriteAllTextAsync(path, original);
+            File.SetLastWriteTimeUtc(path, time);
+        }
+        log.SetAutoRefresh(true);
+        await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy")!);
+        Assert.Equal((original.TrimEnd('\n'), interrupted, true),
+            (Text(), !ReferenceEquals(reader, Field(log, "_reader")), log.CaptureState().FollowEnd));
+        string? Text() => log.VisibleLogText.Text?.ReplaceLineEndings("\n");
+    });
+
+    [Theory]
+    [InlineData("previous", false)]
+    [InlineData("previous", true)]
+    [InlineData("edit-end", false)]
+    [InlineData("edit-end", true)]
+    [InlineData("same", false)]
+    [InlineData("same", true)]
+    [InlineData("middle", false)]
+    [InlineData("middle", true)]
+    [InlineData("percent", false)]
+    [InlineData("percent", true)]
+    [InlineData("percent-end", false)]
+    [InlineData("percent-end", true)]
+    [InlineData("minimap", false)]
+    [InlineData("minimap", true)]
+    [InlineData("minimap-end", false)]
+    [InlineData("minimap-end", true)]
+    public Task PageTargetRejectsShorterRevision(string command, bool interrupted) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "target.log");
+        var original = string.Concat(Enumerable.Range(0, 240).Select(i => $"row-{i:D3}\n"));
+        var time = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await File.WriteAllTextAsync(path, original);
+        File.SetLastWriteTimeUtc(path, time);
+        using var stream = new PageBoundaryStream(path, includeUi: true);
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true, EditPages: command == "edit-end"));
+        await log.InitialPageLoad;
+        if (command is "previous" or "same")
+        {
+            var initial = (command == "previous" ? 160L : 96L) * 8;
+            await (Task)typeof(LogView).GetMethod("NavigateAsync", Private)!.Invoke(log, [initial, false])!;
+            Assert.Equal(initial, log.CurrentOffset);
+        }
+        var reader = Assert.IsType<LogDataReader>(Field(log, "_reader"));
+        typeof(LogView).GetField("_reader", Private)!.SetValue(log, new LogDataReader(stream, reader.Encoding));
+        var observed = false;
+        // Only the coordinate calculation sees the short length. All bytes, samples and
+        // subsequent length checks see the restored file, including its original timestamp.
+        if (interrupted) stream.BeforeLength(1, () => File.WriteAllText(path, original[..(96 * 8)]));
+        stream.AfterLength(1, () =>
+        {
+            observed = true;
+            if (!interrupted) return;
+            Assert.Equal(96 * 8, new FileInfo(path).Length);
+            File.WriteAllText(path, original);
+            File.SetLastWriteTimeUtc(path, time);
+        });
+        switch (command)
+        {
+            case "previous":
+                await (Task)typeof(LogView).GetMethod("NavigatePreviousAsync", Private)!.Invoke(log, [false, true])!;
+                break;
+            case "middle":
+                ((Button)Field(log, "_middleButton")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy")!);
+                break;
+            case "edit-end":
+                await (Task)typeof(LogView).GetMethod("GoToEndAsync", Private)!.Invoke(log, null)!;
+                break;
+            case "percent" or "percent-end" or "same":
+                ((TextBox)Field(log, "_percentBox")!).Text = command == "percent-end" ? "100" : "50";
+                await (Task)typeof(LogView).GetMethod("JumpByPercentageAsync", Private)!.Invoke(log, null)!;
+                break;
+            default:
+                await (Task)typeof(LogView).GetMethod("NavigateMinimapToRatioAsync", Private)!.Invoke(log,
+                    [command == "minimap" ? .5d : 1d])!;
+                break;
+        }
+        Assert.True(observed);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+        Assert.Equal(time, File.GetLastWriteTimeUtc(path));
+        var saved = log.CaptureState();
+        log.SetAutoRefresh(true);
+        await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy")!);
+        var row = interrupted ? 0 : command switch
+        {
+            "previous" => 80,
+            "percent-end" or "minimap-end" or "edit-end" => 160,
+            _ => 120
+        };
+        var text = command == "edit-end" ? log.VisiblePageEditor!.Text : log.VisibleLogText.Text;
+        Assert.Equal((row * 8L, interrupted), (log.CurrentOffset, saved.Fingerprint is null));
+        Assert.Equal(original[(row * 8)..((row + 80) * 8)].TrimEnd('\n'), text?.ReplaceLineEndings("\n").TrimEnd('\n'));
+    });
+
+    private sealed class PageBoundaryStream(string path, bool noProbe = false, bool includeUi = false)
+        : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
     {
         private readonly int _owner = Environment.CurrentManagedThreadId;
         private readonly Dictionary<int, Action> _before = new(), _after = new();
@@ -213,9 +334,9 @@ public sealed partial class EditorTransitions
         {
             get
             {
-                // Skip the midpoint calculation on the UI thread. The worker samples the prefix,
+                // Unless testing the target itself, skip the UI calculation. The worker samples the prefix,
                 // reads the page (or scans backward first), then asks for the length again.
-                if (Environment.CurrentManagedThreadId == _owner) return base.Length;
+                if (!includeUi && Environment.CurrentManagedThreadId == _owner) return base.Length;
                 var read = Interlocked.Increment(ref _reads);
                 if (_before.TryGetValue(read, out var before)) before();
                 var length = base.Length;

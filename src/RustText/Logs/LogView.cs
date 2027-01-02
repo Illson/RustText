@@ -248,10 +248,11 @@ internal sealed partial class LogView : UserControl, IDisposable
         RefreshBookmarkProof();
         var bookmarkRestorable = _isDraft || CanRestoreBookmark(state);
         var restoreState = bookmarkRestorable ? state : state is null ? null : state with { Offset = 0, HiddenOffset = 0 };
-        var savedHiddenOffset = Math.Clamp(restoreState?.HiddenOffset ?? 0, 0, _file.Length);
-        _hiddenOffset = savedHiddenOffset == _file.Length
+        var initialRead = BeginNavigationRead();
+        var savedHiddenOffset = Math.Clamp(restoreState?.HiddenOffset ?? 0, 0, initialRead.Length);
+        _hiddenOffset = savedHiddenOffset == initialRead.Length
             ? savedHiddenOffset
-            : _reader.AlignToNextLine(savedHiddenOffset);
+            : initialRead.AlignToNextLine(savedHiddenOffset);
         _wordWrap = state?.WordWrap ?? false;
         _endButton.IsChecked = !EditsPagesByDefault && restoreState?.FollowEnd == true;
         _autoRefresh = !_isDraft && restoreState?.AutoRefresh != false;
@@ -285,7 +286,7 @@ internal sealed partial class LogView : UserControl, IDisposable
 
         _initialOffset = Math.Max(_hiddenOffset, restoreState?.Offset ?? _hiddenOffset);
         InitialPageLoad = LoadPageAsync(_initialOffset, saveHistory: false,
-            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage);
+            position: FollowEnd ? PagePosition.FollowEnd : PagePosition.Start, savedPage: savedPage, pageRead: initialRead);
         LoadMinimapSamples();
         if (_indexPaused && _file.Length >= LargeLogIndexOptInBytes && !_isDraft && !IsConsole)
             _ = RestoreIndexIfCachedAsync();
@@ -1161,7 +1162,12 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             if (FollowEnd) await GoToEndAsync();
         };
-        _middleButton.Click += async (_, _) => await NavigateAsync(Math.Max(_hiddenOffset, _reader.GetMidpointOffset(_closing.Token)), true);
+        _middleButton.Click += async (_, _) =>
+        {
+            var read = BeginNavigationRead();
+            await NavigateToPageAsync(Math.Max(_hiddenOffset, read.AlignToNextLine(read.Length / 2)),
+                saveHistory: true, scrollToEnd: false, pageRead: read);
+        };
         _pauseButton.Click += (_, _) => SetAutoRefresh(!_autoRefresh);
         _indexButton.Click += (_, _) => ToggleIndexing();
         _cancelIndexButton.Click += (_, _) => { if (_indexBuilding && !_indexPaused) ToggleIndexing(); };
@@ -1345,9 +1351,14 @@ internal sealed partial class LogView : UserControl, IDisposable
             point.Position, e.Timestamp, point.Properties, e.KeyModifiers, e.Delta));
     }
 
+    // Computing a target (including alignment) can itself observe a shorter file. Carry
+    // the same read through to publication, even if the file grows back before loading.
+    private LogDataReader.PageRead BeginNavigationRead() => new(_reader, _file.Length, _closing.Token, _bookmarkSize);
+
     private async Task LoadPageAsync(long offset, bool saveHistory = true, PagePosition position = PagePosition.Start,
         int maxPageBytes = LogDataReader.DefaultPageBytes, FileStamp? expectedPageStamp = null, ScrollAnchor? scrollAnchor = null,
-        CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null)
+        CancellationToken searchToken = default, bool popHistory = false, SavedPage? savedPage = null,
+        LogDataReader.PageRead? pageRead = null)
     {
         if (_closed || _busy || PageNavigationBlocked)
         {
@@ -1380,8 +1391,8 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 // Tie the samples, page and HasMore to one extent. A concurrent append belongs
                 // to the next refresh, not to an unverified tail of this page.
-                var length = file.Length;
-                var read = new LogDataReader.PageRead(reader, length, token);
+                var read = pageRead ?? new LogDataReader.PageRead(reader, file.Length, token, witnessed);
+                var length = read.Length;
                 var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length, read) : null;
                 var requested = Math.Max(firstOffset, position == PagePosition.FollowEnd
                     ? read.GetPreviousPageOffset(length) : offset);
@@ -1592,23 +1603,22 @@ internal sealed partial class LogView : UserControl, IDisposable
             return;
         }
 
-        var length = _file.Length;
-        var available = Math.Max(0, length - _hiddenOffset);
-        var target = ratio >= 1
-            ? _reader.GetEndOffset(_closing.Token)
-            : _hiddenOffset + (long)(available * ratio);
         var reader = _reader;
         var token = _closing.Token;
         try
         {
-            var aligned = await Task.Run(() => reader.AlignToNextLine(target, token), token);
+            var read = BeginNavigationRead();
+            var available = Math.Max(0, read.Length - _hiddenOffset);
+            var target = _hiddenOffset + (long)(available * ratio);
+            var aligned = await Task.Run(() => read.AlignToNextLine(
+                ratio >= 1 ? read.GetPreviousPageOffset(read.Length) : target), token);
             if (_closed || request != _minimapRequest || !ReferenceEquals(reader, _reader)) return;
             if (_busy)
             {
                 _pendingMinimapRatio = ratio;
                 return;
             }
-            await LoadPageAsync(Math.Max(_hiddenOffset, aligned), saveHistory: true);
+            await LoadPageAsync(Math.Max(_hiddenOffset, aligned), saveHistory: true, pageRead: read);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested)
         {
@@ -1631,13 +1641,16 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (FollowEnd) _endButton.IsChecked = false;
     }
 
+    private Task NavigateToLastPageAsync()
+    {
+        var read = BeginNavigationRead();
+        return NavigateToPageAsync(Math.Max(_hiddenOffset, read.GetPreviousPageOffset(read.Length)),
+            saveHistory: true, scrollToEnd: true, pageRead: read);
+    }
+
     private Task GoToEndAsync()
     {
-        if (EditLoadedPages)
-        {
-            StopFollowingEnd();
-            return NavigateToPageAsync(Math.Max(_hiddenOffset, _reader.GetEndOffset(_closing.Token)), true, scrollToEnd: true);
-        }
+        if (EditLoadedPages) return NavigateToLastPageAsync();
         _endButton.IsChecked = true;
         _pendingMinimapRatio = null;
         _minimapRequest++;
@@ -1646,10 +1659,10 @@ internal sealed partial class LogView : UserControl, IDisposable
 
     private Task NavigateAsync(long offset, bool saveHistory) => NavigateToPageAsync(offset, saveHistory, scrollToEnd: false);
 
-    private async Task NavigateToPageAsync(long offset, bool saveHistory, bool scrollToEnd)
+    private async Task NavigateToPageAsync(long offset, bool saveHistory, bool scrollToEnd, LogDataReader.PageRead? pageRead = null)
     {
         StopFollowingEnd();
-        if (_page is { } current && offset == current.StartOffset)
+        if (_page is { } current && offset == current.StartOffset && pageRead?.WasTruncated != true)
         {
             if (!_busy && !PageNavigationBlocked)
             {
@@ -1667,7 +1680,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
             return;
         }
-        await LoadPageAsync(offset, saveHistory, position: scrollToEnd ? PagePosition.End : PagePosition.Start);
+        await LoadPageAsync(offset, saveHistory, position: scrollToEnd ? PagePosition.End : PagePosition.Start, pageRead: pageRead);
     }
 
     private async Task NavigatePreviousAsync(bool scrollToEnd = false, bool adjacent = false)
@@ -1679,8 +1692,10 @@ internal sealed partial class LogView : UserControl, IDisposable
         StopFollowingEnd();
         var fromHistory = !adjacent && _previousOffsets.Count > 0;
         if (!fromHistory && page.StartOffset <= _hiddenOffset) return;
-        var offset = fromHistory ? _previousOffsets[^1] : _reader.GetPreviousPageOffset(page.StartOffset, _closing.Token);
-        await LoadPageAsync(offset, saveHistory: false, position: scrollToEnd ? PagePosition.End : PagePosition.Start, popHistory: fromHistory);
+        var read = fromHistory ? null : BeginNavigationRead();
+        var offset = read?.GetPreviousPageOffset(page.StartOffset) ?? _previousOffsets[^1];
+        await LoadPageAsync(offset, saveHistory: false, position: scrollToEnd ? PagePosition.End : PagePosition.Start,
+            popHistory: fromHistory, pageRead: read);
     }
 
     private async Task JumpByPercentageAsync()
@@ -1693,19 +1708,18 @@ internal sealed partial class LogView : UserControl, IDisposable
         }
         if (percent == 100)
         {
-            await NavigateToPageAsync(Math.Max(_hiddenOffset, _reader.GetEndOffset(_closing.Token)), true, scrollToEnd: true);
+            await NavigateToLastPageAsync();
             return;
         }
 
-        // The file can shrink between refresh ticks, including while refresh is paused.
-        var length = _file.Length;
-        var target = Math.Min(length, Math.Max(_hiddenOffset, (long)(length * percent / 100d)));
         var reader = _reader;
         try
         {
-            var aligned = await Task.Run(() => reader.AlignToNextLine(target, _closing.Token), _closing.Token);
+            var read = BeginNavigationRead();
+            var target = Math.Min(read.Length, Math.Max(_hiddenOffset, (long)(read.Length * percent / 100d)));
+            var aligned = await Task.Run(() => read.AlignToNextLine(target), _closing.Token);
             if (_closed || reader != _reader) return;
-            await NavigateAsync(Math.Max(_hiddenOffset, aligned), true);
+            await NavigateToPageAsync(Math.Max(_hiddenOffset, aligned), saveHistory: true, scrollToEnd: false, pageRead: read);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested)
         {

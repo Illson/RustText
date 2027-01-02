@@ -331,12 +331,15 @@ internal sealed partial class LogDataReader
     // One display request can scan backwards and read several candidate pages. Once it
     // sees a shorter file (including EOF inside a window), later growth cannot undo that.
     // Keep this local to the request: the same reader also serves searches and the index.
-    internal sealed class PageRead(LogDataReader reader, long length, CancellationToken token)
+    internal sealed class PageRead(LogDataReader reader, long length, CancellationToken token, long knownLength = 0)
     {
         internal long Length { get; } = length;
-        internal bool WasTruncated { get; private set; }
+        // The size seen before the request is evidence even when its samples were unavailable.
+        internal bool WasTruncated { get; private set; } = length < knownLength;
 
         internal void ObserveLength(long available) => WasTruncated |= available < Length;
+
+        internal long AlignToNextLine(long offset) => reader.AlignToNextLine(offset, Length, token, this);
 
         internal long GetPreviousPageOffset(long endOffset) =>
             reader.GetPreviousPageOffset(Math.Min(endOffset, Length), token, false, this);
@@ -587,32 +590,37 @@ internal sealed partial class LogDataReader
     public long AlignToNextLine(long offset, CancellationToken cancellationToken = default)
         => AlignToNextLine(offset, _file.Length, cancellationToken);
 
-    public long AlignToNextLine(long offset, long endOffset, CancellationToken cancellationToken = default)
+    public long AlignToNextLine(long offset, long endOffset, CancellationToken cancellationToken = default) =>
+        AlignToNextLine(offset, endOffset, cancellationToken, null);
+
+    private long AlignToNextLine(long offset, long endOffset, CancellationToken cancellationToken, PageRead? request)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var length = Math.Clamp(endOffset, 0, _file.Length);
+        var available = _file.Length;
+        request?.ObserveLength(available);
+        var length = Math.Clamp(endOffset, 0, available);
         if (length == 0)
         {
             return 0;
         }
 
-        var aligned = AlignOffset(Math.Clamp(offset, 0, length), length);
+        var aligned = AlignOffset(Math.Clamp(offset, 0, length), length, request);
         if (aligned >= length)
         {
             return length;
         }
-        if (aligned <= _bomLength || IsNewlineBefore(_file.SafeFileHandle, aligned))
+        if (aligned <= _bomLength || IsNewlineBefore(_file.SafeFileHandle, aligned, request))
         {
             return aligned;
         }
 
         var scanLength = (int)Math.Min((long)MidpointScanBytes + LookaheadBytes, length - aligned);
-        var scan = ReadWindow(_file.SafeFileHandle, aligned, scanLength, cancellationToken);
+        var scan = ReadWindow(_file.SafeFileHandle, aligned, scanLength, cancellationToken, request);
         var lineEnding = FindLineEnding(scan);
         if (lineEnding.Index >= 0)
         {
             var afterLine = aligned + lineEnding.Index + lineEnding.Length;
-            return afterLine < length ? afterLine : GetPreviousPageOffset(length, cancellationToken);
+            return afterLine < length ? afterLine : GetPreviousPageOffset(length, cancellationToken, false, request);
         }
 
         return aligned;
@@ -907,10 +915,11 @@ internal sealed partial class LogDataReader
 
     private static bool IsUtf8Continuation(byte value) => value is >= 0x80 and <= 0xBF;
 
-    private static byte[] ReadWindow(SafeFileHandle handle, long offset, int length, CancellationToken cancellationToken)
+    private static byte[] ReadWindow(SafeFileHandle handle, long offset, int length, CancellationToken cancellationToken,
+        PageRead? request = null)
     {
         var bytes = new byte[length];
-        var read = ReadWindowInto(handle, offset, bytes, cancellationToken);
+        var read = ReadWindowInto(handle, offset, bytes, cancellationToken, request);
         if (read != bytes.Length)
         {
             Array.Resize(ref bytes, read);
