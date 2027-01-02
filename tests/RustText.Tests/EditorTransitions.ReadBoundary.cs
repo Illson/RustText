@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using RustText.Demo.Editor;
 using RustText.Demo.Logs;
 using Xunit;
 
@@ -318,6 +319,220 @@ public sealed partial class EditorTransitions
         var text = command == "edit-end" ? log.VisiblePageEditor!.Text : log.VisibleLogText.Text;
         Assert.Equal((row * 8L, interrupted), (log.CurrentOffset, saved.Fingerprint is null));
         Assert.Equal(original[(row * 8)..((row + 80) * 8)].TrimEnd('\n'), text?.ReplaceLineEndings("\n").TrimEnd('\n'));
+    });
+
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("append")]
+    [InlineData("short-length")]
+    [InlineData("early-eof")]
+    [InlineData("long-clean")]
+    [InlineData("long-eof")]
+    [InlineData("long-append")]
+    public Task TimeJumpChecksScanBoundary(string change) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "time-boundary.log");
+        // An EOF in read-ahead can leave a complete first window of the wrong file.
+        var padding = change.StartsWith("long-", StringComparison.Ordinal) ? new string('x', 160 * 1024) + "\n" : "";
+        var original = "10:00:00\n11:00:00\n12:00:00\n" + padding;
+        var shorter = "10:00:00\n12:00:00\n" + padding;
+        const string tail = "13:00:00\n";
+        var interrupted = change is "short-length" or "early-eof" or "long-eof";
+        var append = change is "append" or "long-append";
+        await File.WriteAllTextAsync(path, original);
+        using var stream = new PageBoundaryStream(path);
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await log.InitialPageLoad;
+        await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_minimapLoading")!);
+        var file = Assert.IsType<FileStream>(Field(log, "_file"));
+        var stamp = LogView.FileStamp.Read(path, file);
+        var time = File.GetLastWriteTimeUtc(path);
+        var reader = Assert.IsType<LogDataReader>(Field(log, "_reader"));
+        typeof(LogView).GetField("_reader", Private)!.SetValue(log, new LogDataReader(stream, reader.Encoding));
+        ((TextBox)Field(log, "_searchBox")!).Text = "12:00:00";
+        void Shorten() => File.WriteAllText(path, shorter);
+        if (change == "short-length") stream.BeforeLength(1, Shorten);
+        if (change is "early-eof" or "long-eof") stream.AfterLength(1, Shorten);
+        if (append) stream.AfterLength(1, () => File.AppendAllText(path, tail));
+        // Restore before the scan's final length check. The temporary match points at 11:00:00.
+        var scanned = false;
+        stream.BeforeLength(2, () =>
+        {
+            scanned = true;
+            if (!interrupted) return;
+            Assert.Equal(shorter, File.ReadAllText(path));
+            File.WriteAllText(path, original);
+            File.SetLastWriteTimeUtc(path, time);
+        });
+        await (Task)typeof(LogView).GetMethod("JumpToTimeAsync", Private)!.Invoke(log, null)!;
+        Assert.True(scanned);
+        Assert.Equal(append ? original + tail : original, await File.ReadAllTextAsync(path));
+        if (!append) Assert.Equal(stamp, LogView.FileStamp.Read(path, file));
+        Assert.Equal(interrupted ? 0L : original.IndexOf("12:00:00", StringComparison.Ordinal), log.CurrentOffset);
+        Assert.StartsWith(interrupted ? "10:00:00" : "12:00:00", log.VisibleLogText.Text);
+        if (interrupted) Assert.Contains("Файл изменился. Повторите переход по времени.", log.StatusText);
+    });
+
+    [Theory]
+    [InlineData("percent", "after", 50)]
+    [InlineData("percent", "during", 50)]
+    [InlineData("percent", "after", 75)]
+    [InlineData("percent", "during", 75)]
+    [InlineData("percent", "short", 50)]
+    [InlineData("percent", "rotate", 50)]
+    [InlineData("minimap", "after", 50)]
+    [InlineData("minimap", "during", 50)]
+    [InlineData("minimap", "after", 75)]
+    [InlineData("minimap", "during", 75)]
+    [InlineData("minimap", "short", 50)]
+    [InlineData("minimap", "rotate", 50)]
+    public Task AppendBetweenAlignmentAndPage(string command, string tick, int percent) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "align.log");
+        var original = string.Concat(Enumerable.Range(0, 240).Select(i => $"row-{i:D3}\n"));
+        await File.WriteAllTextAsync(path, original);
+        using var stream = new PageBoundaryStream(path);
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await log.InitialPageLoad;
+        await (Task)typeof(LogView).GetMethod("NavigateAsync", Private)!.Invoke(log, [160L, false])!;
+        ((Button)Field(log, "_hideButton")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(160, log.CaptureState().HiddenOffset);
+        await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_minimapLoading")!);
+        var reader = Assert.IsType<LogDataReader>(Field(log, "_reader"));
+        typeof(LogView).GetField("_reader", Private)!.SetValue(log, new LogDataReader(stream, reader.Encoding));
+        var shortened = false;
+        if (tick == "short")
+        {
+            stream.BeforeLength(1, () => File.WriteAllText(path, original[..(96 * 8)]));
+            stream.AfterLength(1, () => { shortened = true; File.WriteAllText(path, original); });
+        }
+        ((TextBox)Field(log, "_percentBox")!).Text = percent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Keep only the continuation: the coordinate has been read, the page has not.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ui = SynchronizationContext.Current!;
+        var hold = new HeldRead(ui, release.Task);
+        Task moving;
+        hold.Install();
+        try
+        {
+            moving = command == "percent"
+                ? (Task)typeof(LogView).GetMethod("JumpByPercentageAsync", Private)!.Invoke(log, null)!
+                : (Task)typeof(LogView).GetMethod("NavigateMinimapToRatioAsync", Private)!.Invoke(log, [percent / 100d])!;
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(ui); }
+        async Task TickAsync()
+        {
+            log.SetAutoRefresh(true);
+            await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_busy")!);
+            log.SetAutoRefresh(false);
+        }
+        try
+        {
+            await HeadlessTests.WaitForAsync(() => hold.Queued);
+            Assert.False(moving.IsCompleted);
+            Assert.Equal(tick == "short", shortened);
+            if (tick == "rotate") File.Move(path, path + ".previous");
+            File.AppendAllText(path, "row-240\n");
+            if (tick != "after")
+            {
+                await TickAsync();
+                Assert.Equal(new FileInfo(path).Length, log.CaptureState().Size);
+                Assert.NotNull(log.CaptureState().Fingerprint);
+            }
+        }
+        finally { release.TrySetResult(); }
+        await moving;
+        if (tick == "after") await TickAsync();
+        var state = log.CaptureState();
+        log.VisibleLogText.SelectionStart = 0;
+        log.VisibleLogText.SelectionEnd = 7;
+        await TickAsync();
+        if (tick == "short" || tick == "rotate")
+        {
+            Assert.Equal(tick == "short", state.Fingerprint is null);
+            Assert.Equal((0L, 0L), (log.CurrentOffset, log.CaptureState().HiddenOffset));
+            Assert.StartsWith(tick == "short" ? "row-000" : "row-240", log.VisibleLogText.Text);
+            return;
+        }
+        var row = command == "percent" ? 240 * percent / 100 : 20 + 220 * percent / 100;
+        Assert.Equal((row * 8L, 160L, $"row-{row:D3}"),
+            (log.CurrentOffset, log.CaptureState().HiddenOffset, log.VisibleLogText.SelectedText));
+        Assert.Equal(160L, Assert.Single(Assert.IsType<List<long>>(Field(log, "_previousOffsets"))));
+        Assert.NotNull(state.Fingerprint);
+        if (percent == 75) Assert.EndsWith("row-240", log.VisibleLogText.Text);
+        using var reopened = new LogView(path, state: state);
+        await reopened.InitialPageLoad;
+        Assert.Equal((log.CurrentOffset, log.VisibleLogText.Text), (reopened.CurrentOffset, reopened.VisibleLogText.Text));
+        Assert.Equal(original + "row-240\n", await File.ReadAllTextAsync(path));
+    });
+
+    [Theory]
+    [InlineData("line")]
+    [InlineData("length")]
+    [InlineData("window")]
+    [InlineData("read-ahead")]
+    [InlineData("append")]
+    [InlineData("resume")]
+    public Task SearchBoundaryRejectsTransientHits(string change) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "search.log");
+        var original = "absent\nneedle\n" + new string('x', 2 * LogDataReader.DefaultPageBytes);
+        var time = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        void Restore()
+        {
+            File.WriteAllText(path, original);
+            File.SetLastWriteTimeUtc(path, time);
+        }
+        Restore();
+        using var stream = new PageBoundaryStream(path);
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await log.InitialPageLoad;
+        var reader = Assert.IsType<LogDataReader>(Field(log, "_reader"));
+        typeof(LogView).GetField("_reader", Private)!.SetValue(log, new LogDataReader(stream, reader.Encoding));
+        var snapshot = log.CaptureSearchSnapshot();
+        var append = change == "append";
+        var temporary = "needle\n" + (change == "read-ahead" ? new string('x', LogDataReader.DefaultPageBytes) : "");
+        void Change()
+        {
+            if (append) File.AppendAllText(path, "\nneedle\n");
+            else File.WriteAllText(path, temporary);
+        }
+        // Worker first calculates the line number, then samples the search length.
+        var resume = change is "line" or "resume";
+        if (change == "line")
+        {
+            stream.BeforeLength(1, () => File.WriteAllText(path, "shorter"));
+            stream.BeforeLength(2, Restore);
+        }
+        else if (change == "length" || append) stream.BeforeLength(2, Change);
+        else if (!resume) stream.AfterLength(2, Change);
+        var options = new SearchOptions("needle", false, true, false);
+        var worker = Task.Run(() => (LogSearchPage)typeof(LogView).GetMethod("SearchFile", Private)!.Invoke(log,
+            [snapshot, options, new LogSearchCursor(resume ? 7 : 0, 0), append ? 10 : 1,
+                resume ? 7L : long.MaxValue, CancellationToken.None])!);
+        await worker;
+        Assert.Equal(append ? original + "\nneedle\n" : resume ? original : temporary, File.ReadAllText(path));
+        // Restore before the UI observes completion, not before the worker reads the file.
+        Restore();
+        Assert.Equal(snapshot.Stamp, LogView.FileStamp.Read(path, stream));
+        Assert.True(log.IsSearchSnapshotCurrent(snapshot));
+        var page = await (Task<LogSearchPage>)typeof(LogView).GetMethod("FinishSearchAsync", Private)!.Invoke(log,
+            [snapshot, worker, CancellationToken.None])!;
+        if (append || change == "resume")
+        {
+            Assert.False(page.FileChanged);
+            var hit = Assert.Single(page.Hits);
+            Assert.Equal(7, hit.Offset);
+            Assert.Equal(2, hit.LineNumber);
+            return;
+        }
+        Assert.Empty(page.Hits);
+        Assert.True(page.FileChanged);
+        Assert.Null(page.NextCursor);
+        Assert.False(page.HasMore);
+        var retry = await log.SearchSnapshotAsync(log.CaptureSearchSnapshot(), options, null, 1, CancellationToken.None);
+        Assert.False(retry.FileChanged);
+        Assert.Equal(7, Assert.Single(retry.Hits).Offset);
     });
 
     private sealed class PageBoundaryStream(string path, bool noProbe = false, bool includeUi = false)

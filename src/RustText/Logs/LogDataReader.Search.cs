@@ -24,7 +24,8 @@ internal sealed partial class LogDataReader
     internal const int MaximumSearchLineBytes = 1024 * 1024;
 
     internal LogSearchPage Search(SearchOptions options, LogSearchCursor cursor, long end, long? lineNumber,
-        int maxResults, long maxScanBytes, CancellationToken token, Predicate<ReadOnlySpan<char>>? includeLine = null)
+        int maxResults, long maxScanBytes, CancellationToken token, Predicate<ReadOnlySpan<char>>? includeLine = null,
+        PageRead? pageRead = null)
     {
         token.ThrowIfCancellationRequested();
         // There is no newline inside a logical log line. Without Multiline,
@@ -34,20 +35,22 @@ internal sealed partial class LogDataReader
         var needle = CreateSearchPrefilter(options);
         var results = new List<LogSearchHit>(Math.Min(maxResults, 32));
         var offset = Math.Max(cursor.Offset, _bomLength);
-        end = Math.Min(end, _file.Length);
+        var available = _file.Length;
+        pageRead?.ObserveLength(available);
+        end = Math.Min(end, available);
         if (offset >= end) return new(results, null, false, null);
 
         var budgetEnd = offset + Math.Min(maxScanBytes, end - offset);
-        offset = AlignOffset(offset, end);
+        offset = AlignOffset(offset, end, pageRead);
         var handle = _file.SafeFileHandle;
-        var continued = offset > _bomLength && !IsNewlineBefore(handle, offset);
+        var continued = offset > _bomLength && !IsNewlineBefore(handle, offset, pageRead);
         var cursorLineStart = cursor.LineOffset >= 0 ? cursor.LineOffset : offset;
         var lineStart = cursorLineStart;
         var skipLine = cursor.SkipLine;
         StringBuilder? pending = cursor.PendingText.Length == 0 ? null : new(cursor.PendingText);
         string? notice = null;
         char[]? buffer = null;
-        using var scan = BeginSequentialScan(readAheadEnd: budgetEnd);
+        using var scan = pageRead?.BeginSequentialScan(budgetEnd) ?? BeginSequentialScan(readAheadEnd: budgetEnd);
         try
         {
             while (offset < end)
@@ -56,6 +59,7 @@ internal sealed partial class LogDataReader
                 var pageBytes = (int)Math.Clamp(budgetEnd - offset, 4, DefaultPageBytes);
                 var request = (int)Math.Min(pageBytes + LookaheadBytes, end - offset);
                 var bytes = scan.ReadWindow(handle, offset, request, end, token);
+                if (pageRead?.WasTruncated == true) break;
                 var pageEnd = Math.Min(bytes.Length, pageBytes);
                 var position = 0;
                 var canMoveTail = pageEnd == DefaultPageBytes && offset + pageEnd < budgetEnd;

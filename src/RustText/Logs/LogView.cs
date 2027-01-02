@@ -1391,6 +1391,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             {
                 // Tie the samples, page and HasMore to one extent. A concurrent append belongs
                 // to the next refresh, not to an unverified tail of this page.
+                pageRead?.IncludeConfirmedAppend(witnessed);
                 var read = pageRead ?? new LogDataReader.PageRead(reader, file.Length, token, witnessed);
                 var length = read.Length;
                 var before = length >= witnessed && proof is not null ? TryReadObservedDigest(reader, length, read) : null;
@@ -2080,14 +2081,17 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (levels == 0) return new([], null, false, null);
         var reader = snapshot.Reader;
         var searchOffset = Math.Max(Math.Max(cursor.Offset, snapshot.HiddenOffset), reader.PreambleLength);
+        // Preserve evidence of a transient EOF even if the file recovers before the UI recheck.
+        var read = new LogDataReader.PageRead(reader, snapshot.Length, token);
         // A rewrite can leave the same hit text but move the resume point inside CRLF.
         // A split long line, in contrast, deliberately resumes inside a record.
         if (cursor.Offset > snapshot.HiddenOffset && cursor.LineOffset < 0 && !cursor.SkipLine
-            && !reader.IsLineStart(searchOffset))
+            && !reader.IsLineStart(searchOffset, read))
             return ChangedFile();
-        return reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
-            FindLineNumber(reader, searchOffset, token), maxResults, maxScanBytes, token,
-            levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0);
+        var result = reader.Search(options, cursor with { Offset = searchOffset }, snapshot.Length,
+            FindLineNumber(reader, searchOffset, token, pageRead: read), maxResults, maxScanBytes, token,
+            levels == LogLevel.All ? null : text => (levels & LogLevels.Classify(text)) != 0, read);
+        return read.WasTruncated ? ChangedFile() : result;
     }
 
     private bool IsContinuationAt(long offset)
@@ -2140,11 +2144,16 @@ internal sealed partial class LogView : UserControl, IDisposable
     private static long? FindTimeOffset(LogSearchSnapshot snapshot, DateTime requested, CancellationToken token)
     {
         var cursor = snapshot.HiddenOffset;
-        using var scan = snapshot.Reader.BeginSequentialScan(readAheadEnd: snapshot.Length);
+        using var scan = new LogDataReader.PageRead(snapshot.Reader, snapshot.Length, token).BeginSequentialScan();
         while (cursor < snapshot.Length)
         {
             token.ThrowIfCancellationRequested();
-            var page = scan.ReadPage(cursor, token, endOffset: snapshot.Length);
+            var page = scan.ReadPage(cursor, token);
+            if (page.FileLength < snapshot.Length || page.WasTruncated)
+            {
+                snapshot.Invalidated = true;
+                return null;
+            }
             if (page.Rows.Count == 0 || page.NextOffset <= cursor)
             {
                 break;
