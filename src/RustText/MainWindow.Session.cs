@@ -1025,7 +1025,7 @@ public partial class MainWindow
             return;
         }
 
-        var focus = focusEditor ? CaptureEditorFocusRequest() : null;
+        var focus = focusEditor ? _focus.CaptureEditor(tab, FocusManager?.GetFocusedElement()) : null;
         var storage = SessionStorage;
         var workspaceId = _workspaceId;
         var tabs = _tabs;
@@ -1264,7 +1264,7 @@ public partial class MainWindow
         return index;
     }
 
-    private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, bool focus = false,
+    private void AttachPagedDraftEditor(WorkTab tab, SessionTab saved, string draftPath, LogView.DraftFocus? focus = null,
         LogView.SavedPage? savedPage = null)
     {
         var name = saved.Path is { } path ? Path.GetFileName(path) : saved.UntitledName;
@@ -1276,8 +1276,9 @@ public partial class MainWindow
         tab.Recovery = saved;
         UpdateTab(tab);
         var editor = tab.Log!;
-        if (focus) FocusPagedEditorAfterLoad(tab, editor);
-        editor.CommitDraftPage = async (temporary, hash, page, focusEditor, token) =>
+        if (focus?.RestoreField(editor) is { } field) QueueTabFocus(tab, null, () => field);
+        else if (focus.HasValue) QueueEditorFocus(tab, null);
+        editor.CommitDraftPage = async (temporary, hash, page, transferFocus, token) =>
         {
             await _workspace.SaveGate.WaitAsync(token);
             try
@@ -1287,7 +1288,7 @@ public partial class MainWindow
                 var current = tab.Recovery ?? throw new IOException(Ui.Text("Черновик недоступен."));
                 var edited = SessionStorage.AdoptEditedDraft(current, temporary, hash) with { DraftOffset = page.Offset, LineCount = null };
                 tab.ExternalDraftSource = null;
-                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, focusEditor, page);
+                AttachPagedDraftEditor(tab, edited, SessionStorage.GetDraftPath(edited)!, transferFocus(), page);
             }
             finally { _workspace.SaveGate.Release(); }
             await GuardAsync(async () =>
@@ -1298,15 +1299,6 @@ public partial class MainWindow
             });
         };
     }
-
-    private void FocusPagedEditorAfterLoad(WorkTab tab, LogView editor) => Run(async () =>
-    {
-        await editor.InitialPageLoad;
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            if (ReferenceEquals(tab.Log, editor) && ReferenceEquals(tab, ActiveTab)) editor.FocusPageEditor();
-        }, DispatcherPriority.Loaded);
-    });
 
     private async Task SaveCurrentDraftCopyAsync(WorkTab tab)
     {
@@ -1407,7 +1399,6 @@ public partial class MainWindow
 
     private async Task RestoreClosedCoreAsync(SessionTab saved)
     {
-        var focusEditor = CaptureEditorFocusRequest();
         if (saved is { Path: { } path, DraftRef: null })
         {
             var isLog = saved.Log is not null || saved.LogOffset is not null;
@@ -1418,10 +1409,12 @@ public partial class MainWindow
             {
                 if (existing.Loading && existing.Deferred is null)
                 {
-                    Select(existing);
+                    // Reuse the pending open's readiness check without consuming history.
+                    _focus.SelectDocument(existing);
                     return;
                 }
 
+                var restoreEditor = false;
                 if (!existing.Loading && !existing.Dirty && existing.Log?.HasPendingEdit != true
                     && existing.Deferred?.DraftRef is null)
                 {
@@ -1435,25 +1428,30 @@ public partial class MainWindow
                     {
                         RestoreSavedLog(existing, path, saved);
                     }
-                    else if (existing.Editor is not null)
-                    {
-                        await RestoreClosedEditorAsync(existing, path, saved);
-                    }
+                    else restoreEditor = existing.Editor is not null;
                 }
 
                 if (!IsOpenTab(existing) || existing.Closing) return;
-                // Select starts the deferred read, including a moved draft. Wait for that
-                // same read without selecting the tab again if the user has moved on.
-                Select(existing);
-                await existing.WaitForLoadAsync();
-                if (existing.Log is { } log)
+                // Choose the target before reading. Selecting a deferred tab starts its own read.
+                var focusEditor = _focus.SelectForOpen(existing);
+                try
                 {
-                    await log.InitialPageLoad;
-                    if (!ReferenceEquals(existing.Log, log) || log.CurrentOffset is null) return;
+                    if (restoreEditor) await RestoreClosedEditorAsync(existing, path, saved);
+                    await existing.WaitForLoadAsync();
+                    if (existing.Log is { } log)
+                    {
+                        await log.InitialPageLoad;
+                        if (!ReferenceEquals(existing.Log, log) || log.CurrentOffset is null) return;
+                    }
+                    if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
+                        || !SamePath(existing.Path, path)) return;
                 }
-                if (!IsOpenTab(existing) || existing.Closing || existing.Deferred is not null
-                    || !SamePath(existing.Path, path)) return;
-                focusEditor(existing);
+                finally
+                {
+                    // A failed read does not undo the command's selection. Newer input wins.
+                    if (IsOpenTab(existing) && !existing.Closing && SamePath(existing.Path, path))
+                        focusEditor(existing);
+                }
                 RemoveClosedEntry(saved, existing);
                 await RememberReopenedFileAsync(existing);
                 return;
@@ -1462,8 +1460,7 @@ public partial class MainWindow
 
         if (_tabs.TryGetValue(saved.Id, out var sameTab))
         {
-            Select(sameTab);
-            focusEditor(sameTab);
+            _focus.SelectDocument(sameTab);
             return;
         }
 
