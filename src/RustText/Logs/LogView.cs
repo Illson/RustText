@@ -1931,6 +1931,10 @@ internal sealed partial class LogView : UserControl, IDisposable
     {
         internal IReadOnlyList<LogSearchHit> WorkspaceHits { get; set; } = [];
         internal bool Invalidated { get; set; }
+
+        // The worker, late results and already displayed hits all belong to this
+        // extent, but each operation must retain its own evidence of a short read.
+        internal LogDataReader.PageRead BeginRead(CancellationToken token) => new(Reader, Length, token);
     }
 
     internal LogSearchSnapshot CaptureSearchSnapshot()
@@ -1975,7 +1979,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         {
             var currentStamp = FileStamp.Read(_path, _file);
             if (currentStamp == snapshot.Stamp)
-                return snapshot.Generation == _searchGeneration || SearchLineMatches(snapshot.Reader, hit, default);
+                return snapshot.Generation == _searchGeneration || SearchLineMatches(snapshot.Reader, hit, snapshot.BeginRead(default));
             if (hit.WasIncomplete || currentStamp.Identity != snapshot.Stamp.Identity
                 || currentStamp.Length <= snapshot.Length) return false;
             if (hit.Offset != snapshot.HiddenOffset && hit.Offset != snapshot.Reader.PreambleLength
@@ -2036,7 +2040,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             if (generation == _searchRecheckGeneration || result.Hits.Count == 0) break;
 
             generation = _searchRecheckGeneration;
-            var changes = await Task.Run(() => CheckSearchLines(snapshot.Reader, result.Hits, token), token);
+            var changes = await Task.Run(() => CheckSearchLines(snapshot, result.Hits, token), token);
             token.ThrowIfCancellationRequested();
             if (changes is null)
                 return ChangedFile();
@@ -2082,7 +2086,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         var reader = snapshot.Reader;
         var searchOffset = Math.Max(Math.Max(cursor.Offset, snapshot.HiddenOffset), reader.PreambleLength);
         // Preserve evidence of a transient EOF even if the file recovers before the UI recheck.
-        var read = new LogDataReader.PageRead(reader, snapshot.Length, token);
+        var read = snapshot.BeginRead(token);
         // A rewrite can leave the same hit text but move the resume point inside CRLF.
         // A split long line, in contrast, deliberately resumes inside a record.
         if (cursor.Offset > snapshot.HiddenOffset && cursor.LineOffset < 0 && !cursor.SkipLine
@@ -2144,7 +2148,7 @@ internal sealed partial class LogView : UserControl, IDisposable
     private static long? FindTimeOffset(LogSearchSnapshot snapshot, DateTime requested, CancellationToken token)
     {
         var cursor = snapshot.HiddenOffset;
-        using var scan = new LogDataReader.PageRead(snapshot.Reader, snapshot.Length, token).BeginSequentialScan();
+        using var scan = snapshot.BeginRead(token).BeginSequentialScan();
         while (cursor < snapshot.Length)
         {
             token.ThrowIfCancellationRequested();
@@ -2523,7 +2527,7 @@ internal sealed partial class LogView : UserControl, IDisposable
         if (_workspaceSearch?.TryGetTarget(out var workspace) == true && !workspace.Invalidated && workspace.Levels == SearchLevels
             && workspace.HiddenOffset == _hiddenOffset)
         {
-            var numbers = await Task.Run(() => CheckSearchLines(reader, workspace.WorkspaceHits, token,
+            var numbers = await Task.Run(() => CheckSearchLines(workspace, workspace.WorkspaceHits, token,
                 fillMissingNumbers: false), token);
             // All Tabs holds its own rendered descriptions. Reject a stale snapshot independently
             // of any local search the user may have started since the rewrite.
@@ -2535,7 +2539,7 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
         if (local is null || hits.Length == 0 || !ReferenceEquals(local, _searchSnapshot)) return;
-        var changes = await Task.Run(() => CheckSearchLines(reader, hits, token), token);
+        var changes = await Task.Run(() => CheckSearchLines(local, hits, token), token);
         if (!Current() || !ReferenceEquals(local, _searchSnapshot)) return;
         if (changes is null)
         {
@@ -2556,22 +2560,25 @@ internal sealed partial class LogView : UserControl, IDisposable
             }
         }
 
-        bool Current() => !_closed && index == _lineIndex && !token.IsCancellationRequested;
+        bool Current() => !_closed && reader == _reader && index == _lineIndex && !token.IsCancellationRequested;
     }
 
-    private static bool SearchLineMatches(LogDataReader reader, LogSearchHit hit, CancellationToken token)
+    private static bool SearchLineMatches(LogDataReader reader, LogSearchHit hit, LogDataReader.PageRead read)
     {
-        if (!reader.IsLineStart(hit.Offset)) return false;
+        if (!reader.IsLineStart(hit.Offset, read)) return false;
+        if (hit.WasIncomplete && hit.Offset + hit.LineLengthBytes != read.Length) return false;
         var text = hit.WasIncomplete
-            ? string.Concat(reader.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes,
-                cancellationToken: token, endOffset: hit.Offset + hit.LineLengthBytes).Rows.Select(row => row.Text))
+            ? string.Concat(read.ReadPage(hit.Offset, maxPageBytes: LogDataReader.MaximumSearchLineBytes)
+                .Rows.Select(row => row.Text))
             : reader.ReadTerminatedLineText(hit.Offset, hit.LineLengthBytes);
-        return text is not null && LogDataReader.SearchLineDigest(text) == hit.LineDigest;
+        return !read.WasTruncated && text is not null && LogDataReader.SearchLineDigest(text) == hit.LineDigest;
     }
 
-    private Dictionary<long, long>? CheckSearchLines(LogDataReader reader, IEnumerable<LogSearchHit> results,
+    private Dictionary<long, long>? CheckSearchLines(LogSearchSnapshot snapshot, IEnumerable<LogSearchHit> results,
         CancellationToken token, bool fillMissingNumbers = true)
     {
+        var reader = snapshot.Reader;
+        var read = snapshot.BeginRead(token);
         var numbers = new Dictionary<long, long>();
         LogLineCheckpoint? previous = null;
         long? verifiedOffset = null;
@@ -2582,9 +2589,10 @@ internal sealed partial class LogView : UserControl, IDisposable
             // Matches on one line are consecutive, but a page break can leave only some numbered.
             if (hit.Offset != verifiedOffset)
             {
-                if (!SearchLineMatches(reader, hit, token)) return null;
+                if (!SearchLineMatches(reader, hit, read)) return null;
                 verifiedOffset = hit.Offset;
-                line = FindLineNumber(reader, hit.Offset, token, previous);
+                line = FindLineNumber(reader, hit.Offset, token, previous, read);
+                if (read.WasTruncated) return null;
                 if (line is { } current) previous = new(hit.Offset, current - 1);
             }
             if ((fillMissingNumbers || hit.LineNumber.HasValue) && line is { } number && hit.LineNumber != number)

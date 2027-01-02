@@ -535,6 +535,145 @@ public sealed partial class EditorTransitions
         Assert.Equal(7, Assert.Single(retry.Hits).Offset);
     });
 
+    [Theory]
+    [InlineData(true, "length")]
+    [InlineData(false, "length")]
+    [InlineData(true, "eof")]
+    [InlineData(false, "eof")]
+    [InlineData(true, "append")]
+    [InlineData(false, "append")]
+    [InlineData(true, "incomplete")]
+    [InlineData(false, "incomplete")]
+    [InlineData(true, "short-tail")]
+    [InlineData(false, "short-tail")]
+    public Task PublishedSearchChecksItsOwnExtent(bool local, string change) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "published.log");
+        var incomplete = change is "incomplete" or "short-tail";
+        var original = "a\nbbbb\nneedle" + (incomplete ? "" : "\nextra\n");
+        var time = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        void Restore()
+        {
+            File.WriteAllText(path, original);
+            File.SetLastWriteTimeUtc(path, time);
+        }
+        Restore();
+        using var stream = new PageBoundaryStream(path);
+        using var log = new LogView(path, state: new(AutoRefresh: false, IndexPaused: true));
+        await log.InitialPageLoad;
+        var reader = new LogDataReader(stream, Assert.IsType<LogDataReader>(Field(log, "_reader")).Encoding);
+        typeof(LogView).GetField("_reader", Private)!.SetValue(log, reader);
+        var options = new SearchOptions("needle", false, true, false);
+        LogView.LogSearchSnapshot snapshot;
+        IReadOnlyList<LogSearchHit> hits;
+        if (local)
+        {
+            ((TextBox)Field(log, "_searchBox")!).Text = "needle";
+            await (Task)typeof(LogView).GetMethod("SearchAsync", Private)!.Invoke(log, [false, false])!;
+            snapshot = Assert.IsType<LogView.LogSearchSnapshot>(Field(log, "_searchSnapshot"));
+            hits = Assert.IsAssignableFrom<IReadOnlyList<LogSearchHit>>(Field(log, "_searchResults"));
+        }
+        else
+        {
+            snapshot = log.CaptureSearchSnapshot();
+            hits = (await log.SearchSnapshotAsync(snapshot, options, null, 2, CancellationToken.None)).Hits;
+            Assert.Same(hits, snapshot.WorkspaceHits);
+        }
+        var hit = Assert.Single(hits);
+        Assert.Equal(7, hit.Offset);
+        Assert.Equal(3, hit.LineNumber);
+        Assert.Equal(incomplete, hit.WasIncomplete);
+
+        // The hit text still matches. Either recounting the line or checking the
+        // end of an unterminated hit is the only place that sees the short file.
+        var next = stream.NextLength + (incomplete ? 1 : 0);
+        if (change is "length" or "short-tail")
+        {
+            stream.BeforeLength(next, () => File.WriteAllText(path, original[..^2]));
+            stream.AfterLength(next, Restore);
+        }
+        else if (change == "eof") stream.AfterLength(next, () => File.WriteAllText(path, original[..4]));
+        else if (change == "append") stream.BeforeLength(next, () => File.AppendAllText(path, "more\n"));
+        await (Task)typeof(LogView).GetMethod("RecheckSearchHitsAsync", Private)!.Invoke(log, [reader, CancellationToken.None])!;
+        Assert.True(stream.NextLength > next);
+        if (change == "eof") Restore();
+        if (change is "append" or "incomplete")
+        {
+            Assert.True(log.IsSearchSnapshotCurrent(snapshot));
+            Assert.Same(hit, Assert.Single(hits));
+            Assert.Equal(3, hit.LineNumber);
+            return;
+        }
+        Assert.Equal(snapshot.Stamp, LogView.FileStamp.Read(path, stream));
+        Assert.True(snapshot.Invalidated);
+        Assert.False(log.IsSearchSnapshotCurrent(snapshot));
+        if (local) Assert.Empty(hits);
+        var retry = await log.SearchSnapshotAsync(log.CaptureSearchSnapshot(), options, null, 2, CancellationToken.None);
+        Assert.Equal(3, Assert.Single(retry.Hits).LineNumber);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task LateSearchRechecksTheSnapshotLength(bool truncate) => HeadlessTests.RunAsync(async profile =>
+    {
+        var path = Path.Combine(profile, "late.log");
+        const string original = "a\nbbbb\nneedle\nextra\n";
+        File.WriteAllText(path, original);
+        using var stream = new PageBoundaryStream(path);
+        using var log = new LogView(path, state: new(AutoRefresh: false));
+        await log.InitialPageLoad;
+        await HeadlessTests.WaitForAsync(() => log.KnownLineCount == 4 && !(bool)Field(log, "_indexBuilding")!);
+        var toggle = typeof(LogView).GetMethod("ToggleIndexing", Private)!;
+        toggle.Invoke(log, null);
+        Assert.True((bool)Field(log, "_indexPaused")!);
+        var reader = new LogDataReader(stream, Assert.IsType<LogDataReader>(Field(log, "_reader")).Encoding);
+        typeof(LogView).GetField("_reader", Private)!.SetValue(log, reader);
+        var snapshot = log.CaptureSearchSnapshot();
+        var generation = (long)Field(log, "_searchRecheckGeneration")!;
+        var worker = new TaskCompletionSource<LogSearchPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = (Task<LogSearchPage>)typeof(LogView).GetMethod("FinishSearchAsync", Private)!
+            .Invoke(log, [snapshot, worker.Task, CancellationToken.None])!;
+        var page = (LogSearchPage)typeof(LogView).GetMethod("SearchFile", Private)!.Invoke(log,
+            [snapshot, new SearchOptions("needle", false, true, false), new LogSearchCursor(7, 0), 32,
+                long.MaxValue, CancellationToken.None])!;
+        var hit = Assert.Single(page.Hits);
+        Assert.Equal(7, hit.Offset);
+        Assert.Equal(3, hit.LineNumber);
+
+        // The index resumes with no published hits. Only the late recount sees a shorter file.
+        toggle.Invoke(log, null);
+        await HeadlessTests.WaitForAsync(() => !(bool)Field(log, "_indexBuilding")!);
+        Assert.True((long)Field(log, "_searchRecheckGeneration")! > generation);
+        Assert.Empty(snapshot.WorkspaceHits);
+        var next = stream.NextLength;
+        if (truncate)
+        {
+            stream.BeforeLength(next, () => File.WriteAllText(path, "xxxxxx\nneedle\n"));
+            stream.AfterLength(next, () =>
+            {
+                File.WriteAllText(path, original);
+                File.SetLastWriteTimeUtc(path, snapshot.Stamp.LastWriteUtc);
+            });
+        }
+        worker.SetResult(page);
+        var result = await pending;
+        Assert.True(stream.NextLength > next);
+        Assert.Equal(snapshot.Stamp, LogView.FileStamp.Read(path, stream));
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Equal(truncate, result.FileChanged);
+        if (truncate)
+        {
+            Assert.Empty(result.Hits);
+            Assert.Empty(snapshot.WorkspaceHits);
+            Assert.Null(result.NextCursor);
+            Assert.False(result.HasMore);
+            return;
+        }
+        Assert.Same(result.Hits, snapshot.WorkspaceHits);
+        Assert.Equal(3, Assert.Single(result.Hits).LineNumber);
+    });
+
     private sealed class PageBoundaryStream(string path, bool noProbe = false, bool includeUi = false)
         : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
     {
@@ -542,6 +681,7 @@ public sealed partial class EditorTransitions
         private readonly Dictionary<int, Action> _before = new(), _after = new();
         public void BeforeLength(int number, Action action) => _before.Add(number, action);
         public void AfterLength(int number, Action action) => _after.Add(number, action);
+        public int NextLength => Volatile.Read(ref _reads) + 1;
         public bool Completed => _reads >= 3;
         private int _reads = noProbe ? 1 : 0;
 
